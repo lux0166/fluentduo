@@ -783,6 +783,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-records/{id}/invoice.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BillingController_downloadInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/credits/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BillingController_listTransfers"];
+        put?: never;
+        post: operations["BillingController_transferCredits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/enrollments/{id}/payment-order-quote": {
         parameters: {
             query?: never;
@@ -1177,6 +1209,86 @@ export interface paths {
         get: operations["PayrollController_getTeacherPayslipDetail"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vouchers/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VouchersController_validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vouchers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VouchersController_listAdmin"];
+        put?: never;
+        post: operations["VouchersController_createAdmin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vouchers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["VouchersController_updateAdmin"];
+        trace?: never;
+    };
+    "/api/v1/referrals/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VouchersController_myReferrals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/referrals/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VouchersController_applyReferral"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7268,7 +7380,7 @@ export interface operations {
                             /** Format: uuid */
                             payment_id: string | null;
                             /** @enum {string} */
-                            kind: "grant" | "reserve" | "release" | "consume" | "refund_hold" | "refund_release" | "refund_paid" | "dispute_refund" | "admin_compensation";
+                            kind: "grant" | "reserve" | "release" | "consume" | "refund_hold" | "refund_release" | "refund_paid" | "dispute_refund" | "admin_compensation" | "expiry" | "transfer_out" | "transfer_in";
                             available_delta: number;
                             reserved_delta: number;
                             consumed_delta: number;
@@ -7303,10 +7415,167 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    BillingController_downloadInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payment invoice PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    BillingController_listTransfers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                student_id?: string;
+                enrollment_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            from_enrollment_id: string;
+                            /** Format: uuid */
+                            to_enrollment_id: string;
+                            units: number;
+                            amount_vnd: number;
+                            reason: string;
+                            /** Format: uuid */
+                            actor_id: string;
+                            /** Format: date-time */
+                            created_at: string;
+                            allocations: {
+                                /** Format: uuid */
+                                lot_id: string;
+                                units: number;
+                                amount_vnd: number;
+                            }[];
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    BillingController_transferCredits: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    from_enrollment_id: string;
+                    /** Format: uuid */
+                    to_enrollment_id: string;
+                    units: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** Format: uuid */
+                        from_enrollment_id: string;
+                        /** Format: uuid */
+                        to_enrollment_id: string;
+                        units: number;
+                        amount_vnd: number;
+                        reason: string;
+                        /** Format: uuid */
+                        actor_id: string;
+                        /** Format: date-time */
+                        created_at: string;
+                        allocations: {
+                            /** Format: uuid */
+                            lot_id: string;
+                            units: number;
+                            amount_vnd: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     PaymentOrdersController_quote: {
         parameters: {
             query?: {
                 credit_units?: number;
+                voucher_code?: string;
             };
             header?: never;
             path: {
@@ -7327,6 +7596,10 @@ export interface operations {
                         can_choose_credit_units: boolean;
                         blocked_code: string | null;
                         amount_vnd: number | null;
+                        gross_amount_vnd?: number | null;
+                        discount_vnd?: number;
+                        voucher_code?: string | null;
+                        voucher_blocked_code?: string | null;
                         credit_units: number;
                         min_credit_units: number;
                         max_credit_units: number;
@@ -7373,6 +7646,11 @@ export interface operations {
                             /** Format: uuid */
                             created_by: string;
                             provider: string;
+                            /** @enum {string} */
+                            gateway_provider: "vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe";
+                            checkout_url: string | null;
+                            voucher_code: string | null;
+                            discount_vnd: number;
                             order_code: string;
                             bank_bin: string;
                             account_number: string;
@@ -7429,6 +7707,9 @@ export interface operations {
                     /** Format: uuid */
                     enrollment_id: string;
                     credit_units: number;
+                    voucher_code?: string;
+                    /** @enum {string} */
+                    gateway_provider?: "vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe";
                 };
             };
         };
@@ -7446,6 +7727,11 @@ export interface operations {
                         /** Format: uuid */
                         created_by: string;
                         provider: string;
+                        /** @enum {string} */
+                        gateway_provider: "vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe";
+                        checkout_url: string | null;
+                        voucher_code: string | null;
+                        discount_vnd: number;
                         order_code: string;
                         bank_bin: string;
                         account_number: string;
@@ -7508,6 +7794,11 @@ export interface operations {
                         /** Format: uuid */
                         created_by: string;
                         provider: string;
+                        /** @enum {string} */
+                        gateway_provider: "vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe";
+                        checkout_url: string | null;
+                        voucher_code: string | null;
+                        discount_vnd: number;
                         order_code: string;
                         bank_bin: string;
                         account_number: string;
@@ -7580,6 +7871,11 @@ export interface operations {
                         /** Format: uuid */
                         created_by: string;
                         provider: string;
+                        /** @enum {string} */
+                        gateway_provider: "vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe";
+                        checkout_url: string | null;
+                        voucher_code: string | null;
+                        discount_vnd: number;
                         order_code: string;
                         bank_bin: string;
                         account_number: string;
@@ -7656,6 +7952,11 @@ export interface operations {
                             /** Format: uuid */
                             created_by: string;
                             provider: string;
+                            /** @enum {string} */
+                            gateway_provider: "vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe";
+                            checkout_url: string | null;
+                            voucher_code: string | null;
+                            discount_vnd: number;
                             order_code: string;
                             bank_bin: string;
                             account_number: string;
@@ -7714,10 +8015,11 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "stripe-signature"?: string;
                 "x-webhook-signature"?: string;
             };
             path: {
-                provider: "vietqr_sepay" | "vietqr_sandbox";
+                provider: "vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe";
             };
             cookie?: never;
         };
@@ -7944,6 +8246,10 @@ export interface operations {
                         remaining_units: number;
                         held_units: number;
                         refunded_units: number;
+                        expired_units: number;
+                        transferred_units: number;
+                        /** Format: date-time */
+                        expires_at: string | null;
                         amount_vnd: number;
                         /** @enum {string} */
                         lot_source: "confirmed_payment" | "legacy_unreconciled";
@@ -8009,6 +8315,10 @@ export interface operations {
                             remaining_units: number;
                             held_units: number;
                             refunded_units: number;
+                            expired_units: number;
+                            transferred_units: number;
+                            /** Format: date-time */
+                            expires_at: string | null;
                             amount_vnd: number;
                             /** @enum {string} */
                             lot_source: "confirmed_payment" | "legacy_unreconciled";
@@ -9320,6 +9630,357 @@ export interface operations {
                             payout_category: "completed" | "student_noshow" | "late_cancel";
                             payout_vnd: number;
                         }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    VouchersController_validate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    credit_units: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        valid: boolean;
+                        code: string;
+                        /** @enum {string|null} */
+                        discount_type: "percent" | "fixed_vnd" | null;
+                        discount_value: number | null;
+                        max_discount_vnd: number | null;
+                        gross_amount_vnd: number;
+                        discount_vnd: number;
+                        final_amount_vnd: number;
+                        blocked_code: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    VouchersController_listAdmin: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                active?: "true" | "false";
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            code: string;
+                            /** @enum {string} */
+                            discount_type: "percent" | "fixed_vnd";
+                            discount_value: number;
+                            max_discount_vnd: number | null;
+                            min_order_vnd: number;
+                            max_uses: number | null;
+                            used_count: number;
+                            /** Format: date-time */
+                            valid_from: string;
+                            /** Format: date-time */
+                            valid_until: string | null;
+                            /** Format: uuid */
+                            course_id: string | null;
+                            active: boolean;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    VouchersController_createAdmin: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    /** @enum {string} */
+                    discount_type: "percent" | "fixed_vnd";
+                    discount_value: number;
+                    max_discount_vnd?: number | null;
+                    /** @default 0 */
+                    min_order_vnd?: number;
+                    max_uses?: number | null;
+                    /** Format: date-time */
+                    valid_from?: string;
+                    /** Format: date-time */
+                    valid_until?: string | null;
+                    /** Format: uuid */
+                    course_id?: string | null;
+                    /** @default true */
+                    active?: boolean;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        /** @enum {string} */
+                        discount_type: "percent" | "fixed_vnd";
+                        discount_value: number;
+                        max_discount_vnd: number | null;
+                        min_order_vnd: number;
+                        max_uses: number | null;
+                        used_count: number;
+                        /** Format: date-time */
+                        valid_from: string;
+                        /** Format: date-time */
+                        valid_until: string | null;
+                        /** Format: uuid */
+                        course_id: string | null;
+                        active: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    VouchersController_updateAdmin: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    active?: boolean;
+                    max_uses?: number | null;
+                    /** Format: date-time */
+                    valid_until?: string | null;
+                    min_order_vnd?: number;
+                    max_discount_vnd?: number | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        /** @enum {string} */
+                        discount_type: "percent" | "fixed_vnd";
+                        discount_value: number;
+                        max_discount_vnd: number | null;
+                        min_order_vnd: number;
+                        max_uses: number | null;
+                        used_count: number;
+                        /** Format: date-time */
+                        valid_from: string;
+                        /** Format: date-time */
+                        valid_until: string | null;
+                        /** Format: uuid */
+                        course_id: string | null;
+                        active: boolean;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    VouchersController_myReferrals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: string;
+                        applied_referral_code: string | null;
+                        referral_count: number;
+                        rewarded_count: number;
+                        rewards: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            referred_student_id: string;
+                            referred_display_name: string;
+                            /** @enum {string} */
+                            status: "pending" | "rewarded" | "cancelled";
+                            reward_voucher_code: string | null;
+                            reward_credit_units: number;
+                            /** Format: date-time */
+                            rewarded_at: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    VouchersController_applyReferral: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        referral_code: string;
+                        /** @enum {string} */
+                        status: "pending" | "rewarded" | "cancelled";
+                        reward_credit_units: number;
+                        /** Format: date-time */
+                        created_at: string;
                     };
                 };
             };

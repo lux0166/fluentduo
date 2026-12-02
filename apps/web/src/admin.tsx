@@ -36,6 +36,8 @@ import { AdminBillingQueue } from './billing-records';
 import { AdminPaymentsPage } from './admin/admin-payments';
 import { AdminPayrollPage } from './admin/payments/admin-payroll-card';
 import { AdminReconciliationCard } from './admin/payments/admin-payments-reconciliation';
+import { AdminVouchersCard } from './admin/payments/admin-vouchers';
+import { AdminCreditTransferCard } from './admin/payments/admin-credit-transfer';
 import { AdminEnrollmentsPage } from './admin/admin-enrollments';
 
 /** Guard an admin route by required permission(s), rendering a 403 page when unauthorized. */
@@ -263,6 +265,27 @@ export function AdminArea(props: AccountsProps) {
             'academics.manage',
           ],
           <AdminPayrollPage />,
+        )}
+      />
+      <Route
+        path="thanh-toan/khuyen-mai"
+        element={guard(
+          ['billing.view', 'billing.manage'],
+          <div className="flex flex-col gap-5">
+            <Heading
+              title="Voucher & Chuyển buổi"
+              description="Quản lý mã khuyến mãi và lịch sử chuyển buổi giữa hồ sơ học viên."
+              aside={<TextLink to="/admin/thanh-toan">Về thanh toán</TextLink>}
+            />
+            <div className="grid gap-4 xl:grid-cols-12">
+              <div className="xl:col-span-7">
+                <AdminVouchersCard />
+              </div>
+              <div className="xl:col-span-5">
+                <AdminCreditTransferCard />
+              </div>
+            </div>
+          </div>,
         )}
       />
       <Route

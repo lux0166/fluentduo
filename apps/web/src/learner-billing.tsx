@@ -4,9 +4,13 @@ import {
   IconCash,
   IconChevronDown,
   IconCircleCheck,
+  IconCopy,
+  IconFileTypePdf,
+  IconGift,
   IconQrcode,
   IconReceiptRefund,
   IconShieldCheck,
+  IconTicket,
   IconWallet,
 } from '@tabler/icons-react';
 import {
@@ -22,8 +26,16 @@ import type { Enrollment, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay } from './dates';
 import { Empty, Field, LoadState, Modal, Notice, PageControls } from './ui';
-import { billingErrorMessage, formatVnd } from './billing-types';
-import type { CreditLotsResponse, PaymentOrder, RefundQuote, RefundRequest } from './billing-types';
+import { billingErrorMessage, formatVnd, gatewayProviderLabel } from './billing-types';
+import type {
+  CreditLotsResponse,
+  GatewayProvider,
+  PaymentOrder,
+  ReferralSummary,
+  RefundQuote,
+  RefundRequest,
+  VoucherValidation,
+} from './billing-types';
 import { OrderStatusBadge, VietQrCard } from './billing-orders';
 import { RefundStatusBadge } from './billing-refunds';
 import { CreditLedgerTable } from './credit-ledger';
@@ -92,8 +104,17 @@ export function LearnerBillingConsole({
   onBillingChanged: () => void;
   firstPurchase?: { mentor_name: string } | undefined;
 }) {
-  // VietQR state
+  // VietQR & Gateway + Voucher state
   const [units, setUnits] = useState<string>();
+  const [gatewayProvider, setGatewayProvider] = useState<'default' | GatewayProvider>('default');
+  const [voucherInput, setVoucherInput] = useState('');
+  const [appliedVoucher, setAppliedVoucher] = useState<VoucherValidation | null>(null);
+  const [voucherFeedback, setVoucherFeedback] = useState<{ error?: string; ok?: string }>({});
+  const validateVoucherAction = useAction();
+  const [referralCodeInput, setReferralCodeInput] = useState('');
+  const [referralNotice, setReferralNotice] = useState('');
+  const [referralCopied, setReferralCopied] = useState(false);
+  const applyReferralAction = useAction();
   const [selectedInlineId, setSelectedInlineId] = useState<string>();
   const [sheetOrderId, setSheetOrderId] = useState<string>();
   const [cancelOrderTarget, setCancelOrderTarget] = useState<PaymentOrder>();
@@ -165,6 +186,10 @@ export function LearnerBillingConsole({
 
   const recordsLoad = useLoad(`${recordsPath}:${revision}`, (signal) =>
     request<PaymentsPage>(recordsPath, { signal }),
+  );
+
+  const referralsLoad = useLoad(`referrals:me:${revision}`, (signal) =>
+    request<ReferralSummary>('/referrals/me', { signal }).catch(() => null),
   );
 
   const refundsLoad = useLoad(`refunds:${enrollment.id}:${revision}`, async (signal) => {
@@ -274,6 +299,61 @@ export function LearnerBillingConsole({
     };
   }, [pendingId]);
 
+  function handleValidateVoucher() {
+    const code = voucherInput.trim().toUpperCase();
+    if (!code || !quote?.available) return;
+    setVoucherFeedback({});
+    void validateVoucherAction.run(
+      async () => {
+        const res = await validateVoucherAction.send<VoucherValidation>('/vouchers/validate', {
+          method: 'POST',
+          body: {
+            code,
+            enrollment_id: enrollment.id,
+            credit_units: quote.credit_units,
+          },
+        });
+        if (!res.valid) {
+          setAppliedVoucher(null);
+          const msg = billingErrorMessage(
+            new ApiError(res.blocked_code ?? 'VOUCHER_NOT_FOUND', 409),
+            errorMessage,
+          );
+          setVoucherFeedback({ error: msg });
+        } else {
+          setAppliedVoucher(res);
+          setVoucherFeedback({
+            ok: `Áp dụng mã ${res.code} thành công (-${formatVnd(res.discount_vnd)}).`,
+          });
+        }
+      },
+      (caught) => {
+        setAppliedVoucher(null);
+        return billingErrorMessage(caught, errorMessage);
+      },
+    );
+  }
+
+  function handleApplyReferral(event: React.FormEvent) {
+    event.preventDefault();
+    const code = referralCodeInput.trim().toUpperCase();
+    if (!code) return;
+    setReferralNotice('');
+    void applyReferralAction.run(
+      async () => {
+        await applyReferralAction.send(
+          '/referrals/apply',
+          { method: 'POST', body: { code } },
+          true,
+        );
+        setReferralCodeInput('');
+        setReferralNotice('Đã áp dụng mã giới thiệu thành công.');
+        referralsLoad.reload();
+      },
+      (caught) => billingErrorMessage(caught, errorMessage),
+    );
+  }
+
   function handleCreateOrder(event: React.FormEvent) {
     event.preventDefault();
     if (!quote?.available || (firstPurchase && pendingOrder)) return;
@@ -284,12 +364,19 @@ export function LearnerBillingConsole({
           '/payment-orders',
           {
             method: 'POST',
-            body: { enrollment_id: enrollment.id, credit_units: quote.credit_units },
+            body: {
+              enrollment_id: enrollment.id,
+              credit_units: quote.credit_units,
+              ...(appliedVoucher?.valid ? { voucher_code: appliedVoucher.code } : {}),
+              ...(gatewayProvider !== 'default' ? { gateway_provider: gatewayProvider } : {}),
+            },
           },
           true,
         );
         setSelectedInlineId(created.id);
-        setOrderNotice(`Đã tạo mã VietQR cho lệnh ${created.order_code}.`);
+        setOrderNotice(
+          `Đã tạo lệnh ${gatewayProviderLabel(created.gateway_provider)} ${created.order_code}.`,
+        );
         ordersLoad.reload();
       },
       (caught) => billingErrorMessage(caught, errorMessage),
@@ -657,7 +744,11 @@ export function LearnerBillingConsole({
                             max={defaults.result.data.max_credit_units}
                             step={1}
                             value={currentUnitsValue}
-                            onChange={(event) => setUnits(event.target.value)}
+                            onChange={(event) => {
+                              setUnits(event.target.value);
+                              setAppliedVoucher(null);
+                              setVoucherFeedback({});
+                            }}
                             required
                           />
                           <InputGroupAddon>buổi</InputGroupAddon>
@@ -665,6 +756,60 @@ export function LearnerBillingConsole({
                       </Field>
                     </div>
                   </div>
+
+                  {/* Voucher + Gateway selector */}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field id={`voucher-code-${enrollment.id}`} label="Mã giảm giá (nếu có)">
+                      <div className="flex gap-2">
+                        <Input
+                          id={`voucher-code-${enrollment.id}`}
+                          placeholder="Ví dụ: WELCOME20"
+                          value={voucherInput}
+                          maxLength={40}
+                          onChange={(event) => {
+                            setVoucherInput(event.target.value.toUpperCase());
+                            if (appliedVoucher) {
+                              setAppliedVoucher(null);
+                              setVoucherFeedback({});
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={
+                            validateVoucherAction.busy || !voucherInput.trim() || !quote?.available
+                          }
+                          onClick={handleValidateVoucher}
+                        >
+                          <IconTicket data-icon="inline-start" aria-hidden="true" />
+                          <span>{validateVoucherAction.busy ? 'Đang kiểm tra…' : 'Áp dụng'}</span>
+                        </Button>
+                      </div>
+                    </Field>
+
+                    <Field id={`gateway-select-${enrollment.id}`} label="Cổng thanh toán">
+                      <select
+                        id={`gateway-select-${enrollment.id}`}
+                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        value={gatewayProvider}
+                        onChange={(event) =>
+                          setGatewayProvider(event.target.value as 'default' | GatewayProvider)
+                        }
+                      >
+                        <option value="default">VietQR (Mặc định)</option>
+                        <option value="vnpay">VNPay</option>
+                        <option value="momo">Ví MoMo</option>
+                        <option value="stripe">Thẻ quốc tế (Stripe)</option>
+                      </select>
+                    </Field>
+                  </div>
+
+                  {voucherFeedback.error && <Notice error>{voucherFeedback.error}</Notice>}
+                  {validateVoucherAction.error && (
+                    <Notice error>{validateVoucherAction.error}</Notice>
+                  )}
+                  {voucherFeedback.ok && <Notice>{voucherFeedback.ok}</Notice>}
 
                   {customQuantity !== undefined && customQuote.result.state === 'error' && (
                     <LoadState message={customQuote.result.message} retry={customQuote.reload} />
@@ -681,9 +826,23 @@ export function LearnerBillingConsole({
                         Tổng thanh toán
                       </span>
                       <div className="flex flex-wrap items-baseline gap-2">
-                        <strong className="text-xl font-bold text-foreground tabular-nums">
-                          {quote?.amount_vnd != null ? formatVnd(quote.amount_vnd) : '—'}
-                        </strong>
+                        {appliedVoucher?.valid ? (
+                          <>
+                            <span className="text-sm text-muted-foreground line-through tabular-nums">
+                              {formatVnd(appliedVoucher.gross_amount_vnd)}
+                            </span>
+                            <strong className="text-xl font-bold text-foreground tabular-nums">
+                              {formatVnd(appliedVoucher.final_amount_vnd)}
+                            </strong>
+                            <Badge variant="secondary" className="font-mono text-xs">
+                              -{formatVnd(appliedVoucher.discount_vnd)}
+                            </Badge>
+                          </>
+                        ) : (
+                          <strong className="text-xl font-bold text-foreground tabular-nums">
+                            {quote?.amount_vnd != null ? formatVnd(quote.amount_vnd) : '—'}
+                          </strong>
+                        )}
                         {quote?.credit_units != null && (
                           <span className="text-xs font-medium text-muted-foreground tabular-nums">
                             {quote.credit_units} buổi
@@ -900,7 +1059,35 @@ export function LearnerBillingConsole({
                                 {record.reference}
                               </span>
                             </div>
-                            <PaymentStatusBadge status={record.status} />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <PaymentStatusBadge status={record.status} />
+                              {record.status === 'confirmed' && (
+                                <>
+                                  <Button
+                                    asChild
+                                    variant="outline"
+                                    size="sm"
+                                    className="rounded-full"
+                                  >
+                                    <a
+                                      href={`/api/v1/payment-records/${encodeURIComponent(record.id)}/invoice.pdf`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-describedby={`learner-invoice-tab-${record.id}`}
+                                    >
+                                      <IconFileTypePdf
+                                        data-icon="inline-start"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Hóa đơn PDF</span>
+                                    </a>
+                                  </Button>
+                                  <span id={`learner-invoice-tab-${record.id}`} className="sr-only">
+                                    Mở hóa đơn PDF ở tab mới
+                                  </span>
+                                </>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1132,11 +1319,26 @@ export function LearnerBillingConsole({
                           </strong>
                           <span className="text-muted-foreground">{formatVnd(lot.amount_vnd)}</span>
                         </div>
-                        {(lot.held_units > 0 || lot.refunded_units > 0) && (
+                        {lot.expires_at && (
                           <p className="text-[0.6875rem] text-muted-foreground tabular-nums">
-                            {lot.held_units > 0 ? `Giữ hoàn: ${lot.held_units}` : ''}
-                            {lot.held_units > 0 && lot.refunded_units > 0 ? ' · ' : ''}
-                            {lot.refunded_units > 0 ? `Đã hoàn: ${lot.refunded_units}` : ''}
+                            Hạn sử dụng: {fullDay(lot.expires_at)}
+                          </p>
+                        )}
+                        {(lot.held_units > 0 ||
+                          lot.refunded_units > 0 ||
+                          lot.expired_units > 0 ||
+                          lot.transferred_units > 0) && (
+                          <p className="text-[0.6875rem] text-muted-foreground tabular-nums">
+                            {[
+                              lot.held_units > 0 ? `Giữ hoàn: ${lot.held_units}` : '',
+                              lot.refunded_units > 0 ? `Đã hoàn: ${lot.refunded_units}` : '',
+                              lot.expired_units > 0 ? `Hết hạn: ${lot.expired_units}` : '',
+                              lot.transferred_units > 0
+                                ? `Đã chuyển: ${lot.transferred_units}`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </p>
                         )}
                       </div>
@@ -1414,6 +1616,119 @@ export function LearnerBillingConsole({
               )}
             </CardContent>
           </Card>
+
+          {/* Card 5: Giới thiệu bạn bè (Referral) */}
+          {referralsLoad.result.state === 'ready' &&
+            referralsLoad.result.data &&
+            (() => {
+              const referralData = referralsLoad.result.data;
+              return (
+                <Card
+                  aria-label="Giới thiệu bạn bè"
+                  className="rounded-3xl border border-border bg-card shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)]"
+                >
+                  <CardContent className="flex flex-col gap-3.5 p-5">
+                    <div className="flex items-center gap-2">
+                      <IconGift
+                        size={18}
+                        stroke={1.75}
+                        className="text-primary"
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-base font-semibold tracking-tight text-foreground">
+                        Giới thiệu bạn bè
+                      </h2>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Chia sẻ mã giới thiệu của bạn. Khi bạn bè hoàn tất thanh toán đầu tiên, bạn
+                      nhận ngay voucher ưu đãi 100.000 VND.
+                    </p>
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2">
+                      <span className="font-mono text-sm font-bold tracking-wider text-foreground">
+                        {referralData.code}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(referralData.code);
+                          setReferralCopied(true);
+                          window.setTimeout(() => setReferralCopied(false), 1800);
+                        }}
+                      >
+                        <IconCopy data-icon="inline-start" aria-hidden="true" />
+                        <span>{referralCopied ? 'Đã sao chép' : 'Sao chép'}</span>
+                      </Button>
+                    </div>
+
+                    {referralData.applied_referral_code ? (
+                      <p className="text-xs text-muted-foreground">
+                        Đã áp dụng mã giới thiệu:{' '}
+                        <strong className="font-mono text-foreground">
+                          {referralData.applied_referral_code}
+                        </strong>
+                      </p>
+                    ) : (
+                      <form className="flex flex-col gap-2" onSubmit={handleApplyReferral}>
+                        <Field
+                          id={`referral-apply-${enrollment.id}`}
+                          label="Nhập mã giới thiệu từ bạn bè"
+                        >
+                          <div className="flex gap-2">
+                            <Input
+                              id={`referral-apply-${enrollment.id}`}
+                              placeholder="FDREF..."
+                              value={referralCodeInput}
+                              maxLength={32}
+                              onChange={(e) => setReferralCodeInput(e.target.value.toUpperCase())}
+                            />
+                            <Button
+                              type="submit"
+                              variant="outline"
+                              size="sm"
+                              disabled={applyReferralAction.busy || !referralCodeInput.trim()}
+                            >
+                              {applyReferralAction.busy ? 'Đang gửi…' : 'Áp dụng'}
+                            </Button>
+                          </div>
+                        </Field>
+                        {referralNotice && <Notice>{referralNotice}</Notice>}
+                        {applyReferralAction.error && (
+                          <Notice error>{applyReferralAction.error}</Notice>
+                        )}
+                      </form>
+                    )}
+
+                    {referralData.rewards.length > 0 && (
+                      <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Lịch sử giới thiệu ({referralData.rewarded_count}/
+                          {referralData.referral_count} thành công)
+                        </span>
+                        {referralData.rewards.map((rw) => (
+                          <div
+                            key={rw.id}
+                            className="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="truncate text-foreground">
+                              {rw.referred_display_name}
+                            </span>
+                            {rw.reward_voucher_code ? (
+                              <Badge variant="success" className="font-mono">
+                                {rw.reward_voucher_code}
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline">Chờ thanh toán</Badge>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })()}
         </div>
       </div>
 

@@ -9,6 +9,7 @@ import { appendAudit } from '../audit/audit.public';
 import { deliverNotificationAndEmail } from '../notifications/notifications.public';
 import { creditBalance } from './billing.public';
 import type { paymentAction, paymentInput } from './billing.dto';
+import { rewardReferrerOnFirstPaymentInTx } from './vouchers.service';
 
 export interface Payment {
   id: string;
@@ -54,6 +55,7 @@ export class BillingRepository {
     paymentId: string,
     input: z.infer<typeof paymentAction>,
     action: 'confirm' | 'void',
+    now: Date = new Date(),
   ) {
     const info = required(
       (
@@ -78,26 +80,55 @@ export class BillingRepository {
     const updated = required(
       (
         await tx.query<Payment>(
-          `UPDATE payment_records SET status=$2,confirmed_by=$3,confirmed_at=CASE WHEN $2='confirmed' THEN CURRENT_TIMESTAMP ELSE NULL END,version=version+1 WHERE id=$1 RETURNING ${PAYMENT_COLUMNS}`,
+          `UPDATE payment_records SET status=$2,confirmed_by=$3,confirmed_at=$4,version=version+1 WHERE id=$1 RETURNING ${PAYMENT_COLUMNS}`,
           [
             payment.id,
             action === 'confirm' ? 'confirmed' : 'voided',
             action === 'confirm' ? actor.id : null,
+            action === 'confirm' ? now : null,
           ],
         )
       ).rows[0],
     );
     if (action === 'confirm') {
-      await tx.query(`INSERT INTO credit_movements(id,payment_id,actor_id) VALUES($1,$2,$3)`, [
-        randomUUID(),
-        payment.id,
-        actor.id,
-      ]);
       await tx.query(
-        `INSERT INTO payment_credit_lots(id,payment_id,enrollment_id,total_units,remaining_units,held_units,refunded_units,amount_vnd,lot_source)
-         VALUES($1,$2,$3,$4,$4,0,0,$5,'confirmed_payment')`,
-        [randomUUID(), payment.id, payment.enrollment_id, updated.credit_units, updated.amount_vnd],
+        `INSERT INTO credit_movements(id,payment_id,actor_id,created_at) VALUES($1,$2,$3,$4)`,
+        [randomUUID(), payment.id, actor.id, now],
       );
+      const validityRow = (
+        await tx.query<{ credit_validity_days: number | null }>(
+          `SELECT c.credit_validity_days
+           FROM enrollments e
+           JOIN courses c ON c.id = e.course_id
+           WHERE e.id = $1`,
+          [payment.enrollment_id],
+        )
+      ).rows[0];
+      const confirmedAt = updated.confirmed_at ?? now;
+      const expiresAt =
+        validityRow?.credit_validity_days != null
+          ? new Date(
+              new Date(confirmedAt).getTime() + validityRow.credit_validity_days * 86_400_000,
+            )
+          : null;
+      await tx.query(
+        `INSERT INTO payment_credit_lots(id,payment_id,enrollment_id,total_units,remaining_units,held_units,refunded_units,amount_vnd,lot_source,expires_at,created_at)
+         VALUES($1,$2,$3,$4,$4,0,0,$5,'confirmed_payment',$6,$7)`,
+        [
+          randomUUID(),
+          payment.id,
+          payment.enrollment_id,
+          updated.credit_units,
+          updated.amount_vnd,
+          expiresAt,
+          confirmedAt,
+        ],
+      );
+      await rewardReferrerOnFirstPaymentInTx(tx, {
+        enrollmentId: payment.enrollment_id,
+        paymentId: payment.id,
+        now: new Date(confirmedAt),
+      });
       await deliverNotificationAndEmail(tx, {
         userId: enrollment.student_id,
         dedupeKey: `payment:${payment.id}:confirmed:${enrollment.student_id}`,
@@ -110,7 +141,7 @@ export class BillingRepository {
           credit_units: updated.credit_units,
           amount_vnd: updated.amount_vnd,
         },
-        now: updated.confirmed_at ?? new Date(),
+        now: updated.confirmed_at ?? now,
       });
     }
     await appendAudit(

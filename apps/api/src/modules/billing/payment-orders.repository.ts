@@ -6,6 +6,7 @@ import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithAnyPermission } from '../../shared/authorization/actor';
 import { required } from '../../shared/errors/app-error';
 import { generateOrderCode } from './payment.policy';
+import type { GatewayProvider } from './payment.policy';
 
 export type PaymentOrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
 
@@ -14,6 +15,10 @@ export interface PaymentOrderRow {
   enrollment_id: string;
   created_by: string;
   provider: string;
+  gateway_provider: GatewayProvider;
+  checkout_url: string | null;
+  voucher_code: string | null;
+  discount_vnd: number;
   order_code: string;
   bank_bin: string;
   account_number: string;
@@ -37,6 +42,10 @@ const selectColumns = (nowParam: string) => `
   o.enrollment_id,
   o.created_by,
   o.provider,
+  o.gateway_provider,
+  o.checkout_url,
+  o.voucher_code,
+  o.discount_vnd,
   o.order_code,
   o.bank_bin,
   o.account_number,
@@ -60,6 +69,11 @@ export class PaymentOrdersRepository {
       enrollment_id: string;
       created_by: string;
       provider: string;
+      gateway_provider: GatewayProvider;
+      checkout_url?: string | null | undefined;
+      voucher_code?: string | null | undefined;
+      discount_vnd?: number | undefined;
+      order_code?: string | undefined;
       bank_bin: string;
       account_number: string;
       account_name: string;
@@ -70,18 +84,21 @@ export class PaymentOrdersRepository {
     },
   ): Promise<PaymentOrderRow> {
     for (let attempt = 0; attempt < 6; attempt++) {
-      const orderCode = generateOrderCode(12);
+      const orderCode =
+        attempt === 0 && input.order_code ? input.order_code : generateOrderCode(12);
       await tx.query('SAVEPOINT payment_order_code');
       try {
         const row = required(
           (
             await tx.query<PaymentOrderRow>(
               `INSERT INTO payment_orders (
-                 id, enrollment_id, created_by, provider, order_code, bank_bin,
+                 id, enrollment_id, created_by, provider, gateway_provider, checkout_url,
+                 voucher_code, discount_vnd, order_code, bank_bin,
                  account_number, account_name, amount_vnd, credit_units, status, expires_at, created_at
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12)
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$15,$16)
                RETURNING
-                 id, enrollment_id, created_by, provider, order_code, bank_bin,
+                 id, enrollment_id, created_by, provider, gateway_provider, checkout_url,
+                 voucher_code, discount_vnd, order_code, bank_bin,
                  account_number, account_name, amount_vnd, credit_units, status, payment_id,
                  ${iso('expires_at', 'expires_at')},
                  ${iso('paid_at', 'paid_at')},
@@ -93,6 +110,10 @@ export class PaymentOrdersRepository {
                 input.enrollment_id,
                 input.created_by,
                 input.provider,
+                input.gateway_provider,
+                input.checkout_url ?? null,
+                input.voucher_code ?? null,
+                input.discount_vnd ?? 0,
                 orderCode,
                 input.bank_bin,
                 input.account_number,
@@ -157,7 +178,8 @@ export class PaymentOrdersRepository {
            SET status='cancelled', cancelled_at=$2, version=version+1
            WHERE id=$1
            RETURNING
-             id, enrollment_id, created_by, provider, order_code, bank_bin,
+             id, enrollment_id, created_by, provider, gateway_provider, checkout_url,
+             voucher_code, discount_vnd, order_code, bank_bin,
              account_number, account_name, amount_vnd, credit_units, status, payment_id,
              ${iso('expires_at', 'expires_at')},
              ${iso('paid_at', 'paid_at')},

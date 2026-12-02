@@ -3,8 +3,17 @@ import type { paths } from '@fluentduo/contracts';
 export type PaymentOrder =
   paths['/api/v1/payment-orders/{id}']['get']['responses'][200]['content']['application/json'];
 export type PaymentOrderStatus = PaymentOrder['status'];
+export type GatewayProvider = PaymentOrder['gateway_provider'];
 export type DemoCheckoutResponse =
   paths['/api/v1/payment-orders/{id}/demo-checkout']['post']['responses'][200]['content']['application/json'];
+export type PromoVoucher =
+  paths['/api/v1/admin/vouchers']['get']['responses'][200]['content']['application/json']['items'][number];
+export type VoucherValidation =
+  paths['/api/v1/vouchers/validate']['post']['responses'][200]['content']['application/json'];
+export type ReferralSummary =
+  paths['/api/v1/referrals/me']['get']['responses'][200]['content']['application/json'];
+export type CreditTransfer =
+  paths['/api/v1/admin/credits/transfers']['get']['responses'][200]['content']['application/json']['items'][number];
 
 export type WebhookEventStatus = 'received' | 'matched' | 'needs_review' | 'reconciled' | 'ignored';
 
@@ -44,6 +53,9 @@ export interface CreditLot {
   remaining_units: number;
   held_units: number;
   refunded_units: number;
+  expired_units: number;
+  transferred_units: number;
+  expires_at: string | null;
   amount_vnd: number;
   lot_source: 'confirmed_payment' | 'legacy_unreconciled';
   payment_reference: string;
@@ -127,7 +139,34 @@ const BILLING_ERRORS: Record<string, string> = {
   DEMO_CARD_UNSUPPORTED:
     'Chỉ chấp nhận các số thẻ demo thử nghiệm được liệt kê bên trên; không nhập thẻ thật.',
   INVALID_DEMO_CVV: 'Mã CVV demo phải gồm đúng 3 chữ số (ví dụ 123, 000 hoặc 999).',
+  VOUCHER_NOT_FOUND: 'Mã giảm giá không tồn tại.',
+  VOUCHER_INACTIVE: 'Mã giảm giá hiện đã ngừng áp dụng.',
+  VOUCHER_NOT_STARTED: 'Mã giảm giá chưa đến thời gian áp dụng.',
+  VOUCHER_EXPIRED: 'Mã giảm giá đã hết hạn sử dụng.',
+  VOUCHER_EXHAUSTED: 'Mã giảm giá đã hết lượt sử dụng.',
+  VOUCHER_COURSE_MISMATCH: 'Mã giảm giá không áp dụng cho khóa học này.',
+  VOUCHER_MIN_ORDER_NOT_MET: 'Giá trị đơn hàng chưa đạt mức tối thiểu của mã giảm giá.',
+  VOUCHER_CODE_EXISTS: 'Mã giảm giá này đã tồn tại.',
+  REFERRAL_CODE_NOT_FOUND: 'Mã giới thiệu không tồn tại.',
+  SELF_REFERRAL_NOT_ALLOWED: 'Bạn không thể tự nhập mã giới thiệu của chính mình.',
+  REFERRAL_ALREADY_APPLIED: 'Bạn đã áp dụng mã giới thiệu trước đó rồi.',
+  REFERRAL_FIRST_PAYMENT_ALREADY_COMPLETED:
+    'Mã giới thiệu chỉ áp dụng trước khi bạn hoàn tất thanh toán đầu tiên.',
+  CREDIT_TRANSFER_STUDENT_MISMATCH: 'Hai hồ sơ chuyển buổi phải thuộc cùng một học viên.',
 };
+
+export function gatewayProviderLabel(provider: string): string {
+  switch (provider) {
+    case 'vnpay':
+      return 'VNPay';
+    case 'momo':
+      return 'Ví MoMo';
+    case 'stripe':
+      return 'Thẻ quốc tế (Stripe)';
+    default:
+      return 'VietQR Napas247';
+  }
+}
 
 export function billingErrorMessage(error: unknown, fallback: (err: unknown) => string): string {
   const code = error instanceof Error && 'code' in error ? String(error.code) : '';

@@ -389,6 +389,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupHref: '/admin/thanh-toan/cong-giang-vien',
     };
   }
+  if (normalized === '/admin/thanh-toan/khuyen-mai') {
+    return {
+      groupLabel: 'Tài chính',
+      pageLabel: 'Voucher & Chuyển buổi',
+      groupHref: '/admin/thanh-toan',
+    };
+  }
   if (normalized === '/admin/ho-so-moi') {
     return { groupLabel: 'Học vụ', pageLabel: 'Tạo hồ sơ học', groupHref: '/admin/ho-so' };
   }

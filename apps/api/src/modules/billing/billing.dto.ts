@@ -1,9 +1,21 @@
 import { z } from 'zod';
 import { id, instant, pageInput, text, version } from '../../bootstrap/input';
-import { MIN_PAYMENT_ORDER_UNITS, MAX_PAYMENT_ORDER_UNITS } from './payment.policy';
+import {
+  GATEWAY_PROVIDERS,
+  MIN_PAYMENT_ORDER_UNITS,
+  MAX_PAYMENT_ORDER_UNITS,
+} from './payment.policy';
 
 const count = z.number().int().nonnegative();
 const money = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+export const gatewayProviderSchema = z.enum(GATEWAY_PROVIDERS);
+export const voucherCodeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(40)
+  .regex(/^[A-Za-z0-9_-]+$/)
+  .transform((v) => v.toUpperCase());
 
 export const paymentInput = z
   .object({
@@ -42,6 +54,8 @@ export const paymentOrderInput = z
   .object({
     enrollment_id: id,
     credit_units: z.number().int().min(MIN_PAYMENT_ORDER_UNITS).max(MAX_PAYMENT_ORDER_UNITS),
+    voucher_code: voucherCodeSchema.optional(),
+    gateway_provider: gatewayProviderSchema.optional(),
   })
   .strict();
 export const paymentOrderQuery = pageInput
@@ -59,6 +73,7 @@ export const paymentOrderQuoteQuery = z
       .min(MIN_PAYMENT_ORDER_UNITS)
       .max(MAX_PAYMENT_ORDER_UNITS)
       .optional(),
+    voucher_code: voucherCodeSchema.optional(),
   })
   .strict();
 export const paymentOrderQuoteOutput = z
@@ -68,6 +83,10 @@ export const paymentOrderQuoteOutput = z
     can_choose_credit_units: z.boolean(),
     blocked_code: z.string().nullable(),
     amount_vnd: money.nullable(),
+    gross_amount_vnd: money.nullable().optional(),
+    discount_vnd: money.optional(),
+    voucher_code: z.string().nullable().optional(),
+    voucher_blocked_code: z.string().nullable().optional(),
     credit_units: count,
     min_credit_units: count,
     max_credit_units: count,
@@ -79,6 +98,10 @@ export const paymentOrderOutput = z
     enrollment_id: id,
     created_by: id,
     provider: z.string(),
+    gateway_provider: gatewayProviderSchema,
+    checkout_url: z.string().nullable(),
+    voucher_code: z.string().nullable(),
+    discount_vnd: money,
     order_code: z.string(),
     bank_bin: z.string(),
     account_number: z.string(),
@@ -214,6 +237,9 @@ export const creditLotOutput = z
     remaining_units: count,
     held_units: count,
     refunded_units: count,
+    expired_units: count,
+    transferred_units: count,
+    expires_at: instant.nullable(),
     amount_vnd: money,
     lot_source: z.enum(['confirmed_payment', 'legacy_unreconciled']),
     payment_reference: z.string(),
@@ -482,5 +508,198 @@ export const teacherPayslipDetailOutput = teacherPayslipSummaryOutput
     bank_account_number: z.string().nullable(),
     bank_account_holder: z.string().nullable(),
     lessons: z.array(teacherPayslipLessonOutput),
+  })
+  .strict();
+
+export const voucherDiscountTypeSchema = z.enum(['percent', 'fixed_vnd']);
+
+export const promoVoucherQuery = pageInput
+  .extend({
+    active: z.enum(['true', 'false']).optional(),
+    q: z.string().trim().max(80).optional(),
+  })
+  .strict();
+
+export const promoVoucherCreateInput = z
+  .object({
+    code: voucherCodeSchema,
+    discount_type: voucherDiscountTypeSchema,
+    discount_value: z.number().int().positive(),
+    max_discount_vnd: z.number().int().positive().nullable().optional(),
+    min_order_vnd: money.default(0),
+    max_uses: z.number().int().positive().nullable().optional(),
+    valid_from: instant.optional(),
+    valid_until: instant.nullable().optional(),
+    course_id: id.nullable().optional(),
+    active: z.boolean().default(true),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.discount_type === 'percent' && val.discount_value > 100) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['discount_value'],
+        message: 'Percent discount cannot exceed 100',
+      });
+    }
+    if (
+      val.valid_from &&
+      val.valid_until &&
+      Date.parse(val.valid_until) <= Date.parse(val.valid_from)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['valid_until'],
+        message: 'valid_until must be after valid_from',
+      });
+    }
+  });
+
+export const promoVoucherUpdateInput = z
+  .object({
+    version,
+    active: z.boolean().optional(),
+    max_uses: z.number().int().positive().nullable().optional(),
+    valid_until: instant.nullable().optional(),
+    min_order_vnd: money.optional(),
+    max_discount_vnd: z.number().int().positive().nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.active !== undefined ||
+      v.max_uses !== undefined ||
+      v.valid_until !== undefined ||
+      v.min_order_vnd !== undefined ||
+      v.max_discount_vnd !== undefined,
+  );
+
+export const promoVoucherOutput = z
+  .object({
+    id,
+    code: z.string(),
+    discount_type: voucherDiscountTypeSchema,
+    discount_value: count,
+    max_discount_vnd: money.nullable(),
+    min_order_vnd: money,
+    max_uses: count.nullable(),
+    used_count: count,
+    valid_from: instant,
+    valid_until: instant.nullable(),
+    course_id: id.nullable(),
+    active: z.boolean(),
+    version,
+    created_at: instant,
+    updated_at: instant,
+  })
+  .strict();
+
+export const voucherValidationInput = z
+  .object({
+    code: voucherCodeSchema,
+    enrollment_id: id,
+    credit_units: z.number().int().min(MIN_PAYMENT_ORDER_UNITS).max(MAX_PAYMENT_ORDER_UNITS),
+  })
+  .strict();
+
+export const voucherValidationOutput = z
+  .object({
+    valid: z.boolean(),
+    code: z.string(),
+    discount_type: voucherDiscountTypeSchema.nullable(),
+    discount_value: count.nullable(),
+    max_discount_vnd: money.nullable(),
+    gross_amount_vnd: money,
+    discount_vnd: money,
+    final_amount_vnd: money,
+    blocked_code: z.string().nullable(),
+  })
+  .strict();
+
+export const referralApplyInput = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .min(4)
+      .max(32)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .transform((v) => v.toUpperCase()),
+  })
+  .strict();
+
+export const referralRewardOutput = z
+  .object({
+    id,
+    referred_student_id: id,
+    referred_display_name: z.string(),
+    status: z.enum(['pending', 'rewarded', 'cancelled']),
+    reward_voucher_code: z.string().nullable(),
+    reward_credit_units: count,
+    rewarded_at: instant.nullable(),
+    created_at: instant,
+  })
+  .strict();
+
+export const referralSummaryOutput = z
+  .object({
+    code: z.string(),
+    applied_referral_code: z.string().nullable(),
+    referral_count: count,
+    rewarded_count: count,
+    rewards: z.array(referralRewardOutput),
+  })
+  .strict();
+
+export const referralApplyOutput = z
+  .object({
+    id,
+    referral_code: z.string(),
+    status: z.enum(['pending', 'rewarded', 'cancelled']),
+    reward_credit_units: count,
+    created_at: instant,
+  })
+  .strict();
+
+export const creditTransferCreateInput = z
+  .object({
+    from_enrollment_id: id,
+    to_enrollment_id: id,
+    units: z.number().int().min(1).max(1000),
+    reason: text(1000),
+  })
+  .strict()
+  .refine((v) => v.from_enrollment_id !== v.to_enrollment_id, {
+    path: ['to_enrollment_id'],
+    message: 'Source and target enrollments must differ',
+  });
+
+export const creditTransferAllocationOutput = z
+  .object({
+    lot_id: id,
+    units: count,
+    amount_vnd: money,
+  })
+  .strict();
+
+export const creditTransferOutput = z
+  .object({
+    id,
+    student_id: id,
+    from_enrollment_id: id,
+    to_enrollment_id: id,
+    units: count,
+    amount_vnd: money,
+    reason: z.string(),
+    actor_id: id,
+    created_at: instant,
+    allocations: z.array(creditTransferAllocationOutput),
+  })
+  .strict();
+
+export const creditTransferQuery = pageInput
+  .extend({
+    student_id: id.optional(),
+    enrollment_id: id.optional(),
   })
   .strict();

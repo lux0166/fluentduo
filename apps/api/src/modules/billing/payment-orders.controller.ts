@@ -41,10 +41,12 @@ export class PaymentOrdersController {
   @ApiQueryInput(paymentOrderQuoteQuery)
   @ApiOutput(paymentOrderQuoteOutput)
   quote(@Req() req: AuthRequest, @Param('id') rawId: string, @Query() query: unknown) {
+    const parsed = parse(paymentOrderQuoteQuery, query);
     return this.service.quote(
       actorFrom(req),
       parse(id, rawId),
-      parse(paymentOrderQuoteQuery, query).credit_units,
+      parsed.credit_units,
+      parsed.voucher_code,
     );
   }
 

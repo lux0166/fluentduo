@@ -51,9 +51,12 @@ import { AdminCreditLedgerCard } from './payments/admin-payments-ledger';
 import { AdminReconciliationCard } from './payments/admin-payments-reconciliation';
 import { AdminRefundsCard } from './payments/admin-payments-refunds';
 import { AdminVietQrCard } from './payments/admin-payments-vietqr';
+import { AdminVouchersCard } from './payments/admin-vouchers';
+import { AdminCreditTransferCard } from './payments/admin-credit-transfer';
 
 type EnrollmentPage = Output<'/api/v1/enrollments'>;
-type PaymentTab = 'all' | 'giao-dich' | 'doi-soat' | 'hoan-tien' | 'vietqr' | 'so-buoi';
+type PaymentTab =
+  'all' | 'giao-dich' | 'doi-soat' | 'hoan-tien' | 'vietqr' | 'so-buoi' | 'khuyen-mai';
 
 const PAYMENT_STATUS_LABELS: Record<Payment['status'], string> = {
   pending: 'Chờ xác nhận',
@@ -74,6 +77,7 @@ function resolveTabFromHash(hash: string): PaymentTab {
     case '#hoan-tien':
     case '#so-buoi':
     case '#doi-soat':
+    case '#khuyen-mai':
       return hash.slice(1) as PaymentTab;
     default:
       return 'all';
@@ -419,6 +423,7 @@ export function AdminPaymentsHub({
             <TabsTrigger value="hoan-tien">Hoàn tiền</TabsTrigger>
             <TabsTrigger value="vietqr">VietQR</TabsTrigger>
             <TabsTrigger value="so-buoi">Sổ buổi</TabsTrigger>
+            <TabsTrigger value="khuyen-mai">Voucher &amp; Chuyển buổi</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -537,8 +542,29 @@ export function AdminPaymentsHub({
                                       </Button>
                                     )}
                                     {(!canManageBilling ||
-                                      (!payment.can_confirm && !payment.can_void)) && (
-                                      <span className="text-xs text-muted-foreground">—</span>
+                                      (!payment.can_confirm && !payment.can_void)) &&
+                                      payment.status !== 'confirmed' && (
+                                        <span className="text-xs text-muted-foreground">—</span>
+                                      )}
+                                    {payment.status === 'confirmed' && (
+                                      <>
+                                        <Button asChild variant="outline" size="xs">
+                                          <a
+                                            href={`/api/v1/payment-records/${encodeURIComponent(payment.id)}/invoice.pdf`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            aria-describedby={`admin-invoice-tab-${payment.id}`}
+                                          >
+                                            Hóa đơn PDF
+                                          </a>
+                                        </Button>
+                                        <span
+                                          id={`admin-invoice-tab-${payment.id}`}
+                                          className="sr-only"
+                                        >
+                                          Mở hóa đơn PDF ở tab mới
+                                        </span>
+                                      </>
                                     )}
                                   </div>
                                 </TableCell>
@@ -625,6 +651,24 @@ export function AdminPaymentsHub({
           </div>
         )}
       </div>
+
+      {activeTab === 'khuyen-mai' && (
+        <div id="khuyen-mai" className="grid gap-4 xl:grid-cols-12">
+          <div className="xl:col-span-7">
+            <AdminVouchersCard />
+          </div>
+          <div className="xl:col-span-5">
+            <AdminCreditTransferCard
+              enrollment={enrollment}
+              onTransferred={() => {
+                reload();
+                setRefundSync((n) => n + 1);
+                setInboxSync((n) => n + 1);
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {studentName && canManageBilling && (
         <PaymentFormDialog
@@ -854,6 +898,9 @@ export function AdminPaymentsPage() {
           </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/admin/thanh-toan/cong-giang-vien">Kỳ lương giảng viên</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin/thanh-toan/khuyen-mai">Voucher &amp; Chuyển buổi</Link>
           </Button>
           {current &&
             canManageBilling &&

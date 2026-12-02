@@ -31,6 +31,9 @@ import {
   verifySePayApiKey,
   verifyWebhookSignature,
 } from './payment.policy';
+import type { GatewayProvider } from './payment.policy';
+import { GatewayAdapterRegistry } from './gateways/payment-gateway.adapter';
+import { rewardReferrerOnFirstPaymentInTx } from './vouchers.service';
 import { WebhookReconciliationRepository } from './webhook-reconciliation.repository';
 import type { CreditLotRow, WebhookEventRow } from './webhook-reconciliation.repository';
 
@@ -88,6 +91,9 @@ export class WebhookReconciliationService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional()
+    @Inject(GatewayAdapterRegistry)
+    private readonly gateways?: GatewayAdapterRegistry,
   ) {}
 
   authenticateWebhook(
@@ -95,14 +101,41 @@ export class WebhookReconciliationService {
     rawBody: Buffer,
     signatureHeader: string | string[] | undefined,
     authorizationHeader?: string | string[] | undefined,
+    body?: unknown,
+    headers: Record<string, string | string[] | undefined> = {},
   ): 'live_hmac' | 'sandbox_fixture' {
     const isProduction = this.config.env.NODE_ENV === 'production';
+    const isGatewayProvider = provider === 'vnpay' || provider === 'momo' || provider === 'stripe';
     if (
-      provider !== this.config.env.BILLING_WEBHOOK_PROVIDER ||
+      (!isGatewayProvider && provider !== this.config.env.BILLING_WEBHOOK_PROVIDER) ||
       (isProduction && provider === 'vietqr_sandbox')
     ) {
       throw new AppError(404, 'NOT_FOUND');
     }
+
+    if (isGatewayProvider) {
+      const registry = this.gateways ?? new GatewayAdapterRegistry(this.config);
+      const adapter = registry.getAdapter(provider as GatewayProvider);
+      if (!adapter) throw new AppError(404, 'NOT_FOUND');
+      const { secret, verificationMode } = registry.resolveWebhookSecret(
+        provider as GatewayProvider,
+      );
+      if (
+        !adapter.verifyWebhookSignature({
+          rawBody,
+          body,
+          headers: {
+            ...headers,
+            ...(signatureHeader !== undefined ? { 'x-webhook-signature': signatureHeader } : {}),
+          },
+          secret,
+        })
+      ) {
+        throw new AppError(401, 'INVALID_WEBHOOK_SIGNATURE');
+      }
+      return verificationMode;
+    }
+
     const configuredSecret = this.config.env.BILLING_WEBHOOK_SECRET;
     if (
       isProduction &&
@@ -245,7 +278,9 @@ export class WebhookReconciliationService {
     const expectedAccount =
       (await this.platformSettings?.getVietQrBankConfig())?.bank_account ||
       this.config.env.BILLING_BANK_ACCOUNT;
-    if (event.account_number !== expectedAccount) {
+    const isExternalGateway =
+      event.provider === 'vnpay' || event.provider === 'momo' || event.provider === 'stripe';
+    if (!isExternalGateway && event.account_number !== expectedAccount) {
       return this.repo.markNeedsReview(tx, event.id, null, 'ACCOUNT_MISMATCH');
     }
 
@@ -311,6 +346,11 @@ export class WebhookReconciliationService {
       confirmed_at: now,
     });
     await this.repo.markOrderPaid(tx, order.id, paymentId, now);
+    await rewardReferrerOnFirstPaymentInTx(tx, {
+      enrollmentId: order.enrollment_id,
+      paymentId,
+      now,
+    });
     const matched = await this.repo.markWebhookMatched(tx, event.id, order.id, paymentId);
     await appendAudit(tx, null, 'payment.webhook_matched', 'payment', paymentId, {
       status: 'confirmed',
@@ -426,6 +466,11 @@ export class WebhookReconciliationService {
           confirmed_at: now,
         });
         await this.repo.markOrderPaid(tx, order.id, paymentId, now);
+        await rewardReferrerOnFirstPaymentInTx(tx, {
+          enrollmentId: order.enrollment_id,
+          paymentId,
+          now,
+        });
         const reconciled = await this.repo.markWebhookReconciled(
           tx,
           event.id,

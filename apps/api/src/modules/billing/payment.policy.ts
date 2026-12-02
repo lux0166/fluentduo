@@ -9,6 +9,83 @@ export const MIN_PAYMENT_ORDER_UNITS = 1;
 export const MAX_PAYMENT_ORDER_UNITS = 1000;
 export const DEFAULT_PAYMENT_ORDER_UNITS = 4;
 
+export const GATEWAY_PROVIDERS = [
+  'vietqr_sepay',
+  'vietqr_sandbox',
+  'vnpay',
+  'momo',
+  'stripe',
+] as const;
+export type GatewayProvider = (typeof GATEWAY_PROVIDERS)[number];
+
+export interface VoucherDiscountInput {
+  discount_type: 'percent' | 'fixed_vnd';
+  discount_value: number;
+  max_discount_vnd: number | null;
+}
+
+export interface VoucherEligibilityInput {
+  active: boolean;
+  valid_from: Date | string;
+  valid_until: Date | string | null;
+  course_id: string | null;
+  min_order_vnd: number;
+  max_uses: number | null;
+  used_count: number;
+}
+
+/** Computes post-voucher VND pricing, flooring payable amount at 1 VND for gateway/DB checks. */
+export function computeVoucherDiscountVnd(
+  grossAmountVnd: number,
+  voucher: VoucherDiscountInput,
+): { discount_vnd: number; final_amount_vnd: number } {
+  if (!Number.isSafeInteger(grossAmountVnd) || grossAmountVnd < 1) {
+    throw new AppError(422, 'INVALID_ORDER_AMOUNT');
+  }
+  let rawDiscount =
+    voucher.discount_type === 'percent'
+      ? Math.floor((grossAmountVnd * voucher.discount_value) / 100)
+      : voucher.discount_value;
+  if (voucher.max_discount_vnd !== null) {
+    rawDiscount = Math.min(rawDiscount, voucher.max_discount_vnd);
+  }
+  const discountVnd = Math.min(Math.max(0, rawDiscount), Math.max(0, grossAmountVnd - 1));
+  return {
+    discount_vnd: discountVnd,
+    final_amount_vnd: grossAmountVnd - discountVnd,
+  };
+}
+
+/** Validates whether a promo voucher can be applied to the target order snapshot. */
+export function validateVoucherEligibility(
+  voucher: VoucherEligibilityInput,
+  context: { now: Date; courseId: string; grossAmountVnd: number },
+): { valid: true } | { valid: false; reason_code: string } {
+  if (!voucher.active) {
+    return { valid: false, reason_code: 'VOUCHER_INACTIVE' };
+  }
+  const validFromMs = new Date(voucher.valid_from).getTime();
+  if (context.now.getTime() < validFromMs) {
+    return { valid: false, reason_code: 'VOUCHER_NOT_STARTED' };
+  }
+  if (voucher.valid_until !== null) {
+    const validUntilMs = new Date(voucher.valid_until).getTime();
+    if (context.now.getTime() >= validUntilMs) {
+      return { valid: false, reason_code: 'VOUCHER_EXPIRED' };
+    }
+  }
+  if (voucher.course_id !== null && voucher.course_id !== context.courseId) {
+    return { valid: false, reason_code: 'VOUCHER_COURSE_MISMATCH' };
+  }
+  if (context.grossAmountVnd < voucher.min_order_vnd) {
+    return { valid: false, reason_code: 'VOUCHER_MIN_ORDER_NOT_MET' };
+  }
+  if (voucher.max_uses !== null && voucher.used_count >= voucher.max_uses) {
+    return { valid: false, reason_code: 'VOUCHER_EXHAUSTED' };
+  }
+  return { valid: true };
+}
+
 export const DEMO_TEST_CARDS = {
   approved: '4242424242424242',
   declined: '4000000000000002',
@@ -82,6 +159,8 @@ export interface FifoLotInput {
   remaining_units: number;
   held_units: number;
   refunded_units: number;
+  expired_units?: number | undefined;
+  transferred_units?: number | undefined;
   amount_vnd: number;
   lot_source: 'confirmed_payment' | 'legacy_unreconciled';
   created_at: Date | string;
@@ -421,7 +500,12 @@ export function computeFifoRefundPlan(
     const lessonUsedInLot = Math.min(lot.remaining_units, remainingLessonUse);
     remainingLessonUse -= lessonUsedInLot;
     const refundableUnits = Math.max(0, lot.remaining_units - lessonUsedInLot);
-    const usedBefore = lessonUsedInLot + lot.held_units + lot.refunded_units;
+    const usedBefore =
+      lessonUsedInLot +
+      lot.held_units +
+      lot.refunded_units +
+      (lot.expired_units ?? 0) +
+      (lot.transferred_units ?? 0);
     lotSummaries.push({
       lot,
       lesson_used_units: lessonUsedInLot,
