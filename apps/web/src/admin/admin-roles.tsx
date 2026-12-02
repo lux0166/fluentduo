@@ -42,6 +42,7 @@ import { Separator } from '@/admin/ui/separator';
 import { Skeleton } from '@/admin/ui/skeleton';
 import { Textarea } from '@/admin/ui/textarea';
 import {
+  ADMIN_PERMISSIONS,
   ADMIN_PERMISSION_GROUPS,
   hasAdminPermission,
   isPermissionSubset,
@@ -51,6 +52,16 @@ import {
   type AdminPermissionGroupId,
   type AdminRole,
 } from './admin-permissions';
+
+/** Formats selected vs total permissions count for the role matrix header. */
+export function formatRolePermissionCount(selectedCount: number, totalCount: number): string {
+  return `${selectedCount}/${totalCount}`;
+}
+
+/** Formats the immutable lock notice for the protected super_admin role. */
+export function superAdminLockNotice(totalCount: number): string {
+  return `Vai trò Quản trị tối cao luôn giữ toàn bộ ${totalCount} quyền và không thể chỉnh sửa hoặc xóa.`;
+}
 
 type PermissionsResponse = Output<'/api/v1/admin/permissions'>;
 type RolesResponse = Output<'/api/v1/admin/roles'>;
@@ -176,6 +187,7 @@ export function AdminRolesPage({ user }: { user: User }) {
 
   const loadedRoles = result.state === 'ready' ? result.data.roles : null;
   const loadedPermissions = result.state === 'ready' ? result.data.permissions : null;
+  const totalPermissionsCount = loadedPermissions?.length || ADMIN_PERMISSIONS.length;
   const rolesList = rolesOverride ?? loadedRoles ?? [];
 
   useEffect(() => {
@@ -571,8 +583,7 @@ export function AdminRolesPage({ user }: { user: User }) {
                     <IconLock />
                     <AlertTitle>Vai trò được bảo vệ</AlertTitle>
                     <AlertDescription>
-                      Vai trò Quản trị tối cao luôn giữ toàn bộ 18 quyền và không thể chỉnh sửa hoặc
-                      xóa.
+                      {superAdminLockNotice(totalPermissionsCount)}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -686,7 +697,12 @@ export function AdminRolesPage({ user }: { user: User }) {
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <h2 className="text-sm font-semibold text-foreground">
-                        Ma trận quyền hạn ({selectedPermissions.length}/18)
+                        Ma trận quyền hạn (
+                        {formatRolePermissionCount(
+                          selectedPermissions.length,
+                          totalPermissionsCount,
+                        )}
+                        )
                       </h2>
                       <p className="text-xs text-muted-foreground">
                         Chỉ có thể cấp các quyền nằm trong phạm vi quyền hiện tại của bạn.

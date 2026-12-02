@@ -15,7 +15,51 @@ import {
   formatVnd,
   resolveDashboardVisibility,
   type DashboardData,
+  type DashboardVisibility,
 } from './dashboard-utils';
+
+/** Computes total pending queue items and domain-scoped breakdown segments. */
+export function buildPendingQueueBreakdown(
+  data: Pick<
+    DashboardData,
+    | 'bank_exceptions'
+    | 'pending_payments'
+    | 'pending_refunds'
+    | 'low_credits'
+    | 'admissions'
+    | 'overdue_lessons'
+  >,
+  visibility: DashboardVisibility,
+): { total: number; parts: string[] } {
+  const admissionsCount = data.admissions.pending + data.admissions.needs_information;
+  const total =
+    (visibility.billing
+      ? data.bank_exceptions +
+        data.pending_payments.count +
+        data.pending_refunds.count +
+        data.low_credits.count
+      : 0) +
+    (visibility.admissions ? admissionsCount : 0) +
+    (visibility.scheduling ? data.overdue_lessons.count : 0);
+
+  const parts: string[] = [];
+  if (visibility.billing) {
+    parts.push(`${data.pending_payments.count} thu`);
+    parts.push(`${data.pending_refunds.count} hoàn`);
+  }
+  if (visibility.admissions) {
+    parts.push(`${admissionsCount} đăng ký`);
+  }
+  if (visibility.billing) {
+    parts.push(`${data.bank_exceptions} đối soát`);
+    parts.push(`${data.low_credits.count} gia hạn`);
+  }
+  if (visibility.scheduling) {
+    parts.push(`${data.overdue_lessons.count} buổi quá hạn`);
+  }
+
+  return { total, parts };
+}
 
 function DeltaLine({
   current,
@@ -59,15 +103,10 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
   const user = useAdminUser();
   const visibility = resolveDashboardVisibility(data, user);
 
-  const pendingQueueTotal =
-    (visibility.billing
-      ? data.bank_exceptions +
-        data.pending_payments.count +
-        data.pending_refunds.count +
-        data.low_credits.count
-      : 0) +
-    (visibility.admissions ? data.admissions.pending + data.admissions.needs_information : 0) +
-    (visibility.scheduling ? data.overdue_lessons.count : 0);
+  const { total: pendingQueueTotal, parts: queueParts } = buildPendingQueueBreakdown(
+    data,
+    visibility,
+  );
 
   const lessonsTotal = data.lessons_summary
     ? data.lessons_summary.completed +
@@ -77,22 +116,6 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
     : data.lessons_today.count;
 
   const firstRefundEnrollmentId = data.pending_refunds.items[0]?.enrollment_id;
-
-  const queueParts: string[] = [];
-  if (visibility.billing) {
-    queueParts.push(`${data.pending_payments.count} thu`);
-    queueParts.push(`${data.pending_refunds.count} hoàn`);
-  }
-  if (visibility.admissions) {
-    queueParts.push(`${data.admissions.pending + data.admissions.needs_information} đăng ký`);
-  }
-  if (visibility.billing) {
-    queueParts.push(`${data.bank_exceptions} đối soát`);
-    queueParts.push(`${data.low_credits.count} gia hạn`);
-  }
-  if (visibility.scheduling && !visibility.billing) {
-    queueParts.push(`${data.overdue_lessons.count} buổi quá hạn`);
-  }
 
   const showQueueCard = visibility.billing || visibility.admissions || visibility.scheduling;
 

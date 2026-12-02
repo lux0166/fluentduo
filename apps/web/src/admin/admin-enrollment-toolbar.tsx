@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { IconSearch } from '@tabler/icons-react';
 import { ApiError, listPath, request, useLoad } from '../api';
@@ -151,12 +151,14 @@ export function AdminEnrollmentSection({
   scope,
   heading,
   aside,
+  beforeToolbar,
   resetParamsOnEnrollmentChange = [],
   children,
 }: {
   scope: string;
   heading?: { title: string; description: string } | undefined;
   aside?: ReactNode | undefined;
+  beforeToolbar?: ((current: Enrollment | undefined) => ReactNode) | undefined;
   resetParamsOnEnrollmentChange?: string[] | undefined;
   children: (
     enrollment: Enrollment,
@@ -232,6 +234,13 @@ export function AdminEnrollmentSection({
   const items = page?.items.map(withLatest) ?? [];
   if (current && !items.some((item) => item.id === current.id)) items.unshift(current);
 
+  useEffect(() => {
+    if (selected || !defaultEnrollment?.id) return;
+    const next = new URLSearchParams(params);
+    next.set('ho-so', defaultEnrollment.id);
+    setParams(next, { replace: true });
+  }, [selected, defaultEnrollment?.id, params, setParams]);
+
   function browse(nextQuery: string, nextCursor: string) {
     const next = new URLSearchParams(params);
     if (current) next.set('ho-so', current.id);
@@ -280,6 +289,7 @@ export function AdminEnrollmentSection({
 
   return (
     <div className="flex flex-col gap-5">
+      {beforeToolbar?.(current)}
       {!current && heading && <Heading title={heading.title} description={heading.description} />}
 
       <AdminEnrollmentToolbar
