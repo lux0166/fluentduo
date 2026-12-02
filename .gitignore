@@ -44,6 +44,7 @@ docs/
 fluentduo-selected-logo/
 BaoCao/
 *.[mM][dD]
+!README.md
 *.[dD][oO][cC]
 *.[dD][oO][cC][xX]
 *.[pP][dD][fF]
