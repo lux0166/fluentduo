@@ -129,6 +129,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         requiredPermissions: ['scheduling.view', 'scheduling.manage'],
       },
       {
+        id: 'lesson-disputes',
+        to: '/admin/lich-hoc/khieu-nai',
+        label: 'Khiếu nại buổi học',
+        shortLabel: 'Khiếu nại',
+        group: 'operations',
+        matchPrefixes: ['/admin/lich-hoc/khieu-nai'],
+        keywords: ['khieu nai', 'tranh chap', 'giao vien vang', 'hoan buoi', 'dispute'],
+        requiredPermissions: ['scheduling.view', 'scheduling.manage'],
+      },
+      {
         id: 'availability',
         to: '/admin/gio-ranh',
         label: 'Giờ rảnh GV',
@@ -273,6 +283,9 @@ export function isNavItemActive(item: AdminNavItem, pathname: string, search = '
   if (item.id === 'enrollments' && legacyFile) {
     return true;
   }
+  if (item.id === 'schedule' && normalized.startsWith('/admin/lich-hoc/khieu-nai')) {
+    return false;
+  }
   if (item.exact) {
     return normalized === item.to;
   }
@@ -347,6 +360,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
   }
   if (normalized === '/admin/lich-hoc/dat') {
     return { groupLabel: 'Vận hành', pageLabel: 'Đặt lịch học', groupHref: '/admin/lich-hoc' };
+  }
+  if (normalized === '/admin/lich-hoc/khieu-nai') {
+    return {
+      groupLabel: 'Vận hành',
+      pageLabel: 'Khiếu nại buổi học',
+      groupHref: '/admin/lich-hoc',
+    };
   }
   if (normalized.startsWith('/admin/hoc-vu/giao-vien/')) {
     return {

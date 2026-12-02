@@ -71,6 +71,34 @@ export class LessonRepository {
     ]);
     return this.projection(tx, row.id);
   }
+  async markTeacherNoShow(tx: SqlClient, row: Lesson, now: Date): Promise<Lesson> {
+    await tx.query(
+      `UPDATE lessons SET status='teacher_no_show',ended_at=COALESCE(ended_at,$2),version=version+1 WHERE id=$1`,
+      [row.id, now],
+    );
+    return this.projection(tx, row.id);
+  }
+  async cancelRefundableByDispute(
+    tx: SqlClient,
+    row: Lesson,
+    reason: string,
+    now: Date,
+    actorId: string,
+  ): Promise<Lesson> {
+    await tx.query(
+      `UPDATE lessons
+       SET status='cancelled',
+           cancellation_policy='refundable',
+           cancellation_reason=$2,
+           cancelled_at=$3,
+           cancelled_by=$4,
+           ended_at=NULL,
+           version=version+1
+       WHERE id=$1`,
+      [row.id, reason, now, actorId],
+    );
+    return this.projection(tx, row.id);
+  }
   async meeting(tx: SqlClient, row: Lesson, url: string): Promise<Lesson> {
     await tx.query(`UPDATE lessons SET meeting_url=$2,version=version+1 WHERE id=$1`, [
       row.id,

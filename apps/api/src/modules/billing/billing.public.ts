@@ -95,3 +95,17 @@ export async function settleCredit(
   );
   return creditBalance(tx, enrollmentId);
 }
+
+export async function grantDisputeCredit(
+  tx: SqlClient,
+  actor: Actor,
+  enrollmentId: string,
+  disputeId: string,
+  action: 'dispute_refund' | 'admin_compensation',
+): Promise<CreditBalance> {
+  await tx.query(
+    `INSERT INTO credit_movements(id,dispute_id,dispute_action,actor_id) VALUES($1,$2,$3,$4)`,
+    [randomUUID(), disputeId, action, actor.id],
+  );
+  return creditBalance(tx, enrollmentId);
+}

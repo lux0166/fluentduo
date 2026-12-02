@@ -241,6 +241,7 @@ const ADMIN_PATH_PRIORITY: ReadonlyArray<{
   { path: '/admin/dang-ky', permissions: ['admissions.view', 'admissions.manage'] },
   { path: '/admin/khoa-hoc', permissions: ['academics.view', 'academics.manage'] },
   { path: '/admin/lich-hoc', permissions: ['scheduling.view', 'scheduling.manage'] },
+  { path: '/admin/lich-hoc/khieu-nai', permissions: ['scheduling.view', 'scheduling.manage'] },
   { path: '/admin/gio-ranh', permissions: ['scheduling.view', 'scheduling.manage'] },
   { path: '/admin/chat-luong', permissions: ['quality.view'] },
   { path: '/admin/ho-tro', permissions: ['support.view', 'support.manage'] },

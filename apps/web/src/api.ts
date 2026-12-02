@@ -25,6 +25,7 @@ export type Role = User['roles'][number];
 export type Enrollment = Output<'/api/v1/enrollments'>['items'][number];
 export type Lesson = Output<'/api/v1/lessons'>['items'][number] & {
   actions?: Output<'/api/v1/lessons/{id}'>['actions'];
+  dispute?: Output<'/api/v1/lessons/{id}'>['dispute'];
 };
 export type Slot = Output<'/api/v1/lesson-slots'>[number];
 export type Plan = Output<'/api/v1/enrollments/{id}/learning-plans'>['items'][number];

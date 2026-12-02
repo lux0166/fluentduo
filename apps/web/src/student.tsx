@@ -24,6 +24,7 @@ import { EnrollmentArea, loadTeachers } from './enrollments';
 import { loadScheduleLimits } from './availability-data';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { preserveLessonFlags } from './lesson-flags';
+import { LessonDisputeActions } from './lesson-dispute-modal';
 import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
@@ -599,6 +600,11 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                 </Button>
               )}
             </div>
+            <LessonDisputeActions
+              lesson={lesson}
+              onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
+              onReload={reload}
+            />
             {lesson.rescheduled_from_id && (
               <p className="text-sm text-muted-foreground">
                 Buổi này được đổi từ buổi trước đó.{' '}

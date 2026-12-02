@@ -2,6 +2,30 @@ import { AppError } from '../../shared/errors/app-error';
 export const HOUR_MS = 60 * 60 * 1000;
 export const LESSON_MS = HOUR_MS;
 export const NO_SHOW_GRACE_MS = 15 * 60 * 1000;
+export const TEACHER_NOSHOW_REPORT_WINDOW_MS = 24 * HOUR_MS;
+export const DISPUTE_WINDOW_MS = 7 * 24 * HOUR_MS;
+export const DISPUTE_REASON_CODES = [
+  'teacher_absent',
+  'technical_issue',
+  'wrong_attendance',
+  'short_lesson',
+  'other',
+] as const;
+export const DISPUTE_STATUSES = [
+  'open',
+  'under_review',
+  'resolved_refund',
+  'resolved_upheld',
+  'dismissed',
+] as const;
+export const DISPUTE_OUTCOMES = [
+  'upheld',
+  'dismissed',
+  'refund_credit',
+  'grant_bonus_credit',
+] as const;
+export const DISPUTE_DESCRIPTION_MAX_LENGTH = 4000;
+export const DISPUTE_RESOLUTION_NOTE_MAX_LENGTH = 2000;
 export const MIN_ADVANCE_MS = 2 * HOUR_MS;
 export const MAX_ADVANCE_MS = 30 * 24 * HOUR_MS;
 export const REFUND_NOTICE_MS = 12 * HOUR_MS;
@@ -96,6 +120,19 @@ export function checkCompletionTime(
   const earliest =
     attendance === 'no_show' ? new Date(startsAt.getTime() + NO_SHOW_GRACE_MS) : endsAt;
   if (now < earliest) throw new AppError(409, 'TOO_EARLY');
+}
+export function checkTeacherNoShowReportWindow(isAdmin: boolean, startsAt: Date, now: Date): void {
+  if (isAdmin) return;
+  const earliest = startsAt.getTime() + NO_SHOW_GRACE_MS;
+  if (now.getTime() < earliest) throw new AppError(409, 'TOO_EARLY');
+  if (now.getTime() > earliest + TEACHER_NOSHOW_REPORT_WINDOW_MS) {
+    throw new AppError(409, 'DISPUTE_WINDOW_CLOSED');
+  }
+}
+export function checkDisputeWindow(endsAt: Date, now: Date): void {
+  if (now.getTime() > endsAt.getTime() + DISPUTE_WINDOW_MS) {
+    throw new AppError(409, 'DISPUTE_WINDOW_CLOSED');
+  }
 }
 export function checkRescheduleAllowed(input: {
   isStaff: boolean;

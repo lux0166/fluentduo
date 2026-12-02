@@ -149,7 +149,11 @@ export function classifyLessonStatus(
   lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at' | 'meeting_url'>,
   nowMs: number,
 ): TimelineStatus {
-  if (lesson.status === 'cancelled' || lesson.status === 'no_show') {
+  if (
+    lesson.status === 'cancelled' ||
+    lesson.status === 'no_show' ||
+    lesson.status === 'teacher_no_show'
+  ) {
     return 'cancelled_or_missed';
   }
   if (lesson.status === 'completed') {

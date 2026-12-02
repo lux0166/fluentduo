@@ -231,7 +231,7 @@ export class AvailabilityRepository {
       student_name: string;
       starts_at: Date;
       ends_at: Date;
-      status: 'scheduled' | 'completed' | 'no_show';
+      status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show';
     }>
   > {
     return (
@@ -240,7 +240,7 @@ export class AvailabilityRepository {
         student_name: string;
         starts_at: Date;
         ends_at: Date;
-        status: 'scheduled' | 'completed' | 'no_show';
+        status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show';
       }>(
         `SELECT l.id, u.display_name AS student_name, l.starts_at, l.ends_at, l.status
          FROM lesson_details l

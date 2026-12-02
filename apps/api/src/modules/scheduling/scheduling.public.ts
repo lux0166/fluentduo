@@ -12,7 +12,7 @@ export interface Lesson {
   availability_id: string;
   starts_at: Date;
   ends_at: Date;
-  status: 'scheduled' | 'completed' | 'no_show' | 'cancelled';
+  status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show' | 'cancelled';
   lesson_kind: LessonKind;
   meeting_url: string | null;
   cancellation_policy: 'refundable' | 'late' | null;

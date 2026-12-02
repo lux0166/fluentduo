@@ -1119,6 +1119,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{id}/teacher-no-show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DisputesController_reportTeacherNoShow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DisputesController_createDispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/dispute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DisputesController_getForLesson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/lesson-disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DisputesController_listAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/lesson-disputes/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DisputesController_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assignments/{id}/submission-attempts": {
         parameters: {
             query?: never;
@@ -5259,7 +5339,7 @@ export interface operations {
                             /** Format: uuid */
                             payment_id: string | null;
                             /** @enum {string} */
-                            kind: "grant" | "reserve" | "release" | "consume" | "refund_hold" | "refund_release" | "refund_paid";
+                            kind: "grant" | "reserve" | "release" | "consume" | "refund_hold" | "refund_release" | "refund_paid" | "dispute_refund" | "admin_compensation";
                             available_delta: number;
                             reserved_delta: number;
                             consumed_delta: number;
@@ -7143,7 +7223,7 @@ export interface operations {
                             /** Format: date-time */
                             ends_at: string;
                             /** @enum {string} */
-                            status: "scheduled" | "completed" | "no_show";
+                            status: "scheduled" | "completed" | "no_show" | "teacher_no_show";
                         }[];
                     };
                 };
@@ -7266,7 +7346,7 @@ export interface operations {
                 to: string;
                 teacher_id?: string;
                 enrollment_id?: string;
-                status?: "scheduled" | "completed" | "no_show" | "cancelled";
+                status?: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
             };
             header?: never;
             path?: never;
@@ -7296,7 +7376,7 @@ export interface operations {
                             /** Format: date-time */
                             ends_at: string;
                             /** @enum {string} */
-                            status: "scheduled" | "completed" | "no_show" | "cancelled";
+                            status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                             /** @enum {string} */
                             lesson_kind: "diagnostic" | "regular";
                             /** Format: uri */
@@ -7382,7 +7462,7 @@ export interface operations {
                         /** Format: date-time */
                         ends_at: string;
                         /** @enum {string} */
-                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
                         lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
@@ -7492,7 +7572,7 @@ export interface operations {
                         /** Format: date-time */
                         ends_at: string;
                         /** @enum {string} */
-                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
                         lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
@@ -7517,6 +7597,30 @@ export interface operations {
                         course_title_snapshot?: string;
                         student_display_name?: string;
                         teacher_display_name?: string;
+                        dispute?: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            lesson_id: string;
+                            /** Format: uuid */
+                            raised_by: string;
+                            /** @enum {string} */
+                            reason_code: "teacher_absent" | "technical_issue" | "wrong_attendance" | "short_lesson" | "other";
+                            description: string;
+                            evidence_urls: string[];
+                            /** @enum {string} */
+                            status: "open" | "under_review" | "resolved_refund" | "resolved_upheld" | "dismissed";
+                            resolution_note: string | null;
+                            /** Format: uuid */
+                            resolved_by: string | null;
+                            /** Format: date-time */
+                            resolved_at: string | null;
+                            /** @enum {string|null} */
+                            credit_action: "dispute_refund" | "admin_compensation" | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        } | null;
                         actions: {
                             /** @enum {string|null} */
                             cancellation: "release" | "consume" | null;
@@ -7527,6 +7631,10 @@ export interface operations {
                             /** Format: uuid */
                             reschedule_teacher_id: string | null;
                             can_edit_meeting: boolean;
+                            can_report_teacher_no_show?: boolean;
+                            can_open_dispute?: boolean;
+                            /** Format: date-time */
+                            dispute_window_ends_at?: string | null;
                             reason_max_length: number;
                             /** Format: date-time */
                             earliest_slot: string;
@@ -7592,7 +7700,7 @@ export interface operations {
                         /** Format: date-time */
                         ends_at: string;
                         /** @enum {string} */
-                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
                         lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
@@ -7681,7 +7789,7 @@ export interface operations {
                         /** Format: date-time */
                         ends_at: string;
                         /** @enum {string} */
-                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
                         lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
@@ -7768,7 +7876,7 @@ export interface operations {
                         /** Format: date-time */
                         ends_at: string;
                         /** @enum {string} */
-                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
                         lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
@@ -7899,7 +8007,7 @@ export interface operations {
                         /** Format: date-time */
                         ends_at: string;
                         /** @enum {string} */
-                        status: "scheduled" | "completed" | "no_show" | "cancelled";
+                        status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
                         lesson_kind: "diagnostic" | "regular";
                         /** Format: uri */
@@ -8079,7 +8187,7 @@ export interface operations {
                             /** Format: date-time */
                             ends_at: string;
                             /** @enum {string} */
-                            status: "scheduled" | "completed" | "no_show" | "cancelled";
+                            status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                             /** @enum {string} */
                             lesson_kind: "diagnostic" | "regular";
                             /** Format: uri */
@@ -8105,6 +8213,486 @@ export interface operations {
                             student_display_name?: string;
                             teacher_display_name?: string;
                         }[];
+                        credits: {
+                            available: number;
+                            reserved: number;
+                            consumed: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    DisputesController_reportTeacherNoShow: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        /** Format: uuid */
+                        availability_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                        /** Format: date-time */
+                        ends_at: string;
+                        /** @enum {string} */
+                        status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** @enum {string} */
+                        lesson_kind: "diagnostic" | "regular";
+                        /** Format: uri */
+                        meeting_url: string | null;
+                        /** @enum {string|null} */
+                        cancellation_policy: "refundable" | "late" | null;
+                        cancellation_reason: string | null;
+                        /** Format: date-time */
+                        cancelled_at: string | null;
+                        /** Format: date-time */
+                        ended_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: uuid */
+                        rescheduled_from_id: string | null;
+                        reschedule_count: number;
+                        /** Format: uuid */
+                        series_id: string | null;
+                        has_notes?: boolean;
+                        has_feedback?: boolean;
+                        course_title_snapshot?: string;
+                        student_display_name?: string;
+                        teacher_display_name?: string;
+                        credits: {
+                            available: number;
+                            reserved: number;
+                            consumed: number;
+                        };
+                        dispute?: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            lesson_id: string;
+                            /** Format: uuid */
+                            raised_by: string;
+                            /** @enum {string} */
+                            reason_code: "teacher_absent" | "technical_issue" | "wrong_attendance" | "short_lesson" | "other";
+                            description: string;
+                            evidence_urls: string[];
+                            /** @enum {string} */
+                            status: "open" | "under_review" | "resolved_refund" | "resolved_upheld" | "dismissed";
+                            resolution_note: string | null;
+                            /** Format: uuid */
+                            resolved_by: string | null;
+                            /** Format: date-time */
+                            resolved_at: string | null;
+                            /** @enum {string|null} */
+                            credit_action: "dispute_refund" | "admin_compensation" | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    DisputesController_createDispute: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    reason_code: "teacher_absent" | "technical_issue" | "wrong_attendance" | "short_lesson" | "other";
+                    description: string;
+                    /** @default [] */
+                    evidence_urls?: string[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        raised_by: string;
+                        /** @enum {string} */
+                        reason_code: "teacher_absent" | "technical_issue" | "wrong_attendance" | "short_lesson" | "other";
+                        description: string;
+                        evidence_urls: string[];
+                        /** @enum {string} */
+                        status: "open" | "under_review" | "resolved_refund" | "resolved_upheld" | "dismissed";
+                        resolution_note: string | null;
+                        /** Format: uuid */
+                        resolved_by: string | null;
+                        /** Format: date-time */
+                        resolved_at: string | null;
+                        /** @enum {string|null} */
+                        credit_action: "dispute_refund" | "admin_compensation" | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: date-time */
+                        lesson_starts_at: string;
+                        /** Format: date-time */
+                        lesson_ends_at: string;
+                        /** @enum {string} */
+                        lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** Format: uuid */
+                        student_id: string;
+                        student_display_name: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        teacher_display_name: string;
+                        course_title_snapshot: string;
+                        raised_by_name: string;
+                        resolved_by_name: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    DisputesController_getForLesson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        raised_by: string;
+                        /** @enum {string} */
+                        reason_code: "teacher_absent" | "technical_issue" | "wrong_attendance" | "short_lesson" | "other";
+                        description: string;
+                        evidence_urls: string[];
+                        /** @enum {string} */
+                        status: "open" | "under_review" | "resolved_refund" | "resolved_upheld" | "dismissed";
+                        resolution_note: string | null;
+                        /** Format: uuid */
+                        resolved_by: string | null;
+                        /** Format: date-time */
+                        resolved_at: string | null;
+                        /** @enum {string|null} */
+                        credit_action: "dispute_refund" | "admin_compensation" | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: date-time */
+                        lesson_starts_at: string;
+                        /** Format: date-time */
+                        lesson_ends_at: string;
+                        /** @enum {string} */
+                        lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** Format: uuid */
+                        student_id: string;
+                        student_display_name: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        teacher_display_name: string;
+                        course_title_snapshot: string;
+                        raised_by_name: string;
+                        resolved_by_name: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    DisputesController_listAdmin: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "open" | "under_review" | "resolved_refund" | "resolved_upheld" | "dismissed";
+                lesson_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            lesson_id: string;
+                            /** Format: uuid */
+                            raised_by: string;
+                            /** @enum {string} */
+                            reason_code: "teacher_absent" | "technical_issue" | "wrong_attendance" | "short_lesson" | "other";
+                            description: string;
+                            evidence_urls: string[];
+                            /** @enum {string} */
+                            status: "open" | "under_review" | "resolved_refund" | "resolved_upheld" | "dismissed";
+                            resolution_note: string | null;
+                            /** Format: uuid */
+                            resolved_by: string | null;
+                            /** Format: date-time */
+                            resolved_at: string | null;
+                            /** @enum {string|null} */
+                            credit_action: "dispute_refund" | "admin_compensation" | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: date-time */
+                            lesson_starts_at: string;
+                            /** Format: date-time */
+                            lesson_ends_at: string;
+                            /** @enum {string} */
+                            lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                            /** Format: uuid */
+                            student_id: string;
+                            student_display_name: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            teacher_display_name: string;
+                            course_title_snapshot: string;
+                            raised_by_name: string;
+                            resolved_by_name: string | null;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    DisputesController_resolve: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    outcome: "upheld" | "dismissed" | "refund_credit" | "grant_bonus_credit";
+                    resolution_note: string;
+                    /**
+                     * @default teacher_no_show
+                     * @enum {string}
+                     */
+                    target_lesson_status?: "teacher_no_show" | "cancelled";
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        dispute: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            lesson_id: string;
+                            /** Format: uuid */
+                            raised_by: string;
+                            /** @enum {string} */
+                            reason_code: "teacher_absent" | "technical_issue" | "wrong_attendance" | "short_lesson" | "other";
+                            description: string;
+                            evidence_urls: string[];
+                            /** @enum {string} */
+                            status: "open" | "under_review" | "resolved_refund" | "resolved_upheld" | "dismissed";
+                            resolution_note: string | null;
+                            /** Format: uuid */
+                            resolved_by: string | null;
+                            /** Format: date-time */
+                            resolved_at: string | null;
+                            /** @enum {string|null} */
+                            credit_action: "dispute_refund" | "admin_compensation" | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: date-time */
+                            lesson_starts_at: string;
+                            /** Format: date-time */
+                            lesson_ends_at: string;
+                            /** @enum {string} */
+                            lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                            /** Format: uuid */
+                            student_id: string;
+                            student_display_name: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            teacher_display_name: string;
+                            course_title_snapshot: string;
+                            raised_by_name: string;
+                            resolved_by_name: string | null;
+                        };
+                        lesson: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            /** Format: uuid */
+                            availability_id: string;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            /** @enum {string} */
+                            status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                            /** @enum {string} */
+                            lesson_kind: "diagnostic" | "regular";
+                            /** Format: uri */
+                            meeting_url: string | null;
+                            /** @enum {string|null} */
+                            cancellation_policy: "refundable" | "late" | null;
+                            cancellation_reason: string | null;
+                            /** Format: date-time */
+                            cancelled_at: string | null;
+                            /** Format: date-time */
+                            ended_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            rescheduled_from_id: string | null;
+                            reschedule_count: number;
+                            /** Format: uuid */
+                            series_id: string | null;
+                            has_notes?: boolean;
+                            has_feedback?: boolean;
+                            course_title_snapshot?: string;
+                            student_display_name?: string;
+                            teacher_display_name?: string;
+                        };
                         credits: {
                             available: number;
                             reserved: number;
@@ -13775,7 +14363,7 @@ export interface operations {
                                 /** Format: date-time */
                                 ends_at: string;
                                 /** @enum {string} */
-                                status: "scheduled" | "completed" | "no_show";
+                                status: "scheduled" | "completed" | "no_show" | "teacher_no_show";
                                 /** @enum {string} */
                                 lesson_kind: "diagnostic" | "regular";
                                 /** Format: uri */
@@ -13799,7 +14387,7 @@ export interface operations {
                                 /** Format: date-time */
                                 ends_at: string;
                                 /** @enum {string} */
-                                status: "scheduled" | "completed" | "no_show";
+                                status: "scheduled" | "completed" | "no_show" | "teacher_no_show";
                                 /** @enum {string} */
                                 lesson_kind: "diagnostic" | "regular";
                                 /** Format: uri */
@@ -13823,7 +14411,7 @@ export interface operations {
                                 /** Format: date-time */
                                 ends_at: string;
                                 /** @enum {string} */
-                                status: "scheduled" | "completed" | "no_show";
+                                status: "scheduled" | "completed" | "no_show" | "teacher_no_show";
                                 /** @enum {string} */
                                 lesson_kind: "diagnostic" | "regular";
                                 /** Format: uri */
@@ -22965,7 +23553,7 @@ export interface operations {
                                 /** Format: date-time */
                                 ends_at: string;
                                 /** @enum {string} */
-                                status: "scheduled" | "completed" | "no_show";
+                                status: "scheduled" | "completed" | "no_show" | "teacher_no_show";
                             }[];
                         };
                         pending_payments: {
@@ -22999,7 +23587,7 @@ export interface operations {
                                 /** Format: date-time */
                                 ends_at: string;
                                 /** @enum {string} */
-                                status: "scheduled" | "completed" | "no_show";
+                                status: "scheduled" | "completed" | "no_show" | "teacher_no_show";
                             }[];
                         };
                         low_credits: {

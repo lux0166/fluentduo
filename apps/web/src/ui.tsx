@@ -14,16 +14,13 @@ import {
   IconAlertCircle,
   IconArrowLeft,
   IconArrowRight,
-  IconBan,
   IconBooks,
   IconCalendar,
-  IconCalendarEvent,
   IconCalendarTime,
   IconChartBar,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
-  IconCircleCheck,
   IconClipboardText,
   IconEye,
   IconEyeOff,
@@ -31,7 +28,6 @@ import {
   IconLayoutList,
   IconMap2,
   IconSparkles,
-  IconUserOff,
   IconUsers,
   IconWallet,
   IconX,
@@ -43,7 +39,6 @@ import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
 import { MotionSettings } from './motion-settings';
 import { Alert } from './components/ui/alert';
-import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
 import { Skeleton } from './components/ui/skeleton';
@@ -577,57 +572,9 @@ export function Balance({
   );
 }
 
-export const lessonStatus: Record<Lesson['status'], string> = {
-  scheduled: 'Đã đặt',
-  completed: 'Đã hoàn thành',
-  no_show: 'Vắng mặt',
-  cancelled: 'Đã hủy',
-};
+import { LessonStatusBadge, lessonStatus } from './status-badges';
 
-export function LessonStatusBadge({ status }: { status: Lesson['status'] }) {
-  if (status === 'scheduled') {
-    return (
-      <Badge
-        variant="info"
-        className="pill positive"
-        icon={<IconCalendarEvent size={13} stroke={2} aria-hidden="true" />}
-      >
-        {lessonStatus[status]}
-      </Badge>
-    );
-  }
-  if (status === 'completed') {
-    return (
-      <Badge
-        variant="success"
-        className="pill positive"
-        icon={<IconCircleCheck size={13} stroke={2} aria-hidden="true" />}
-      >
-        {lessonStatus[status]}
-      </Badge>
-    );
-  }
-  if (status === 'no_show') {
-    return (
-      <Badge
-        variant="warning"
-        className="pill pending"
-        icon={<IconUserOff size={13} stroke={2} aria-hidden="true" />}
-      >
-        {lessonStatus[status]}
-      </Badge>
-    );
-  }
-  return (
-    <Badge
-      variant="secondary"
-      className="pill"
-      icon={<IconBan size={13} stroke={2} aria-hidden="true" />}
-    >
-      {lessonStatus[status]}
-    </Badge>
-  );
-}
+export { LessonStatusBadge, lessonStatus };
 
 export function LessonRow({
   lesson,

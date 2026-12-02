@@ -1,7 +1,19 @@
-import { IconCircleCheck, IconCircleX, IconClock } from '@tabler/icons-react';
-import type { Enrollment, Payment } from './api';
+import {
+  IconAlertTriangle,
+  IconBan,
+  IconCalendarEvent,
+  IconCircleCheck,
+  IconCircleX,
+  IconClock,
+  IconUserOff,
+} from '@tabler/icons-react';
+import type { Enrollment, Lesson, Output, Payment } from './api';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+
+export type LessonDispute = NonNullable<Output<'/api/v1/lessons/{id}'>['dispute']>;
+export type DisputeReasonCode = LessonDispute['reason_code'];
+export type DisputeStatus = LessonDispute['status'];
 
 export const enrollmentStatusLabels: Record<Enrollment['status'], string> = {
   active: 'Đang học',
@@ -14,6 +26,107 @@ export const paymentStatusLabels: Record<Payment['status'], string> = {
   confirmed: 'Đã xác nhận',
   voided: 'Đã hủy',
 };
+
+export const lessonStatus: Record<Lesson['status'], string> = {
+  scheduled: 'Đã đặt',
+  completed: 'Đã hoàn thành',
+  no_show: 'Vắng mặt',
+  teacher_no_show: 'Giáo viên vắng',
+  cancelled: 'Đã hủy',
+};
+
+export const disputeStatusLabels: Record<DisputeStatus, string> = {
+  open: 'Chờ xử lý',
+  under_review: 'Đang xem xét',
+  resolved_refund: 'Đã hoàn / bù buổi',
+  resolved_upheld: 'Giữ nguyên kết quả',
+  dismissed: 'Đã đóng',
+};
+
+export const disputeReasonLabels: Record<DisputeReasonCode, string> = {
+  teacher_absent: 'Giáo viên vắng mặt',
+  technical_issue: 'Sự cố kỹ thuật',
+  wrong_attendance: 'Chấm sai điểm danh',
+  short_lesson: 'Buổi học bị rút ngắn',
+  other: 'Lý do khác',
+};
+
+export function LessonStatusBadge({ status }: { status: Lesson['status'] }) {
+  if (status === 'scheduled') {
+    return (
+      <Badge
+        variant="info"
+        className="pill positive"
+        icon={<IconCalendarEvent size={13} stroke={2} aria-hidden="true" />}
+      >
+        {lessonStatus[status]}
+      </Badge>
+    );
+  }
+  if (status === 'completed') {
+    return (
+      <Badge
+        variant="success"
+        className="pill positive"
+        icon={<IconCircleCheck size={13} stroke={2} aria-hidden="true" />}
+      >
+        {lessonStatus[status]}
+      </Badge>
+    );
+  }
+  if (status === 'no_show') {
+    return (
+      <Badge
+        variant="warning"
+        className="pill pending"
+        icon={<IconUserOff size={13} stroke={2} aria-hidden="true" />}
+      >
+        {lessonStatus[status]}
+      </Badge>
+    );
+  }
+  if (status === 'teacher_no_show') {
+    return (
+      <Badge
+        variant="destructive"
+        className="pill"
+        icon={<IconAlertTriangle size={13} stroke={2} aria-hidden="true" />}
+      >
+        {lessonStatus[status]}
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      variant="secondary"
+      className="pill"
+      icon={<IconBan size={13} stroke={2} aria-hidden="true" />}
+    >
+      {lessonStatus[status]}
+    </Badge>
+  );
+}
+
+export function DisputeStatusBadge({ status }: { status: DisputeStatus }) {
+  const variant =
+    status === 'resolved_refund'
+      ? 'success'
+      : status === 'open' || status === 'under_review'
+        ? 'warning'
+        : 'secondary';
+  const Icon =
+    status === 'resolved_refund'
+      ? IconCircleCheck
+      : status === 'open' || status === 'under_review'
+        ? IconClock
+        : IconCircleX;
+  return (
+    <Badge variant={variant} className="pill">
+      <Icon size={13} stroke={2} aria-hidden="true" />
+      <span>{disputeStatusLabels[status]}</span>
+    </Badge>
+  );
+}
 
 export function EnrollmentStatusBadge({ status }: { status: Enrollment['status'] }) {
   const Icon =

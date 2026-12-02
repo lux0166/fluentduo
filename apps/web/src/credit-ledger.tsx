@@ -25,6 +25,8 @@ const movementLabels: Record<Ledger['items'][number]['kind'], string> = {
   refund_hold: 'Giữ buổi chờ hoàn tiền',
   refund_release: 'Trả lại buổi giữ để hoàn tiền',
   refund_paid: 'Hoàn tiền',
+  dispute_refund: 'Hoàn buổi do khiếu nại / GV vắng',
+  admin_compensation: 'Tặng buổi bù từ quản trị',
 };
 const signedNumber = new Intl.NumberFormat('vi-VN', { signDisplay: 'exceptZero' });
 

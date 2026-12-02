@@ -127,6 +127,9 @@ function lessonSurfaceClasses(status: Lesson['status']): string {
   if (status === 'no_show') {
     return 'border-status-warning-border bg-status-warning-bg/85 text-foreground hover:bg-status-warning-bg';
   }
+  if (status === 'teacher_no_show') {
+    return 'border-status-danger-border bg-status-danger-bg/85 text-foreground hover:bg-status-danger-bg';
+  }
   return 'border-border bg-muted/60 text-muted-foreground hover:bg-muted';
 }
 
@@ -134,6 +137,7 @@ function lessonTimeTextClass(status: Lesson['status']): string {
   if (status === 'scheduled') return 'text-status-info-fg';
   if (status === 'completed') return 'text-status-success-fg';
   if (status === 'no_show') return 'text-status-warning-fg';
+  if (status === 'teacher_no_show') return 'text-status-danger-fg';
   return 'text-muted-foreground line-through decoration-muted-foreground/70';
 }
 
@@ -141,6 +145,7 @@ function statusDotClass(status: Lesson['status']): string {
   if (status === 'scheduled') return 'bg-primary';
   if (status === 'completed') return 'bg-status-success-fg';
   if (status === 'no_show') return 'bg-status-warning-fg';
+  if (status === 'teacher_no_show') return 'bg-status-danger-fg';
   return 'bg-muted-foreground/60';
 }
 
@@ -177,10 +182,10 @@ function CompactStatusBadge({
       </Badge>
     );
   }
-  if (status === 'no_show') {
+  if (status === 'no_show' || status === 'teacher_no_show') {
     return (
       <Badge
-        variant="warning"
+        variant={status === 'teacher_no_show' ? 'destructive' : 'warning'}
         className={cn('pill pending', sizeClass)}
         icon={<IconUserOff stroke={2} aria-hidden="true" />}
       >

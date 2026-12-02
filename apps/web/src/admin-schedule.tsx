@@ -41,6 +41,7 @@ import {
 import { historyRange } from './history-data';
 import { meetingLinkLabel } from './learner-schedule-utils';
 import { LessonBooking } from './lesson-booking';
+import { LessonDisputeStatusBox } from './lesson-dispute-modal';
 import { MeetingForm } from './lesson-meeting';
 import {
   errorCategoryLabels,
@@ -80,11 +81,12 @@ const statuses = Object.keys(lessonStatus) as Lesson['status'][];
 
 const LESSON_STATUS_VARIANTS: Record<
   Lesson['status'],
-  'info' | 'success' | 'warning' | 'secondary'
+  'info' | 'success' | 'warning' | 'destructive' | 'secondary'
 > = {
   scheduled: 'info',
   completed: 'success',
   no_show: 'warning',
+  teacher_no_show: 'destructive',
   cancelled: 'secondary',
 };
 
@@ -165,7 +167,12 @@ export function AdminSchedule() {
   const scheduledCount = lessons?.filter((item) => item.status === 'scheduled').length ?? 0;
   const completedCount = lessons?.filter((item) => item.status === 'completed').length ?? 0;
   const missedOrCancelledCount =
-    lessons?.filter((item) => item.status === 'cancelled' || item.status === 'no_show').length ?? 0;
+    lessons?.filter(
+      (item) =>
+        item.status === 'cancelled' ||
+        item.status === 'no_show' ||
+        item.status === 'teacher_no_show',
+    ).length ?? 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -177,6 +184,9 @@ export function AdminSchedule() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin/lich-hoc/khieu-nai">Khiếu nại buổi học</Link>
+          </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/admin/gio-ranh">
               <IconCalendarTime data-icon="inline-start" />
@@ -950,6 +960,20 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         <AdminLessonNotesCard result={notesLoad.result} reload={notesLoad.reload} />
         <AdminLessonFeedbackCard result={feedbackLoad.result} reload={feedbackLoad.reload} />
       </div>
+
+      {lesson.dispute && (
+        <Card className="gap-3 py-4">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b px-4 pb-3">
+            <CardTitle className="text-base">Khiếu nại của buổi học</CardTitle>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/lich-hoc/khieu-nai">Mở hàng đợi khiếu nại</Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="px-4">
+            <LessonDisputeStatusBox dispute={lesson.dispute} />
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog
         open={dialog === 'cancel' && Boolean(schedule?.cancellation)}

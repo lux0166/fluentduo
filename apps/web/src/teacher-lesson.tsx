@@ -18,6 +18,7 @@ import { errorCode } from './copy';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { AssignForm } from './learning';
 import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
+import { TeacherDisputeAlert } from './lesson-dispute-modal';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm } from './lesson-completion';
 import { LessonNotes, preserveLessonFlags } from './lesson-notes';
@@ -289,14 +290,17 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
               <p className="muted">
                 {lesson.status === 'cancelled'
                   ? 'Buổi học đã bị hủy.'
-                  : lesson.status === 'no_show'
-                    ? 'Buổi học được ghi nhận vắng mặt.'
-                    : 'Buổi học đã kết thúc.'}
+                  : lesson.status === 'teacher_no_show'
+                    ? 'Buổi học được ghi nhận giáo viên vắng mặt.'
+                    : lesson.status === 'no_show'
+                      ? 'Buổi học được ghi nhận vắng mặt.'
+                      : 'Buổi học đã kết thúc.'}
               </p>
             )}
           </div>
         )}
       </section>
+      {lesson.dispute && <TeacherDisputeAlert dispute={lesson.dispute} />}
       {canTeach && (
         <StaffLessonScheduleActions
           lesson={lesson}

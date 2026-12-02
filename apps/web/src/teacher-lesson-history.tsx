@@ -84,7 +84,7 @@ export function TeacherLessonHistory({ user }: { user: User }) {
       if (item.status === 'completed') {
         completed += 1;
         if (!item.has_notes) missingNotes += 1;
-      } else if (item.status === 'no_show') {
+      } else if (item.status === 'no_show' || item.status === 'teacher_no_show') {
         noShow += 1;
       } else if (item.status === 'cancelled') {
         cancelled += 1;
@@ -148,6 +148,7 @@ export function TeacherLessonHistory({ user }: { user: User }) {
               <option value="">Tất cả trạng thái</option>
               <option value="completed">Đã hoàn thành</option>
               <option value="no_show">Vắng mặt</option>
+              <option value="teacher_no_show">Giáo viên vắng</option>
               <option value="cancelled">Đã hủy</option>
               <option value="scheduled">Đã đặt</option>
             </select>

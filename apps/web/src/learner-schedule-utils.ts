@@ -51,6 +51,7 @@ export interface TimetableCounts {
   scheduled: number;
   completed: number;
   no_show: number;
+  teacher_no_show: number;
   cancelled: number;
   studyMinutes: number;
 }
@@ -154,7 +155,7 @@ export function meetingLinkLabel(host: string): string {
 function statusSortRank(status: Lesson['status']): number {
   if (status === 'scheduled') return 0;
   if (status === 'completed') return 1;
-  if (status === 'no_show') return 2;
+  if (status === 'no_show' || status === 'teacher_no_show') return 2;
   return 3;
 }
 
@@ -196,6 +197,7 @@ export function buildTimetableModel(
     scheduled: 0,
     completed: 0,
     no_show: 0,
+    teacher_no_show: 0,
     cancelled: 0,
     studyMinutes: 0,
   };

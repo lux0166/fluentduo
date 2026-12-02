@@ -1,7 +1,16 @@
 import { z } from 'zod';
-import { id, instant, pageInput, text, version } from '../../bootstrap/input';
-import { creditsOutput, lessonOutput } from '../../bootstrap/output-schemas';
+import { httpsPublicUrl, id, instant, pageInput, text, version } from '../../bootstrap/input';
 import {
+  creditsOutput,
+  lessonDisputeSummaryOutput,
+  lessonOutput,
+} from '../../bootstrap/output-schemas';
+import {
+  DISPUTE_DESCRIPTION_MAX_LENGTH,
+  DISPUTE_OUTCOMES,
+  DISPUTE_REASON_CODES,
+  DISPUTE_RESOLUTION_NOTE_MAX_LENGTH,
+  DISPUTE_STATUSES,
   LESSON_REASON_MAX_LENGTH,
   MAX_BATCH_HORIZON_MS,
   MAX_BATCH_SLOTS,
@@ -31,6 +40,7 @@ export const bookingOptionsOutput = z
 
 export const lessonDetailOutput = lessonOutput
   .extend({
+    dispute: lessonDisputeSummaryOutput.nullable().optional(),
     actions: z
       .object({
         cancellation: z.enum(['release', 'consume']).nullable(),
@@ -40,6 +50,9 @@ export const lessonDetailOutput = lessonOutput
         reschedule_notice_hours: z.number().nullable(),
         reschedule_teacher_id: id.nullable(),
         can_edit_meeting: z.boolean(),
+        can_report_teacher_no_show: z.boolean().optional(),
+        can_open_dispute: z.boolean().optional(),
+        dispute_window_ends_at: instant.nullable().optional(),
         reason_max_length: z.number().int().positive(),
         earliest_slot: instant,
         latest_slot: instant,
@@ -112,7 +125,9 @@ export const lessonQuery = pageInput
     to: instant,
     teacher_id: id.optional(),
     enrollment_id: id.optional(),
-    status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']).optional(),
+    status: z
+      .enum(['scheduled', 'completed', 'no_show', 'teacher_no_show', 'cancelled'])
+      .optional(),
   })
   .strict();
 export const teacherIcsQuery = z.object({ from: instant, to: instant }).strict();
@@ -146,5 +161,36 @@ export const seriesBookInput = z
     anchor_starts_at: instant,
     weeks_requested: z.number().int().min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
     items: z.array(seriesItemInput).min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
+  })
+  .strict();
+
+export const teacherNoShowInput = z
+  .object({
+    version: version.optional(),
+    reason: text(LESSON_REASON_MAX_LENGTH).optional(),
+  })
+  .strict();
+
+export const createDisputeInput = z
+  .object({
+    reason_code: z.enum(DISPUTE_REASON_CODES),
+    description: text(DISPUTE_DESCRIPTION_MAX_LENGTH),
+    evidence_urls: z.array(httpsPublicUrl).max(10).default([]),
+  })
+  .strict();
+
+export const disputeListQuery = pageInput
+  .extend({
+    status: z.enum(DISPUTE_STATUSES).optional(),
+    lesson_id: id.optional(),
+  })
+  .strict();
+
+export const resolveDisputeInput = z
+  .object({
+    outcome: z.enum(DISPUTE_OUTCOMES),
+    resolution_note: text(DISPUTE_RESOLUTION_NOTE_MAX_LENGTH),
+    target_lesson_status: z.enum(['teacher_no_show', 'cancelled']).default('teacher_no_show'),
+    version: version.optional(),
   })
   .strict();

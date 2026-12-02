@@ -15,6 +15,7 @@ import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './ad
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
 import { AdminEmailOutboxPage } from './admin/admin-email-outbox';
+import { AdminDisputesPage } from './admin/admin-disputes';
 import { AdminSupportPage } from './admin/admin-support';
 import { AdminForbiddenPage } from './admin/admin-forbidden';
 import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
@@ -145,6 +146,13 @@ export function AdminArea(props: AccountsProps) {
         element={guard(['scheduling.view', 'scheduling.manage'], <AdminSchedule />)}
       />
       <Route path="lich-hoc/dat" element={guard(['scheduling.manage'], <AdminScheduleBooking />)} />
+      <Route
+        path="lich-hoc/khieu-nai"
+        element={guard(
+          ['scheduling.view', 'scheduling.manage'],
+          <AdminDisputesPage user={props.actor} />,
+        )}
+      />
       <Route
         path="gio-ranh"
         element={guard(['scheduling.view', 'scheduling.manage'], <AdminAvailability />)}

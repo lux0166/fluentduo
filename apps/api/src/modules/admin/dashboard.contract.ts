@@ -48,7 +48,7 @@ const lesson = z
     teacher_name: z.string(),
     starts_at: instant,
     ends_at: instant,
-    status: z.enum(['scheduled', 'completed', 'no_show']),
+    status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show']),
   })
   .strict();
 const preview = <T extends z.ZodType>(item: T, limit: number) =>

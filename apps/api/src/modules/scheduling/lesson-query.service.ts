@@ -4,9 +4,14 @@ import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
-import { isAdminWithAnyPermission, requireRole } from '../../shared/authorization/actor';
+import {
+  isAdminWithAnyPermission,
+  isAdminWithPermission,
+  requireRole,
+} from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
 import { firstPurchaseBooking } from '../academics/first-purchase.policy';
+import type { LessonDisputeSummaryRow } from './disputes.service';
 import { formatTeacherScheduleIcs } from './ics.formatter';
 import type { IcsLessonEvent } from './ics.formatter';
 import { LessonRepository } from './lesson.repository';
@@ -17,11 +22,14 @@ import {
   bookingWindow,
   cancellationKind,
   checkRescheduleAllowed,
+  DISPUTE_WINDOW_MS,
   HOUR_MS,
   LESSON_REASON_MAX_LENGTH,
   MAX_ADVANCE_MS,
   MAX_STUDENT_RESCHEDULES,
+  NO_SHOW_GRACE_MS,
   RESCHEDULE_NOTICE_MS,
+  TEACHER_NOSHOW_REPORT_WINDOW_MS,
 } from './scheduling.policy';
 
 export const MAX_ICS_EXPORT_LESSONS = 2500;
@@ -64,6 +72,38 @@ export class LessonQueryService {
           lesson.teacher_id,
         ])
       ).rows[0];
+      const disputeRow = (
+        await tx.query<LessonDisputeSummaryRow>(
+          `SELECT d.id, d.lesson_id, d.raised_by, d.reason_code, d.description, d.evidence_urls,
+                  d.status, d.resolution_note, d.resolved_by, d.resolved_at,
+                  cm.dispute_action AS credit_action, d.version, d.created_at
+           FROM lesson_disputes d
+           LEFT JOIN credit_movements cm ON cm.dispute_id = d.id
+           WHERE d.lesson_id = $1`,
+          [lesson.id],
+        )
+      ).rows[0];
+      const isSchedulingAdmin = isAdminWithPermission(actor, 'scheduling.manage');
+      const nowMs = now.getTime();
+      const startsAtMs = new Date(lesson.starts_at).getTime();
+      const endsAtMs = new Date(lesson.ends_at).getTime();
+      const noShowWindowStart = startsAtMs + NO_SHOW_GRACE_MS;
+      const noShowWindowEnd = noShowWindowStart + TEACHER_NOSHOW_REPORT_WINDOW_MS;
+      const disputeWindowEnd = endsAtMs + DISPUTE_WINDOW_MS;
+      const canReportTeacherNoShow =
+        !disputeRow &&
+        scheduled &&
+        (isSchedulingAdmin || (student && nowMs >= noShowWindowStart && nowMs <= noShowWindowEnd));
+      const canOpenDispute =
+        !disputeRow &&
+        student &&
+        (lesson.status === 'completed' || lesson.status === 'no_show') &&
+        nowMs <= disputeWindowEnd;
+      const disputeWindowEndsAt = scheduled
+        ? new Date(noShowWindowEnd).toISOString()
+        : lesson.status === 'completed' || lesson.status === 'no_show'
+          ? new Date(disputeWindowEnd).toISOString()
+          : null;
       let cancelMode: 'release' | 'consume' | null = null;
       let rescheduleBlock: string | null = null;
       const mentorRequired =
@@ -107,6 +147,7 @@ export class LessonQueryService {
         ...(teacherRow?.display_name && {
           teacher_display_name: teacherRow.display_name,
         }),
+        dispute: disputeRow ?? null,
         actions: {
           cancellation: cancelMode,
           can_reschedule: scheduled && (staff || student) && rescheduleBlock === null,
@@ -115,6 +156,9 @@ export class LessonQueryService {
           reschedule_notice_hours: staff ? null : RESCHEDULE_NOTICE_MS / HOUR_MS,
           reschedule_teacher_id: mentorRequired ? (enrollment?.mentor_id ?? null) : null,
           can_edit_meeting: staff && scheduled,
+          can_report_teacher_no_show: canReportTeacherNoShow,
+          can_open_dispute: canOpenDispute,
+          dispute_window_ends_at: disputeWindowEndsAt,
           reason_max_length: LESSON_REASON_MAX_LENGTH,
           earliest_slot: window.earliest.toISOString(),
           latest_slot: window.latest.toISOString(),
@@ -203,7 +247,7 @@ export class LessonQueryService {
            JOIN users s ON s.id = l.student_id
            WHERE l.teacher_id = $1
              AND l.student_id <> $1
-             AND l.status <> 'cancelled'
+             AND l.status NOT IN ('cancelled', 'teacher_no_show')
              AND l.ends_at > $2
              AND l.starts_at < $3
            ORDER BY l.starts_at ASC, l.id ASC

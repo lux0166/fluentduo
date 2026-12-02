@@ -5,7 +5,7 @@ export interface IcsLessonEvent {
   student_name: string;
   course_title: string;
   lesson_kind: 'regular' | 'diagnostic';
-  status: 'scheduled' | 'completed' | 'no_show';
+  status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show';
   meeting_url: string | null;
 }
 

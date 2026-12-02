@@ -30,7 +30,7 @@ const dashboardLessonItem = z
     course_title: z.string(),
     starts_at: instant,
     ends_at: instant,
-    status: z.enum(['scheduled', 'completed', 'no_show']),
+    status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show']),
     lesson_kind: z.enum(LESSON_KINDS),
     meeting_url: z.url().nullable(),
     has_notes: z.boolean(),

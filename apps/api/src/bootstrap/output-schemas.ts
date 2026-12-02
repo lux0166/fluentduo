@@ -15,6 +15,7 @@ import {
   SUPPORT_TICKET_PRIORITIES,
   SUPPORT_TICKET_STATUSES,
 } from '../modules/messaging/messaging.dto';
+import { DISPUTE_REASON_CODES, DISPUTE_STATUSES } from '../modules/scheduling/scheduling.policy';
 import { id, instant, version } from './input';
 import { ADMIN_PERMISSIONS } from '../shared/authorization/permissions';
 import { VALIDATION_CODES } from '../shared/errors/app-error';
@@ -184,7 +185,7 @@ export const blockDayBookedLessonOutput = z
     student_name: z.string(),
     starts_at: instant,
     ends_at: instant,
-    status: z.enum(['scheduled', 'completed', 'no_show']),
+    status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show']),
   })
   .strict();
 export const blockDayOutput = z
@@ -220,7 +221,7 @@ export const lessonOutput = z
     availability_id: id,
     starts_at: instant,
     ends_at: instant,
-    status: z.enum(['scheduled', 'completed', 'no_show', 'cancelled']),
+    status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show', 'cancelled']),
     lesson_kind: lessonKind,
     meeting_url: z.url().nullable(),
     cancellation_policy: z.enum(['refundable', 'late']).nullable(),
@@ -240,6 +241,48 @@ export const lessonOutput = z
   })
   .strict();
 export const lessonWithCreditsOutput = lessonOutput.extend({ credits: creditsOutput }).strict();
+export const lessonDisputeSummaryOutput = z
+  .object({
+    id,
+    lesson_id: id,
+    raised_by: id,
+    reason_code: z.enum(DISPUTE_REASON_CODES),
+    description: z.string(),
+    evidence_urls: z.array(z.string()),
+    status: z.enum(DISPUTE_STATUSES),
+    resolution_note: z.string().nullable(),
+    resolved_by: id.nullable(),
+    resolved_at: instant.nullable(),
+    credit_action: z.enum(['dispute_refund', 'admin_compensation']).nullable(),
+    version,
+    created_at: instant,
+  })
+  .strict();
+export const lessonDisputeOutput = lessonDisputeSummaryOutput
+  .extend({
+    enrollment_id: id,
+    lesson_starts_at: instant,
+    lesson_ends_at: instant,
+    lesson_status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show', 'cancelled']),
+    student_id: id,
+    student_display_name: z.string(),
+    teacher_id: id,
+    teacher_display_name: z.string(),
+    course_title_snapshot: z.string(),
+    raised_by_name: z.string(),
+    resolved_by_name: z.string().nullable(),
+  })
+  .strict();
+export const lessonDisputeResolveOutput = z
+  .object({
+    dispute: lessonDisputeOutput,
+    lesson: lessonOutput,
+    credits: creditsOutput,
+  })
+  .strict();
+export const lessonWithDisputeAndCreditsOutput = lessonWithCreditsOutput
+  .extend({ dispute: lessonDisputeSummaryOutput.optional() })
+  .strict();
 export const bulkMeetingLinkOutput = z
   .object({
     updated_count: count,
@@ -314,6 +357,8 @@ export const ledgerEntryOutput = z
       'refund_hold',
       'refund_release',
       'refund_paid',
+      'dispute_refund',
+      'admin_compensation',
     ]),
     available_delta: z.number().int(),
     reserved_delta: z.number().int(),

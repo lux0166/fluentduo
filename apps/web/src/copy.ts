@@ -37,6 +37,9 @@ const errors: Record<string, string> = {
   RESCHEDULE_WINDOW_CLOSED: 'Chỉ có thể đổi giờ học trước giờ bắt đầu ít nhất 12 giờ.',
   RESCHEDULE_LIMIT_REACHED:
     'Buổi học đã đạt giới hạn đổi giờ tối đa (2 lần). Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
+  DISPUTE_WINDOW_CLOSED: 'Đã quá thời hạn báo giáo viên vắng hoặc gửi khiếu nại cho buổi học này.',
+  DISPUTE_ALREADY_EXISTS: 'Buổi học này đã có khiếu nại trước đó.',
+  DISPUTE_ALREADY_RESOLVED: 'Khiếu nại này đã được xử lý trước đó.',
   INVALID_SERIES_CADENCE: 'Lịch lặp hàng tuần yêu cầu từ 2 đến 4 tuần liên tiếp cùng khung giờ.',
   INVALID_AUDIT_WINDOW: 'Khoảng ngày kiểm toán không hợp lệ hoặc vượt giới hạn.',
   REVISION_REQUIRES_REVIEW: 'Chấm bài trước khi gửi yêu cầu sửa bài.',
