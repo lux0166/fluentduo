@@ -114,7 +114,7 @@ function PaperPreview({ paper, onClose }: { paper: Paper; onClose: () => void })
             )}
             <ol className="divide-y rounded-md border">
               {result.data.questions.map((question) => (
-                <li key={question.id} className="space-y-3 p-4 text-sm">
+                <li key={question.id} className="flex flex-col gap-3 p-4 text-sm">
                   {question.passage && (
                     <p className="whitespace-pre-wrap rounded-md bg-muted p-3">
                       {question.passage}
@@ -124,7 +124,7 @@ function PaperPreview({ paper, onClose }: { paper: Paper; onClose: () => void })
                     Câu {question.order_index}. {question.prompt}
                   </p>
                   {question.options.length > 0 && (
-                    <ul className="space-y-1 text-muted-foreground">
+                    <ul className="flex flex-col gap-1 text-muted-foreground">
                       {question.options.map((option) => (
                         <li key={option.key}>
                           {option.key}. {option.text}
@@ -271,7 +271,7 @@ export function AdminPracticeBank() {
                 </Button>
               )}
               <Button variant="ghost" onClick={downloadTemplate}>
-                <IconDownload aria-hidden="true" /> Tải mẫu JSON
+                <IconDownload data-icon="inline-start" aria-hidden="true" /> Tải mẫu JSON
               </Button>
             </div>
           </CardContent>
@@ -280,7 +280,7 @@ export function AdminPracticeBank() {
           <h2 className="m-0 flex items-center gap-2 text-sm font-semibold">
             <IconInfoCircle className="size-4" aria-hidden="true" /> Trước khi phát hành
           </h2>
-          <ul className="m-0 list-disc space-y-1.5 pl-5 text-muted-foreground">
+          <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-muted-foreground">
             <li>Ghi nguồn, quyền sử dụng và đáp án trong tệp.</li>
             <li>Xử lý các mục thiếu đáp án hoặc âm thanh.</li>
             <li>Mở bản nháp để đối chiếu nội dung và chế độ làm bài.</li>

@@ -137,7 +137,13 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
 
 test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fail-closed', () => {
   const superAdmin = { permissions: [...ADMIN_PERMISSIONS] };
-  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 20);
+  assert.deepEqual(
+    filterAdminNavGroups(superAdmin).flatMap((group) => group.items),
+    ADMIN_NAV_ITEMS,
+  );
+  const bank = ADMIN_NAV_ITEMS.filter((item) => item.id === 'practice-bank');
+  assert.equal(filterAdminNavItems(bank, { permissions: ['academics.manage'] }).length, 1);
+  assert.equal(filterAdminNavItems(bank, { permissions: ['academics.view'] }).length, 0);
   assert.equal(firstAllowedAdminPath(superAdmin), '/admin');
 
   const financeAdmin = {
@@ -170,7 +176,10 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
 
   const legacyMockUser = { roles: ['admin'] };
   assert.equal(hasAnyAdminPermission(legacyMockUser, ['dashboard.view']), true);
-  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 20);
+  assert.deepEqual(
+    filterAdminNavGroups(legacyMockUser).flatMap((group) => group.items),
+    ADMIN_NAV_ITEMS,
+  );
 
   const settingsOnlyAdmin = { permissions: ['settings.manage'] };
   assert.equal(firstAllowedAdminPath(settingsOnlyAdmin), '/admin/cai-dat');
