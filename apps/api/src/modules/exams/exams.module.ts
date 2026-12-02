@@ -1,3 +1,5 @@
+import { AdminPracticeBankController } from './admin-practice-bank.controller';
+import { AdminPracticeBankService } from './admin-practice-bank.service';
 import { ExamContentStore } from './exam-content.store';
 import { ExamsController } from './exams.controller';
 import { ExamsRepository } from './exams.repository';
@@ -10,5 +12,3 @@ export const EXAMS_PROVIDERS = [
   ExamsService,
   AdminPracticeBankService,
 ];
-import { AdminPracticeBankController } from './admin-practice-bank.controller';
-import { AdminPracticeBankService } from './admin-practice-bank.service';
