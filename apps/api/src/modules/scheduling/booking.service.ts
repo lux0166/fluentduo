@@ -23,6 +23,7 @@ import {
 } from '../academics/first-purchase.policy';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import {
   deliverNotificationAndEmail,
   scheduleLessonReminders,
@@ -51,17 +52,21 @@ export class BookingService {
     @Inject(Database) private readonly db: Database,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
   async options(actor: Actor, enrollmentId: string, teacherId: string) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
+    const policyConfig = await this.platformSettings?.getSchedulingPolicy();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'book');
       const credits = await creditBalance(tx, enrollment.id);
       const purchase = await firstPurchaseBooking(tx, enrollment.id);
-      const window = bookingWindow(this.clock.now());
+      const window = bookingWindow(this.clock.now(), policyConfig);
       let eligibilityBlock: string | null = null;
       let lessonKind: ReturnType<typeof checkOnboardingBooking> | null = null;
       try {
@@ -133,6 +138,7 @@ export class BookingService {
       key,
       input,
       async (tx) => {
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
         if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
         if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
@@ -145,7 +151,7 @@ export class BookingService {
         const now = this.clock.now(),
           start = new Date(input.starts_at),
           end = new Date(start.getTime() + LESSON_MS);
-        checkBookingTime(start, now);
+        checkBookingTime(start, now, policyConfig);
         checkAvailabilitySlot(
           start,
           end,

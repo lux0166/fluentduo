@@ -118,6 +118,9 @@ const errors: Record<string, string> = {
   PLAN_TOO_LARGE: 'Tổng số mục tiêu sau khi chia nhỏ vượt quá giới hạn 100 mục tiêu.',
   TARGET_DATE_OUT_OF_RANGE: 'Ngày dự kiến sau khi điều chỉnh vượt quá phạm vi cho phép.',
   INVALID_RUBRIC: 'Thang đánh giá không hợp lệ hoặc đã ngừng sử dụng.',
+  RUBRIC_IN_USE:
+    'Thang đánh giá đã được sử dụng trong đánh giá đã công bố nên không thể chỉnh sửa tiêu chí.',
+  RUBRIC_VERSION_EXISTS: 'Mã phiên bản thang đánh giá này đã tồn tại.',
   INVALID_RUBRIC_SCORE: 'Điểm không hợp lệ theo bước điểm của thang đánh giá đã chọn.',
   INVALID_TARGET_SCORE: 'Điểm mục tiêu không hợp lệ theo thang điểm cho phép.',
   INVALID_CRITERION: 'Tiêu chí đánh giá không thuộc thang điểm đã chọn.',

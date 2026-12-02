@@ -56,7 +56,7 @@ export const assessmentInput = z
   .object({
     enrollment_id: id,
     lesson_id: id.optional(),
-    rubric_version: z.enum(ACTIVE_RUBRICS),
+    rubric_version: z.string().trim().min(1).max(64),
     scores: scores.default([]),
     criterion_scores: criterionScores,
     comment: z.string().trim().max(5000).default(''),

@@ -14,7 +14,9 @@ import { AdminAudit } from './admin-audit';
 import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
+import { AdminBroadcastsPage } from './admin/admin-broadcasts';
 import { AdminEmailOutboxPage } from './admin/admin-email-outbox';
+import { AdminPlatformSettingsPage } from './admin/admin-platform-settings';
 import { AdminDisputesPage } from './admin/admin-disputes';
 import { AdminSupportPage } from './admin/admin-support';
 import { AdminForbiddenPage } from './admin/admin-forbidden';
@@ -96,6 +98,11 @@ export function AdminArea(props: AccountsProps) {
         path="email-outbox"
         element={guard(['audit.view', 'users.manage'], <AdminEmailOutboxPage />)}
       />
+      <Route
+        path="thong-bao/gui-hang-loat"
+        element={guard(['notifications.broadcast'], <AdminBroadcastsPage />)}
+      />
+      <Route path="cai-dat" element={guard(['settings.manage'], <AdminPlatformSettingsPage />)} />
       <Route
         path="ho-tro"
         element={guard(['support.view', 'support.manage'], <AdminSupportPage user={props.actor} />)}

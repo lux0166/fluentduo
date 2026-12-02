@@ -2195,6 +2195,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/rubrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Create or clone a rubric definition and criteria (requires academics.manage). */
+        post: operations["AdminRubricsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rubrics/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Edit rubric definition or criteria when no published assessment references the rubric version. */
+        patch: operations["AdminRubricsController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/rubrics/{version}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Archive an active rubric version so it cannot be selected for new assessments. */
+        post: operations["AdminRubricsController_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/enrollments/{id}/kanban": {
         parameters: {
             query?: never;
@@ -3261,6 +3312,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/platform-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List dynamic platform operational policy settings (requires settings.manage). */
+        get: operations["PlatformSettingsController_list"];
+        /** @description Update dynamic platform policy settings with optimistic version checks and immediate cache invalidation. */
+        put: operations["PlatformSettingsController_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/broadcasts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List previously sent admin broadcasts (requires notifications.broadcast). */
+        get: operations["BroadcastsController_list"];
+        put?: never;
+        /** @description Send an announcement broadcast to all/students/teachers and optionally enqueue emails. */
+        post: operations["BroadcastsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3474,7 +3561,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                             admin_roles: {
                                 /** Format: uuid */
                                 id: string;
@@ -3690,7 +3777,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3782,7 +3869,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                             admin_roles: {
                                 /** Format: uuid */
                                 id: string;
@@ -3846,7 +3933,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3897,7 +3984,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3959,7 +4046,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -4021,7 +4108,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -4099,7 +4186,7 @@ export interface operations {
                     "application/json": {
                         items: {
                             /** @enum {string} */
-                            code: "dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view";
+                            code: "dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view";
                             /** @enum {string} */
                             group: "overview" | "finance" | "academics" | "operations" | "system";
                             label: string;
@@ -4143,7 +4230,7 @@ export interface operations {
                             name: string;
                             description: string;
                             is_system: boolean;
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                             assigned_user_count: number;
                             version: number;
                             /** Format: date-time */
@@ -4182,7 +4269,7 @@ export interface operations {
                     name: string;
                     /** @default  */
                     description?: string;
-                    permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                    permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                 };
             };
         };
@@ -4199,7 +4286,7 @@ export interface operations {
                         name: string;
                         description: string;
                         is_system: boolean;
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                         assigned_user_count: number;
                         version: number;
                         /** Format: date-time */
@@ -4271,7 +4358,7 @@ export interface operations {
                     version: number;
                     name?: string;
                     description?: string;
-                    permissions?: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                    permissions?: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                 };
             };
         };
@@ -4288,7 +4375,7 @@ export interface operations {
                         name: string;
                         description: string;
                         is_system: boolean;
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
                         assigned_user_count: number;
                         version: number;
                         /** Format: date-time */
@@ -12964,8 +13051,7 @@ export interface operations {
                     enrollment_id: string;
                     /** Format: uuid */
                     lesson_id?: string;
-                    /** @enum {string} */
-                    rubric_version: "internal-v1" | "general-comm-v1" | "ielts-academic-v1";
+                    rubric_version: string;
                     /** @default [] */
                     scores?: {
                         /** @enum {string} */
@@ -15489,6 +15575,250 @@ export interface operations {
         };
     };
     RubricsController_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: string;
+                        /** @enum {string} */
+                        program: "legacy_internal" | "general_communication" | "ielts_academic";
+                        title: string;
+                        scale_min: number;
+                        scale_max: number;
+                        step: number;
+                        unit_label: string;
+                        /** @enum {string} */
+                        aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                        /** @enum {string} */
+                        review_status: "legacy" | "pending_specialist_review" | "approved";
+                        source_reference: string;
+                        active: boolean;
+                        criteria: {
+                            /** Format: uuid */
+                            id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            description: string;
+                            display_order: number;
+                            weight: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdminRubricsController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                    clone_from_version?: string;
+                    /** @enum {string} */
+                    program: "legacy_internal" | "general_communication" | "ielts_academic";
+                    title: string;
+                    scale_min: number;
+                    scale_max: number;
+                    step: number;
+                    unit_label: string;
+                    /** @enum {string} */
+                    aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                    source_reference: string;
+                    /**
+                     * @default approved
+                     * @enum {string}
+                     */
+                    review_status?: "pending_specialist_review" | "approved";
+                    /** @default true */
+                    active?: boolean;
+                    criteria?: {
+                        /** @enum {string} */
+                        skill: "listening" | "speaking" | "reading" | "writing";
+                        task_code: string;
+                        criterion_code: string;
+                        title: string;
+                        /** @default  */
+                        description?: string;
+                        display_order: number;
+                        /** @default 0.25 */
+                        weight?: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: string;
+                        /** @enum {string} */
+                        program: "legacy_internal" | "general_communication" | "ielts_academic";
+                        title: string;
+                        scale_min: number;
+                        scale_max: number;
+                        step: number;
+                        unit_label: string;
+                        /** @enum {string} */
+                        aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                        /** @enum {string} */
+                        review_status: "legacy" | "pending_specialist_review" | "approved";
+                        source_reference: string;
+                        active: boolean;
+                        criteria: {
+                            /** Format: uuid */
+                            id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            description: string;
+                            display_order: number;
+                            weight: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdminRubricsController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title?: string;
+                    scale_min?: number;
+                    scale_max?: number;
+                    step?: number;
+                    unit_label?: string;
+                    /** @enum {string} */
+                    aggregation_rule?: "direct_skill" | "mean_integer" | "mean_half_band";
+                    source_reference?: string;
+                    /** @enum {string} */
+                    review_status?: "pending_specialist_review" | "approved";
+                    criteria?: {
+                        /** @enum {string} */
+                        skill: "listening" | "speaking" | "reading" | "writing";
+                        task_code: string;
+                        criterion_code: string;
+                        title: string;
+                        /** @default  */
+                        description?: string;
+                        display_order: number;
+                        /** @default 0.25 */
+                        weight?: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: string;
+                        /** @enum {string} */
+                        program: "legacy_internal" | "general_communication" | "ielts_academic";
+                        title: string;
+                        scale_min: number;
+                        scale_max: number;
+                        step: number;
+                        unit_label: string;
+                        /** @enum {string} */
+                        aggregation_rule: "direct_skill" | "mean_integer" | "mean_half_band";
+                        /** @enum {string} */
+                        review_status: "legacy" | "pending_specialist_review" | "approved";
+                        source_reference: string;
+                        active: boolean;
+                        criteria: {
+                            /** Format: uuid */
+                            id: string;
+                            rubric_version: string;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            task_code: string;
+                            criterion_code: string;
+                            title: string;
+                            description: string;
+                            display_order: number;
+                            weight: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AdminRubricsController_archive: {
         parameters: {
             query?: never;
             header: {
@@ -25824,6 +26154,217 @@ export interface operations {
                             scheduling: boolean;
                             admissions: boolean;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PlatformSettingsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** @enum {string} */
+                            key: "min_advance_booking_hours" | "max_booking_days" | "refund_notice_hours" | "reschedule_notice_hours" | "max_student_reschedules" | "noshow_grace_minutes" | "overdue_reminder_hours" | "overdue_escalation_hours" | "allowed_meeting_hosts" | "vietqr_bank_config";
+                            value_json: number | string[] | {
+                                bank_bin?: string;
+                                bank_account?: string;
+                                bank_account_name?: string;
+                            };
+                            description: string | null;
+                            /** Format: uuid */
+                            updated_by: string | null;
+                            updated_by_name: string | null;
+                            version: number;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PlatformSettingsController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: {
+                        /** @enum {string} */
+                        key: "min_advance_booking_hours" | "max_booking_days" | "refund_notice_hours" | "reschedule_notice_hours" | "max_student_reschedules" | "noshow_grace_minutes" | "overdue_reminder_hours" | "overdue_escalation_hours" | "allowed_meeting_hosts" | "vietqr_bank_config";
+                        value_json: number | string[] | {
+                            bank_bin?: string;
+                            bank_account?: string;
+                            bank_account_name?: string;
+                        };
+                        version: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** @enum {string} */
+                            key: "min_advance_booking_hours" | "max_booking_days" | "refund_notice_hours" | "reschedule_notice_hours" | "max_student_reschedules" | "noshow_grace_minutes" | "overdue_reminder_hours" | "overdue_escalation_hours" | "allowed_meeting_hosts" | "vietqr_bank_config";
+                            value_json: number | string[] | {
+                                bank_bin?: string;
+                                bank_account?: string;
+                                bank_account_name?: string;
+                            };
+                            description: string | null;
+                            /** Format: uuid */
+                            updated_by: string | null;
+                            updated_by_name: string | null;
+                            version: number;
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    BroadcastsController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            target_audience: "all" | "students" | "teachers";
+                            title: string;
+                            body: string;
+                            send_email: boolean;
+                            recipient_count: number;
+                            /** Format: uuid */
+                            created_by: string;
+                            created_by_name: string | null;
+                            sent_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    BroadcastsController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    target_audience: "all" | "students" | "teachers";
+                    title: string;
+                    body: string;
+                    /** @default false */
+                    send_email?: boolean;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        target_audience: "all" | "students" | "teachers";
+                        title: string;
+                        body: string;
+                        send_email: boolean;
+                        recipient_count: number;
+                        /** Format: uuid */
+                        created_by: string;
+                        created_by_name: string | null;
+                        sent_at: string;
                     };
                 };
             };

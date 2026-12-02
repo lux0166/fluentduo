@@ -4,6 +4,7 @@ import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { EmailOutboxService } from '../notifications/email-outbox.service';
 import { enqueueEmailOutboxRow } from '../notifications/infrastructure/email-outbox.repository';
 import {
@@ -45,6 +46,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
     @Inject(Clock) private readonly clock: Clock,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
     @Optional() @Inject(EmailOutboxService) private readonly outbox?: EmailOutboxService,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   onModuleInit(): void {
@@ -99,7 +103,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
 
   private async remindBatch(): Promise<number> {
     const now = this.clock.now();
-    const cutoff = new Date(now.getTime() - OVERDUE_REMIND_AFTER_MS);
+    const policy = await this.platformSettings?.getOverduePolicy();
+    const remindMs = policy ? policy.reminderHours * 60 * 60 * 1000 : OVERDUE_REMIND_AFTER_MS;
+    const cutoff = new Date(now.getTime() - remindMs);
     return this.db.transaction(async (tx) => {
       const candidates = (
         await tx.query<OverdueReminderCandidate>(
@@ -179,7 +185,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
 
   private async escalateBatch(): Promise<number> {
     const now = this.clock.now();
-    const cutoff = new Date(now.getTime() - OVERDUE_ESCALATE_AFTER_MS);
+    const policy = await this.platformSettings?.getOverduePolicy();
+    const escalateMs = policy ? policy.escalationHours * 60 * 60 * 1000 : OVERDUE_ESCALATE_AFTER_MS;
+    const cutoff = new Date(now.getTime() - escalateMs);
     return this.db.transaction(async (tx) => {
       const candidates = (
         await tx.query<OverdueEscalationCandidate>(

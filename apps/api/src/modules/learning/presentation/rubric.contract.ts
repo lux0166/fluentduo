@@ -76,3 +76,56 @@ export const goalRequirementOutput = z
     required_attainment: requiredAttainment,
   })
   .strict();
+
+export const rubricVersionParam = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/);
+
+export const rubricCriterionInput = z
+  .object({
+    skill: z.enum(SKILLS),
+    task_code: z.string().trim().min(1).max(64),
+    criterion_code: z.string().trim().min(1).max(64),
+    title: z.string().trim().min(1).max(120),
+    description: z.string().max(2000).default(''),
+    display_order: z.number().int().positive().max(100),
+    weight: z.number().positive().max(1).default(0.25),
+  })
+  .strict();
+
+export const createRubricInput = z
+  .object({
+    version: rubricVersionParam,
+    clone_from_version: z.string().trim().min(1).max(64).optional(),
+    program: rubricProgram,
+    title: z.string().trim().min(1).max(120),
+    scale_min: z.number().min(0).max(100),
+    scale_max: z.number().min(0).max(100),
+    step: z.number().positive().max(100),
+    unit_label: z.string().trim().min(1).max(32),
+    aggregation_rule: rubricAggregationRule,
+    source_reference: z.string().trim().min(1).max(300),
+    review_status: z.enum(['pending_specialist_review', 'approved']).default('approved'),
+    active: z.boolean().default(true),
+    criteria: z.array(rubricCriterionInput).max(100).optional(),
+  })
+  .strict();
+
+export const updateRubricInput = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    scale_min: z.number().min(0).max(100).optional(),
+    scale_max: z.number().min(0).max(100).optional(),
+    step: z.number().positive().max(100).optional(),
+    unit_label: z.string().trim().min(1).max(32).optional(),
+    aggregation_rule: rubricAggregationRule.optional(),
+    source_reference: z.string().trim().min(1).max(300).optional(),
+    review_status: z.enum(['pending_specialist_review', 'approved']).optional(),
+    criteria: z.array(rubricCriterionInput).max(100).optional(),
+  })
+  .strict();
+
+export type RubricCriterionInput = z.infer<typeof rubricCriterionInput>;
+export type CreateRubricInput = z.infer<typeof createRubricInput>;
+export type UpdateRubricInput = z.infer<typeof updateRubricInput>;

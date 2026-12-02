@@ -68,8 +68,12 @@ import { FirstConversationController } from './modules/first-conversation/first-
 import { FirstConversationService } from './modules/first-conversation/first-conversation.service';
 import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
 import { FirstConversationAssessmentService } from './modules/first-conversation/assessment.service';
+import { BroadcastsController } from './modules/admin/broadcasts.controller';
+import { BroadcastsService } from './modules/admin/broadcasts.service';
 import { DashboardController } from './modules/admin/dashboard.controller';
 import { DashboardService } from './modules/admin/dashboard.service';
+import { PlatformSettingsController } from './modules/admin/platform-settings.controller';
+import { PlatformSettingsService } from './modules/admin/platform-settings.service';
 
 @Module({})
 export class AppModule {
@@ -98,6 +102,8 @@ export class AppModule {
         FirstConversationController,
         FirstConversationAssessmentController,
         DashboardController,
+        PlatformSettingsController,
+        BroadcastsController,
       ],
       providers: [
         { provide: AppConfig, useValue: config },
@@ -150,6 +156,8 @@ export class AppModule {
         FirstConversationService,
         FirstConversationAssessmentService,
         DashboardService,
+        PlatformSettingsService,
+        BroadcastsService,
         { provide: APP_GUARD, useClass: SessionGuard },
       ],
     };

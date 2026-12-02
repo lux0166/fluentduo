@@ -18,6 +18,7 @@ import { extractFileExtension, validateAttachmentUpload } from '../../shared/sto
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import {
   deliverAdminNotification,
   deliverNotificationAndEmail,
@@ -102,6 +103,9 @@ export class AcademicsService {
     @Inject(AvailabilityRepository)
     private readonly availability: AvailabilityRepository = new AvailabilityRepository(),
     @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
   maxAvatarUploadBytes(): number {
     return Math.min(this.storage?.maxUploadBytes ?? MAX_AVATAR_BYTES, MAX_AVATAR_BYTES);
@@ -268,85 +272,90 @@ export class AcademicsService {
   patchTeacherProfile(actor: Actor, input: z.infer<typeof teacherProfilePatch>) {
     requireRole(actor, 'teacher');
     if (!this.config) throw new Error('AppConfig provider is required');
-    const meetingHosts = this.config.env.MEETING_HOSTS;
-    const now = this.clock?.now() ?? new Date();
-    return this.db.transaction(async (tx) => {
-      const row = await this.repo.teacherProfile(tx, actor.id, true);
-      checkVersion(row.version, input.version);
+    const config = this.config;
+    return (async () => {
+      const meetingHosts =
+        (await this.platformSettings?.getAllowedMeetingHostsCsv()) ?? config.env.MEETING_HOSTS;
+      const now = this.clock?.now() ?? new Date();
+      return this.db.transaction(async (tx) => {
+        const row = await this.repo.teacherProfile(tx, actor.id, true);
+        checkVersion(row.version, input.version);
 
-      const hasDefaultMeetingUrl = input.default_meeting_url !== undefined;
-      let defaultMeetingUrl: string | null = row.default_meeting_url;
-      if (hasDefaultMeetingUrl) {
-        defaultMeetingUrl =
-          input.default_meeting_url !== null && input.default_meeting_url !== undefined
-            ? validateMeetingUrl(input.default_meeting_url, meetingHosts)
-            : null;
-        if (defaultMeetingUrl === null && row.default_meeting_url !== null) {
-          await checkFirstPurchaseRoomRemoval(tx, actor.id, now);
+        const hasDefaultMeetingUrl = input.default_meeting_url !== undefined;
+        let defaultMeetingUrl: string | null = row.default_meeting_url;
+        if (hasDefaultMeetingUrl) {
+          defaultMeetingUrl =
+            input.default_meeting_url !== null && input.default_meeting_url !== undefined
+              ? validateMeetingUrl(input.default_meeting_url, meetingHosts)
+              : null;
+          if (defaultMeetingUrl === null && row.default_meeting_url !== null) {
+            await checkFirstPurchaseRoomRemoval(tx, actor.id, now);
+          }
         }
-      }
 
-      const publicPatch: PendingTeacherProfile = {};
-      if (input.bio !== undefined) publicPatch.bio = input.bio;
-      if (input.headline !== undefined) publicPatch.headline = input.headline;
-      if (input.specialties !== undefined) publicPatch.specialties = input.specialties;
-      if (input.experience_years !== undefined)
-        publicPatch.experience_years = input.experience_years;
-      if (input.languages !== undefined) publicPatch.languages = input.languages;
-      if (input.intro_video_url !== undefined) publicPatch.intro_video_url = input.intro_video_url;
-      if (input.certifications !== undefined) publicPatch.certifications = input.certifications;
-      if (input.is_listed_publicly !== undefined)
-        publicPatch.is_listed_publicly = input.is_listed_publicly;
+        const publicPatch: PendingTeacherProfile = {};
+        if (input.bio !== undefined) publicPatch.bio = input.bio;
+        if (input.headline !== undefined) publicPatch.headline = input.headline;
+        if (input.specialties !== undefined) publicPatch.specialties = input.specialties;
+        if (input.experience_years !== undefined)
+          publicPatch.experience_years = input.experience_years;
+        if (input.languages !== undefined) publicPatch.languages = input.languages;
+        if (input.intro_video_url !== undefined)
+          publicPatch.intro_video_url = input.intro_video_url;
+        if (input.certifications !== undefined) publicPatch.certifications = input.certifications;
+        if (input.is_listed_publicly !== undefined)
+          publicPatch.is_listed_publicly = input.is_listed_publicly;
 
-      const hasPendingUpdate = Object.keys(publicPatch).length > 0;
-      const mergedPending: PendingTeacherProfile | null = hasPendingUpdate
-        ? { ...(row.pending_profile_json ?? {}), ...publicPatch }
-        : null;
+        const hasPendingUpdate = Object.keys(publicPatch).length > 0;
+        const mergedPending: PendingTeacherProfile | null = hasPendingUpdate
+          ? { ...(row.pending_profile_json ?? {}), ...publicPatch }
+          : null;
 
-      const updated = await this.repo.updateTeacherProfile(tx, actor.id, {
-        hasDefaultMeetingUrl,
-        defaultMeetingUrl,
-        hasPendingUpdate,
-        pendingProfile: mergedPending,
-      });
-
-      if (hasDefaultMeetingUrl) {
-        await appendAudit(
-          tx,
-          actor,
-          'teacher_profile.meeting_url_updated',
-          'teacher_profile',
-          actor.id,
-          {
-            previous_version: row.version,
-            version: updated.version,
-            has_url: updated.default_meeting_url !== null,
-          },
-        );
-      }
-      if (hasPendingUpdate) {
-        await appendAudit(
-          tx,
-          actor,
-          'teacher_profile.pending_review_submitted',
-          'teacher_profile',
-          actor.id,
-          {
-            previous_version: row.version,
-            version: updated.version,
-            status: 'pending_review',
-          },
-        );
-        await deliverAdminNotification(tx, {
-          dedupePrefix: `teacher_profile:pending:${actor.id}:${updated.version}`,
-          title: 'Hồ sơ giáo viên chờ duyệt',
-          body: `${updated.display_name} vừa cập nhật hồ sơ công khai và đang chờ phê duyệt.`,
-          now,
-          permissions: ['academics.manage'],
+        const updated = await this.repo.updateTeacherProfile(tx, actor.id, {
+          hasDefaultMeetingUrl,
+          defaultMeetingUrl,
+          hasPendingUpdate,
+          pendingProfile: mergedPending,
         });
-      }
-      return updated;
-    });
+
+        if (hasDefaultMeetingUrl) {
+          await appendAudit(
+            tx,
+            actor,
+            'teacher_profile.meeting_url_updated',
+            'teacher_profile',
+            actor.id,
+            {
+              previous_version: row.version,
+              version: updated.version,
+              has_url: updated.default_meeting_url !== null,
+            },
+          );
+        }
+        if (hasPendingUpdate) {
+          await appendAudit(
+            tx,
+            actor,
+            'teacher_profile.pending_review_submitted',
+            'teacher_profile',
+            actor.id,
+            {
+              previous_version: row.version,
+              version: updated.version,
+              status: 'pending_review',
+            },
+          );
+          await deliverAdminNotification(tx, {
+            dedupePrefix: `teacher_profile:pending:${actor.id}:${updated.version}`,
+            title: 'Hồ sơ giáo viên chờ duyệt',
+            body: `${updated.display_name} vừa cập nhật hồ sơ công khai và đang chờ phê duyệt.`,
+            now,
+            permissions: ['academics.manage'],
+          });
+        }
+        return updated;
+      });
+    })();
   }
   async uploadTeacherAvatar(
     actor: Actor,

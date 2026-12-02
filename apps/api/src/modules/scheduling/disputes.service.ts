@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { SqlClient, Transaction } from '../../shared/database/database';
@@ -14,6 +14,7 @@ import {
 } from '../../shared/authorization/actor';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { appendAudit } from '../audit/audit.public';
 import { creditBalance, grantDisputeCredit } from '../billing/billing.public';
 import {
@@ -128,6 +129,9 @@ export class DisputesService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   private async lockLessonChain(tx: Transaction, actor: Actor, lessonId: string) {
@@ -179,6 +183,7 @@ export class DisputesService {
       key,
       input,
       async (tx) => {
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const row = await this.lockLessonChain(tx, actor, lessonId);
         const isAdmin = isAdminWithPermission(actor, 'scheduling.manage');
         const isStudent = actor.roles.includes('student') && row.student_id === actor.id;
@@ -192,7 +197,7 @@ export class DisputesService {
           throw new AppError(409, 'INVALID_STATE');
         }
         const now = this.clock.now();
-        checkTeacherNoShowReportWindow(isAdmin, new Date(row.starts_at), now);
+        checkTeacherNoShowReportWindow(isAdmin, new Date(row.starts_at), now, policyConfig);
 
         const existingDispute = await tx.query<{ id: string }>(
           'SELECT id FROM lesson_disputes WHERE lesson_id=$1 FOR UPDATE',

@@ -233,6 +233,26 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['email', 'outbox', 'thu dien tu', 'dead letter', 'retry', 'gui lai'],
         requiredPermissions: ['audit.view', 'users.manage'],
       },
+      {
+        id: 'broadcasts',
+        to: '/admin/thong-bao/gui-hang-loat',
+        label: 'Thông báo hàng loạt',
+        shortLabel: 'Broadcast',
+        group: 'system',
+        matchPrefixes: ['/admin/thong-bao/gui-hang-loat'],
+        keywords: ['thong bao', 'broadcast', 'gui hang loat', 'email', 'hoc vien', 'giao vien'],
+        requiredPermissions: ['notifications.broadcast'],
+      },
+      {
+        id: 'platform-settings',
+        to: '/admin/cai-dat',
+        label: 'Cấu hình vận hành',
+        shortLabel: 'Cấu hình',
+        group: 'system',
+        matchPrefixes: ['/admin/cai-dat'],
+        keywords: ['cai dat', 'cau hinh', 'chinh sach', 'lich hoc', 'vietqr', 'meeting'],
+        requiredPermissions: ['settings.manage'],
+      },
     ],
   },
 ];
@@ -414,6 +434,20 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Hệ thống',
       pageLabel: 'Hàng đợi Email',
       groupHref: '/admin/email-outbox',
+    };
+  }
+  if (normalized === '/admin/thong-bao/gui-hang-loat') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Thông báo hàng loạt',
+      groupHref: '/admin/thong-bao/gui-hang-loat',
+    };
+  }
+  if (normalized === '/admin/cai-dat') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Cấu hình vận hành',
+      groupHref: '/admin/cai-dat',
     };
   }
   if (normalized.startsWith('/admin/tac-vu-ai/')) {

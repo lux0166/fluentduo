@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
@@ -10,6 +10,7 @@ import {
   requireRole,
 } from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { firstPurchaseBooking } from '../academics/first-purchase.policy';
 import type { LessonDisputeSummaryRow } from './disputes.service';
 import { formatTeacherScheduleIcs } from './ics.formatter';
@@ -26,9 +27,7 @@ import {
   HOUR_MS,
   LESSON_REASON_MAX_LENGTH,
   MAX_ADVANCE_MS,
-  MAX_STUDENT_RESCHEDULES,
-  NO_SHOW_GRACE_MS,
-  RESCHEDULE_NOTICE_MS,
+  resolveSchedulingPolicyMs,
   TEACHER_NOSHOW_REPORT_WINDOW_MS,
 } from './scheduling.policy';
 
@@ -41,8 +40,13 @@ export class LessonQueryService {
     @Inject(Pagination) private readonly pages: Pagination,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
   async detail(actor: Actor, id: string) {
+    const policyConfig = await this.platformSettings?.getSchedulingPolicy();
+    const policyMs = resolveSchedulingPolicyMs(policyConfig);
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const lesson = await lessonFor(tx, actor, id);
@@ -87,7 +91,7 @@ export class LessonQueryService {
       const nowMs = now.getTime();
       const startsAtMs = new Date(lesson.starts_at).getTime();
       const endsAtMs = new Date(lesson.ends_at).getTime();
-      const noShowWindowStart = startsAtMs + NO_SHOW_GRACE_MS;
+      const noShowWindowStart = startsAtMs + policyMs.noshowGraceMs;
       const noShowWindowEnd = noShowWindowStart + TEACHER_NOSHOW_REPORT_WINDOW_MS;
       const disputeWindowEnd = endsAtMs + DISPUTE_WINDOW_MS;
       const canReportTeacherNoShow =
@@ -113,7 +117,13 @@ export class LessonQueryService {
           (await firstPurchaseBooking(tx, lesson.enrollment_id))?.mentor_required);
       if (scheduled && (staff || student)) {
         try {
-          cancelMode = cancellationKind(!staff, new Date(lesson.starts_at), now, true);
+          cancelMode = cancellationKind(
+            !staff,
+            new Date(lesson.starts_at),
+            now,
+            true,
+            policyConfig,
+          );
         } catch (error) {
           if (!(error instanceof AppError)) throw error;
         }
@@ -124,19 +134,22 @@ export class LessonQueryService {
           rescheduleBlock = 'INVALID_STATE';
         else {
           try {
-            checkRescheduleAllowed({
-              isStaff: staff,
-              oldStartsAt: new Date(lesson.starts_at),
-              now,
-              rescheduleCount: lesson.reschedule_count,
-            });
+            checkRescheduleAllowed(
+              {
+                isStaff: staff,
+                oldStartsAt: new Date(lesson.starts_at),
+                now,
+                rescheduleCount: lesson.reschedule_count,
+              },
+              policyConfig,
+            );
           } catch (error) {
             if (!(error instanceof AppError)) throw error;
             rescheduleBlock = error.code;
           }
         }
       }
-      const window = bookingWindow(now);
+      const window = bookingWindow(now, policyConfig);
       return {
         ...lesson,
         has_notes: flags?.has_notes ?? false,
@@ -152,8 +165,8 @@ export class LessonQueryService {
           cancellation: cancelMode,
           can_reschedule: scheduled && (staff || student) && rescheduleBlock === null,
           reschedule_block: rescheduleBlock,
-          reschedule_limit: staff ? null : MAX_STUDENT_RESCHEDULES,
-          reschedule_notice_hours: staff ? null : RESCHEDULE_NOTICE_MS / HOUR_MS,
+          reschedule_limit: staff ? null : policyMs.maxStudentReschedules,
+          reschedule_notice_hours: staff ? null : policyMs.rescheduleNoticeMs / HOUR_MS,
           reschedule_teacher_id: mentorRequired ? (enrollment?.mentor_id ?? null) : null,
           can_edit_meeting: staff && scheduled,
           can_report_teacher_no_show: canReportTeacherNoShow,

@@ -38,6 +38,43 @@ export const WEEK_MS = 7 * 24 * HOUR_MS;
 export const MAX_BATCH_SLOTS = 60;
 export const MAX_BATCH_HORIZON_MS = 56 * 24 * HOUR_MS;
 export const VIETNAM_OFFSET_MS = 7 * HOUR_MS;
+export const MINUTE_MS = 60 * 1000;
+export const DAY_MS = 24 * HOUR_MS;
+
+export interface SchedulingPolicyConfig {
+  minAdvanceBookingHours?: number | undefined;
+  maxBookingDays?: number | undefined;
+  refundNoticeHours?: number | undefined;
+  rescheduleNoticeHours?: number | undefined;
+  maxStudentReschedules?: number | undefined;
+  noshowGraceMinutes?: number | undefined;
+}
+
+export function resolveSchedulingPolicyMs(policyConfig?: SchedulingPolicyConfig) {
+  return {
+    minAdvanceMs:
+      policyConfig?.minAdvanceBookingHours !== undefined
+        ? policyConfig.minAdvanceBookingHours * HOUR_MS
+        : MIN_ADVANCE_MS,
+    maxAdvanceMs:
+      policyConfig?.maxBookingDays !== undefined
+        ? policyConfig.maxBookingDays * DAY_MS
+        : MAX_ADVANCE_MS,
+    refundNoticeMs:
+      policyConfig?.refundNoticeHours !== undefined
+        ? policyConfig.refundNoticeHours * HOUR_MS
+        : REFUND_NOTICE_MS,
+    rescheduleNoticeMs:
+      policyConfig?.rescheduleNoticeHours !== undefined
+        ? policyConfig.rescheduleNoticeHours * HOUR_MS
+        : RESCHEDULE_NOTICE_MS,
+    maxStudentReschedules: policyConfig?.maxStudentReschedules ?? MAX_STUDENT_RESCHEDULES,
+    noshowGraceMs:
+      policyConfig?.noshowGraceMinutes !== undefined
+        ? policyConfig.noshowGraceMinutes * MINUTE_MS
+        : NO_SHOW_GRACE_MS,
+  };
+}
 
 export function vietnamDayBounds(date: string): { dayStartUtc: Date; dayEndUtc: Date } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -59,10 +96,11 @@ export function vietnamDayBounds(date: string): { dayStartUtc: Date; dayEndUtc: 
     dayEndUtc: new Date(dayStartUtc.getTime() + 24 * HOUR_MS),
   };
 }
-export function bookingWindow(now: Date) {
+export function bookingWindow(now: Date, policyConfig?: SchedulingPolicyConfig) {
+  const { minAdvanceMs, maxAdvanceMs } = resolveSchedulingPolicyMs(policyConfig);
   return {
-    earliest: new Date(now.getTime() + MIN_ADVANCE_MS),
-    latest: new Date(now.getTime() + MAX_ADVANCE_MS),
+    earliest: new Date(now.getTime() + minAdvanceMs),
+    latest: new Date(now.getTime() + maxAdvanceMs),
   };
 }
 
@@ -80,10 +118,14 @@ export function weeklyBookingOptions() {
 export function maxBookableSeriesItems(creditsAvailable: number, weeks: number) {
   return Math.min(creditsAvailable, weeks);
 }
-export function checkBookingTime(start: Date, now: Date): void {
+export function checkBookingTime(
+  start: Date,
+  now: Date,
+  policyConfig?: SchedulingPolicyConfig,
+): void {
+  const { minAdvanceMs, maxAdvanceMs } = resolveSchedulingPolicyMs(policyConfig);
   const delta = start.getTime() - now.getTime();
-  if (delta < MIN_ADVANCE_MS || delta > MAX_ADVANCE_MS)
-    throw new AppError(422, 'INVALID_BOOKING_TIME');
+  if (delta < minAdvanceMs || delta > maxAdvanceMs) throw new AppError(422, 'INVALID_BOOKING_TIME');
 }
 export function checkAvailabilitySlot(
   start: Date,
@@ -103,11 +145,13 @@ export function cancellationKind(
   start: Date,
   now: Date,
   acceptLate: boolean,
+  policyConfig?: SchedulingPolicyConfig,
 ): 'release' | 'consume' {
   if (!studentAction) return 'release';
+  const { refundNoticeMs } = resolveSchedulingPolicyMs(policyConfig);
   const delta = start.getTime() - now.getTime();
   if (delta <= 0) throw new AppError(409, 'INVALID_STATE');
-  if (delta >= REFUND_NOTICE_MS) return 'release';
+  if (delta >= refundNoticeMs) return 'release';
   if (!acceptLate) throw new AppError(409, 'POLICY_CONFIRMATION_REQUIRED');
   return 'consume';
 }
@@ -116,14 +160,21 @@ export function checkCompletionTime(
   startsAt: Date,
   endsAt: Date,
   now: Date,
+  policyConfig?: SchedulingPolicyConfig,
 ): void {
-  const earliest =
-    attendance === 'no_show' ? new Date(startsAt.getTime() + NO_SHOW_GRACE_MS) : endsAt;
+  const { noshowGraceMs } = resolveSchedulingPolicyMs(policyConfig);
+  const earliest = attendance === 'no_show' ? new Date(startsAt.getTime() + noshowGraceMs) : endsAt;
   if (now < earliest) throw new AppError(409, 'TOO_EARLY');
 }
-export function checkTeacherNoShowReportWindow(isAdmin: boolean, startsAt: Date, now: Date): void {
+export function checkTeacherNoShowReportWindow(
+  isAdmin: boolean,
+  startsAt: Date,
+  now: Date,
+  policyConfig?: SchedulingPolicyConfig,
+): void {
   if (isAdmin) return;
-  const earliest = startsAt.getTime() + NO_SHOW_GRACE_MS;
+  const { noshowGraceMs } = resolveSchedulingPolicyMs(policyConfig);
+  const earliest = startsAt.getTime() + noshowGraceMs;
   if (now.getTime() < earliest) throw new AppError(409, 'TOO_EARLY');
   if (now.getTime() > earliest + TEACHER_NOSHOW_REPORT_WINDOW_MS) {
     throw new AppError(409, 'DISPUTE_WINDOW_CLOSED');
@@ -134,16 +185,20 @@ export function checkDisputeWindow(endsAt: Date, now: Date): void {
     throw new AppError(409, 'DISPUTE_WINDOW_CLOSED');
   }
 }
-export function checkRescheduleAllowed(input: {
-  isStaff: boolean;
-  oldStartsAt: Date;
-  now: Date;
-  rescheduleCount: number;
-}): void {
+export function checkRescheduleAllowed(
+  input: {
+    isStaff: boolean;
+    oldStartsAt: Date;
+    now: Date;
+    rescheduleCount: number;
+  },
+  policyConfig?: SchedulingPolicyConfig,
+): void {
   if (input.isStaff) return;
-  if (input.rescheduleCount >= MAX_STUDENT_RESCHEDULES)
+  const { maxStudentReschedules, rescheduleNoticeMs } = resolveSchedulingPolicyMs(policyConfig);
+  if (input.rescheduleCount >= maxStudentReschedules)
     throw new AppError(409, 'RESCHEDULE_LIMIT_REACHED');
-  if (input.oldStartsAt.getTime() - input.now.getTime() < RESCHEDULE_NOTICE_MS)
+  if (input.oldStartsAt.getTime() - input.now.getTime() < rescheduleNoticeMs)
     throw new AppError(409, 'RESCHEDULE_WINDOW_CLOSED');
 }
 export function vietnamDateTimeParts(date: Date): { weekday: number; localTime: string } {
@@ -168,6 +223,7 @@ export function validateWeeklySeriesItems(
   weeksRequested: number,
   items: readonly { week_index: number; starts_at: string }[],
   now: Date,
+  policyConfig?: SchedulingPolicyConfig,
 ): void {
   if (
     !Number.isInteger(weeksRequested) ||
@@ -190,6 +246,6 @@ export function validateWeeklySeriesItems(
     const start = new Date(item.starts_at);
     const expected = anchorStart.getTime() + (item.week_index - 1) * WEEK_MS;
     if (start.getTime() !== expected) throw new AppError(422, 'INVALID_SERIES_CADENCE');
-    checkBookingTime(start, now);
+    checkBookingTime(start, now, policyConfig);
   }
 }

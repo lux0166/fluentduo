@@ -13,12 +13,14 @@ export const ADMIN_PERMISSIONS = [
   'quality.view',
   'support.view',
   'support.manage',
+  'notifications.broadcast',
   'users.view',
   'users.manage',
   'rbac.manage',
   'ai.view',
   'ai.manage',
   'ai.settings.manage',
+  'settings.manage',
   'audit.view',
 ] as const;
 
@@ -145,6 +147,13 @@ export const ADMIN_PERMISSION_CATALOG: readonly AdminPermissionCatalogItem[] = [
     sensitive: false,
   },
   {
+    code: 'notifications.broadcast',
+    group: 'operations',
+    label: 'Gửi thông báo hàng loạt',
+    description: 'Gửi thông báo hệ thống và email hàng loạt đến học viên hoặc giáo viên.',
+    sensitive: false,
+  },
+  {
     code: 'users.view',
     group: 'system',
     label: 'Xem tài khoản người dùng',
@@ -185,6 +194,13 @@ export const ADMIN_PERMISSION_CATALOG: readonly AdminPermissionCatalogItem[] = [
     label: 'Cấu hình AI Runtime',
     description: 'Xem và thay đổi khóa API, mô hình và giới hạn vận hành AI.',
     sensitive: true,
+  },
+  {
+    code: 'settings.manage',
+    group: 'system',
+    label: 'Quản lý cấu hình vận hành',
+    description: 'Cấu hình tham số đặt lịch, hủy/đổi buổi, tên miền phòng học và VietQR.',
+    sensitive: false,
   },
   {
     code: 'audit.view',

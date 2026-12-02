@@ -18,6 +18,7 @@ import {
   firstPurchaseBooking,
 } from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { reserveCredit, settleCredit } from '../billing/billing.public';
 import {
   cancelLessonReminders,
@@ -48,6 +49,9 @@ export class RescheduleService {
     @Optional() @Inject(Database) private readonly db?: Database,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   async reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
@@ -80,6 +84,7 @@ export class RescheduleService {
       key,
       input,
       async (tx) => {
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const ref = await this.lessons.reference(tx, actor, id);
         // Lock order: enrollment -> sorted distinct availabilities -> old lesson.
         const enrollment = await lockEnrollmentWithoutRoleCheck(tx, ref.enrollment_id);
@@ -101,12 +106,15 @@ export class RescheduleService {
         if (!isStaff && !isStudent) throw new AppError(404, 'NOT_FOUND');
         if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
           throw new AppError(409, 'INVALID_STATE');
-        checkRescheduleAllowed({
-          isStaff,
-          oldStartsAt: new Date(oldLesson.starts_at),
-          now,
-          rescheduleCount: oldLesson.reschedule_count,
-        });
+        checkRescheduleAllowed(
+          {
+            isStaff,
+            oldStartsAt: new Date(oldLesson.starts_at),
+            now,
+            rescheduleCount: oldLesson.reschedule_count,
+          },
+          policyConfig,
+        );
 
         if (enrollment.student_id === targetAvailability.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
@@ -115,7 +123,7 @@ export class RescheduleService {
 
         const newStart = new Date(input.starts_at),
           newEnd = new Date(newStart.getTime() + LESSON_MS);
-        checkBookingTime(newStart, now);
+        checkBookingTime(newStart, now, policyConfig);
         checkAvailabilitySlot(
           newStart,
           newEnd,

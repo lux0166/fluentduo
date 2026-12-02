@@ -309,12 +309,14 @@
                               "quality.view",
                               "support.view",
                               "support.manage",
+                              "notifications.broadcast",
                               "users.view",
                               "users.manage",
                               "rbac.manage",
                               "ai.view",
                               "ai.manage",
                               "ai.settings.manage",
+                              "settings.manage",
                               "audit.view"
                             ]
                           }
@@ -965,12 +967,14 @@
                           "quality.view",
                           "support.view",
                           "support.manage",
+                          "notifications.broadcast",
                           "users.view",
                           "users.manage",
                           "rbac.manage",
                           "ai.view",
                           "ai.manage",
                           "ai.settings.manage",
+                          "settings.manage",
                           "audit.view"
                         ]
                       }
@@ -1284,12 +1288,14 @@
                                 "quality.view",
                                 "support.view",
                                 "support.manage",
+                                "notifications.broadcast",
                                 "users.view",
                                 "users.manage",
                                 "rbac.manage",
                                 "ai.view",
                                 "ai.manage",
                                 "ai.settings.manage",
+                                "settings.manage",
                                 "audit.view"
                               ]
                             }
@@ -1533,12 +1539,14 @@
                           "quality.view",
                           "support.view",
                           "support.manage",
+                          "notifications.broadcast",
                           "users.view",
                           "users.manage",
                           "rbac.manage",
                           "ai.view",
                           "ai.manage",
                           "ai.settings.manage",
+                          "settings.manage",
                           "audit.view"
                         ]
                       }
@@ -1714,12 +1722,14 @@
                           "quality.view",
                           "support.view",
                           "support.manage",
+                          "notifications.broadcast",
                           "users.view",
                           "users.manage",
                           "rbac.manage",
                           "ai.view",
                           "ai.manage",
                           "ai.settings.manage",
+                          "settings.manage",
                           "audit.view"
                         ]
                       }
@@ -1936,12 +1946,14 @@
                           "quality.view",
                           "support.view",
                           "support.manage",
+                          "notifications.broadcast",
                           "users.view",
                           "users.manage",
                           "rbac.manage",
                           "ai.view",
                           "ai.manage",
                           "ai.settings.manage",
+                          "settings.manage",
                           "audit.view"
                         ]
                       }
@@ -2176,12 +2188,14 @@
                           "quality.view",
                           "support.view",
                           "support.manage",
+                          "notifications.broadcast",
                           "users.view",
                           "users.manage",
                           "rbac.manage",
                           "ai.view",
                           "ai.manage",
                           "ai.settings.manage",
+                          "settings.manage",
                           "audit.view"
                         ]
                       }
@@ -2406,12 +2420,14 @@
                               "quality.view",
                               "support.view",
                               "support.manage",
+                              "notifications.broadcast",
                               "users.view",
                               "users.manage",
                               "rbac.manage",
                               "ai.view",
                               "ai.manage",
                               "ai.settings.manage",
+                              "settings.manage",
                               "audit.view"
                             ]
                           },
@@ -2548,12 +2564,14 @@
                                 "quality.view",
                                 "support.view",
                                 "support.manage",
+                                "notifications.broadcast",
                                 "users.view",
                                 "users.manage",
                                 "rbac.manage",
                                 "ai.view",
                                 "ai.manage",
                                 "ai.settings.manage",
+                                "settings.manage",
                                 "audit.view"
                               ]
                             }
@@ -2680,7 +2698,7 @@
                   },
                   "permissions": {
                     "minItems": 1,
-                    "maxItems": 21,
+                    "maxItems": 23,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -2699,12 +2717,14 @@
                         "quality.view",
                         "support.view",
                         "support.manage",
+                        "notifications.broadcast",
                         "users.view",
                         "users.manage",
                         "rbac.manage",
                         "ai.view",
                         "ai.manage",
                         "ai.settings.manage",
+                        "settings.manage",
                         "audit.view"
                       ]
                     }
@@ -2764,12 +2784,14 @@
                           "quality.view",
                           "support.view",
                           "support.manage",
+                          "notifications.broadcast",
                           "users.view",
                           "users.manage",
                           "rbac.manage",
                           "ai.view",
                           "ai.manage",
                           "ai.settings.manage",
+                          "settings.manage",
                           "audit.view"
                         ]
                       }
@@ -2900,7 +2922,7 @@
                   },
                   "permissions": {
                     "minItems": 1,
-                    "maxItems": 21,
+                    "maxItems": 23,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -2919,12 +2941,14 @@
                         "quality.view",
                         "support.view",
                         "support.manage",
+                        "notifications.broadcast",
                         "users.view",
                         "users.manage",
                         "rbac.manage",
                         "ai.view",
                         "ai.manage",
                         "ai.settings.manage",
+                        "settings.manage",
                         "audit.view"
                       ]
                     }
@@ -2982,12 +3006,14 @@
                           "quality.view",
                           "support.view",
                           "support.manage",
+                          "notifications.broadcast",
                           "users.view",
                           "users.manage",
                           "rbac.manage",
                           "ai.view",
                           "ai.manage",
                           "ai.settings.manage",
+                          "settings.manage",
                           "audit.view"
                         ]
                       }
@@ -32930,11 +32956,8 @@
                   },
                   "rubric_version": {
                     "type": "string",
-                    "enum": [
-                      "internal-v1",
-                      "general-comm-v1",
-                      "ielts-academic-v1"
-                    ]
+                    "minLength": 1,
+                    "maxLength": 64
                   },
                   "scores": {
                     "default": [],
@@ -41836,6 +41859,899 @@
         "summary": "",
         "tags": [
           "Rubrics"
+        ]
+      }
+    },
+    "/api/v1/admin/rubrics": {
+      "post": {
+        "description": "Create or clone a rubric definition and criteria (requires academics.manage).",
+        "operationId": "AdminRubricsController_create",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+                  },
+                  "clone_from_version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "program": {
+                    "type": "string",
+                    "enum": [
+                      "legacy_internal",
+                      "general_communication",
+                      "ielts_academic"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "scale_min": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "scale_max": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "step": {
+                    "type": "number",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 100
+                  },
+                  "unit_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "aggregation_rule": {
+                    "type": "string",
+                    "enum": [
+                      "direct_skill",
+                      "mean_integer",
+                      "mean_half_band"
+                    ]
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "review_status": {
+                    "default": "approved",
+                    "type": "string",
+                    "enum": [
+                      "pending_specialist_review",
+                      "approved"
+                    ]
+                  },
+                  "active": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "criteria": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "skill": {
+                          "type": "string",
+                          "enum": [
+                            "listening",
+                            "speaking",
+                            "reading",
+                            "writing"
+                          ]
+                        },
+                        "task_code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "criterion_code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "description": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "display_order": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 100
+                        },
+                        "weight": {
+                          "default": 0.25,
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "skill",
+                        "task_code",
+                        "criterion_code",
+                        "title",
+                        "display_order"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "version",
+                  "program",
+                  "title",
+                  "scale_min",
+                  "scale_max",
+                  "step",
+                  "unit_label",
+                  "aggregation_rule",
+                  "source_reference"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "program": {
+                      "type": "string",
+                      "enum": [
+                        "legacy_internal",
+                        "general_communication",
+                        "ielts_academic"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "scale_min": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "scale_max": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "step": {
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 100
+                    },
+                    "unit_label": {
+                      "type": "string"
+                    },
+                    "aggregation_rule": {
+                      "type": "string",
+                      "enum": [
+                        "direct_skill",
+                        "mean_integer",
+                        "mean_half_band"
+                      ]
+                    },
+                    "review_status": {
+                      "type": "string",
+                      "enum": [
+                        "legacy",
+                        "pending_specialist_review",
+                        "approved"
+                      ]
+                    },
+                    "source_reference": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "criteria": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "rubric_version": {
+                            "type": "string"
+                          },
+                          "skill": {
+                            "type": "string",
+                            "enum": [
+                              "listening",
+                              "speaking",
+                              "reading",
+                              "writing"
+                            ]
+                          },
+                          "task_code": {
+                            "type": "string"
+                          },
+                          "criterion_code": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "display_order": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "weight": {
+                            "type": "number",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "rubric_version",
+                          "skill",
+                          "task_code",
+                          "criterion_code",
+                          "title",
+                          "description",
+                          "display_order",
+                          "weight"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "program",
+                    "title",
+                    "scale_min",
+                    "scale_max",
+                    "step",
+                    "unit_label",
+                    "aggregation_rule",
+                    "review_status",
+                    "source_reference",
+                    "active",
+                    "criteria"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Admin rubrics"
+        ]
+      }
+    },
+    "/api/v1/admin/rubrics/{version}": {
+      "patch": {
+        "description": "Edit rubric definition or criteria when no published assessment references the rubric version.",
+        "operationId": "AdminRubricsController_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "scale_min": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "scale_max": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "step": {
+                    "type": "number",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 100
+                  },
+                  "unit_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "aggregation_rule": {
+                    "type": "string",
+                    "enum": [
+                      "direct_skill",
+                      "mean_integer",
+                      "mean_half_band"
+                    ]
+                  },
+                  "source_reference": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "review_status": {
+                    "type": "string",
+                    "enum": [
+                      "pending_specialist_review",
+                      "approved"
+                    ]
+                  },
+                  "criteria": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "skill": {
+                          "type": "string",
+                          "enum": [
+                            "listening",
+                            "speaking",
+                            "reading",
+                            "writing"
+                          ]
+                        },
+                        "task_code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "criterion_code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "description": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "display_order": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 100
+                        },
+                        "weight": {
+                          "default": 0.25,
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "skill",
+                        "task_code",
+                        "criterion_code",
+                        "title",
+                        "display_order"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "program": {
+                      "type": "string",
+                      "enum": [
+                        "legacy_internal",
+                        "general_communication",
+                        "ielts_academic"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "scale_min": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "scale_max": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "step": {
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 100
+                    },
+                    "unit_label": {
+                      "type": "string"
+                    },
+                    "aggregation_rule": {
+                      "type": "string",
+                      "enum": [
+                        "direct_skill",
+                        "mean_integer",
+                        "mean_half_band"
+                      ]
+                    },
+                    "review_status": {
+                      "type": "string",
+                      "enum": [
+                        "legacy",
+                        "pending_specialist_review",
+                        "approved"
+                      ]
+                    },
+                    "source_reference": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "criteria": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "rubric_version": {
+                            "type": "string"
+                          },
+                          "skill": {
+                            "type": "string",
+                            "enum": [
+                              "listening",
+                              "speaking",
+                              "reading",
+                              "writing"
+                            ]
+                          },
+                          "task_code": {
+                            "type": "string"
+                          },
+                          "criterion_code": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "display_order": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "weight": {
+                            "type": "number",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "rubric_version",
+                          "skill",
+                          "task_code",
+                          "criterion_code",
+                          "title",
+                          "description",
+                          "display_order",
+                          "weight"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "program",
+                    "title",
+                    "scale_min",
+                    "scale_max",
+                    "step",
+                    "unit_label",
+                    "aggregation_rule",
+                    "review_status",
+                    "source_reference",
+                    "active",
+                    "criteria"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Admin rubrics"
+        ]
+      }
+    },
+    "/api/v1/admin/rubrics/{version}/archive": {
+      "post": {
+        "description": "Archive an active rubric version so it cannot be selected for new assessments.",
+        "operationId": "AdminRubricsController_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "program": {
+                      "type": "string",
+                      "enum": [
+                        "legacy_internal",
+                        "general_communication",
+                        "ielts_academic"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "scale_min": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "scale_max": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "step": {
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 100
+                    },
+                    "unit_label": {
+                      "type": "string"
+                    },
+                    "aggregation_rule": {
+                      "type": "string",
+                      "enum": [
+                        "direct_skill",
+                        "mean_integer",
+                        "mean_half_band"
+                      ]
+                    },
+                    "review_status": {
+                      "type": "string",
+                      "enum": [
+                        "legacy",
+                        "pending_specialist_review",
+                        "approved"
+                      ]
+                    },
+                    "source_reference": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "criteria": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "rubric_version": {
+                            "type": "string"
+                          },
+                          "skill": {
+                            "type": "string",
+                            "enum": [
+                              "listening",
+                              "speaking",
+                              "reading",
+                              "writing"
+                            ]
+                          },
+                          "task_code": {
+                            "type": "string"
+                          },
+                          "criterion_code": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "display_order": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "weight": {
+                            "type": "number",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "rubric_version",
+                          "skill",
+                          "task_code",
+                          "criterion_code",
+                          "title",
+                          "description",
+                          "display_order",
+                          "weight"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "program",
+                    "title",
+                    "scale_min",
+                    "scale_max",
+                    "step",
+                    "unit_label",
+                    "aggregation_rule",
+                    "review_status",
+                    "source_reference",
+                    "active",
+                    "criteria"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Admin rubrics"
         ]
       }
     },
@@ -83877,6 +84793,725 @@
         "summary": "",
         "tags": [
           "Admin dashboard"
+        ]
+      }
+    },
+    "/api/v1/admin/platform-settings": {
+      "get": {
+        "description": "List dynamic platform operational policy settings (requires settings.manage).",
+        "operationId": "PlatformSettingsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "min_advance_booking_hours",
+                              "max_booking_days",
+                              "refund_notice_hours",
+                              "reschedule_notice_hours",
+                              "max_student_reschedules",
+                              "noshow_grace_minutes",
+                              "overdue_reminder_hours",
+                              "overdue_escalation_hours",
+                              "allowed_meeting_hosts",
+                              "vietqr_bank_config"
+                            ]
+                          },
+                          "value_json": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "bank_bin": {
+                                    "type": "string",
+                                    "pattern": "^\\d{6}$"
+                                  },
+                                  "bank_account": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z0-9]{6,24}$"
+                                  },
+                                  "bank_account_name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "description": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "updated_by": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "updated_by_name": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "value_json",
+                          "description",
+                          "updated_by",
+                          "updated_by_name",
+                          "version",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Admin platform settings"
+        ]
+      },
+      "put": {
+        "description": "Update dynamic platform policy settings with optimistic version checks and immediate cache invalidation.",
+        "operationId": "PlatformSettingsController_update",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "enum": [
+                            "min_advance_booking_hours",
+                            "max_booking_days",
+                            "refund_notice_hours",
+                            "reschedule_notice_hours",
+                            "max_student_reschedules",
+                            "noshow_grace_minutes",
+                            "overdue_reminder_hours",
+                            "overdue_escalation_hours",
+                            "allowed_meeting_hosts",
+                            "vietqr_bank_config"
+                          ]
+                        },
+                        "value_json": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "bank_bin": {
+                                  "type": "string",
+                                  "pattern": "^\\d{6}$"
+                                },
+                                "bank_account": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z0-9]{6,24}$"
+                                },
+                                "bank_account_name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 120
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "value_json",
+                        "version"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "min_advance_booking_hours",
+                              "max_booking_days",
+                              "refund_notice_hours",
+                              "reschedule_notice_hours",
+                              "max_student_reschedules",
+                              "noshow_grace_minutes",
+                              "overdue_reminder_hours",
+                              "overdue_escalation_hours",
+                              "allowed_meeting_hosts",
+                              "vietqr_bank_config"
+                            ]
+                          },
+                          "value_json": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "bank_bin": {
+                                    "type": "string",
+                                    "pattern": "^\\d{6}$"
+                                  },
+                                  "bank_account": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z0-9]{6,24}$"
+                                  },
+                                  "bank_account_name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "description": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "updated_by": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "updated_by_name": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "value_json",
+                          "description",
+                          "updated_by",
+                          "updated_by_name",
+                          "version",
+                          "updated_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Admin platform settings"
+        ]
+      }
+    },
+    "/api/v1/admin/broadcasts": {
+      "get": {
+        "description": "List previously sent admin broadcasts (requires notifications.broadcast).",
+        "operationId": "BroadcastsController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 1500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "target_audience": {
+                            "type": "string",
+                            "enum": [
+                              "all",
+                              "students",
+                              "teachers"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "send_email": {
+                            "type": "boolean"
+                          },
+                          "recipient_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "created_by": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "created_by_name": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "sent_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "target_audience",
+                          "title",
+                          "body",
+                          "send_email",
+                          "recipient_count",
+                          "created_by",
+                          "created_by_name",
+                          "sent_at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_cursor": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Admin broadcasts"
+        ]
+      },
+      "post": {
+        "description": "Send an announcement broadcast to all/students/teachers and optionally enqueue emails.",
+        "operationId": "BroadcastsController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "target_audience": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "students",
+                      "teachers"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "send_email": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "target_audience",
+                  "title",
+                  "body"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "target_audience": {
+                      "type": "string",
+                      "enum": [
+                        "all",
+                        "students",
+                        "teachers"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "type": "string"
+                    },
+                    "send_email": {
+                      "type": "boolean"
+                    },
+                    "recipient_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "created_by": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "created_by_name": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "sent_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "target_audience",
+                    "title",
+                    "body",
+                    "send_email",
+                    "recipient_count",
+                    "created_by",
+                    "created_by_name",
+                    "sent_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Admin broadcasts"
         ]
       }
     }

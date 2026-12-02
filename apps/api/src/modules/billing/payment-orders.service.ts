@@ -16,6 +16,7 @@ import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
 import { checkFirstPurchaseOrder, firstPurchaseBooking } from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
   demoCardCheckoutInput,
@@ -82,6 +83,9 @@ export class PaymentOrdersService {
     @Optional()
     @Inject(WebhookReconciliationService)
     private readonly webhooks?: WebhookReconciliationService,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   private isSandboxCheckoutEnabled(): boolean {
@@ -155,6 +159,7 @@ export class PaymentOrdersService {
       key,
       input,
       async (tx) => {
+        const vietqrBank = await this.platformSettings?.getVietQrBankConfig();
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
         if (!canManage && enrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
@@ -182,9 +187,9 @@ export class PaymentOrdersService {
           enrollment_id: enrollment.id,
           created_by: actor.id,
           provider: this.config.env.BILLING_WEBHOOK_PROVIDER,
-          bank_bin: this.config.env.BILLING_BANK_BIN,
-          account_number: this.config.env.BILLING_BANK_ACCOUNT,
-          account_name: this.config.env.BILLING_BANK_ACCOUNT_NAME,
+          bank_bin: vietqrBank?.bank_bin || this.config.env.BILLING_BANK_BIN,
+          account_number: vietqrBank?.bank_account || this.config.env.BILLING_BANK_ACCOUNT,
+          account_name: vietqrBank?.bank_account_name || this.config.env.BILLING_BANK_ACCOUNT_NAME,
           amount_vnd: amountVnd,
           credit_units: input.credit_units,
           expires_at: expiresAt,

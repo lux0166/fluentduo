@@ -19,6 +19,7 @@ import {
   firstPurchaseBooking,
 } from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import {
   deliverNotification,
@@ -35,8 +36,7 @@ import {
   checkAvailabilitySlot,
   maxBookableSeriesItems,
   LESSON_MS,
-  MAX_ADVANCE_MS,
-  MIN_ADVANCE_MS,
+  resolveSchedulingPolicyMs,
   SERIES_MAX_WEEKS,
   validateWeeklySeriesItems,
   vietnamDateTimeParts,
@@ -55,12 +55,16 @@ export class LessonSeriesService {
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   async preview(actor: Actor, input: z.input<typeof seriesPreviewInput>) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
+    const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
     const now = this.clock.now();
     const anchor = new Date(input.anchor_starts_at);
     const weeks = input.weeks ?? SERIES_MAX_WEEKS;
@@ -110,7 +114,7 @@ export class LessonSeriesService {
 
     const slots = dates.map(({ weekIndex, startsAt, endsAt }) => {
       const delta = startsAt.getTime() - now.getTime();
-      if (delta < MIN_ADVANCE_MS || delta > MAX_ADVANCE_MS) {
+      if (delta < policy.minAdvanceMs || delta > policy.maxAdvanceMs) {
         return {
           week_index: weekIndex,
           starts_at: startsAt.toISOString(),
@@ -199,6 +203,7 @@ export class LessonSeriesService {
       key,
       input,
       async (tx) => {
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
         if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
         if (!canBookRegularLesson(enrollment.onboarding_status))
@@ -221,7 +226,7 @@ export class LessonSeriesService {
 
         const now = this.clock.now();
         const anchor = new Date(input.anchor_starts_at);
-        validateWeeklySeriesItems(anchor, input.weeks_requested, input.items, now);
+        validateWeeklySeriesItems(anchor, input.weeks_requested, input.items, now, policyConfig);
 
         const sortedItems = [...input.items].sort((a, b) => a.week_index - b.week_index);
         const availIds = [...new Set(sortedItems.map((item) => item.availability_id))].sort();

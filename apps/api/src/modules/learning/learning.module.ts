@@ -34,7 +34,7 @@ import { QualityRepository } from './infrastructure/quality.repository';
 import { TeachingContextController } from './presentation/teaching-context.controller';
 import { TeachingContextService } from './application/teaching-context.service';
 import { TeachingContextRepository } from './infrastructure/teaching-context.repository';
-import { RubricsController } from './presentation/rubrics.controller';
+import { AdminRubricsController, RubricsController } from './presentation/rubrics.controller';
 import { RubricsService } from './application/rubrics.service';
 import { RubricsRepository } from './infrastructure/rubrics.repository';
 import { KanbanController } from './presentation/kanban.controller';
@@ -67,6 +67,7 @@ export const LEARNING_CONTROLLERS = [
   QualityController,
   TeachingContextController,
   RubricsController,
+  AdminRubricsController,
   KanbanController,
   TeacherDashboardController,
   TeacherSnippetsController,

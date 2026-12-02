@@ -41,12 +41,14 @@ export const ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'quality.view',
   'support.view',
   'support.manage',
+  'notifications.broadcast',
   'users.view',
   'users.manage',
   'rbac.manage',
   'ai.view',
   'ai.manage',
   'ai.settings.manage',
+  'settings.manage',
   'audit.view',
 ] as const;
 
@@ -177,6 +179,13 @@ export const ADMIN_PERMISSION_GROUPS: readonly AdminPermissionGroupMeta[] = [
           'Phân công, cập nhật trạng thái, phản hồi và ghi chú nội bộ cho ticket hỗ trợ.',
         sensitive: false,
       },
+      {
+        code: 'notifications.broadcast',
+        group: 'operations',
+        label: 'Gửi thông báo hàng loạt',
+        description: 'Gửi thông báo hệ thống và email hàng loạt đến học viên hoặc giáo viên.',
+        sensitive: false,
+      },
     ],
   },
   {
@@ -227,6 +236,13 @@ export const ADMIN_PERMISSION_GROUPS: readonly AdminPermissionGroupMeta[] = [
         sensitive: true,
       },
       {
+        code: 'settings.manage',
+        group: 'system',
+        label: 'Quản lý cấu hình vận hành',
+        description: 'Cấu hình tham số đặt lịch, hủy/đổi buổi, tên miền phòng học và VietQR.',
+        sensitive: false,
+      },
+      {
         code: 'audit.view',
         group: 'system',
         label: 'Xem nhật ký kiểm toán',
@@ -262,6 +278,8 @@ const ADMIN_PATH_PRIORITY: ReadonlyArray<{
   { path: '/admin/tac-vu-ai', permissions: ['ai.view', 'ai.manage', 'ai.settings.manage'] },
   { path: '/admin/kiem-toan', permissions: ['audit.view'] },
   { path: '/admin/email-outbox', permissions: ['audit.view', 'users.manage'] },
+  { path: '/admin/thong-bao/gui-hang-loat', permissions: ['notifications.broadcast'] },
+  { path: '/admin/cai-dat', permissions: ['settings.manage'] },
 ];
 
 /**

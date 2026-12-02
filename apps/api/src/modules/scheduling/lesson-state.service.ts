@@ -16,6 +16,7 @@ import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { settleCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import {
   cancelLessonReminders,
   deliverNotification,
@@ -47,6 +48,9 @@ export class LessonStateService {
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Inject(LessonNotesService) private readonly notes: LessonNotesService,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
   private async lock(
     tx: Transaction,
@@ -88,6 +92,7 @@ export class LessonStateService {
       key,
       input,
       async (tx) => {
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const row = await this.lock(tx, actor, id);
         checkVersion(row.version, input.version);
         if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
@@ -101,6 +106,7 @@ export class LessonStateService {
           new Date(row.starts_at),
           now,
           input.accept_late_charge,
+          policyConfig,
         );
         const updated = await this.lessons.cancel(tx, row, input.reason, kind, now, actor.id);
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
@@ -178,11 +184,18 @@ export class LessonStateService {
       key,
       input,
       async (tx) => {
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const row = await this.lock(tx, actor, id, 'manage');
         checkVersion(row.version, input.version);
         if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
         const now = this.clock.now();
-        checkCompletionTime(input.attendance, new Date(row.starts_at), new Date(row.ends_at), now);
+        checkCompletionTime(
+          input.attendance,
+          new Date(row.starts_at),
+          new Date(row.ends_at),
+          now,
+          policyConfig,
+        );
         const updated = await this.lessons.complete(tx, row, input.attendance, now);
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume');
         await cancelLessonReminders(
@@ -227,28 +240,32 @@ export class LessonStateService {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    const meetingUrl = validateMeetingUrl(input.meeting_url, this.config.env.MEETING_HOSTS);
-    return this.db.transaction(async (tx) => {
-      const row = await this.lock(tx, actor, id, 'manage');
-      checkVersion(row.version, input.version);
-      if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
-      const updated = await this.lessons.meeting(tx, row, meetingUrl);
-      await appendAudit(tx, actor, 'lesson.meeting_updated', 'lesson', id, {
-        previous_version: row.version,
-        version: updated.version,
-      });
-      if (actor.id !== row.student_id) {
-        await deliverNotification(tx, {
-          userId: row.student_id,
-          lessonId: row.id,
-          dedupeKey: `lesson:${row.id}:meeting:${updated.version}:${row.student_id}`,
-          title: 'Đã cập nhật liên kết buổi học',
-          body: 'Giáo viên đã cập nhật liên kết phòng học trực tuyến cho buổi học sắp tới.',
-          now: this.clock.now(),
+    return (async () => {
+      const allowedHosts =
+        (await this.platformSettings?.getAllowedMeetingHostsCsv()) ?? this.config.env.MEETING_HOSTS;
+      const meetingUrl = validateMeetingUrl(input.meeting_url, allowedHosts);
+      return this.db.transaction(async (tx) => {
+        const row = await this.lock(tx, actor, id, 'manage');
+        checkVersion(row.version, input.version);
+        if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
+        const updated = await this.lessons.meeting(tx, row, meetingUrl);
+        await appendAudit(tx, actor, 'lesson.meeting_updated', 'lesson', id, {
+          previous_version: row.version,
+          version: updated.version,
         });
-      }
-      return updated;
-    });
+        if (actor.id !== row.student_id) {
+          await deliverNotification(tx, {
+            userId: row.student_id,
+            lessonId: row.id,
+            dedupeKey: `lesson:${row.id}:meeting:${updated.version}:${row.student_id}`,
+            title: 'Đã cập nhật liên kết buổi học',
+            body: 'Giáo viên đã cập nhật liên kết phòng học trực tuyến cho buổi học sắp tới.',
+            now: this.clock.now(),
+          });
+        }
+        return updated;
+      });
+    })();
   }
   private async assertActiveTeacher(tx: Transaction, userId: string): Promise<void> {
     const active = await tx.query(
@@ -266,6 +283,9 @@ export class LessonStateService {
       input,
       async (tx) => {
         await this.assertActiveTeacher(tx, actor.id);
+        const allowedHosts =
+          (await this.platformSettings?.getAllowedMeetingHostsCsv()) ??
+          this.config.env.MEETING_HOSTS;
         const profile = (
           await tx.query<{ default_meeting_url: string | null }>(
             'SELECT default_meeting_url FROM teacher_profiles WHERE user_id=$1 FOR SHARE',
@@ -277,7 +297,7 @@ export class LessonStateService {
             ? input.meeting_url
             : (profile?.default_meeting_url ?? null);
         if (!rawUrl) throw new AppError(422, 'DEFAULT_MEETING_URL_NOT_SET');
-        const targetUrl = validateMeetingUrl(rawUrl, this.config.env.MEETING_HOSTS);
+        const targetUrl = validateMeetingUrl(rawUrl, allowedHosts);
 
         const now = this.clock.now();
         const preSkippedRow = (

@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { firstPurchaseOrderMentorChanged } from '../academics/first-purchase.policy';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireAnyPermission, requirePermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
@@ -84,6 +85,9 @@ export class WebhookReconciliationService {
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(WebhookReconciliationRepository)
     private readonly repo: WebhookReconciliationRepository,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   authenticateWebhook(
@@ -238,7 +242,10 @@ export class WebhookReconciliationService {
     if (currency !== 'VND') {
       return this.repo.markNeedsReview(tx, event.id, null, 'CURRENCY_MISMATCH');
     }
-    if (event.account_number !== this.config.env.BILLING_BANK_ACCOUNT) {
+    const expectedAccount =
+      (await this.platformSettings?.getVietQrBankConfig())?.bank_account ||
+      this.config.env.BILLING_BANK_ACCOUNT;
+    if (event.account_number !== expectedAccount) {
       return this.repo.markNeedsReview(tx, event.id, null, 'ACCOUNT_MISMATCH');
     }
 
