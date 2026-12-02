@@ -1,14 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
 
-export type AttachmentOwnerKind = 'assignment' | 'submission';
+export type AttachmentOwnerKind =
+  'assignment' | 'submission' | 'lesson' | 'lesson_note' | 'library_resource';
 
 export interface LearningAttachmentRow {
   id: string;
   owner_kind: AttachmentOwnerKind;
   owner_id: string;
-  assignment_id: string;
-  enrollment_id: string;
+  assignment_id: string | null;
+  lesson_id: string | null;
+  resource_id: string | null;
+  enrollment_id: string | null;
   uploaded_by: string;
   file_name: string;
   mime_type: string;
@@ -18,7 +21,7 @@ export interface LearningAttachmentRow {
   created_at: string;
 }
 
-const ATTACHMENT_COLUMNS = `id,owner_kind,owner_id,assignment_id,enrollment_id,uploaded_by,file_name,mime_type,size_bytes,sha256,r2_key,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
+const ATTACHMENT_COLUMNS = `id,owner_kind,owner_id,assignment_id,lesson_id,resource_id,enrollment_id,uploaded_by,file_name,mime_type,size_bytes,sha256,r2_key,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 
 @Injectable()
 export class AttachmentsRepository {
@@ -80,8 +83,10 @@ export class AttachmentsRepository {
       id: string;
       owner_kind: AttachmentOwnerKind;
       owner_id: string;
-      assignment_id: string;
-      enrollment_id: string;
+      assignment_id: string | null;
+      lesson_id?: string | null | undefined;
+      resource_id?: string | null | undefined;
+      enrollment_id: string | null;
       uploaded_by: string;
       file_name: string;
       mime_type: string;
@@ -94,14 +99,16 @@ export class AttachmentsRepository {
     const row = (
       await sql.query<LearningAttachmentRow>(
         `INSERT INTO learning_attachments
-           (id,owner_kind,owner_id,assignment_id,enrollment_id,uploaded_by,file_name,mime_type,size_bytes,sha256,r2_key,created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           (id,owner_kind,owner_id,assignment_id,lesson_id,resource_id,enrollment_id,uploaded_by,file_name,mime_type,size_bytes,sha256,r2_key,created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
          RETURNING ${ATTACHMENT_COLUMNS}`,
         [
           input.id,
           input.owner_kind,
           input.owner_id,
           input.assignment_id,
+          input.lesson_id ?? null,
+          input.resource_id ?? null,
           input.enrollment_id,
           input.uploaded_by,
           input.file_name,

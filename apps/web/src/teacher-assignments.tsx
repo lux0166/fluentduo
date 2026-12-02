@@ -1,13 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { IconChevronRight, IconClipboardText, IconPlus } from '@tabler/icons-react';
+import {
+  IconBook,
+  IconChevronRight,
+  IconClipboardText,
+  IconEdit,
+  IconPlus,
+  IconTrash,
+} from '@tabler/icons-react';
 import { listPath, request, useLoad } from './api';
 import type { Assignment, Enrollment, Output, User } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { useCursorHistory } from './cursor-history';
-import { AssignForm } from './learning';
+import { AssignForm, DeleteAssignmentModal, EditAssignmentModal } from './learning';
+import { AssignFromTemplateModal } from './teacher-library';
 import { avatarTone, resolveStudentName, studentInitials } from './teacher-schedule-data';
 import { useTeacherWorkspace } from './teacher-shell';
 import { Empty, Field, Heading, LoadState, Modal, Notice, PageControls } from './ui';
@@ -34,6 +42,9 @@ export function TeacherAssignments({ user }: { user: User }) {
 
   const [pickingEnrollment, setPickingEnrollment] = useState(false);
   const [assignEnrollmentId, setAssignEnrollmentId] = useState<string | null>(null);
+  const [assignFromTemplateOpen, setAssignFromTemplateOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Assignment | null>(null);
+  const [deletingTask, setDeletingTask] = useState<Assignment | null>(null);
   const [selectedForNew, setSelectedForNew] = useState('');
   const [confirmation, setConfirmation] = useState('');
 
@@ -116,27 +127,40 @@ export function TeacherAssignments({ user }: { user: User }) {
               Chấm liên tiếp
             </Link>
             {activeEnrollments.length > 0 && (
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => {
-                  setConfirmation('');
-                  if (
-                    enrollmentFilter &&
-                    activeEnrollments.some((e) => e.id === enrollmentFilter)
-                  ) {
-                    setAssignEnrollmentId(enrollmentFilter);
-                  } else if (activeEnrollments.length === 1 && activeEnrollments[0]) {
-                    setAssignEnrollmentId(activeEnrollments[0].id);
-                  } else {
-                    setSelectedForNew(activeEnrollments[0]?.id ?? '');
-                    setPickingEnrollment(true);
-                  }
-                }}
-              >
-                <IconPlus size={16} aria-hidden="true" />
-                <span>Giao bài tập</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    setConfirmation('');
+                    setAssignFromTemplateOpen(true);
+                  }}
+                >
+                  <IconBook size={16} aria-hidden="true" />
+                  <span>Giao từ mẫu</span>
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => {
+                    setConfirmation('');
+                    if (
+                      enrollmentFilter &&
+                      activeEnrollments.some((e) => e.id === enrollmentFilter)
+                    ) {
+                      setAssignEnrollmentId(enrollmentFilter);
+                    } else if (activeEnrollments.length === 1 && activeEnrollments[0]) {
+                      setAssignEnrollmentId(activeEnrollments[0].id);
+                    } else {
+                      setSelectedForNew(activeEnrollments[0]?.id ?? '');
+                      setPickingEnrollment(true);
+                    }
+                  }}
+                >
+                  <IconPlus size={16} aria-hidden="true" />
+                  <span>Giao bài tập</span>
+                </button>
+              </>
             )}
           </div>
         }
@@ -238,32 +262,61 @@ export function TeacherAssignments({ user }: { user: User }) {
                   )
                 : 'Học viên';
               return (
-                <Link
-                  className="list-row task-link"
-                  key={task.id}
-                  to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + task.enrollment_id}
-                >
-                  {enrollment ? (
-                    <span className={'teacher-avatar tone-' + avatarTone(enrollment.student_id)}>
-                      {studentInitials(studentName)}
+                <div className="flex flex-wrap items-center gap-2" key={task.id}>
+                  <Link
+                    className="list-row task-link min-w-0 flex-1"
+                    to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + task.enrollment_id}
+                  >
+                    {enrollment ? (
+                      <span className={'teacher-avatar tone-' + avatarTone(enrollment.student_id)}>
+                        {studentInitials(studentName)}
+                      </span>
+                    ) : (
+                      <span className="tile-icon">
+                        <IconClipboardText size={22} aria-hidden="true" />
+                      </span>
+                    )}
+                    <span className="row-copy">
+                      <strong>{task.title}</strong>
+                      <span>
+                        {studentName}
+                        {enrollment ? ' · ' + enrollment.course_title_snapshot : ''} ·{' '}
+                        {assignmentDeadline(task)}
+                        {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
+                      </span>
                     </span>
-                  ) : (
-                    <span className="tile-icon">
-                      <IconClipboardText size={22} aria-hidden="true" />
-                    </span>
+                    <AssignmentState assignment={task} />
+                    <IconChevronRight size={19} aria-hidden="true" />
+                  </Link>
+                  {task.submission_state !== 'reviewed' && (
+                    <button
+                      type="button"
+                      className="button secondary"
+                      aria-label={`Sửa / Gia hạn ${task.title}`}
+                      onClick={() => {
+                        setConfirmation('');
+                        setEditingTask(task);
+                      }}
+                    >
+                      <IconEdit size={15} aria-hidden="true" />
+                      <span>Sửa / Gia hạn</span>
+                    </button>
                   )}
-                  <span className="row-copy">
-                    <strong>{task.title}</strong>
-                    <span>
-                      {studentName}
-                      {enrollment ? ' · ' + enrollment.course_title_snapshot : ''} ·{' '}
-                      {assignmentDeadline(task)}
-                      {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
-                    </span>
-                  </span>
-                  <AssignmentState assignment={task} />
-                  <IconChevronRight size={19} aria-hidden="true" />
-                </Link>
+                  {task.submission_state === 'not_submitted' && (
+                    <button
+                      type="button"
+                      className="button secondary"
+                      aria-label={`Thu hồi ${task.title}`}
+                      onClick={() => {
+                        setConfirmation('');
+                        setDeletingTask(task);
+                      }}
+                    >
+                      <IconTrash size={15} aria-hidden="true" />
+                      <span>Thu hồi</span>
+                    </button>
+                  )}
+                </div>
               );
             })}
             <PageControls
@@ -341,6 +394,44 @@ export function TeacherAssignments({ user }: { user: User }) {
           saved={() => {
             setAssignEnrollmentId(null);
             setConfirmation('Đã giao bài tập mới cho học viên.');
+            reload();
+          }}
+        />
+      )}
+
+      {assignFromTemplateOpen && (
+        <AssignFromTemplateModal
+          enrollments={activeEnrollments}
+          studentNames={workspace.studentNames}
+          initialEnrollmentId={enrollmentFilter || undefined}
+          close={() => setAssignFromTemplateOpen(false)}
+          assigned={(created) => {
+            setAssignFromTemplateOpen(false);
+            setConfirmation(`Đã giao bài tập "${created.title}" từ mẫu.`);
+            reload();
+          }}
+        />
+      )}
+
+      {editingTask && (
+        <EditAssignmentModal
+          assignment={editingTask}
+          close={() => setEditingTask(null)}
+          saved={(updated) => {
+            setEditingTask(null);
+            setConfirmation(`Đã cập nhật bài tập "${updated.title}".`);
+            reload();
+          }}
+        />
+      )}
+
+      {deletingTask && (
+        <DeleteAssignmentModal
+          assignment={deletingTask}
+          close={() => setDeletingTask(null)}
+          deleted={() => {
+            setDeletingTask(null);
+            setConfirmation('Đã thu hồi bài tập.');
             reload();
           }}
         />

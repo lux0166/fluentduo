@@ -10,6 +10,7 @@ import { AppError, checkVersion, required } from '../../shared/errors/app-error'
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { appendAudit } from '../audit/audit.public';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
+import type { OnboardingPolicy } from './academics.public';
 import { AcademicsRepository } from './academics.repository';
 import {
   firstPurchaseBooking,
@@ -18,13 +19,15 @@ import {
 } from './first-purchase.policy';
 import type {
   EnrollmentRequest,
+  EnrollmentRequestKind,
   EnrollmentRequestReview,
   EnrollmentSelection,
   EnrollmentSelectionUpdate,
+  StudentCatalog,
 } from './enrollment-requests.dto';
 
 const columns = `r.id,r.student_id,r.course_id,COALESCE(e.mentor_id,r.mentor_id) AS mentor_id,
-  u.display_name AS student_name,COALESCE(e.course_title_snapshot,c.title) AS course_name,m.display_name AS mentor_name,
+  r.request_kind,u.display_name AS student_name,COALESCE(e.course_title_snapshot,c.title) AS course_name,m.display_name AS mentor_name,
   r.status,r.enrollment_id,r.reason,r.version,
   to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 const requestFrom = `FROM enrollment_requests r JOIN users u ON u.id=r.student_id
@@ -32,6 +35,31 @@ const requestFrom = `FROM enrollment_requests r JOIN users u ON u.id=r.student_i
   JOIN users m ON m.id=COALESCE(e.mentor_id,r.mentor_id)`;
 const studentScope = 'student:enrollment-request';
 const queueScope = 'admin:enrollment-requests';
+
+interface AvailableCourseRow {
+  id: string;
+  code: string;
+  title: string;
+  package_units: number;
+  price_vnd: number;
+  onboarding_policy: OnboardingPolicy;
+  is_trial_eligible: boolean;
+  active: boolean;
+  version: number;
+  created_at: string;
+}
+
+function isCourseTrialEligible(course: {
+  is_trial_eligible?: boolean;
+  package_units: number;
+  code: string;
+}): boolean {
+  return (
+    Boolean(course.is_trial_eligible) ||
+    course.package_units <= 2 ||
+    course.code.toUpperCase().startsWith('TRIAL')
+  );
+}
 
 @Injectable()
 export class EnrollmentRequestsService {
@@ -79,32 +107,102 @@ export class EnrollmentRequestsService {
     return result.rowCount === 1;
   }
 
-  private async hasCurrentEnrollment(sql: SqlClient, studentId: string) {
+  private async eligibleForSelfEnrollment(sql: SqlClient, studentId: string, lock = false) {
+    const result = await sql.query(
+      `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id
+       WHERE p.user_id=$1 AND u.status='active'
+         AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=p.user_id AND role='student')
+         AND (
+           EXISTS (SELECT 1 FROM admission_requests WHERE user_id=p.user_id AND kind='student' AND status='accepted')
+           OR EXISTS (SELECT 1 FROM enrollments WHERE student_id=p.user_id)
+         )
+       ${lock ? 'FOR UPDATE OF p' : ''}`,
+      [studentId],
+    );
+    return result.rowCount === 1;
+  }
+
+  private async hasCurrentEnrollment(sql: SqlClient, studentId: string, courseId?: string) {
     return (
       (
         await sql.query(
-          `SELECT 1 FROM enrollments WHERE student_id=$1 AND status IN ('active','paused') LIMIT 1`,
-          [studentId],
+          `SELECT 1 FROM enrollments WHERE student_id=$1 AND ($2::uuid IS NULL OR course_id=$2) AND status IN ('active','paused') LIMIT 1`,
+          [studentId, courseId ?? null],
         )
       ).rowCount === 1
     );
   }
 
-  private async availableCourse(sql: SqlClient, courseId: string) {
+  private async hasOpenRequestForCourse(
+    sql: SqlClient,
+    studentId: string,
+    courseId: string,
+    excludeRequestId?: string,
+  ) {
     return (
-      (await sql.query('SELECT 1 FROM courses WHERE id=$1 AND active AND price_vnd>0', [courseId]))
-        .rowCount === 1
+      (
+        await sql.query(
+          `SELECT 1 FROM enrollment_requests
+           WHERE student_id=$1 AND course_id=$2 AND id IS DISTINCT FROM $3::uuid
+             AND status IN ('pending','needs_change')
+           LIMIT 1`,
+          [studentId, courseId, excludeRequestId ?? null],
+        )
+      ).rowCount === 1
     );
+  }
+
+  private async hasUsedTrial(sql: SqlClient, studentId: string, excludeRequestId?: string) {
+    const row = (
+      await sql.query<{ used: boolean }>(
+        `SELECT (
+           EXISTS (
+             SELECT 1 FROM enrollment_requests r
+             WHERE r.student_id=$1 AND r.id IS DISTINCT FROM $2::uuid
+               AND r.request_kind='trial' AND r.status<>'withdrawn'
+           )
+           OR EXISTS (
+             SELECT 1 FROM enrollments e JOIN courses c ON c.id=e.course_id
+             WHERE e.student_id=$1 AND (c.package_units <= 2 OR upper(c.code) LIKE 'TRIAL%')
+           )
+         ) AS used`,
+        [studentId, excludeRequestId ?? null],
+      )
+    ).rows[0];
+    return Boolean(row?.used);
+  }
+
+  private async loadAvailableCourse(
+    sql: SqlClient,
+    courseId: string,
+    requestKind: EnrollmentRequestKind = 'standard',
+  ): Promise<{ id: string; package_units: number; price_vnd: number } | undefined> {
+    const row = (
+      await sql.query<{
+        id: string;
+        package_units: number;
+        price_vnd: string | number;
+      }>('SELECT id, package_units, price_vnd FROM courses WHERE id=$1 AND active=TRUE', [courseId])
+    ).rows[0];
+    if (!row) return undefined;
+    const priceVnd = Number(row.price_vnd);
+    if (priceVnd <= 0 && requestKind !== 'trial') return undefined;
+    return { id: row.id, package_units: row.package_units, price_vnd: priceVnd };
+  }
+
+  private async availableCourse(sql: SqlClient, courseId: string) {
+    return Boolean(await this.loadAvailableCourse(sql, courseId, 'standard'));
   }
 
   private async validateSelection(
     sql: SqlClient,
     studentId: string,
     selection: EnrollmentSelection,
+    requestKind: EnrollmentRequestKind,
   ) {
     if (studentId === selection.mentor_id) throw new AppError(422, 'SELF_MENTORING_NOT_ALLOWED');
-    if (!(await this.availableCourse(sql, selection.course_id)))
-      throw new AppError(409, 'ENROLLMENT_COURSE_UNAVAILABLE');
+    const course = await this.loadAvailableCourse(sql, selection.course_id, requestKind);
+    if (!course) throw new AppError(409, 'ENROLLMENT_COURSE_UNAVAILABLE');
     await requireFirstPurchaseTeacher(
       sql,
       selection.mentor_id,
@@ -118,6 +216,32 @@ export class EnrollmentRequestsService {
       selection.mentor_id,
       this.clock.now(),
     );
+    return course;
+  }
+
+  private async grantComplimentaryTrialCredit(
+    tx: SqlClient,
+    actor: Actor,
+    enrollmentId: string,
+    requestId: string,
+    units: number,
+  ) {
+    const paymentId = randomUUID();
+    await tx.query(
+      `INSERT INTO payment_records(id,enrollment_id,amount_vnd,credit_units,method,reference,status,confirmed_by,confirmed_at)
+       VALUES($1,$2,0,$3,'complimentary',$4,'confirmed',$5,CURRENT_TIMESTAMP)`,
+      [paymentId, enrollmentId, units, `TRIAL-${requestId}`, actor.id],
+    );
+    await tx.query(`INSERT INTO credit_movements(id,payment_id,actor_id) VALUES($1,$2,$3)`, [
+      randomUUID(),
+      paymentId,
+      actor.id,
+    ]);
+    await tx.query(
+      `INSERT INTO payment_credit_lots(id,payment_id,enrollment_id,total_units,remaining_units,held_units,refunded_units,amount_vnd,lot_source)
+       VALUES($1,$2,$3,$4,$4,0,0,0,'confirmed_payment')`,
+      [randomUUID(), paymentId, enrollmentId, units],
+    );
   }
 
   private async confirmEnrollment(
@@ -126,6 +250,8 @@ export class EnrollmentRequestsService {
     id: string,
     studentId: string,
     selection: EnrollmentSelection,
+    requestKind: EnrollmentRequestKind,
+    course: { package_units: number; price_vnd: number },
   ) {
     const enrollment = await this.academics.createEnrollment(
       tx,
@@ -142,6 +268,55 @@ export class EnrollmentRequestsService {
        enrollment_id=$4,reviewed_by=$5,approved_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=$1`,
       [id, selection.course_id, selection.mentor_id, enrollment.id, actor.id],
     );
+    if (requestKind === 'trial' && course.price_vnd === 0) {
+      await this.grantComplimentaryTrialCredit(tx, actor, enrollment.id, id, course.package_units);
+    }
+  }
+
+  async catalog(actor: Actor): Promise<StudentCatalog> {
+    requireRole(actor, 'student');
+    const [coursesRes, enrollmentsRes, openRequestsRes, trialUsed] = await Promise.all([
+      this.db.query<AvailableCourseRow & { price_vnd: string | number }>(
+        `SELECT id, code, title, package_units, price_vnd, onboarding_policy, is_trial_eligible, active, version,
+                to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+         FROM courses
+         WHERE active = TRUE
+         ORDER BY created_at DESC, id DESC`,
+      ),
+      this.db.query<{ id: string; course_id: string }>(
+        `SELECT id, course_id FROM enrollments WHERE student_id=$1 AND status IN ('active','paused')`,
+        [actor.id],
+      ),
+      this.db.query<{ course_id: string }>(
+        `SELECT course_id FROM enrollment_requests WHERE student_id=$1 AND status IN ('pending','needs_change')`,
+        [actor.id],
+      ),
+      this.hasUsedTrial(this.db, actor.id),
+    ]);
+
+    const enrollmentByCourse = new Map<string, string>();
+    for (const row of enrollmentsRes.rows) {
+      if (!enrollmentByCourse.has(row.course_id)) enrollmentByCourse.set(row.course_id, row.id);
+    }
+    const openCourseIds = new Set(openRequestsRes.rows.map((r) => r.course_id));
+
+    return {
+      items: coursesRes.rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        title: row.title,
+        package_units: Number(row.package_units),
+        price_vnd: Number(row.price_vnd),
+        onboarding_policy: row.onboarding_policy,
+        active: row.active,
+        version: Number(row.version),
+        created_at: row.created_at,
+        is_trial_eligible: isCourseTrialEligible(row),
+        already_enrolled: enrollmentByCourse.has(row.id) || openCourseIds.has(row.id),
+        active_enrollment_id: enrollmentByCourse.get(row.id) ?? null,
+      })),
+      trial_used: trialUsed,
+    };
   }
 
   async mine(actor: Actor) {
@@ -170,22 +345,23 @@ export class EnrollmentRequestsService {
       key,
       input,
       async (tx) => {
-        if (
-          input.course_id !== this.config.env.FIRST_PURCHASE_COURSE_ID ||
-          !(await this.admitted(tx, actor.id, true))
-        )
+        if (!(await this.eligibleForSelfEnrollment(tx, actor.id, true)))
           throw new AppError(404, 'NOT_FOUND');
-        if (await this.current(tx, actor.id)) throw new AppError(409, 'ENROLLMENT_REQUEST_EXISTS');
-        if (await this.hasCurrentEnrollment(tx, actor.id))
+        const requestKind: EnrollmentRequestKind = input.request_kind ?? 'standard';
+        if (await this.hasOpenRequestForCourse(tx, actor.id, input.course_id))
+          throw new AppError(409, 'ENROLLMENT_REQUEST_EXISTS');
+        if (await this.hasCurrentEnrollment(tx, actor.id, input.course_id))
           throw new AppError(409, 'ENROLLMENT_EXISTS');
-        await this.validateSelection(tx, actor.id, input);
+        if (requestKind === 'trial' && (await this.hasUsedTrial(tx, actor.id)))
+          throw new AppError(409, 'TRIAL_ALREADY_USED');
+        const course = await this.validateSelection(tx, actor.id, input, requestKind);
         const requestId = randomUUID();
         await tx.query(
-          'INSERT INTO enrollment_requests(id,student_id,course_id,mentor_id) VALUES($1,$2,$3,$4)',
-          [requestId, actor.id, input.course_id, input.mentor_id],
+          'INSERT INTO enrollment_requests(id,student_id,course_id,mentor_id,request_kind) VALUES($1,$2,$3,$4,$5)',
+          [requestId, actor.id, input.course_id, input.mentor_id, requestKind],
         );
         await appendAudit(tx, actor, 'enrollment_request.created', 'enrollment_request', requestId);
-        await this.confirmEnrollment(tx, actor, requestId, actor.id, input);
+        await this.confirmEnrollment(tx, actor, requestId, actor.id, input, requestKind, course);
         await appendAudit(
           tx,
           actor,
@@ -207,7 +383,8 @@ export class EnrollmentRequestsService {
       key,
       input,
       async (tx) => {
-        if (!(await this.admitted(tx, actor.id, true))) throw new AppError(404, 'NOT_FOUND');
+        if (!(await this.eligibleForSelfEnrollment(tx, actor.id, true)))
+          throw new AppError(404, 'NOT_FOUND');
         const row = await this.byId(tx, id, true);
         if (row.student_id !== actor.id) throw new AppError(404, 'NOT_FOUND');
         checkVersion(row.version, input.version);
@@ -222,15 +399,20 @@ export class EnrollmentRequestsService {
           await appendAudit(tx, actor, 'enrollment_request.withdrawn', 'enrollment_request', id);
           return { status: 200, body: await this.byId(tx, id) };
         }
-        if (
-          input.course_id !== row.course_id &&
-          input.course_id !== this.config.env.FIRST_PURCHASE_COURSE_ID
-        )
-          throw new AppError(409, 'ENROLLMENT_COURSE_UNAVAILABLE');
-        if (await this.hasCurrentEnrollment(tx, actor.id))
+        const requestKind: EnrollmentRequestKind =
+          input.request_kind ?? row.request_kind ?? 'standard';
+        if (await this.hasOpenRequestForCourse(tx, actor.id, input.course_id, id))
+          throw new AppError(409, 'ENROLLMENT_REQUEST_EXISTS');
+        if (await this.hasCurrentEnrollment(tx, actor.id, input.course_id))
           throw new AppError(409, 'ENROLLMENT_EXISTS');
-        await this.validateSelection(tx, actor.id, input);
-        await this.confirmEnrollment(tx, actor, id, actor.id, input);
+        if (requestKind === 'trial' && (await this.hasUsedTrial(tx, actor.id, id)))
+          throw new AppError(409, 'TRIAL_ALREADY_USED');
+        const course = await this.validateSelection(tx, actor.id, input, requestKind);
+        await tx.query(`UPDATE enrollment_requests SET request_kind=$2 WHERE id=$1`, [
+          id,
+          requestKind,
+        ]);
+        await this.confirmEnrollment(tx, actor, id, actor.id, input, requestKind, course);
         await appendAudit(tx, actor, 'enrollment_request.self_confirmed', 'enrollment_request', id);
         return { status: 200, body: await this.byId(tx, id) };
       },
@@ -286,7 +468,7 @@ export class EnrollmentRequestsService {
       input,
       async (tx) => {
         const candidate = await this.byId(tx, id);
-        if (!(await this.admitted(tx, candidate.student_id, true)))
+        if (!(await this.eligibleForSelfEnrollment(tx, candidate.student_id, true)))
           throw new AppError(404, 'NOT_FOUND');
         const row = await this.byId(tx, id, true);
         checkVersion(row.version, input.version);
@@ -298,10 +480,13 @@ export class EnrollmentRequestsService {
             [id, input.reason, actor.id],
           );
         } else {
-          if (await this.hasCurrentEnrollment(tx, row.student_id))
+          const requestKind: EnrollmentRequestKind = row.request_kind ?? 'standard';
+          if (await this.hasCurrentEnrollment(tx, row.student_id, row.course_id))
             throw new AppError(409, 'ENROLLMENT_EXISTS');
-          await this.validateSelection(tx, row.student_id, row);
-          await this.confirmEnrollment(tx, actor, id, row.student_id, row);
+          if (requestKind === 'trial' && (await this.hasUsedTrial(tx, row.student_id, id)))
+            throw new AppError(409, 'TRIAL_ALREADY_USED');
+          const course = await this.validateSelection(tx, row.student_id, row, requestKind);
+          await this.confirmEnrollment(tx, actor, id, row.student_id, row, requestKind, course);
         }
         await appendAudit(
           tx,

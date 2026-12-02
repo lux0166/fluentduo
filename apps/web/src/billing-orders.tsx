@@ -5,6 +5,8 @@ import {
   IconCircleX,
   IconClock,
   IconCopy,
+  IconExternalLink,
+  IconFileTypePdf,
   IconQrcode,
   IconRefresh,
 } from '@tabler/icons-react';
@@ -14,8 +16,19 @@ import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import { DemoCardCheckoutPanel } from './billing-demo-checkout';
-import { bankNameFromBin, billingErrorMessage, formatVnd, generateQrMatrix } from './billing-types';
-import type { DemoCheckoutResponse, PaymentOrder, PaymentOrderStatus } from './billing-types';
+import {
+  bankNameFromBin,
+  billingErrorMessage,
+  formatVnd,
+  gatewayProviderLabel,
+  generateQrMatrix,
+} from './billing-types';
+import type {
+  DemoCheckoutResponse,
+  GatewayProvider,
+  PaymentOrder,
+  PaymentOrderStatus,
+} from './billing-types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -143,6 +156,7 @@ export function VietQrCard({
   onDemoRefresh?: (() => void) | undefined;
 }) {
   const pending = order.status === 'pending';
+  const gatewayLabel = gatewayProviderLabel(order.gateway_provider);
   return (
     <div
       className={
@@ -154,7 +168,7 @@ export function VietQrCard({
       {pending && (
         <div className="flex flex-col items-center gap-2">
           <VietQrSvg payload={order.qr_payload} orderCode={order.order_code} />
-          <span className="text-xs font-medium text-muted-foreground">VietQR Napas247</span>
+          <span className="text-xs font-medium text-muted-foreground">{gatewayLabel}</span>
         </div>
       )}
       <div className="flex flex-col gap-4 min-w-0">
@@ -163,7 +177,12 @@ export function VietQrCard({
             <h3 className="font-mono text-base font-semibold text-foreground">
               {order.order_code}
             </h3>
-            {!pending && <Badge variant="outline">VietQR Napas247</Badge>}
+            {!pending && <Badge variant="outline">{gatewayLabel}</Badge>}
+            {order.voucher_code && (
+              <Badge variant="secondary" className="font-mono text-xs">
+                {order.voucher_code} (-{formatVnd(order.discount_vnd)})
+              </Badge>
+            )}
           </div>
           <OrderStatusBadge status={order.status} live />
         </div>
@@ -202,6 +221,14 @@ export function VietQrCard({
               {pending && <CopyFieldButton value={String(order.amount_vnd)} label="số tiền" />}
             </dd>
           </div>
+          {order.discount_vnd > 0 && (
+            <div className="flex flex-col gap-0.5 py-2.5">
+              <dt className="text-xs text-muted-foreground">Ưu đãi đã áp dụng</dt>
+              <dd className="font-medium tabular-nums text-status-success-fg">
+                -{formatVnd(order.discount_vnd)} ({order.voucher_code})
+              </dd>
+            </div>
+          )}
           <div className="flex flex-col gap-0.5 py-2.5">
             <dt className="text-xs text-muted-foreground">
               {pending || order.status === 'paid' ? 'Số buổi nhận được' : 'Số buổi của lệnh'}
@@ -218,6 +245,44 @@ export function VietQrCard({
             </dd>
           </div>
         </dl>
+
+        {pending && order.checkout_url && (
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <a
+                href={order.checkout_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby={`gateway-tab-${order.id}`}
+              >
+                <IconExternalLink data-icon="inline-start" aria-hidden="true" />
+                <span>Mở cổng thanh toán {gatewayLabel}</span>
+              </a>
+            </Button>
+            <span id={`gateway-tab-${order.id}`} className="sr-only">
+              Mở trang thanh toán ở tab mới
+            </span>
+          </div>
+        )}
+
+        {order.status === 'paid' && order.payment_id && (
+          <div className="border-t border-border pt-3">
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={`/api/v1/payment-records/${encodeURIComponent(order.payment_id)}/invoice.pdf`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby={`order-invoice-tab-${order.id}`}
+              >
+                <IconFileTypePdf data-icon="inline-start" aria-hidden="true" />
+                <span>Tải hóa đơn PDF</span>
+              </a>
+            </Button>
+            <span id={`order-invoice-tab-${order.id}`} className="sr-only">
+              Mở hóa đơn PDF ở tab mới
+            </span>
+          </div>
+        )}
 
         {order.status === 'pending' &&
           order.sandbox_checkout_available === true &&
@@ -255,6 +320,7 @@ export function PaymentOrdersPanel({
   role?: 'admin' | 'student';
 }) {
   const [units, setUnits] = useState<string>();
+  const [gatewayProvider, setGatewayProvider] = useState<'default' | GatewayProvider>('default');
   const [selectedId, setSelectedId] = useState<string>();
   const [cancelTarget, setCancelTarget] = useState<PaymentOrder>();
   const [cancelReason, setCancelReason] = useState('');
@@ -363,7 +429,11 @@ export function PaymentOrdersPanel({
           '/payment-orders',
           {
             method: 'POST',
-            body: { enrollment_id: enrollment.id, credit_units: quote.credit_units },
+            body: {
+              enrollment_id: enrollment.id,
+              credit_units: quote.credit_units,
+              ...(gatewayProvider !== 'default' ? { gateway_provider: gatewayProvider } : {}),
+            },
           },
           true,
         );
@@ -442,7 +512,7 @@ export function PaymentOrdersPanel({
           />
         ) : defaults.result.data.can_choose_credit_units ? (
           <form
-            className="grid items-end gap-3 border-t border-border pt-4 sm:grid-cols-[minmax(0,14rem)_auto]"
+            className="grid items-end gap-3 border-t border-border pt-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,12rem)_auto]"
             onSubmit={handleCreate}
           >
             <Field
@@ -462,6 +532,21 @@ export function PaymentOrdersPanel({
                 onChange={(event) => setUnits(event.target.value)}
                 required
               />
+            </Field>
+            <Field id={`qr-gateway-${enrollment.id}`} label="Cổng thanh toán">
+              <select
+                id={`qr-gateway-${enrollment.id}`}
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                value={gatewayProvider}
+                onChange={(event) =>
+                  setGatewayProvider(event.target.value as 'default' | GatewayProvider)
+                }
+              >
+                <option value="default">VietQR (Mặc định)</option>
+                <option value="vnpay">VNPay</option>
+                <option value="momo">Ví MoMo</option>
+                <option value="stripe">Thẻ quốc tế (Stripe)</option>
+              </select>
             </Field>
             <div className="sm:pb-0.5">
               <Button type="submit" disabled={createAction.busy || !quote?.available}>

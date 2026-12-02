@@ -25,11 +25,13 @@ import { loadScheduleLimits } from './availability-data';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { preserveLessonFlags } from './lesson-flags';
 import { LessonDisputeActions } from './lesson-dispute-modal';
+import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { FirstConversationEntry } from './first-conversation-entry';
 import { FirstPurchaseEntry, FirstPurchasePage, loadFirstPurchase } from './first-purchase';
+import { EnrollmentChangeActions } from './enrollment-change-modal';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
@@ -122,6 +124,9 @@ const StudentExamsHub = lazy(() =>
 );
 const ExamRunner = lazy(() =>
   import('./exams/exam-runner').then((m) => ({ default: m.ExamRunner })),
+);
+const StudentCatalogPage = lazy(() =>
+  import('./student-catalog').then((m) => ({ default: m.StudentCatalogPage })),
 );
 
 function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
@@ -255,12 +260,18 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       <Heading
         title="Hôm nay"
         aside={
-          <Badge
-            variant="outline"
-            icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
-          >
-            {fullDay(new Date())}
-          </Badge>
+          <>
+            <Badge
+              variant="outline"
+              icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
+            >
+              {fullDay(new Date())}
+            </Badge>
+            <EnrollmentChangeActions enrollment={enrollment} />
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/student/khoa-hoc">Khóa học</Link>
+            </Button>
+          </>
         }
       />
       <ReassessmentReminder role="student" />
@@ -660,6 +671,11 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
           {user.roles.includes('student') && user.id === lesson.student_id && (
             <StudentLessonVocabList lessonId={id} revision={lesson.version} />
           )}
+          <LessonAttachmentsPanel
+            lessonId={lesson.id}
+            canUpload={false}
+            refreshKey={lesson.version}
+          />
         </>
       )}
       {(activeTab === 'all' || activeTab === 'feedback') && (
@@ -976,6 +992,7 @@ export function StudentArea({ user }: { user: User }) {
     <Suspense fallback={<LoadState />}>
       <Routes>
         <Route path="mua-buoi-dau" element={<FirstPurchasePage userId={user.id} />} />
+        <Route path="khoa-hoc" element={<StudentCatalogPage userId={user.id} />} />
         <Route
           path="hoc-phi"
           element={

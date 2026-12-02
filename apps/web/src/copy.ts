@@ -93,6 +93,7 @@ const errors: Record<string, string> = {
   SELF_BOOKING_NOT_ALLOWED: 'Học viên và giáo viên của buổi học phải là hai tài khoản khác nhau.',
   SELF_FEEDBACK_NOT_ALLOWED: 'Bạn không thể đánh giá buổi học do chính mình giảng dạy.',
   TEACHER_UNAVAILABLE: 'Giáo viên này hiện không nhận đặt lịch.',
+  NO_PENDING_PROFILE_REVIEW: 'Giáo viên hiện không có thay đổi hồ sơ nào đang chờ duyệt.',
   INSUFFICIENT_CREDITS: 'Bạn đã hết số buổi có thể đặt. Hãy liên hệ quản trị để kiểm tra gói học.',
   POLICY_CONFIRMATION_REQUIRED: copy.lateCancellation,
   PAYMENT_REFERENCE_EXISTS:
@@ -100,6 +101,8 @@ const errors: Record<string, string> = {
   DEADLINE_PASSED: 'Bài tập đã quá hạn nộp.',
   INVALID_DEADLINE: 'Hãy chọn hạn nộp sau thời điểm hiện tại.',
   SUBMISSION_ALREADY_REVIEWED: 'Giáo viên đã chấm bài này. Bạn có thể xem điểm và nhận xét.',
+  ASSIGNMENT_ALREADY_GRADED: 'Bài tập đã được chấm điểm nên không thể chỉnh sửa.',
+  ASSIGNMENT_HAS_SUBMISSION: 'Bài tập đã có bài nộp của học viên nên không thể thu hồi.',
   VERSION_CONFLICT: 'Thông tin vừa được cập nhật. Hãy kiểm tra phiên bản mới trước khi gửi lại.',
   INVALID_STATE: 'Trạng thái đã thay đổi. Hãy kiểm tra thông tin rồi thử lại.',
   REQUEST_IN_PROGRESS: 'Yêu cầu đang được xử lý. Hãy đợi một chút rồi thử lại.',
@@ -117,6 +120,9 @@ const errors: Record<string, string> = {
   PLAN_TOO_LARGE: 'Tổng số mục tiêu sau khi chia nhỏ vượt quá giới hạn 100 mục tiêu.',
   TARGET_DATE_OUT_OF_RANGE: 'Ngày dự kiến sau khi điều chỉnh vượt quá phạm vi cho phép.',
   INVALID_RUBRIC: 'Thang đánh giá không hợp lệ hoặc đã ngừng sử dụng.',
+  RUBRIC_IN_USE:
+    'Thang đánh giá đã được sử dụng trong đánh giá đã công bố nên không thể chỉnh sửa tiêu chí.',
+  RUBRIC_VERSION_EXISTS: 'Mã phiên bản thang đánh giá này đã tồn tại.',
   INVALID_RUBRIC_SCORE: 'Điểm không hợp lệ theo bước điểm của thang đánh giá đã chọn.',
   INVALID_TARGET_SCORE: 'Điểm mục tiêu không hợp lệ theo thang điểm cho phép.',
   INVALID_CRITERION: 'Tiêu chí đánh giá không thuộc thang điểm đã chọn.',
@@ -131,6 +137,11 @@ const errors: Record<string, string> = {
   ENROLLMENT_REQUEST_EXISTS:
     'Đã có yêu cầu ghi danh hoặc hồ sơ thử nghiệm cho học viên. Hãy kiểm tra hàng chờ ghi danh.',
   ENROLLMENT_COURSE_UNAVAILABLE: 'Gói học hiện chưa mở ghi danh.',
+  TRIAL_ALREADY_USED:
+    'Bạn đã sử dụng lượt học thử 1-1 rồi. Hãy chọn một gói học chính thức để tiếp tục.',
+  CHANGE_REQUEST_ALREADY_PENDING:
+    'Hồ sơ này đang có một yêu cầu cùng loại đang chờ quản trị viên duyệt.',
+  INVALID_DATE: 'Ngày chọn không hợp lệ. Vui lòng chọn từ hôm nay trở đi.',
   ENROLLMENT_NO_TEACHER_SLOTS:
     'Giáo viên hiện chưa còn giờ trống. Hãy chọn giáo viên khác hoặc liên hệ FluentDuo để được hỗ trợ.',
   FIRST_LESSON_REQUIRES_MENTOR:
@@ -252,6 +263,11 @@ const errors: Record<string, string> = {
   R2_UPLOAD_FAILED: 'Tải tệp lên Cloudflare R2 thất bại. Vui lòng thử lại.',
   R2_DOWNLOAD_FAILED: 'Không thể tải tệp từ Cloudflare R2. Vui lòng thử lại.',
   R2_REQUEST_ERROR: 'Lỗi kết nối đến dịch vụ lưu trữ Cloudflare R2.',
+  INVALID_LESSON_DURATION: 'Thời lượng buổi học không khớp với cấu hình của khóa học.',
+  INVALID_TIMEZONE: 'Múi giờ IANA không hợp lệ.',
+  DAILY_LESSON_LIMIT_REACHED: 'Giáo viên đã đạt giới hạn số buổi học trong ngày.',
+  SUBSTITUTE_REQUEST_EXISTS: 'Buổi học này đã có yêu cầu nhờ dạy thay đang xử lý.',
+  SELF_SUBSTITUTE_NOT_ALLOWED: 'Bạn không thể tự nhận yêu cầu dạy thay của chính mình.',
 };
 
 export function errorCode(error: unknown) {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { IconExternalLink, IconMessageChatbot } from '@tabler/icons-react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { IconEdit, IconExternalLink, IconMessageChatbot, IconTrash } from '@tabler/icons-react';
 import { getSubmission, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Assignment, Input, Output, Submission } from './api';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
@@ -13,7 +13,7 @@ import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
-import { fullDay, timeLabel, vietnamDateTime } from './dates';
+import { dateKey, fullDay, timeLabel, vietnamDateTime } from './dates';
 import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
 import { focusField, serverFields } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
@@ -201,6 +201,157 @@ export function AssignForm({
   );
 }
 
+export function EditAssignmentModal({
+  assignment,
+  close,
+  saved,
+}: {
+  assignment: Assignment;
+  close: () => void;
+  saved: (updated: Assignment) => void;
+}) {
+  const action = useAction();
+  const [title, setTitle] = useState(assignment.title);
+  const [instructions, setInstructions] = useState(assignment.instructions);
+  const [focusSkill, setFocusSkill] = useState<'' | Skill>(assignment.focus_skill ?? '');
+  const [dueLocal, setDueLocal] = useState(
+    `${dateKey(assignment.due_at)}T${timeLabel(assignment.due_at)}`,
+  );
+  const [dueError, setDueError] = useState('');
+
+  return (
+    <Modal title="Sửa / Gia hạn bài tập" close={close} busy={action.busy}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const due = vietnamDateTime(dueLocal + ':00');
+          if (!Number.isFinite(due) || due <= Date.now()) {
+            setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+            return;
+          }
+          const trimmedTitle = title.trim();
+          const trimmedInstructions = instructions.trim();
+          if (!trimmedTitle || !trimmedInstructions) return;
+          const body: Input<'/api/v1/assignments/{id}', 'patch'> = {
+            title: trimmedTitle,
+            instructions: trimmedInstructions,
+            due_at: new Date(due).toISOString(),
+            focus_skill: focusSkill ? focusSkill : null,
+            version: assignment.version,
+          };
+          void action.run(async () => {
+            const updated = await action.send<Assignment>(
+              `/assignments/${encodeURIComponent(assignment.id)}`,
+              { method: 'PATCH', body },
+            );
+            saved(updated);
+          });
+        }}
+      >
+        <Field id="edit-task-title" label="Tên bài tập">
+          <TextInput
+            id="edit-task-title"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            required
+            maxLength={250}
+          />
+        </Field>
+        <Field id="edit-task-instructions" label="Yêu cầu">
+          <Textarea
+            id="edit-task-instructions"
+            rows={4}
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+            required
+            maxLength={10000}
+          />
+        </Field>
+        <Field id="edit-task-skill" label="Kỹ năng trọng tâm">
+          <NativeSelect
+            id="edit-task-skill"
+            value={focusSkill}
+            onChange={(event) => setFocusSkill(event.target.value as '' | Skill)}
+          >
+            <option value="">Tổng hợp</option>
+            {assessmentSkills.map((skill) => (
+              <option key={skill} value={skill}>
+                {skillNames[skill]}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field id="edit-task-due" label="Hạn nộp mới" help="Giờ Việt Nam." error={dueError}>
+          <TextInput
+            id="edit-task-due"
+            type="datetime-local"
+            value={dueLocal}
+            required
+            aria-invalid={Boolean(dueError)}
+            onChange={(event) => {
+              setDueLocal(event.target.value);
+              setDueError('');
+            }}
+          />
+        </Field>
+        {action.error && <Notice error>{action.error}</Notice>}
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={close} disabled={action.busy}>
+            Hủy
+          </Button>
+          <Button type="submit" disabled={action.busy || !title.trim() || !instructions.trim()}>
+            {action.busy ? 'Đang lưu…' : 'Lưu thay đổi'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function DeleteAssignmentModal({
+  assignment,
+  close,
+  deleted,
+}: {
+  assignment: Assignment;
+  close: () => void;
+  deleted: () => void;
+}) {
+  const action = useAction();
+  return (
+    <Modal title="Thu hồi bài tập" close={close} busy={action.busy}>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-foreground">
+          Bạn có chắc muốn thu hồi bài tập <strong>{assignment.title}</strong>? Chỉ có thể thu hồi
+          khi học viên chưa nộp bài; học viên sẽ nhận được thông báo.
+        </p>
+        {action.error && <Notice error>{action.error}</Notice>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" onClick={close} disabled={action.busy}>
+            Giữ lại
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={action.busy}
+            onClick={() => {
+              void action.run(async () => {
+                await request(`/assignments/${encodeURIComponent(assignment.id)}`, {
+                  method: 'DELETE',
+                });
+                deleted();
+              });
+            }}
+          >
+            {action.busy ? 'Đang thu hồi…' : 'Thu hồi bài tập'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function SubmissionForm({
   role,
   assignment,
@@ -225,6 +376,7 @@ function SubmissionForm({
   const [deadlinePassed, setDeadlinePassed] = useState(false);
   const [reviewPermission, setReviewPermission] = useState(initialCanReview);
   const [stagedSubmissionFiles, setStagedSubmissionFiles] = useState<File[]>([]);
+  const [uploadedAttachmentCount, setUploadedAttachmentCount] = useState(0);
   const [attachmentsKey, setAttachmentsKey] = useState(0);
   const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
@@ -343,12 +495,13 @@ function SubmissionForm({
                 {submission.answer_text}
               </p>
             )}
-            {submission && (
+            {(submission || (student && editable)) && (
               <AttachmentList
                 kind="submission"
                 assignmentId={assignment.id}
                 canUpload={student && editable}
                 refreshKey={attachmentsKey}
+                onCountChange={setUploadedAttachmentCount}
                 title="Tệp bài làm đính kèm"
               />
             )}
@@ -379,22 +532,6 @@ function SubmissionForm({
                   void action.run(
                     async () => {
                       if (student) {
-                        const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
-                          answer_text: answer.trim(),
-                          answer_url: trimmedUrl || null,
-                          version: submission?.version ?? 0,
-                        };
-                        const savedSub = await action.send<Submission>(
-                          '/assignments/' + assignment.id + '/submission',
-                          {
-                            method: 'PUT',
-                            body,
-                          },
-                        );
-                        setSubmission(savedSub);
-                        setAnswerUrl((current) =>
-                          current.trim() === trimmedUrl ? (savedSub.answer_url ?? '') : current,
-                        );
                         if (stagedSubmissionFiles.length > 0) {
                           const remaining: File[] = [];
                           let uploadErr: unknown = null;
@@ -412,12 +549,25 @@ function SubmissionForm({
                           setStagedSubmissionFiles(remaining);
                           setAttachmentsKey((k) => k + 1);
                           if (uploadErr) {
-                            setConfirmation(
-                              'Đã lưu nội dung bài nộp, nhưng có tệp đính kèm chưa tải lên được.',
-                            );
                             throw uploadErr;
                           }
                         }
+                        const body: Input<'/api/v1/assignments/{id}/submission', 'put'> = {
+                          answer_text: answer.trim(),
+                          answer_url: trimmedUrl || null,
+                          version: submission?.version ?? 0,
+                        };
+                        const savedSub = await action.send<Submission>(
+                          '/assignments/' + assignment.id + '/submission',
+                          {
+                            method: 'PUT',
+                            body,
+                          },
+                        );
+                        setSubmission(savedSub);
+                        setAnswerUrl((current) =>
+                          current.trim() === trimmedUrl ? (savedSub.answer_url ?? '') : current,
+                        );
                         setConfirmation(
                           'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
                         );
@@ -462,11 +612,20 @@ function SubmissionForm({
               >
                 {student ? (
                   <>
-                    <Field id="answer" label="Nội dung bài làm">
+                    <Field
+                      id="answer"
+                      label={
+                        uploadedAttachmentCount > 0 || stagedSubmissionFiles.length > 0
+                          ? 'Nội dung bài làm (không bắt buộc khi đã đính kèm tệp)'
+                          : 'Nội dung bài làm'
+                      }
+                    >
                       <Textarea
                         id="answer"
                         rows={7}
-                        required
+                        required={
+                          uploadedAttachmentCount === 0 && stagedSubmissionFiles.length === 0
+                        }
                         maxLength={20000}
                         value={answer}
                         onChange={(event) => setAnswer(event.target.value)}
@@ -530,7 +689,12 @@ function SubmissionForm({
                   <Button
                     type="submit"
                     disabled={
-                      action.busy || (student ? !answer.trim() : !feedback.trim() || score === '')
+                      action.busy ||
+                      (student
+                        ? !answer.trim() &&
+                          uploadedAttachmentCount === 0 &&
+                          stagedSubmissionFiles.length === 0
+                        : !feedback.trim() || score === '')
                     }
                   >
                     {action.busy
@@ -630,9 +794,14 @@ export function AssignmentDetail({
   back?: string | undefined;
 }) {
   const id = useParams().id ?? '';
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'all' | 'task' | 'history' | 'goals'>('all');
+  const [editingAssignment, setEditingAssignment] = useState(false);
+  const [deletingAssignment, setDeletingAssignment] = useState(false);
+  const [detailConfirmation, setDetailConfirmation] = useState('');
   useEffect(() => {
     setActiveTab('all');
+    setDetailConfirmation('');
   }, [id]);
 
   const { result, reload } = useLoad(id + ':' + role, async (signal) => {
@@ -789,7 +958,43 @@ export function AssignmentDetail({
                   ' · ' +
                   timeLabel(result.data.assignment.due_at)
                 }
+                aside={
+                  role === 'teacher' ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {result.data.assignment.submission_state !== 'reviewed' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setDetailConfirmation('');
+                            setEditingAssignment(true);
+                          }}
+                        >
+                          <IconEdit data-icon="inline-start" aria-hidden="true" />
+                          <span>Sửa / Gia hạn</span>
+                        </Button>
+                      )}
+                      {result.data.assignment.submission_state === 'not_submitted' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => {
+                            setDetailConfirmation('');
+                            setDeletingAssignment(true);
+                          }}
+                        >
+                          <IconTrash data-icon="inline-start" aria-hidden="true" />
+                          <span>Thu hồi bài tập</span>
+                        </Button>
+                      )}
+                    </div>
+                  ) : undefined
+                }
               />
+              {detailConfirmation && <Notice>{detailConfirmation}</Notice>}
               <Card>
                 <CardContent className="flex flex-col gap-3 p-5 sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -823,6 +1028,27 @@ export function AssignmentDetail({
             initialCanReview={result.data.canReview}
             sectionFilter={role === 'student' ? activeTab : 'all'}
           />
+          {editingAssignment && (
+            <EditAssignmentModal
+              assignment={result.data.assignment}
+              close={() => setEditingAssignment(false)}
+              saved={() => {
+                setEditingAssignment(false);
+                setDetailConfirmation('Đã cập nhật thông tin và hạn nộp bài tập.');
+                reload();
+              }}
+            />
+          )}
+          {deletingAssignment && (
+            <DeleteAssignmentModal
+              assignment={result.data.assignment}
+              close={() => setDeletingAssignment(false)}
+              deleted={() => {
+                setDeletingAssignment(false);
+                void navigate(backHref);
+              }}
+            />
+          )}
         </div>
       )}
     </div>

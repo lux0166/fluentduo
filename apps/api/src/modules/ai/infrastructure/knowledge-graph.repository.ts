@@ -51,7 +51,7 @@ export class KnowledgeGraphRepository {
                  e.mentor_id=$2
                  OR EXISTS(SELECT 1 FROM lesson_details l WHERE l.enrollment_id=e.id AND l.teacher_id=$2 AND l.status='scheduled')
                  OR EXISTS(SELECT 1 FROM assignments a JOIN submissions b ON b.assignment_id=a.id
-                   WHERE a.enrollment_id=e.id AND a.teacher_id=$2 AND b.reviewed_at IS NULL)
+                   WHERE a.enrollment_id=e.id AND a.teacher_id=$2 AND a.deleted_at IS NULL AND b.submitted_at IS NOT NULL AND b.reviewed_at IS NULL)
                ))
              )`,
           [enrollmentId, actor.id, admin, hasStudentRole, hasTeacherRole],

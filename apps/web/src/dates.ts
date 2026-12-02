@@ -10,39 +10,198 @@ export const SERIES_MIN_WEEKS = 2;
 export const SERIES_MAX_WEEKS = 4;
 export const SERIES_WEEK_OPTIONS = [2, 3, 4] as const;
 
-const timezone = VIETNAM_TIMEZONE;
-const dayMs = DAY_MS;
-const dateKeyFormat = new Intl.DateTimeFormat('en-CA', {
-  timeZone: timezone,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-const weekdayFormat = new Intl.DateTimeFormat('vi-VN', { timeZone: timezone, weekday: 'long' });
-const longFormat = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: timezone,
-  weekday: 'long',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-});
-const timeFormat = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: timezone,
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+export const COMMON_TIMEZONES = [
+  'Asia/Ho_Chi_Minh',
+  'Asia/Bangkok',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Asia/Seoul',
+  'Australia/Sydney',
+  'Europe/London',
+  'Europe/Paris',
+  'America/New_York',
+  'America/Chicago',
+  'America/Los_Angeles',
+  'UTC',
+] as const;
+
+const TIMEZONE_STORAGE_KEY = 'fluentduo:timezone';
+const SUPPORTED_TZ_SET = new Set(
+  typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [],
+);
+
+export function isValidTimezone(tz: string): boolean {
+  if (!tz || tz.trim() !== tz) return false;
+  if (SUPPORTED_TZ_SET.has(tz) || tz === 'Asia/Ho_Chi_Minh' || tz === 'UTC' || tz === 'Etc/UTC') {
+    return true;
+  }
+  if (!tz.includes('/')) return false;
+  try {
+    const resolved = new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone;
+    return SUPPORTED_TZ_SET.has(resolved) || resolved === 'UTC';
+  } catch {
+    return false;
+  }
+}
+
+export function listSupportedTimezones(): string[] {
+  const merged = new Set<string>(COMMON_TIMEZONES);
+  for (const tz of SUPPORTED_TZ_SET) {
+    merged.add(tz);
+  }
+  return [...merged];
+}
+
+export function getUserTimezone(): string {
+  try {
+    if (typeof globalThis.localStorage !== 'undefined') {
+      const stored = globalThis.localStorage.getItem(TIMEZONE_STORAGE_KEY);
+      if (stored && isValidTimezone(stored)) return stored;
+    }
+  } catch {
+    // Ignore storage read restrictions.
+  }
+  return VIETNAM_TIMEZONE;
+}
+
+export function setUserTimezone(tz: string): void {
+  if (!isValidTimezone(tz)) return;
+  try {
+    if (typeof globalThis.localStorage !== 'undefined') {
+      globalThis.localStorage.setItem(TIMEZONE_STORAGE_KEY, tz);
+    }
+  } catch {
+    // Ignore storage write restrictions.
+  }
+}
+
+const dateKeyFormatters = new Map<string, Intl.DateTimeFormat>();
+const weekdayFormatters = new Map<string, Intl.DateTimeFormat>();
+const longFormatters = new Map<string, Intl.DateTimeFormat>();
+const timeFormatters = new Map<string, Intl.DateTimeFormat>();
+const calendarDayFormatters = new Map<string, Intl.DateTimeFormat>();
+const tzOffsetFormatters = new Map<string, Intl.DateTimeFormat>();
+const zonedPartsFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(
+  cache: Map<string, Intl.DateTimeFormat>,
+  tz: string,
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  let fmt = cache.get(safeTz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, { ...options, timeZone: safeTz });
+    cache.set(safeTz, fmt);
+  }
+  return fmt;
+}
+
+function getZonedParts(date: Date, tz: string) {
+  const fmt = getFormatter(zonedPartsFormatters, tz, 'en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = new Map(fmt.formatToParts(date).map((part) => [part.type, part.value]));
+  const rawHour = Number(parts.get('hour') ?? '0');
+  return {
+    year: Number(parts.get('year') ?? '1970'),
+    month: Number(parts.get('month') ?? '1'),
+    day: Number(parts.get('day') ?? '1'),
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: Number(parts.get('minute') ?? '0'),
+    second: Number(parts.get('second') ?? '0'),
+  };
+}
+
+export function dateKeyInTimezone(value: string | Date = new Date(), tz = VIETNAM_TIMEZONE) {
+  return getFormatter(dateKeyFormatters, tz, 'en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(value));
+}
+
+export function midnightInTimezone(day: string, tz = VIETNAM_TIMEZONE): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return new Date(day + 'T00:00:00' + VIETNAM_OFFSET).toISOString();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const d = Number(match[3]);
+  const targetAsUtc = Date.UTC(year, month - 1, d, 0, 0, 0);
+  let candidateMs = targetAsUtc;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const obs = getZonedParts(new Date(candidateMs), tz);
+    const observedAsUtc = Date.UTC(
+      obs.year,
+      obs.month - 1,
+      obs.day,
+      obs.hour,
+      obs.minute,
+      obs.second,
+    );
+    const diff = observedAsUtc - targetAsUtc;
+    if (diff === 0) break;
+    candidateMs -= diff;
+  }
+  return new Date(candidateMs).toISOString();
+}
+
+export function fullDayInTimezone(value: string | Date, tz = VIETNAM_TIMEZONE) {
+  return getFormatter(longFormatters, tz, 'vi-VN', {
+    weekday: 'long',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(
+    new Date(
+      value instanceof Date ? value : value.length === 10 ? midnightInTimezone(value, tz) : value,
+    ),
+  );
+}
+
+export function timeRangeInTimezone(start: string, end: string, tz = VIETNAM_TIMEZONE) {
+  const fmt = getFormatter(timeFormatters, tz, 'vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  return fmt.format(new Date(start)) + '–' + fmt.format(new Date(end));
+}
+
+export function timeLabelInTimezone(value: string, tz = VIETNAM_TIMEZONE) {
+  return getFormatter(timeFormatters, tz, 'vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(value));
+}
+
+export function timezoneDisplayLabel(tz: string, at: Date = new Date()): string {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  const fmt = getFormatter(tzOffsetFormatters, safeTz, 'en-GB', {
+    timeZoneName: 'shortOffset',
+  });
+  const offset = fmt.formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT+7';
+  return `${safeTz} (${offset})`;
+}
 
 export function dateKey(value: string | Date = new Date()) {
-  return dateKeyFormat.format(new Date(value));
+  return dateKeyInTimezone(value, getUserTimezone());
 }
 
 export function shiftDay(day: string, offset: number) {
-  return new Date(Date.parse(day + 'T00:00:00Z') + offset * dayMs).toISOString().slice(0, 10);
+  return new Date(Date.parse(day + 'T00:00:00Z') + offset * DAY_MS).toISOString().slice(0, 10);
 }
 
 export function midnight(day: string) {
-  return new Date(day + 'T00:00:00' + VIETNAM_OFFSET).toISOString();
+  return midnightInTimezone(day, getUserTimezone());
 }
 
 export function weekStart(day = dateKey()) {
@@ -56,29 +215,30 @@ export function shortDay(value: string) {
 }
 
 export function dayWithWeekday(value: string) {
-  return weekdayFormat.format(new Date(value)) + ', ' + shortDay(value);
+  const fmt = getFormatter(weekdayFormatters, getUserTimezone(), 'vi-VN', {
+    weekday: 'long',
+  });
+  return fmt.format(new Date(value)) + ', ' + shortDay(value);
 }
 
 export function fullDay(value: string | Date) {
-  return longFormat.format(
-    new Date(value instanceof Date ? value : value.length === 10 ? midnight(value) : value),
-  );
+  return fullDayInTimezone(value, getUserTimezone());
 }
 
 export function timeRange(start: string, end: string) {
-  return timeFormat.format(new Date(start)) + '–' + timeFormat.format(new Date(end));
+  return timeRangeInTimezone(start, end, getUserTimezone());
 }
 
-const calendarDayFormat = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: timezone,
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-});
-
 export function calendarDate(value: string | Date) {
-  return calendarDayFormat.format(
-    new Date(value instanceof Date ? value : value.length === 10 ? midnight(value) : value),
+  const tz = getUserTimezone();
+  return getFormatter(calendarDayFormatters, tz, 'vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(
+    new Date(
+      value instanceof Date ? value : value.length === 10 ? midnightInTimezone(value, tz) : value,
+    ),
   );
 }
 
@@ -87,5 +247,5 @@ export function vietnamDateTime(localIso: string) {
 }
 
 export function timeLabel(value: string) {
-  return timeFormat.format(new Date(value));
+  return timeLabelInTimezone(value, getUserTimezone());
 }

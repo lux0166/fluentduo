@@ -234,7 +234,12 @@ export function FirstPurchasePage({ userId }: { userId: string }) {
         }
       />
       {!courseId ? (
-        <Notice>Hiện chưa có gói học thử nghiệm để bạn ghi danh.</Notice>
+        <div className="grid justify-items-start gap-3">
+          <Notice>Hiện chưa có gói học thử nghiệm để bạn ghi danh.</Notice>
+          <Button asChild variant="outline">
+            <Link to="/student/khoa-hoc">Khám phá danh sách khóa học</Link>
+          </Button>
+        </div>
       ) : !current || (editing && current.status !== 'approved') ? (
         <TeacherSelection
           key={current?.version ?? 'new'}

@@ -50,6 +50,18 @@ const ResetPasswordPage = lazy(() =>
 const AdmissionResubmitPage = lazy(() =>
   import('./admission-resubmit').then((module) => ({ default: module.AdmissionResubmitPage })),
 );
+const PublicCoursesPage = lazy(() =>
+  import('./public-catalog').then((module) => ({ default: module.PublicCoursesPage })),
+);
+const PublicTeachersPage = lazy(() =>
+  import('./public-catalog').then((module) => ({ default: module.PublicTeachersPage })),
+);
+const PublicTeacherDetailPage = lazy(() =>
+  import('./public-catalog').then((module) => ({ default: module.PublicTeacherDetailPage })),
+);
+const PublicLegalPage = lazy(() =>
+  import('./public-legal').then((module) => ({ default: module.PublicLegalPage })),
+);
 const FirstConversationPage = lazy(() =>
   import('./first-conversation').then((module) => ({ default: module.FirstConversationPage })),
 );
@@ -546,13 +558,28 @@ export function App() {
   const forgotPassword = pathname === '/quen-mat-khau';
   const resetPassword = pathname === '/dat-lai-mat-khau';
   const admissionResubmit = pathname === '/bo-sung-ho-so';
+  const publicCourses = pathname === '/khoa-hoc';
+  const publicTeachers = pathname === '/giao-vien';
+  const publicTeacherDetail = /^\/giao-vien\/[^/]+$/.test(pathname);
+  const legalKind =
+    pathname === '/dieu-khoan'
+      ? 'terms'
+      : pathname === '/chinh-sach-bao-mat'
+        ? 'privacy'
+        : pathname === '/chinh-sach-hoan-huy'
+          ? 'refund'
+          : null;
   const isPublic =
     isLanding ||
     registration ||
     signupVerification ||
     forgotPassword ||
     resetPassword ||
-    admissionResubmit;
+    admissionResubmit ||
+    publicCourses ||
+    publicTeachers ||
+    publicTeacherDetail ||
+    legalKind !== null;
   const loaded = useLoad(isPublic ? 'session:public' : 'session:private', async (signal) => {
     if (isPublic) return null;
     try {
@@ -636,6 +663,40 @@ export function App() {
       <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>
           <AdmissionResubmitPage />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (publicCourses)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <PublicCoursesPage />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (publicTeachers)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <PublicTeachersPage />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (publicTeacherDetail)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <Routes>
+            <Route path="/giao-vien/:id" element={<PublicTeacherDetailPage />} />
+          </Routes>
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (legalKind)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <PublicLegalPage kind={legalKind} />
         </Suspense>
       </ChunkErrorBoundary>
     );

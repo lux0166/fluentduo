@@ -46,14 +46,21 @@ import { LessonSeriesService } from './lesson-series.service';
 import { LessonStateService } from './lesson-state.service';
 import { LessonQueryService } from './lesson-query.service';
 import { LESSON_MS, MAX_ADVANCE_MS } from './scheduling.policy';
+import { RecurringAvailabilityService } from './recurring-availability.service';
 import { RescheduleService } from './reschedule.service';
 import {
   availabilityDelete,
   availabilityQuery,
   availabilityInput,
   availabilityPatch,
+  availabilityRuleCreateOutput,
+  availabilityRuleInput,
+  availabilityRuleListOutput,
+  availabilityRuleQuery,
   batchAvailabilityInput,
   blockDayInput,
+  materializeRulesInput,
+  materializeRulesOutput,
   slotQuery,
   bookingInput,
   bookingOptionsQuery,
@@ -84,6 +91,9 @@ export class SchedulingController {
     @Inject(LessonSeriesService) private readonly series: LessonSeriesService,
     @Inject(LessonStateService) private readonly state: LessonStateService,
     @Inject(LessonQueryService) private readonly lessons: LessonQueryService,
+    @Optional()
+    @Inject(RecurringAvailabilityService)
+    private readonly recurring?: RecurringAvailabilityService,
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
   ) {
     this.bookingRequests = new Throttle(store, 10, 60_000);
@@ -176,6 +186,35 @@ export class SchedulingController {
       parse(availabilityDelete, b).version,
     );
   }
+  @Get('teacher-availability-rules')
+  @ApiQueryInput(availabilityRuleQuery)
+  @ApiOutput(availabilityRuleListOutput)
+  listRules(@Req() r: AuthRequest, @Query() q: unknown) {
+    if (!this.recurring) throw new Error('RecurringAvailabilityService is required');
+    return this.recurring.list(actorFrom(r), parse(availabilityRuleQuery, q));
+  }
+  @Post('teacher-availability-rules')
+  @ApiInput(availabilityRuleInput)
+  @ApiOutput(availabilityRuleCreateOutput, 201)
+  createRule(@Req() r: AuthRequest, @Body() b: unknown) {
+    if (!this.recurring) throw new Error('RecurringAvailabilityService is required');
+    return this.recurring.create(actorFrom(r), parse(availabilityRuleInput, b));
+  }
+  @Post('teacher-availability-rules/materialize')
+  @HttpCode(200)
+  @ApiInput(materializeRulesInput)
+  @ApiOutput(materializeRulesOutput)
+  materializeRules(@Req() r: AuthRequest, @Body() b: unknown) {
+    if (!this.recurring) throw new Error('RecurringAvailabilityService is required');
+    return this.recurring.materialize(actorFrom(r), parse(materializeRulesInput, b ?? {}));
+  }
+  @Delete('teacher-availability-rules/:id')
+  @HttpCode(204)
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  async deleteRule(@Req() r: AuthRequest, @Param('id') raw: string) {
+    if (!this.recurring) throw new Error('RecurringAvailabilityService is required');
+    await this.recurring.remove(actorFrom(r), parse(id, raw));
+  }
   @Get('lesson-slots') @ApiQueryInput(slotQuery) @ApiOutput(z.array(slotOutput)) slots(
     @Req() r: AuthRequest,
     @Query() q: unknown,
@@ -231,6 +270,24 @@ export class SchedulingController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const exported = await this.lessons.exportTeacherIcs(actorFrom(r), parse(teacherIcsQuery, q));
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    return exported.body;
+  }
+  @Get('student/schedule.ics')
+  @Header('Content-Type', 'text/calendar; charset=utf-8')
+  @ApiQueryInput(teacherIcsQuery)
+  @ApiProduces('text/calendar')
+  @ApiResponse({
+    status: 200,
+    description: 'Student iCalendar schedule export',
+    content: { 'text/calendar': { schema: { type: 'string' } } },
+  })
+  async exportStudentIcs(
+    @Req() r: AuthRequest,
+    @Query() q: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const exported = await this.lessons.exportStudentIcs(actorFrom(r), parse(teacherIcsQuery, q));
     res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
     return exported.body;
   }

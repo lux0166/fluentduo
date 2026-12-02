@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import type { SqlClient, Transaction } from '../../shared/database/database';
@@ -14,6 +14,7 @@ import {
 } from '../../shared/authorization/actor';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { appendAudit } from '../audit/audit.public';
 import { creditBalance, grantDisputeCredit } from '../billing/billing.public';
 import {
@@ -21,7 +22,9 @@ import {
   cancelPendingSpacedReview,
   deliverAdminNotification,
   deliverNotificationAndEmail,
+  formatLessonTimeForTimezone,
   formatVietnamLessonTime,
+  recipientTimezone,
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
@@ -128,6 +131,9 @@ export class DisputesService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   private async lockLessonChain(tx: Transaction, actor: Actor, lessonId: string) {
@@ -179,6 +185,7 @@ export class DisputesService {
       key,
       input,
       async (tx) => {
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const row = await this.lockLessonChain(tx, actor, lessonId);
         const isAdmin = isAdminWithPermission(actor, 'scheduling.manage');
         const isStudent = actor.roles.includes('student') && row.student_id === actor.id;
@@ -192,7 +199,7 @@ export class DisputesService {
           throw new AppError(409, 'INVALID_STATE');
         }
         const now = this.clock.now();
-        checkTeacherNoShowReportWindow(isAdmin, new Date(row.starts_at), now);
+        checkTeacherNoShowReportWindow(isAdmin, new Date(row.starts_at), now, policyConfig);
 
         const existingDispute = await tx.query<{ id: string }>(
           'SELECT id FROM lesson_disputes WHERE lesson_id=$1 FOR UPDATE',
@@ -231,6 +238,14 @@ export class DisputesService {
           'dispute_refund',
         );
         const dispute = await this.summaryById(tx, disputeId);
+        const studentTime = formatLessonTimeForTimezone(
+          row.starts_at,
+          await recipientTimezone(tx, row.student_id, 'student'),
+        );
+        const teacherTime = formatLessonTimeForTimezone(
+          row.starts_at,
+          await recipientTimezone(tx, row.teacher_id, 'teacher'),
+        );
         const formattedTime = formatVietnamLessonTime(row.starts_at);
 
         await deliverNotificationAndEmail(tx, {
@@ -238,7 +253,7 @@ export class DisputesService {
           lessonId: row.id,
           dedupeKey: `lesson:${row.id}:teacher_no_show:${row.student_id}`,
           title: 'Đã ghi nhận giáo viên vắng mặt',
-          body: `Buổi học lúc ${formattedTime} đã được chuyển sang trạng thái Giáo viên vắng và hoàn lại 1 buổi học vào tài khoản của bạn.`,
+          body: `Buổi học lúc ${studentTime} đã được chuyển sang trạng thái Giáo viên vắng và hoàn lại 1 buổi học vào tài khoản của bạn.`,
           templateKey: 'lesson.teacher_no_show',
           category: 'booking',
           payload: { starts_at: row.starts_at, dispute_id: disputeId },
@@ -250,7 +265,7 @@ export class DisputesService {
           lessonId: row.id,
           dedupeKey: `lesson:${row.id}:teacher_no_show:${row.teacher_id}`,
           title: 'Buổi học được ghi nhận giáo viên vắng',
-          body: `Buổi học lúc ${formattedTime} vừa được ghi nhận giáo viên vắng mặt.`,
+          body: `Buổi học lúc ${teacherTime} vừa được ghi nhận giáo viên vắng mặt.`,
           templateKey: 'lesson.teacher_no_show',
           category: 'booking',
           payload: { starts_at: row.starts_at, dispute_id: disputeId },
@@ -338,16 +353,28 @@ export class DisputesService {
           ],
         );
 
+        const studentTime = formatLessonTimeForTimezone(
+          row.starts_at,
+          await recipientTimezone(tx, row.student_id, 'student'),
+        );
+        const teacherTime = formatLessonTimeForTimezone(
+          row.starts_at,
+          await recipientTimezone(tx, row.teacher_id, 'teacher'),
+        );
         const formattedTime = formatVietnamLessonTime(row.starts_at);
         await deliverNotificationAndEmail(tx, {
           userId: row.teacher_id,
           lessonId: row.id,
           dedupeKey: `lesson_dispute:${disputeId}:opened:${row.teacher_id}`,
           title: 'Có khiếu nại mới về buổi học',
-          body: `Học viên vừa gửi khiếu nại cho buổi học lúc ${formattedTime}. Trung tâm sẽ xem xét và phản hồi.`,
+          body: `Học viên vừa gửi khiếu nại cho buổi học lúc ${teacherTime}. Trung tâm sẽ xem xét và phản hồi.`,
           templateKey: 'lesson.dispute_opened',
           category: 'booking',
-          payload: { dispute_id: disputeId, reason_code: input.reason_code },
+          payload: {
+            dispute_id: disputeId,
+            reason_code: input.reason_code,
+            student_time: studentTime,
+          },
           now,
         });
 
@@ -536,15 +563,22 @@ export class DisputesService {
               : await creditBalance(tx, lesson.enrollment_id);
 
         const updatedDispute = await this.detailById(tx, dispute.id);
-        const formattedTime = formatVietnamLessonTime(lesson.starts_at);
+        const studentTime = formatLessonTimeForTimezone(
+          lesson.starts_at,
+          await recipientTimezone(tx, lesson.student_id, 'student'),
+        );
+        const teacherTime = formatLessonTimeForTimezone(
+          lesson.starts_at,
+          await recipientTimezone(tx, lesson.teacher_id, 'teacher'),
+        );
         const studentOutcomeMessage =
           input.outcome === 'refund_credit'
-            ? `Khiếu nại buổi học lúc ${formattedTime} đã được chấp thuận và hoàn lại 1 buổi học vào tài khoản của bạn.`
+            ? `Khiếu nại buổi học lúc ${studentTime} đã được chấp thuận và hoàn lại 1 buổi học vào tài khoản của bạn.`
             : input.outcome === 'grant_bonus_credit'
-              ? `Khiếu nại buổi học lúc ${formattedTime} đã được xử lý và tặng thêm 1 buổi bù vào tài khoản của bạn.`
+              ? `Khiếu nại buổi học lúc ${studentTime} đã được xử lý và tặng thêm 1 buổi bù vào tài khoản của bạn.`
               : input.outcome === 'upheld'
-                ? `Khiếu nại buổi học lúc ${formattedTime} đã được xem xét với kết quả giữ nguyên trạng thái buổi học.`
-                : `Khiếu nại buổi học lúc ${formattedTime} đã được đóng.`;
+                ? `Khiếu nại buổi học lúc ${studentTime} đã được xem xét với kết quả giữ nguyên trạng thái buổi học.`
+                : `Khiếu nại buổi học lúc ${studentTime} đã được đóng.`;
 
         await deliverNotificationAndEmail(tx, {
           userId: lesson.student_id,
@@ -568,7 +602,7 @@ export class DisputesService {
           lessonId: lesson.id,
           dedupeKey: `lesson_dispute:${dispute.id}:resolved:${lesson.teacher_id}`,
           title: 'Cập nhật khiếu nại buổi học',
-          body: `Khiếu nại của buổi học lúc ${formattedTime} đã được quản trị viên xử lý (${nextDisputeStatus}). Ghi chú: ${note}`,
+          body: `Khiếu nại của buổi học lúc ${teacherTime} đã được quản trị viên xử lý (${nextDisputeStatus}). Ghi chú: ${note}`,
           templateKey: 'lesson.dispute_resolved',
           category: 'booking',
           payload: {

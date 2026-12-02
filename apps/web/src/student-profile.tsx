@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { cacheStudentProfile, request, timeoutSignal, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorMessage } from './copy';
+import { listSupportedTimezones, setUserTimezone, timezoneDisplayLabel } from './dates';
 import { focusField, serverFields } from './setup-forms';
 import { RecordComparison, useRecordEdit } from './record-edit';
 import { Button } from './components/ui/button';
@@ -84,6 +85,12 @@ export function StudentProfileDetails({
           {preferredSkills.length > 0 ? preferredSkills.map(skillLabel).join(', ') : 'Chưa chọn'}
         </dd>
       </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+        <dt className="text-muted-foreground">Múi giờ cá nhân</dt>
+        <dd className="font-medium text-foreground tabular-nums">
+          {timezoneDisplayLabel(profile.timezone)}
+        </dd>
+      </div>
       <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[160px_1fr]">
         <dt className="text-muted-foreground">Mục tiêu tự học mỗi tuần</dt>
         <dd className="font-medium text-foreground tabular-nums">{goalDays} ngày/tuần</dd>
@@ -102,6 +109,7 @@ export function StudentProfile({
   const { result, reload } = useLoad(studentId, async (signal) => {
     const row = await request<StudentProfileRecord>('/students/' + studentId, { signal });
     cacheStudentProfile(row);
+    setUserTimezone(row.timezone);
     return row;
   });
   const [saved, setSaved] = useState<StudentProfileRecord>();
@@ -212,6 +220,7 @@ function ProfileEdit({
     cefr_target: (profile.cefr_target ?? '') as CefrValue | '',
     target_deadline: profile.target_deadline ?? '',
     preferred_skills: (profile.preferred_skills ?? []) as SkillValue[],
+    timezone: profile.timezone,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState('');
@@ -231,6 +240,7 @@ function ProfileEdit({
         body,
       });
       cacheStudentProfile(row);
+      setUserTimezone(row.timezone);
       return row;
     },
     matches: (row, body) =>
@@ -243,7 +253,8 @@ function ProfileEdit({
       (!Object.hasOwn(body, 'target_deadline') ||
         (row.target_deadline ?? null) === body.target_deadline) &&
       (body.preferred_skills === undefined ||
-        JSON.stringify(row.preferred_skills ?? []) === JSON.stringify(body.preferred_skills)),
+        JSON.stringify(row.preferred_skills ?? []) === JSON.stringify(body.preferred_skills)) &&
+      (body.timezone === undefined || row.timezone === body.timezone),
     saved,
     current,
   });
@@ -267,6 +278,7 @@ function ProfileEdit({
         cefr_target: (edit.latest.cefr_target ?? '') as CefrValue | '',
         target_deadline: edit.latest.target_deadline ?? '',
         preferred_skills: (edit.latest.preferred_skills ?? []) as SkillValue[],
+        timezone: edit.latest.timezone,
       });
     setErrors({});
     edit.resolve();
@@ -323,7 +335,8 @@ function ProfileEdit({
             values.weekly_study_goal_days === baseGoalDays &&
             nextCefr === baseCefr &&
             nextDeadline === baseDeadline &&
-            !skillsChanged
+            !skillsChanged &&
+            values.timezone === baseline.timezone
           )
             invalid.target_description =
               'Thông tin chưa thay đổi. Sửa nội dung cần cập nhật hoặc đóng form.';
@@ -340,6 +353,7 @@ function ProfileEdit({
             ...(nextCefr !== baseCefr && { cefr_target: nextCefr }),
             ...(nextDeadline !== baseDeadline && { target_deadline: nextDeadline }),
             ...(skillsChanged && { preferred_skills: values.preferred_skills }),
+            ...(values.timezone !== baseline.timezone && { timezone: values.timezone }),
           };
           setChoice('');
           void edit.submit(body, (error) => {
@@ -438,6 +452,24 @@ function ProfileEdit({
               );
             })}
           </div>
+        </Field>
+        <Field
+          id="profile-timezone"
+          label="Múi giờ cá nhân"
+          help="Lịch học, đặt buổi và thông báo sẽ quy đổi theo múi giờ bạn chọn."
+        >
+          <select
+            id="profile-timezone"
+            disabled={locked}
+            value={values.timezone}
+            onChange={(event) => setValues({ ...values, timezone: event.target.value })}
+          >
+            {listSupportedTimezones().map((tz) => (
+              <option key={tz} value={tz}>
+                {timezoneDisplayLabel(tz)}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field
           id="profile-weekly_study_goal_days"

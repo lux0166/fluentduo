@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
@@ -10,10 +10,11 @@ import {
   requireRole,
 } from '../../shared/authorization/actor';
 import { AppError } from '../../shared/errors/app-error';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { firstPurchaseBooking } from '../academics/first-purchase.policy';
 import type { LessonDisputeSummaryRow } from './disputes.service';
-import { formatTeacherScheduleIcs } from './ics.formatter';
-import type { IcsLessonEvent } from './ics.formatter';
+import { formatStudentScheduleIcs, formatTeacherScheduleIcs } from './ics.formatter';
+import type { IcsLessonEvent, IcsStudentLessonEvent } from './ics.formatter';
 import { LessonRepository } from './lesson.repository';
 import { canManageLesson, LESSON_COLUMNS, lessonFor } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
@@ -26,9 +27,7 @@ import {
   HOUR_MS,
   LESSON_REASON_MAX_LENGTH,
   MAX_ADVANCE_MS,
-  MAX_STUDENT_RESCHEDULES,
-  NO_SHOW_GRACE_MS,
-  RESCHEDULE_NOTICE_MS,
+  resolveSchedulingPolicyMs,
   TEACHER_NOSHOW_REPORT_WINDOW_MS,
 } from './scheduling.policy';
 
@@ -41,8 +40,13 @@ export class LessonQueryService {
     @Inject(Pagination) private readonly pages: Pagination,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
   async detail(actor: Actor, id: string) {
+    const policyConfig = await this.platformSettings?.getSchedulingPolicy();
+    const policyMs = resolveSchedulingPolicyMs(policyConfig);
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const lesson = await lessonFor(tx, actor, id);
@@ -87,7 +91,7 @@ export class LessonQueryService {
       const nowMs = now.getTime();
       const startsAtMs = new Date(lesson.starts_at).getTime();
       const endsAtMs = new Date(lesson.ends_at).getTime();
-      const noShowWindowStart = startsAtMs + NO_SHOW_GRACE_MS;
+      const noShowWindowStart = startsAtMs + policyMs.noshowGraceMs;
       const noShowWindowEnd = noShowWindowStart + TEACHER_NOSHOW_REPORT_WINDOW_MS;
       const disputeWindowEnd = endsAtMs + DISPUTE_WINDOW_MS;
       const canReportTeacherNoShow =
@@ -113,7 +117,13 @@ export class LessonQueryService {
           (await firstPurchaseBooking(tx, lesson.enrollment_id))?.mentor_required);
       if (scheduled && (staff || student)) {
         try {
-          cancelMode = cancellationKind(!staff, new Date(lesson.starts_at), now, true);
+          cancelMode = cancellationKind(
+            !staff,
+            new Date(lesson.starts_at),
+            now,
+            true,
+            policyConfig,
+          );
         } catch (error) {
           if (!(error instanceof AppError)) throw error;
         }
@@ -124,19 +134,22 @@ export class LessonQueryService {
           rescheduleBlock = 'INVALID_STATE';
         else {
           try {
-            checkRescheduleAllowed({
-              isStaff: staff,
-              oldStartsAt: new Date(lesson.starts_at),
-              now,
-              rescheduleCount: lesson.reschedule_count,
-            });
+            checkRescheduleAllowed(
+              {
+                isStaff: staff,
+                oldStartsAt: new Date(lesson.starts_at),
+                now,
+                rescheduleCount: lesson.reschedule_count,
+              },
+              policyConfig,
+            );
           } catch (error) {
             if (!(error instanceof AppError)) throw error;
             rescheduleBlock = error.code;
           }
         }
       }
-      const window = bookingWindow(now);
+      const window = bookingWindow(now, policyConfig);
       return {
         ...lesson,
         has_notes: flags?.has_notes ?? false,
@@ -152,8 +165,8 @@ export class LessonQueryService {
           cancellation: cancelMode,
           can_reschedule: scheduled && (staff || student) && rescheduleBlock === null,
           reschedule_block: rescheduleBlock,
-          reschedule_limit: staff ? null : MAX_STUDENT_RESCHEDULES,
-          reschedule_notice_hours: staff ? null : RESCHEDULE_NOTICE_MS / HOUR_MS,
+          reschedule_limit: staff ? null : policyMs.maxStudentReschedules,
+          reschedule_notice_hours: staff ? null : policyMs.rescheduleNoticeMs / HOUR_MS,
           reschedule_teacher_id: mentorRequired ? (enrollment?.mentor_id ?? null) : null,
           can_edit_meeting: staff && scheduled,
           can_report_teacher_no_show: canReportTeacherNoShow,
@@ -261,6 +274,47 @@ export class LessonQueryService {
       return {
         filename: `fluentduo-schedule-${start.toISOString().slice(0, 10)}.ics`,
         body: formatTeacherScheduleIcs(rows, this.clock.now()),
+      };
+    });
+  }
+  async exportStudentIcs(actor: Actor, input: z.infer<typeof teacherIcsQuery>) {
+    requireRole(actor, 'student');
+    const start = new Date(input.from);
+    const end = new Date(input.to);
+    if (end <= start || end.getTime() - start.getTime() > 90 * 24 * HOUR_MS) {
+      throw new AppError(422, 'INVALID_TIME_RANGE');
+    }
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const permission = await tx.query(
+        `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='student'`,
+        [actor.id],
+      );
+      if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+      const rows = (
+        await tx.query<IcsStudentLessonEvent>(
+          `SELECT l.id, l.starts_at, l.ends_at, t.display_name AS teacher_name,
+                  e.course_title_snapshot AS course_title, l.lesson_kind, l.status,
+                  NULLIF(l.meeting_url, '') AS meeting_url
+           FROM lesson_details l
+           JOIN enrollments e ON e.id = l.enrollment_id
+           JOIN users t ON t.id = l.teacher_id
+           WHERE l.student_id = $1
+             AND l.status NOT IN ('cancelled', 'teacher_no_show')
+             AND l.ends_at > $2
+             AND l.starts_at < $3
+           ORDER BY l.starts_at ASC, l.id ASC
+           LIMIT $4`,
+          [actor.id, start, end, MAX_ICS_EXPORT_LESSONS + 1],
+        )
+      ).rows;
+      if (rows.length > MAX_ICS_EXPORT_LESSONS) {
+        throw new AppError(422, 'INVALID_TIME_RANGE');
+      }
+      return {
+        filename: `fluentduo-student-schedule-${start.toISOString().slice(0, 10)}.ics`,
+        body: formatStudentScheduleIcs(rows, this.clock.now()),
       };
     });
   }

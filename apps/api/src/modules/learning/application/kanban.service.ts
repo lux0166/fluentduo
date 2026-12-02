@@ -1311,4 +1311,30 @@ export class KanbanService {
       now,
     });
   }
+
+  async syncUpdatedAssignment(
+    tx: SqlClient,
+    enrollmentId: string,
+    assignmentId: string,
+  ): Promise<void> {
+    const assignment = await this.repo.findAssignmentForSync(tx, assignmentId);
+    if (!assignment || assignment.enrollment_id !== enrollmentId) return;
+    await this.repo.syncAssignmentCardMeta(
+      tx,
+      enrollmentId,
+      assignmentId,
+      assignment.title.trim().slice(0, 200),
+      assignment.focus_skill,
+      vietnamDate(assignment.due_at),
+      this.clock.now(),
+    );
+  }
+
+  async deleteAssignmentCard(
+    tx: SqlClient,
+    enrollmentId: string,
+    assignmentId: string,
+  ): Promise<void> {
+    await this.repo.deleteAssignmentCard(tx, enrollmentId, assignmentId);
+  }
 }

@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { id, instant, text, version } from '../../bootstrap/input';
+import { ONBOARDING_POLICIES } from './onboarding.policy';
 
-export const enrollmentSelection = z.strictObject({ course_id: id, mentor_id: id });
+export const ENROLLMENT_REQUEST_KINDS = ['trial', 'standard', 'upgrade'] as const;
+export const enrollmentRequestKind = z.enum(ENROLLMENT_REQUEST_KINDS);
+
+export const enrollmentSelection = z.strictObject({
+  course_id: id,
+  mentor_id: id,
+  request_kind: enrollmentRequestKind.optional(),
+});
 export const enrollmentSelectionUpdate = z.union([
   enrollmentSelection.extend({ version }),
   z.strictObject({ action: z.literal('withdraw'), version }),
@@ -10,9 +18,12 @@ export const enrollmentRequestReview = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('approve'), version }),
   z.strictObject({ action: z.literal('needs_change'), version, reason: text(1000) }),
 ]);
-export const enrollmentRequestOutput = enrollmentSelection.extend({
+export const enrollmentRequestOutput = z.strictObject({
   id,
   student_id: id,
+  course_id: id,
+  mentor_id: id,
+  request_kind: enrollmentRequestKind.optional(),
   student_name: z.string(),
   course_name: z.string(),
   mentor_name: z.string(),
@@ -37,7 +48,29 @@ export const firstPurchaseMetricsOutput = z.strictObject({
   paid_without_booking: z.number().int().nonnegative(),
 });
 
+export const studentCatalogCourseOutput = z.strictObject({
+  id,
+  code: z.string(),
+  title: z.string(),
+  package_units: z.number().int().nonnegative(),
+  price_vnd: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  onboarding_policy: z.enum(ONBOARDING_POLICIES),
+  active: z.boolean(),
+  version,
+  created_at: instant,
+  is_trial_eligible: z.boolean(),
+  already_enrolled: z.boolean(),
+  active_enrollment_id: id.nullable(),
+});
+
+export const studentCatalogOutput = z.strictObject({
+  items: z.array(studentCatalogCourseOutput),
+  trial_used: z.boolean(),
+});
+
+export type EnrollmentRequestKind = z.infer<typeof enrollmentRequestKind>;
 export type EnrollmentSelection = z.infer<typeof enrollmentSelection>;
 export type EnrollmentSelectionUpdate = z.infer<typeof enrollmentSelectionUpdate>;
 export type EnrollmentRequestReview = z.infer<typeof enrollmentRequestReview>;
 export type EnrollmentRequest = z.infer<typeof enrollmentRequestOutput>;
+export type StudentCatalog = z.infer<typeof studentCatalogOutput>;

@@ -16,6 +16,7 @@ import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
 import { checkFirstPurchaseOrder, firstPurchaseBooking } from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type {
   demoCardCheckoutInput,
@@ -29,11 +30,15 @@ import {
   computeOrderAmountVnd,
   DEFAULT_PAYMENT_ORDER_UNITS,
   evaluateDemoCardPayment,
+  generateOrderCode,
   MAX_PAYMENT_ORDER_UNITS,
   MIN_PAYMENT_ORDER_UNITS,
 } from './payment.policy';
+import type { GatewayProvider } from './payment.policy';
+import { GatewayAdapterRegistry } from './gateways/payment-gateway.adapter';
 import { PaymentOrdersRepository } from './payment-orders.repository';
 import type { PaymentOrderRow } from './payment-orders.repository';
+import { VouchersService } from './vouchers.service';
 import { WebhookReconciliationService } from './webhook-reconciliation.service';
 
 export type PaymentOrderDto = z.infer<typeof paymentOrderOutput>;
@@ -46,12 +51,22 @@ export function canCancelPaymentOrder(actor: Actor, enrollmentStudentId: string)
 }
 
 export function toPaymentOrderDto(
-  row: PaymentOrderRow,
+  row: Omit<
+    PaymentOrderRow,
+    'gateway_provider' | 'checkout_url' | 'voucher_code' | 'discount_vnd'
+  > &
+    Partial<
+      Pick<PaymentOrderRow, 'gateway_provider' | 'checkout_url' | 'voucher_code' | 'discount_vnd'>
+    >,
   canCancel = true,
   sandboxCheckoutEnabled?: boolean,
 ): PaymentOrderDto {
   return {
     ...row,
+    gateway_provider: row.gateway_provider ?? (row.provider as GatewayProvider),
+    checkout_url: row.checkout_url ?? null,
+    voucher_code: row.voucher_code ?? null,
+    discount_vnd: row.discount_vnd ?? 0,
     can_cancel: row.status === 'pending' && canCancel,
     ...(sandboxCheckoutEnabled !== undefined && {
       sandbox_checkout_available:
@@ -82,6 +97,15 @@ export class PaymentOrdersService {
     @Optional()
     @Inject(WebhookReconciliationService)
     private readonly webhooks?: WebhookReconciliationService,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
+    @Optional()
+    @Inject(VouchersService)
+    private readonly vouchers?: VouchersService,
+    @Optional()
+    @Inject(GatewayAdapterRegistry)
+    private readonly gateways: GatewayAdapterRegistry = new GatewayAdapterRegistry(),
   ) {}
 
   private isSandboxCheckoutEnabled(): boolean {
@@ -91,7 +115,7 @@ export class PaymentOrdersService {
     );
   }
 
-  async quote(actor: Actor, enrollmentId: string, units?: number) {
+  async quote(actor: Actor, enrollmentId: string, units?: number, voucherCode?: string) {
     if (
       !isAdminWithAnyPermission(
         actor,
@@ -127,20 +151,53 @@ export class PaymentOrdersService {
         false,
         this.config.env.MEETING_LINK_PROVIDER !== 'manual',
       );
+      const grossAmountVnd = computeOrderAmountVnd(
+        enrollment.agreed_price_vnd,
+        enrollment.package_units_snapshot,
+        creditUnits,
+      );
+      let finalAmountVnd = grossAmountVnd;
+      let discountVnd = 0;
+      let resolvedVoucherCode: string | null = null;
+      let voucherBlockedCode: string | null = null;
+      if (voucherCode && this.vouchers) {
+        const preview = await this.vouchers.previewDiscount(this.db, {
+          code: voucherCode,
+          courseId: enrollment.course_id,
+          grossAmountVnd,
+          now: this.clock.now(),
+        });
+        if (preview.valid) {
+          finalAmountVnd = preview.final_amount_vnd;
+          discountVnd = preview.discount_vnd;
+          resolvedVoucherCode = preview.code;
+        } else {
+          voucherBlockedCode = preview.blocked_code;
+        }
+      }
       return {
         ...limits,
         ...(firstPurchase && { qr_valid_minutes: this.config.env.BILLING_ORDER_TTL_MINUTES }),
         available: true,
         blocked_code: null,
-        amount_vnd: computeOrderAmountVnd(
-          enrollment.agreed_price_vnd,
-          enrollment.package_units_snapshot,
-          creditUnits,
-        ),
+        amount_vnd: finalAmountVnd,
+        gross_amount_vnd: grossAmountVnd,
+        discount_vnd: discountVnd,
+        voucher_code: resolvedVoucherCode,
+        voucher_blocked_code: voucherBlockedCode,
       };
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
-      return { ...limits, available: false, blocked_code: error.code, amount_vnd: null };
+      return {
+        ...limits,
+        available: false,
+        blocked_code: error.code,
+        amount_vnd: null,
+        gross_amount_vnd: null,
+        discount_vnd: 0,
+        voucher_code: null,
+        voucher_blocked_code: null,
+      };
     }
   }
 
@@ -155,6 +212,7 @@ export class PaymentOrdersService {
       key,
       input,
       async (tx) => {
+        const vietqrBank = await this.platformSettings?.getVietQrBankConfig();
         const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
         if (!canManage && enrollment.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
@@ -170,26 +228,75 @@ export class PaymentOrdersService {
           true,
           this.config.env.MEETING_LINK_PROVIDER !== 'manual',
         );
-        const amountVnd = computeOrderAmountVnd(
+        const grossAmountVnd = computeOrderAmountVnd(
           enrollment.agreed_price_vnd,
           enrollment.package_units_snapshot,
           input.credit_units,
         );
+        let amountVnd = grossAmountVnd;
+        let discountVnd = 0;
+        let voucherId: string | null = null;
+        let voucherCode: string | null = null;
+        if (input.voucher_code) {
+          if (!this.vouchers) {
+            throw new AppError(500, 'VOUCHERS_UNAVAILABLE');
+          }
+          const claimed = await this.vouchers.claimVoucherInTx(tx, {
+            code: input.voucher_code,
+            courseId: enrollment.course_id,
+            grossAmountVnd,
+            now,
+          });
+          amountVnd = claimed.final_amount_vnd;
+          discountVnd = claimed.discount_vnd;
+          voucherId = claimed.voucher.id;
+          voucherCode = claimed.voucher.code;
+        }
         const expiresAt = new Date(
           now.getTime() + this.config.env.BILLING_ORDER_TTL_MINUTES * 60_000,
         );
+        const gatewayProvider = input.gateway_provider ?? this.config.env.BILLING_WEBHOOK_PROVIDER;
+        if (this.config.env.NODE_ENV === 'production' && gatewayProvider === 'vietqr_sandbox') {
+          throw new AppError(422, 'VALIDATION_FAILED');
+        }
+        const orderCode = generateOrderCode(12);
+        const adapter = this.gateways.getAdapter(gatewayProvider);
+        const checkoutUrl = adapter
+          ? adapter.buildCheckoutUrl({
+              orderId: orderCode,
+              orderCode,
+              amountVnd,
+              creditUnits: input.credit_units,
+              expiresAt,
+              appOrigin: this.config.env.APP_ORIGIN,
+            })
+          : null;
         const row = await this.repo.create(tx, {
           enrollment_id: enrollment.id,
           created_by: actor.id,
-          provider: this.config.env.BILLING_WEBHOOK_PROVIDER,
-          bank_bin: this.config.env.BILLING_BANK_BIN,
-          account_number: this.config.env.BILLING_BANK_ACCOUNT,
-          account_name: this.config.env.BILLING_BANK_ACCOUNT_NAME,
+          provider: gatewayProvider,
+          gateway_provider: gatewayProvider,
+          checkout_url: checkoutUrl,
+          voucher_code: voucherCode,
+          discount_vnd: discountVnd,
+          order_code: orderCode,
+          bank_bin: vietqrBank?.bank_bin || this.config.env.BILLING_BANK_BIN,
+          account_number: vietqrBank?.bank_account || this.config.env.BILLING_BANK_ACCOUNT,
+          account_name: vietqrBank?.bank_account_name || this.config.env.BILLING_BANK_ACCOUNT_NAME,
           amount_vnd: amountVnd,
           credit_units: input.credit_units,
           expires_at: expiresAt,
           created_at: now,
         });
+        if (voucherId && this.vouchers) {
+          await this.vouchers.recordRedemptionInTx(tx, {
+            voucherId,
+            orderId: row.id,
+            studentId: enrollment.student_id,
+            discountVnd,
+            now,
+          });
+        }
         if (firstPurchase) {
           await tx.query(
             'INSERT INTO first_purchase_order_mentors(order_id,mentor_id) VALUES($1,$2)',
@@ -199,6 +306,8 @@ export class PaymentOrdersService {
         await appendAudit(tx, actor, 'payment_order.created', 'payment_order', row.id, {
           status: row.status,
           version: row.version,
+          ...(voucherCode ? { voucher_code: voucherCode, discount_vnd: discountVnd } : {}),
+          gateway_provider: gatewayProvider,
         });
         return {
           status: 201,

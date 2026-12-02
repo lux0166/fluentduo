@@ -13,29 +13,75 @@ import type { Enrollment, OnboardingPolicy } from './academics.public';
 import type {
   adminTeacherProfilePatch,
   CEFR_LEVELS,
+  certificationItemInput,
+  COURSE_CEFR_LEVELS,
   courseInput,
   coursePatch,
   courseQuery,
   enrollmentInput,
   enrollmentPatch,
   enrollmentQuery,
+  publicCourseQuery,
+  publicTeacherQuery,
   studentPatch,
   STUDY_SKILLS,
+  syllabusItemInput,
 } from './academics.dto';
 
 export type CefrTarget = (typeof CEFR_LEVELS)[number];
+export type CourseCefrLevel = (typeof COURSE_CEFR_LEVELS)[number];
 export type StudySkill = (typeof STUDY_SKILLS)[number];
+export type SyllabusItem = z.infer<typeof syllabusItemInput>;
+export type CertificationItem = z.infer<typeof certificationItemInput>;
+export type ProfileReviewStatus = 'approved' | 'pending_review' | 'rejected';
+
+export interface PendingTeacherProfile {
+  bio?: string | undefined;
+  headline?: string | null | undefined;
+  specialties?: string | undefined;
+  experience_years?: number | undefined;
+  languages?: string[] | undefined;
+  intro_video_url?: string | null | undefined;
+  certifications?: CertificationItem[] | undefined;
+  is_listed_publicly?: boolean | undefined;
+}
 
 interface Course {
   id: string;
   code: string;
   title: string;
+  description: string | null;
+  syllabus_json: SyllabusItem[];
+  cefr_from: CourseCefrLevel | null;
+  cefr_to: CourseCefrLevel | null;
   package_units: number;
+  lesson_duration_minutes: number;
+  credit_validity_days: number | null;
   price_vnd: number;
   onboarding_policy: OnboardingPolicy;
+  is_trial_eligible: boolean;
+  is_public: boolean;
+  cover_image_url: string | null;
   active: boolean;
   version: number;
   created_at: Date;
+}
+export interface PublicCourse {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  syllabus_json: SyllabusItem[];
+  cefr_from: CourseCefrLevel | null;
+  cefr_to: CourseCefrLevel | null;
+  package_units: number;
+  lesson_duration_minutes: number;
+  credit_validity_days: number | null;
+  price_vnd: number;
+  onboarding_policy: OnboardingPolicy;
+  is_trial_eligible: boolean;
+  cover_image_url: string | null;
+  created_at: Date | string;
 }
 interface Profile {
   user_id: string;
@@ -53,18 +99,68 @@ export interface TeacherProfile {
   user_id: string;
   display_name: string;
   bio: string;
+  headline: string | null;
+  specialties: string;
+  experience_years: number;
+  languages: string[];
+  intro_video_url: string | null;
+  certifications: CertificationItem[];
+  avatar_r2_key: string | null;
+  avatar_url: string | null;
+  is_listed_publicly: boolean;
+  pending_profile_json: PendingTeacherProfile | null;
+  profile_review_status: ProfileReviewStatus;
+  profile_review_note: string | null;
+  avg_rating: number | null;
+  review_count: number;
   timezone: string;
+  buffer_minutes: number;
+  max_lessons_per_day: number | null;
   default_meeting_url: string | null;
   version: number;
 }
 export interface AdminTeacherProfile extends TeacherProfile {
-  specialties: string;
-  experience_years: number;
   profile_url: string | null;
   hourly_rate_vnd: number | null;
 }
+export interface PublicTeacher {
+  id: string;
+  display_name: string;
+  headline: string | null;
+  bio: string;
+  specialties: string;
+  experience_years: number;
+  languages: string[];
+  certifications: CertificationItem[];
+  intro_video_url: string | null;
+  avatar_url: string | null;
+  timezone: string;
+  avg_rating: number | null;
+  review_count: number;
+  created_at: Date | string;
+}
 const COURSE_COLUMNS =
-  'id,code,title,package_units,price_vnd,onboarding_policy,active,version,created_at';
+  'id,code,title,description,syllabus_json,cefr_from,cefr_to,package_units,lesson_duration_minutes,credit_validity_days,price_vnd,onboarding_policy,is_trial_eligible,is_public,cover_image_url,active,version,created_at';
+const PUBLIC_COURSE_COLUMNS =
+  'id,code,title,description,syllabus_json,cefr_from,cefr_to,package_units,lesson_duration_minutes,credit_validity_days,price_vnd,onboarding_policy,is_trial_eligible,cover_image_url,created_at';
+
+function publicAvatarUrl(userId: string, avatarKey: string | null): string | null {
+  return avatarKey ? `/api/v1/public/teachers/${userId}/avatar` : null;
+}
+
+function mapTeacherProfile<
+  T extends Omit<TeacherProfile, 'avatar_url' | 'avg_rating'> & {
+    avg_rating: string | number | null;
+  },
+>(row: T): Omit<T, 'avg_rating'> & { avatar_url: string | null; avg_rating: number | null } {
+  return {
+    ...row,
+    languages: Array.isArray(row.languages) ? row.languages : ['vi', 'en'],
+    certifications: Array.isArray(row.certifications) ? row.certifications : [],
+    avatar_url: publicAvatarUrl(row.user_id, row.avatar_r2_key),
+    avg_rating: row.avg_rating === null ? null : Number(row.avg_rating),
+  };
+}
 
 @Injectable()
 export class AcademicsRepository {
@@ -90,14 +186,28 @@ export class AcademicsRepository {
     const row = required(
       (
         await tx.query<Course>(
-          `INSERT INTO courses(id,code,title,package_units,price_vnd,onboarding_policy) VALUES($1,$2,$3,$4,$5,$6) RETURNING ${COURSE_COLUMNS}`,
+          `INSERT INTO courses(
+             id,code,title,description,syllabus_json,cefr_from,cefr_to,
+             package_units,lesson_duration_minutes,credit_validity_days,
+             price_vnd,onboarding_policy,is_trial_eligible,is_public,cover_image_url
+           ) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+           RETURNING ${COURSE_COLUMNS}`,
           [
             randomUUID(),
             input.code,
             input.title,
+            input.description ?? null,
+            JSON.stringify(input.syllabus_json ?? []),
+            input.cefr_from ?? null,
+            input.cefr_to ?? null,
             input.package_units,
+            input.lesson_duration_minutes ?? 60,
+            input.credit_validity_days ?? null,
             input.price_vnd,
             input.onboarding_policy ?? 'flexible',
+            input.is_trial_eligible ?? false,
+            input.is_public ?? true,
+            input.cover_image_url ?? null,
           ],
         )
       ).rows[0],
@@ -119,6 +229,15 @@ export class AcademicsRepository {
                price_vnd=COALESCE($4,price_vnd),
                onboarding_policy=COALESCE($5,onboarding_policy),
                active=COALESCE($6,active),
+               description=CASE WHEN $7 THEN $8 ELSE description END,
+               syllabus_json=COALESCE($9::jsonb,syllabus_json),
+               cefr_from=CASE WHEN $10 THEN $11 ELSE cefr_from END,
+               cefr_to=CASE WHEN $12 THEN $13 ELSE cefr_to END,
+               lesson_duration_minutes=COALESCE($14,lesson_duration_minutes),
+               credit_validity_days=CASE WHEN $15 THEN $16::integer ELSE credit_validity_days END,
+               is_trial_eligible=COALESCE($17,is_trial_eligible),
+               is_public=COALESCE($18,is_public),
+               cover_image_url=CASE WHEN $19 THEN $20 ELSE cover_image_url END,
                version=version+1
            WHERE id=$1
            RETURNING ${COURSE_COLUMNS}`,
@@ -129,6 +248,20 @@ export class AcademicsRepository {
             input.price_vnd ?? null,
             input.onboarding_policy ?? null,
             input.active ?? null,
+            Object.hasOwn(input, 'description'),
+            input.description ?? null,
+            input.syllabus_json !== undefined ? JSON.stringify(input.syllabus_json) : null,
+            Object.hasOwn(input, 'cefr_from'),
+            input.cefr_from ?? null,
+            Object.hasOwn(input, 'cefr_to'),
+            input.cefr_to ?? null,
+            input.lesson_duration_minutes ?? null,
+            Object.hasOwn(input, 'credit_validity_days'),
+            input.credit_validity_days ?? null,
+            input.is_trial_eligible ?? null,
+            input.is_public ?? null,
+            Object.hasOwn(input, 'cover_image_url'),
+            input.cover_image_url ?? null,
           ],
         )
       ).rows[0],
@@ -151,6 +284,48 @@ export class AcademicsRepository {
       )
     ).rows;
     return this.pages.page(rows, input.limit, scope);
+  }
+  async publicCourses(input: z.infer<typeof publicCourseQuery>) {
+    const scope = `public-courses:${input.q ?? ''}:${input.cefr ?? ''}:${input.is_trial_eligible ?? ''}`;
+    const cursor = this.pages.read(input.cursor, scope);
+    const pattern = input.q ? `%${input.q.replace(/[\\%_]/g, '\\$&')}%` : null;
+    const trialOnly =
+      input.is_trial_eligible === undefined ? null : input.is_trial_eligible === 'true';
+    const rows = (
+      await this.db.query<PublicCourse>(
+        `SELECT ${PUBLIC_COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)}
+         FROM courses
+         WHERE active = TRUE
+           AND is_public = TRUE
+           AND ($1::timestamptz IS NULL OR (created_at, id) < ($1::timestamptz, $2::uuid))
+           AND ($4::text IS NULL OR code ILIKE $4 ESCAPE '\\' OR title ILIKE $4 ESCAPE '\\' OR COALESCE(description, '') ILIKE $4 ESCAPE '\\')
+           AND ($5::text IS NULL OR cefr_from = $5 OR cefr_to = $5)
+           AND ($6::boolean IS NULL OR is_trial_eligible = $6)
+         ORDER BY created_at DESC, id DESC
+         LIMIT $3`,
+        [
+          cursor?.created_at ?? null,
+          cursor?.id ?? null,
+          input.limit + 1,
+          pattern,
+          input.cefr ?? null,
+          trialOnly,
+        ],
+      )
+    ).rows;
+    return this.pages.page(rows, input.limit, scope);
+  }
+  async publicCourseById(courseId: string): Promise<PublicCourse> {
+    return required(
+      (
+        await this.db.query<PublicCourse>(
+          `SELECT ${PUBLIC_COURSE_COLUMNS.replace('created_at', `to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`)}
+           FROM courses
+           WHERE id = $1 AND active = TRUE AND is_public = TRUE`,
+          [courseId],
+        )
+      ).rows[0],
+    );
   }
   async isActiveTeacher(sql: SqlClient, teacherId: string): Promise<boolean> {
     const teacher = await sql.query(
@@ -193,8 +368,9 @@ export class AcademicsRepository {
     if (!student.rowCount) throw new AppError(404, 'NOT_FOUND');
     const openRequest = await tx.query(
       `SELECT 1 FROM enrollment_requests r LEFT JOIN enrollments e ON e.id=r.enrollment_id
-       WHERE r.student_id=$1 AND r.id IS DISTINCT FROM $3::uuid AND (r.status IN ('pending','needs_change')
-         OR (r.course_id=$2 AND e.status IN ('active','paused'))) LIMIT 1`,
+       WHERE r.student_id=$1 AND r.course_id=$2 AND r.id IS DISTINCT FROM $3::uuid
+         AND (r.status IN ('pending','needs_change') OR e.status IN ('active','paused'))
+       LIMIT 1`,
       [input.student_id, input.course_id, approvingRequestId ?? null],
     );
     if (openRequest.rowCount) throw new AppError(409, 'ENROLLMENT_REQUEST_EXISTS');
@@ -375,6 +551,7 @@ export class AcademicsRepository {
            cefr_target=CASE WHEN $6 THEN $7 ELSE cefr_target END,
            target_deadline=CASE WHEN $8 THEN $9::date ELSE target_deadline END,
            preferred_skills=COALESCE($10,preferred_skills),
+           timezone=COALESCE($11,timezone),
            version=version+1
        WHERE user_id=$1`,
       [
@@ -388,16 +565,23 @@ export class AcademicsRepository {
         Object.hasOwn(input, 'target_deadline'),
         input.target_deadline ?? null,
         input.preferred_skills ?? null,
+        input.timezone ?? null,
       ],
     );
     await appendAudit(tx, actor, 'student.profile_updated', 'student', studentId);
     return this.student(tx, actor, studentId);
   }
   async teacherProfile(sql: SqlClient, teacherId: string, lock = false): Promise<TeacherProfile> {
-    return required(
+    const row = required(
       (
-        await sql.query<TeacherProfile>(
-          `SELECT p.user_id,u.display_name,p.bio,p.timezone,p.default_meeting_url,p.version
+        await sql.query<
+          Omit<TeacherProfile, 'avatar_url' | 'avg_rating'> & { avg_rating: string | number | null }
+        >(
+          `SELECT p.user_id,u.display_name,p.bio,p.headline,p.specialties,p.experience_years,
+                  p.languages,p.intro_video_url,p.certifications,p.avatar_r2_key,
+                  p.is_listed_publicly,p.pending_profile_json,p.profile_review_status,
+                  p.profile_review_note,p.avg_rating,p.review_count,
+                  p.timezone,p.buffer_minutes,p.max_lessons_per_day,p.default_meeting_url,p.version
            FROM teacher_profiles p
            JOIN users u ON u.id=p.user_id
            WHERE p.user_id=$1
@@ -408,17 +592,78 @@ export class AcademicsRepository {
         )
       ).rows[0],
     );
+    return mapTeacherProfile(row);
   }
-  async updateTeacherDefaultMeetingUrl(
+  async updateTeacherProfile(
     tx: SqlClient,
     teacherId: string,
-    defaultMeetingUrl: string | null,
+    input: {
+      hasDefaultMeetingUrl: boolean;
+      defaultMeetingUrl: string | null;
+      timezone?: string | undefined;
+      bufferMinutes?: number | undefined;
+      hasMaxLessonsPerDay?: boolean | undefined;
+      maxLessonsPerDay?: number | null | undefined;
+      hasPendingUpdate: boolean;
+      pendingProfile: PendingTeacherProfile | null;
+    },
   ): Promise<TeacherProfile> {
     await tx.query(
-      `UPDATE teacher_profiles SET default_meeting_url=$2,version=version+1 WHERE user_id=$1`,
-      [teacherId, defaultMeetingUrl],
+      `UPDATE teacher_profiles
+       SET default_meeting_url = CASE WHEN $2 THEN $3 ELSE default_meeting_url END,
+           timezone = COALESCE($4, timezone),
+           buffer_minutes = COALESCE($5, buffer_minutes),
+           max_lessons_per_day = CASE WHEN $6 THEN $7::integer ELSE max_lessons_per_day END,
+           pending_profile_json = CASE WHEN $8 THEN $9::jsonb ELSE pending_profile_json END,
+           profile_review_status = CASE WHEN $8 THEN 'pending_review' ELSE profile_review_status END,
+           profile_review_note = CASE WHEN $8 THEN NULL ELSE profile_review_note END,
+           version = version + 1
+       WHERE user_id = $1`,
+      [
+        teacherId,
+        input.hasDefaultMeetingUrl,
+        input.defaultMeetingUrl,
+        input.timezone ?? null,
+        input.bufferMinutes ?? null,
+        Boolean(input.hasMaxLessonsPerDay),
+        input.maxLessonsPerDay ?? null,
+        input.hasPendingUpdate,
+        input.pendingProfile ? JSON.stringify(input.pendingProfile) : null,
+      ],
     );
     return this.teacherProfile(tx, teacherId);
+  }
+  async updateTeacherAvatarKey(
+    tx: SqlClient,
+    teacherId: string,
+    avatarKey: string,
+  ): Promise<TeacherProfile> {
+    await tx.query(
+      `UPDATE teacher_profiles SET avatar_r2_key=$2, version=version+1 WHERE user_id=$1`,
+      [teacherId, avatarKey],
+    );
+    return this.teacherProfile(tx, teacherId);
+  }
+  async teacherAvatarKey(
+    sql: SqlClient,
+    teacherId: string,
+    options: { requirePublic: boolean },
+  ): Promise<string> {
+    const row = required(
+      (
+        await sql.query<{ avatar_r2_key: string | null }>(
+          `SELECT p.avatar_r2_key
+           FROM teacher_profiles p
+           JOIN users u ON u.id = p.user_id
+           WHERE p.user_id = $1
+             AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher')
+             AND (NOT $2::boolean OR (u.status = 'active' AND p.is_listed_publicly = TRUE))`,
+          [teacherId, options.requirePublic],
+        )
+      ).rows[0],
+    );
+    if (!row.avatar_r2_key) throw new AppError(404, 'NOT_FOUND');
+    return row.avatar_r2_key;
   }
   async teacherPayoutAccount(
     sql: SqlClient,
@@ -490,10 +735,17 @@ export class AcademicsRepository {
   ): Promise<AdminTeacherProfile> {
     const row = required(
       (
-        await sql.query<AdminTeacherProfile & { hourly_rate_vnd_raw?: string | number | null }>(
-          `SELECT p.user_id,u.display_name,p.bio,p.specialties,p.experience_years,p.profile_url,
+        await sql.query<
+          Omit<AdminTeacherProfile, 'avatar_url' | 'avg_rating'> & {
+            avg_rating: string | number | null;
+          }
+        >(
+          `SELECT p.user_id,u.display_name,p.bio,p.headline,p.specialties,p.experience_years,p.profile_url,
                   CASE WHEN p.hourly_rate_vnd IS NULL THEN NULL ELSE p.hourly_rate_vnd::bigint END AS hourly_rate_vnd,
-                  p.timezone,p.default_meeting_url,p.version
+                  p.languages,p.intro_video_url,p.certifications,p.avatar_r2_key,
+                  p.is_listed_publicly,p.pending_profile_json,p.profile_review_status,
+                  p.profile_review_note,p.avg_rating,p.review_count,
+                  p.timezone,p.buffer_minutes,p.max_lessons_per_day,p.default_meeting_url,p.version
            FROM teacher_profiles p
            JOIN users u ON u.id=p.user_id
            WHERE p.user_id=$1
@@ -503,7 +755,7 @@ export class AcademicsRepository {
       ).rows[0],
     );
     return {
-      ...row,
+      ...mapTeacherProfile(row),
       hourly_rate_vnd: row.hourly_rate_vnd === null ? null : Number(row.hourly_rate_vnd),
     };
   }
@@ -534,6 +786,59 @@ export class AcademicsRepository {
     );
     return this.adminTeacherProfile(tx, teacherId);
   }
+  async resolveTeacherProfileReview(
+    tx: SqlClient,
+    teacherId: string,
+    input: {
+      decision: 'approve' | 'reject';
+      reason?: string | undefined;
+      pending: PendingTeacherProfile;
+    },
+  ): Promise<AdminTeacherProfile> {
+    if (input.decision === 'approve') {
+      const p = input.pending;
+      await tx.query(
+        `UPDATE teacher_profiles
+         SET bio = COALESCE($2, bio),
+             headline = CASE WHEN $3 THEN $4 ELSE headline END,
+             specialties = COALESCE($5, specialties),
+             experience_years = COALESCE($6, experience_years),
+             languages = COALESCE($7::jsonb, languages),
+             intro_video_url = CASE WHEN $8 THEN $9 ELSE intro_video_url END,
+             certifications = COALESCE($10::jsonb, certifications),
+             is_listed_publicly = COALESCE($11, is_listed_publicly),
+             pending_profile_json = NULL,
+             profile_review_status = 'approved',
+             profile_review_note = $12,
+             version = version + 1
+         WHERE user_id = $1`,
+        [
+          teacherId,
+          p.bio ?? null,
+          Object.hasOwn(p, 'headline'),
+          p.headline ?? null,
+          p.specialties ?? null,
+          p.experience_years ?? null,
+          p.languages !== undefined ? JSON.stringify(p.languages) : null,
+          Object.hasOwn(p, 'intro_video_url'),
+          p.intro_video_url ?? null,
+          p.certifications !== undefined ? JSON.stringify(p.certifications) : null,
+          p.is_listed_publicly ?? null,
+          input.reason ?? null,
+        ],
+      );
+    } else {
+      await tx.query(
+        `UPDATE teacher_profiles
+         SET profile_review_status = 'rejected',
+             profile_review_note = $2,
+             version = version + 1
+         WHERE user_id = $1`,
+        [teacherId, input.reason ?? null],
+      );
+    }
+    return this.adminTeacherProfile(tx, teacherId);
+  }
   async teachers(input: {
     limit: number;
     cursor?: string | undefined;
@@ -556,5 +861,86 @@ export class AcademicsRepository {
       )
     ).rows;
     return this.pages.page(rows, input.limit, scope);
+  }
+  async publicTeachers(input: z.infer<typeof publicTeacherQuery>) {
+    const scope = `public-teachers:${input.specialty ?? ''}:${input.language ?? ''}:${input.q ?? ''}:${input.min_rating ?? ''}`;
+    const c = this.pages.read(input.cursor, scope);
+    const specialtyPattern = input.specialty
+      ? `%${input.specialty.replace(/[\\%_]/g, '\\$&')}%`
+      : null;
+    const qPattern = input.q ? `%${input.q.replace(/[\\%_]/g, '\\$&')}%` : null;
+    const rows = (
+      await this.db.query<
+        Omit<PublicTeacher, 'avatar_url' | 'avg_rating'> & {
+          avatar_r2_key: string | null;
+          avg_rating: string | number | null;
+        }
+      >(
+        `SELECT u.id, u.display_name, p.headline, p.bio, p.specialties, p.experience_years,
+                p.languages, p.certifications, p.intro_video_url, p.avatar_r2_key,
+                p.timezone, p.avg_rating, p.review_count,
+                to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+         FROM teacher_profiles p
+         JOIN users u ON p.user_id = u.id
+         WHERE u.status = 'active'
+           AND p.is_listed_publicly = TRUE
+           AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher')
+           AND ($1::timestamptz IS NULL OR (u.created_at, u.id) < ($1::timestamptz, $2::uuid))
+           AND ($4::text IS NULL OR p.specialties ILIKE $4 ESCAPE '\\')
+           AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(p.languages) lang WHERE lower(lang) = lower($5)))
+           AND ($6::text IS NULL OR u.display_name ILIKE $6 ESCAPE '\\' OR COALESCE(p.headline, '') ILIKE $6 ESCAPE '\\' OR p.bio ILIKE $6 ESCAPE '\\' OR p.specialties ILIKE $6 ESCAPE '\\')
+           AND ($7::numeric IS NULL OR (p.avg_rating IS NOT NULL AND p.avg_rating >= $7::numeric))
+         ORDER BY u.created_at DESC, u.id DESC
+         LIMIT $3`,
+        [
+          c?.created_at ?? null,
+          c?.id ?? null,
+          input.limit + 1,
+          specialtyPattern,
+          input.language ?? null,
+          qPattern,
+          input.min_rating ?? null,
+        ],
+      )
+    ).rows.map(({ avatar_r2_key, avg_rating, ...rest }) => ({
+      ...rest,
+      languages: Array.isArray(rest.languages) ? rest.languages : ['vi', 'en'],
+      certifications: Array.isArray(rest.certifications) ? rest.certifications : [],
+      avatar_url: publicAvatarUrl(rest.id, avatar_r2_key),
+      avg_rating: avg_rating === null ? null : Number(avg_rating),
+    }));
+    return this.pages.page(rows, input.limit, scope);
+  }
+  async publicTeacherById(teacherId: string): Promise<PublicTeacher> {
+    const row = required(
+      (
+        await this.db.query<
+          Omit<PublicTeacher, 'avatar_url' | 'avg_rating'> & {
+            avatar_r2_key: string | null;
+            avg_rating: string | number | null;
+          }
+        >(
+          `SELECT u.id, u.display_name, p.headline, p.bio, p.specialties, p.experience_years,
+                  p.languages, p.certifications, p.intro_video_url, p.avatar_r2_key,
+                  p.timezone, p.avg_rating, p.review_count,
+                  to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+           FROM teacher_profiles p
+           JOIN users u ON p.user_id = u.id
+           WHERE u.id = $1
+             AND u.status = 'active'
+             AND p.is_listed_publicly = TRUE
+             AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher')`,
+          [teacherId],
+        )
+      ).rows[0],
+    );
+    const { avatar_r2_key, avg_rating, ...rest } = row;
+    return {
+      ...rest,
+      languages: Array.isArray(rest.languages) ? rest.languages : ['vi', 'en'],
+      certifications: Array.isArray(rest.certifications) ? rest.certifications : [],
+      avatar_url: publicAvatarUrl(rest.id, avatar_r2_key),
+      avg_rating: avg_rating === null ? null : Number(avg_rating),
+    };
   }
 }

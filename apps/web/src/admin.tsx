@@ -14,8 +14,11 @@ import { AdminAudit } from './admin-audit';
 import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
+import { AdminBroadcastsPage } from './admin/admin-broadcasts';
 import { AdminEmailOutboxPage } from './admin/admin-email-outbox';
+import { AdminPlatformSettingsPage } from './admin/admin-platform-settings';
 import { AdminDisputesPage } from './admin/admin-disputes';
+import { AdminSubstitutesPage } from './admin/admin-substitutes';
 import { AdminSupportPage } from './admin/admin-support';
 import { AdminForbiddenPage } from './admin/admin-forbidden';
 import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
@@ -33,6 +36,8 @@ import { AdminBillingQueue } from './billing-records';
 import { AdminPaymentsPage } from './admin/admin-payments';
 import { AdminPayrollPage } from './admin/payments/admin-payroll-card';
 import { AdminReconciliationCard } from './admin/payments/admin-payments-reconciliation';
+import { AdminVouchersCard } from './admin/payments/admin-vouchers';
+import { AdminCreditTransferCard } from './admin/payments/admin-credit-transfer';
 import { AdminEnrollmentsPage } from './admin/admin-enrollments';
 
 /** Guard an admin route by required permission(s), rendering a 403 page when unauthorized. */
@@ -97,6 +102,11 @@ export function AdminArea(props: AccountsProps) {
         element={guard(['audit.view', 'users.manage'], <AdminEmailOutboxPage />)}
       />
       <Route
+        path="thong-bao/gui-hang-loat"
+        element={guard(['notifications.broadcast'], <AdminBroadcastsPage />)}
+      />
+      <Route path="cai-dat" element={guard(['settings.manage'], <AdminPlatformSettingsPage />)} />
+      <Route
         path="ho-tro"
         element={guard(['support.view', 'support.manage'], <AdminSupportPage user={props.actor} />)}
       />
@@ -151,6 +161,13 @@ export function AdminArea(props: AccountsProps) {
         element={guard(
           ['scheduling.view', 'scheduling.manage'],
           <AdminDisputesPage user={props.actor} />,
+        )}
+      />
+      <Route
+        path="lich-hoc/day-thay"
+        element={guard(
+          ['scheduling.view', 'scheduling.manage'],
+          <AdminSubstitutesPage user={props.actor} />,
         )}
       />
       <Route
@@ -248,6 +265,27 @@ export function AdminArea(props: AccountsProps) {
             'academics.manage',
           ],
           <AdminPayrollPage />,
+        )}
+      />
+      <Route
+        path="thanh-toan/khuyen-mai"
+        element={guard(
+          ['billing.view', 'billing.manage'],
+          <div className="flex flex-col gap-5">
+            <Heading
+              title="Voucher & Chuyển buổi"
+              description="Quản lý mã khuyến mãi và lịch sử chuyển buổi giữa hồ sơ học viên."
+              aside={<TextLink to="/admin/thanh-toan">Về thanh toán</TextLink>}
+            />
+            <div className="grid gap-4 xl:grid-cols-12">
+              <div className="xl:col-span-7">
+                <AdminVouchersCard />
+              </div>
+              <div className="xl:col-span-5">
+                <AdminCreditTransferCard />
+              </div>
+            </div>
+          </div>,
         )}
       />
       <Route

@@ -4,12 +4,15 @@ import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { EmailOutboxService } from '../notifications/email-outbox.service';
 import { enqueueEmailOutboxRow } from '../notifications/infrastructure/email-outbox.repository';
 import {
   deliverAdminNotification,
   deliverNotification,
+  formatLessonTimeForTimezone,
   formatVietnamLessonTime,
+  recipientTimezone,
 } from '../notifications/notifications.public';
 
 const OVERDUE_POLL_INTERVAL_MS = 15 * 60 * 1000;
@@ -45,6 +48,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
     @Inject(Clock) private readonly clock: Clock,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
     @Optional() @Inject(EmailOutboxService) private readonly outbox?: EmailOutboxService,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   onModuleInit(): void {
@@ -99,7 +105,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
 
   private async remindBatch(): Promise<number> {
     const now = this.clock.now();
-    const cutoff = new Date(now.getTime() - OVERDUE_REMIND_AFTER_MS);
+    const policy = await this.platformSettings?.getOverduePolicy();
+    const remindMs = policy ? policy.reminderHours * 60 * 60 * 1000 : OVERDUE_REMIND_AFTER_MS;
+    const cutoff = new Date(now.getTime() - remindMs);
     return this.db.transaction(async (tx) => {
       const candidates = (
         await tx.query<OverdueReminderCandidate>(
@@ -129,7 +137,8 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
         );
         if (claimed.rowCount !== 1) continue;
 
-        const lessonTime = formatVietnamLessonTime(row.starts_at);
+        const teacherTz = await recipientTimezone(tx, row.teacher_id, 'teacher');
+        const lessonTime = formatLessonTimeForTimezone(row.starts_at, teacherTz);
         const title = 'Nhắc nhở chốt điểm danh buổi học quá hạn';
         const body = `Buổi học lúc ${lessonTime} với học viên ${row.student_name} đã kết thúc hơn 2 giờ nhưng chưa được chốt trạng thái.`;
         const dedupeKey = `lesson:${row.id}:overdue_reminder:${row.teacher_id}`;
@@ -179,7 +188,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
 
   private async escalateBatch(): Promise<number> {
     const now = this.clock.now();
-    const cutoff = new Date(now.getTime() - OVERDUE_ESCALATE_AFTER_MS);
+    const policy = await this.platformSettings?.getOverduePolicy();
+    const escalateMs = policy ? policy.escalationHours * 60 * 60 * 1000 : OVERDUE_ESCALATE_AFTER_MS;
+    const cutoff = new Date(now.getTime() - escalateMs);
     return this.db.transaction(async (tx) => {
       const candidates = (
         await tx.query<OverdueEscalationCandidate>(

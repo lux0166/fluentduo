@@ -92,6 +92,35 @@ export const studentOutput = z
     version,
   })
   .strict();
+export const certificationItemOutput = z
+  .object({
+    title: z.string(),
+    issuer: z.string().nullable().optional(),
+    year: z.number().int().nullable().optional(),
+  })
+  .strict();
+
+export const pendingTeacherProfileOutput = z
+  .object({
+    bio: z.string().optional(),
+    headline: z.string().nullable().optional(),
+    specialties: z.string().optional(),
+    experience_years: count.optional(),
+    languages: z.array(z.string()).optional(),
+    intro_video_url: z.string().nullable().optional(),
+    certifications: z.array(certificationItemOutput).optional(),
+    is_listed_publicly: z.boolean().optional(),
+  })
+  .strict();
+
+export const syllabusItemOutput = z
+  .object({
+    title: z.string(),
+    description: z.string().nullable().optional(),
+    lessons_count: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
 export const teacherOutput = z
   .object({
     id,
@@ -106,7 +135,23 @@ export const teacherProfileOutput = z
     user_id: id,
     display_name: z.string(),
     bio: z.string(),
+    headline: z.string().nullable(),
+    specialties: z.string(),
+    experience_years: count,
+    languages: z.array(z.string()),
+    intro_video_url: z.string().nullable(),
+    certifications: z.array(certificationItemOutput),
+    avatar_r2_key: z.string().nullable(),
+    avatar_url: z.string().nullable(),
+    is_listed_publicly: z.boolean(),
+    pending_profile_json: pendingTeacherProfileOutput.nullable(),
+    profile_review_status: z.enum(['approved', 'pending_review', 'rejected']),
+    profile_review_note: z.string().nullable(),
+    avg_rating: z.number().min(0).max(5).nullable(),
+    review_count: count,
     timezone: z.string(),
+    buffer_minutes: z.number().int().min(0).max(30),
+    max_lessons_per_day: z.number().int().min(1).max(20).nullable(),
     default_meeting_url: z.string().nullable(),
     version,
   })
@@ -126,13 +171,45 @@ export const adminTeacherProfileOutput = z
     user_id: id,
     display_name: z.string(),
     bio: z.string(),
+    headline: z.string().nullable(),
     specialties: z.string(),
     experience_years: count,
     profile_url: z.string().nullable(),
     hourly_rate_vnd: money.nullable(),
+    languages: z.array(z.string()),
+    intro_video_url: z.string().nullable(),
+    certifications: z.array(certificationItemOutput),
+    avatar_r2_key: z.string().nullable(),
+    avatar_url: z.string().nullable(),
+    is_listed_publicly: z.boolean(),
+    pending_profile_json: pendingTeacherProfileOutput.nullable(),
+    profile_review_status: z.enum(['approved', 'pending_review', 'rejected']),
+    profile_review_note: z.string().nullable(),
+    avg_rating: z.number().min(0).max(5).nullable(),
+    review_count: count,
     timezone: z.string(),
+    buffer_minutes: z.number().int().min(0).max(30),
+    max_lessons_per_day: z.number().int().min(1).max(20).nullable(),
     default_meeting_url: z.string().nullable(),
     version,
+  })
+  .strict();
+export const publicTeacherOutput = z
+  .object({
+    id,
+    display_name: z.string(),
+    headline: z.string().nullable(),
+    bio: z.string(),
+    specialties: z.string(),
+    experience_years: count,
+    languages: z.array(z.string()),
+    certifications: z.array(certificationItemOutput),
+    intro_video_url: z.string().nullable(),
+    avatar_url: z.string().nullable(),
+    timezone: z.string(),
+    avg_rating: z.number().min(0).max(5).nullable(),
+    review_count: count,
+    created_at: instant,
   })
   .strict();
 export const courseOutput = z
@@ -140,11 +217,39 @@ export const courseOutput = z
     id,
     code: z.string(),
     title: z.string(),
+    description: z.string().nullable(),
+    syllabus_json: z.array(syllabusItemOutput),
+    cefr_from: z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']).nullable(),
+    cefr_to: z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']).nullable(),
     package_units: count,
+    lesson_duration_minutes: z.number().int().positive(),
+    credit_validity_days: z.number().int().positive().nullable(),
     price_vnd: money,
     onboarding_policy: onboardingPolicy,
+    is_trial_eligible: z.boolean(),
+    is_public: z.boolean(),
+    cover_image_url: z.string().nullable(),
     active: z.boolean(),
     version,
+    created_at: instant,
+  })
+  .strict();
+export const publicCourseOutput = z
+  .object({
+    id,
+    code: z.string(),
+    title: z.string(),
+    description: z.string().nullable(),
+    syllabus_json: z.array(syllabusItemOutput),
+    cefr_from: z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']).nullable(),
+    cefr_to: z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']).nullable(),
+    package_units: count,
+    lesson_duration_minutes: z.number().int().positive(),
+    credit_validity_days: z.number().int().positive().nullable(),
+    price_vnd: money,
+    onboarding_policy: onboardingPolicy,
+    is_trial_eligible: z.boolean(),
+    cover_image_url: z.string().nullable(),
     created_at: instant,
   })
   .strict();
@@ -231,6 +336,7 @@ export const lessonOutput = z
     availability_id: id,
     starts_at: instant,
     ends_at: instant,
+    duration_minutes: z.number().int().positive(),
     status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show', 'cancelled']),
     lesson_kind: lessonKind,
     meeting_url: z.url().nullable(),
@@ -369,6 +475,9 @@ export const ledgerEntryOutput = z
       'refund_paid',
       'dispute_refund',
       'admin_compensation',
+      'expiry',
+      'transfer_out',
+      'transfer_in',
     ]),
     available_delta: z.number().int(),
     reserved_delta: z.number().int(),
@@ -450,6 +559,7 @@ export const assignmentOutput = z
     due_at: instant,
     version,
     created_at: instant,
+    template_id: id.nullable().optional(),
   })
   .strict();
 export const submissionOutput = z

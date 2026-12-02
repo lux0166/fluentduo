@@ -227,4 +227,83 @@ export class AttachmentsController {
   remove(@Req() req: AuthRequest, @Param('id') attachmentId: string) {
     return this.attachments.remove(actorFrom(req), parse(id, attachmentId));
   }
+
+  @Get('lessons/:id/attachments')
+  @ApiOutput(learningAttachmentListOutput)
+  listForLesson(@Req() req: AuthRequest, @Param('id') lessonId: string) {
+    return this.attachments.listForLesson(actorFrom(req), parse(id, lessonId));
+  }
+
+  @Post('lessons/:id/attachments')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOutput(learningAttachmentOutput, 201)
+  async uploadForLesson(
+    @Req() req: AuthRequest,
+    @Param('id') lessonId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const actor = actorFrom(req);
+    const parsedId = parse(id, lessonId);
+    await this.attachments.assertCanUploadForLesson(actor, parsedId);
+    const file = await parseMultipartAttachment(req, response, this.storage.maxUploadBytes);
+    const created = await this.attachments.uploadForLesson(actor, parsedId, file);
+    response.status(201);
+    return created;
+  }
+
+  @Delete('lessons/:id/attachments/:attachmentId')
+  @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Deleted' })
+  removeForLesson(
+    @Req() req: AuthRequest,
+    @Param('id') lessonId: string,
+    @Param('attachmentId') attachmentId: string,
+  ) {
+    return this.attachments.removeForLesson(
+      actorFrom(req),
+      parse(id, lessonId),
+      parse(id, attachmentId),
+    );
+  }
+
+  @Get('teaching-resources/:id/attachments')
+  @ApiOutput(learningAttachmentListOutput)
+  listForResource(@Req() req: AuthRequest, @Param('id') resourceId: string) {
+    return this.attachments.listForResource(actorFrom(req), parse(id, resourceId));
+  }
+
+  @Post('teaching-resources/:id/attachments')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOutput(learningAttachmentOutput, 201)
+  async uploadForResource(
+    @Req() req: AuthRequest,
+    @Param('id') resourceId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const actor = actorFrom(req);
+    const parsedId = parse(id, resourceId);
+    await this.attachments.assertCanUploadForResource(actor, parsedId);
+    const file = await parseMultipartAttachment(req, response, this.storage.maxUploadBytes);
+    const created = await this.attachments.uploadForResource(actor, parsedId, file);
+    response.status(201);
+    return created;
+  }
 }

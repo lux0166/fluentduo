@@ -1,6 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
-import type { RubricCriterion, RubricDefinition, RubricMetadata } from '../domain/rubrics';
+import type {
+  AggregationRule,
+  ReviewStatus,
+  RubricCriterion,
+  RubricDefinition,
+  RubricMetadata,
+  RubricProgram,
+} from '../domain/rubrics';
+import type { RubricCriterionInput } from '../presentation/rubric.contract';
 
 interface RubricRow extends RubricMetadata {
   source_reference: string;
@@ -59,10 +68,10 @@ export class RubricsRepository {
     }));
   }
 
-  async find(sql: SqlClient, version: string): Promise<RubricDefinition | null> {
+  async find(sql: SqlClient, version: string, lock = false): Promise<RubricDefinition | null> {
     const row = (
       await sql.query<RubricRow>(
-        `SELECT ${RUBRIC_COLUMNS} FROM rubric_definitions WHERE version = $1`,
+        `SELECT ${RUBRIC_COLUMNS} FROM rubric_definitions WHERE version = $1${lock ? ' FOR UPDATE' : ''}`,
         [version],
       )
     ).rows[0];
@@ -117,5 +126,162 @@ export class RubricsRepository {
     );
     if (res.rowCount !== 1) return null;
     return this.find(sql, version);
+  }
+
+  async isInUse(
+    sql: SqlClient,
+    version: string,
+    checkingCriteriaReplacement: boolean,
+  ): Promise<boolean> {
+    const row = (
+      await sql.query<{
+        has_published: boolean;
+        has_criterion_scores: boolean;
+      }>(
+        `SELECT
+           (
+             EXISTS (
+               SELECT 1 FROM assessments a
+               WHERE a.rubric_version = $1 AND a.status = 'published'
+             )
+             OR EXISTS (
+               SELECT 1
+               FROM assessment_scores s
+               JOIN assessments a ON a.id = s.assessment_id
+               WHERE a.rubric_version = $1 AND a.status = 'published'
+             )
+           ) AS has_published,
+           EXISTS (
+             SELECT 1
+             FROM assessment_criterion_scores acs
+             JOIN rubric_criteria rc ON rc.id = acs.criterion_id
+             WHERE rc.rubric_version = $1
+           ) AS has_criterion_scores`,
+        [version],
+      )
+    ).rows[0];
+    if (!row) return false;
+    return row.has_published || (checkingCriteriaReplacement && row.has_criterion_scores);
+  }
+
+  private async insertCriteria(
+    sql: SqlClient,
+    version: string,
+    criteria: readonly RubricCriterionInput[],
+  ): Promise<void> {
+    for (const criterion of criteria) {
+      await sql.query(
+        `INSERT INTO rubric_criteria (
+           id, rubric_version, skill, task_code, criterion_code, title, description, display_order, weight
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          randomUUID(),
+          version,
+          criterion.skill,
+          criterion.task_code,
+          criterion.criterion_code,
+          criterion.title,
+          criterion.description,
+          criterion.display_order,
+          criterion.weight,
+        ],
+      );
+    }
+  }
+
+  async create(
+    sql: SqlClient,
+    input: {
+      version: string;
+      program: RubricProgram;
+      title: string;
+      scale_min: number;
+      scale_max: number;
+      step: number;
+      unit_label: string;
+      aggregation_rule: AggregationRule;
+      source_reference: string;
+      review_status: ReviewStatus;
+      active: boolean;
+      criteria: readonly RubricCriterionInput[];
+    },
+  ): Promise<RubricDefinition> {
+    await sql.query(
+      `INSERT INTO rubric_definitions (
+         version, program, title, scale_min, scale_max, step, unit_label,
+         aggregation_rule, source_reference, review_status, active
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        input.version,
+        input.program,
+        input.title,
+        input.scale_min,
+        input.scale_max,
+        input.step,
+        input.unit_label,
+        input.aggregation_rule,
+        input.source_reference,
+        input.review_status,
+        input.active,
+      ],
+    );
+    await this.insertCriteria(sql, input.version, input.criteria);
+    const created = await this.find(sql, input.version);
+    if (!created) throw new Error(`Created rubric ${input.version} missing`);
+    return created;
+  }
+
+  async update(
+    sql: SqlClient,
+    version: string,
+    input: {
+      title: string;
+      scale_min: number;
+      scale_max: number;
+      step: number;
+      unit_label: string;
+      aggregation_rule: AggregationRule;
+      source_reference: string;
+      review_status: ReviewStatus;
+      criteria?: readonly RubricCriterionInput[];
+    },
+  ): Promise<RubricDefinition> {
+    await sql.query(
+      `UPDATE rubric_definitions
+       SET title = $2,
+           scale_min = $3,
+           scale_max = $4,
+           step = $5,
+           unit_label = $6,
+           aggregation_rule = $7,
+           source_reference = $8,
+           review_status = $9
+       WHERE version = $1`,
+      [
+        version,
+        input.title,
+        input.scale_min,
+        input.scale_max,
+        input.step,
+        input.unit_label,
+        input.aggregation_rule,
+        input.source_reference,
+        input.review_status,
+      ],
+    );
+    if (input.criteria !== undefined) {
+      await sql.query('DELETE FROM rubric_criteria WHERE rubric_version = $1', [version]);
+      await this.insertCriteria(sql, version, input.criteria);
+    }
+    const updated = await this.find(sql, version);
+    if (!updated) throw new Error(`Updated rubric ${version} missing`);
+    return updated;
+  }
+
+  async archive(sql: SqlClient, version: string): Promise<RubricDefinition> {
+    await sql.query('UPDATE rubric_definitions SET active = FALSE WHERE version = $1', [version]);
+    const archived = await this.find(sql, version);
+    if (!archived) throw new Error(`Archived rubric ${version} missing`);
+    return archived;
   }
 }

@@ -16,9 +16,11 @@ import {
 } from '../../notifications/notifications.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import type { Assignment, Submission } from '../infrastructure/assignments.repository';
+import { AttachmentsRepository } from '../infrastructure/attachments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import { assertSubmissionEditable } from '../domain/learning-policy';
 import type {
+  AssignmentEditInput,
   AssignmentInput,
   AssignmentQuery,
   SubmissionInput,
@@ -45,6 +47,9 @@ export class AssignmentsService {
     @Optional()
     @Inject(AssignmentContentStore)
     private readonly contentStore?: AssignmentContentStore,
+    @Optional()
+    @Inject(AttachmentsRepository)
+    private readonly attachmentsRepo?: AttachmentsRepository,
   ) {}
   private async hydrateAssignment(row: Assignment): Promise<Assignment> {
     if (this.contentStore) return this.contentStore.hydrateAssignment(row);
@@ -86,7 +91,11 @@ export class AssignmentsService {
       throw new AppError(404, 'NOT_FOUND');
     return enrollment;
   }
-  async create(actor: Actor, input: AssignmentInput) {
+  async create(
+    actor: Actor,
+    input: AssignmentInput,
+    options?: { templateId?: string | null | undefined },
+  ) {
     return this.db.transaction(async (tx) => {
       requireRole(actor, 'teacher');
       const enrollment = required(
@@ -134,12 +143,16 @@ export class AssignmentsService {
             content_r2_key: prepared.r2Key,
             content_sha256: prepared.sha256,
             focus_skill: focusSkill,
+            template_id: options?.templateId ?? null,
           },
           actor.id,
           now,
           id,
         );
-        await appendAudit(tx, actor, 'assignment.created', 'assignment', id, { version: 1 });
+        await appendAudit(tx, actor, 'assignment.created', 'assignment', id, {
+          version: 1,
+          ...(options?.templateId ? { template_id: options.templateId } : {}),
+        });
         await deliverNotification(tx, {
           userId: enrollment.student_id,
           lessonId: input.lesson_id ?? null,
@@ -155,6 +168,113 @@ export class AssignmentsService {
         await this.contentStore?.cleanupKeys([prepared.r2Key]);
         throw error;
       }
+    });
+  }
+  async update(actor: Actor, id: string, input: AssignmentEditInput) {
+    let oldR2KeyToCleanup: string | null = null;
+    const updated = await this.db.transaction(async (tx) => {
+      requireRole(actor, 'teacher');
+      const prior = required(await this.repo.find(tx, id));
+      const enrollment = await this.lockEnrollmentForReview(tx, actor, prior);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const assignment = required(await this.repo.find(tx, id, true));
+      checkVersion(assignment.version, input.version);
+      const submission = await this.repo.submission(tx, id, true);
+      if (submission?.reviewed_at) {
+        throw new AppError(409, 'ASSIGNMENT_ALREADY_GRADED');
+      }
+      const now = this.clock.now();
+      if (input.due_at !== undefined && new Date(input.due_at).getTime() <= now.getTime()) {
+        throw new AppError(422, 'INVALID_DEADLINE');
+      }
+      const nextTitle = input.title ?? assignment.title;
+      const nextDueAt = input.due_at ?? assignment.due_at;
+      const nextFocusSkill =
+        input.focus_skill !== undefined ? input.focus_skill : assignment.focus_skill;
+
+      let nextInlineInstructions = assignment.instructions;
+      let nextR2Key = assignment.content_r2_key ?? null;
+      let nextSha256 = assignment.content_sha256 ?? null;
+      let hydratedInstructions: string | null = null;
+      let newR2Key: string | null = null;
+      if (input.instructions !== undefined) {
+        const prepared = this.contentStore
+          ? await this.contentStore.prepareAssignmentInstructions(id, input.instructions)
+          : { inlineText: input.instructions, r2Key: null, sha256: null };
+        nextInlineInstructions = prepared.inlineText;
+        nextR2Key = prepared.r2Key;
+        nextSha256 = prepared.sha256;
+        hydratedInstructions = input.instructions;
+        newR2Key = prepared.r2Key;
+        if (assignment.content_r2_key && assignment.content_r2_key !== prepared.r2Key) {
+          oldR2KeyToCleanup = assignment.content_r2_key;
+        }
+      }
+      try {
+        await this.repo.update(tx, id, {
+          title: nextTitle,
+          instructions: nextInlineInstructions,
+          content_r2_key: nextR2Key,
+          content_sha256: nextSha256,
+          due_at: nextDueAt,
+          focus_skill: nextFocusSkill,
+        });
+        await this.kanban?.syncUpdatedAssignment(tx, assignment.enrollment_id, id);
+        await appendAudit(tx, actor, 'assignment.updated', 'assignment', id, {
+          previous_version: assignment.version,
+          version: assignment.version + 1,
+          has_submission: Boolean(submission),
+        });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          lessonId: assignment.lesson_id ?? null,
+          dedupeKey: `assignment:${id}:updated:v${assignment.version + 1}:${enrollment.student_id}`,
+          title: 'Bài tập đã được cập nhật',
+          body: `Giáo viên vừa cập nhật bài tập "${nextTitle}".`,
+          now,
+        });
+        const row = required(await this.repo.find(tx, id, false, now));
+        if (hydratedInstructions !== null) {
+          return { ...stripAssignmentStorageMeta(row), instructions: hydratedInstructions };
+        }
+        return this.hydrateAssignment(row);
+      } catch (error) {
+        await this.contentStore?.cleanupKeys([newR2Key]);
+        throw error;
+      }
+    });
+    if (oldR2KeyToCleanup) {
+      await this.contentStore?.cleanupKeys([oldR2KeyToCleanup]);
+    }
+    return updated;
+  }
+  async remove(actor: Actor, id: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      requireRole(actor, 'teacher');
+      const prior = required(await this.repo.find(tx, id));
+      const enrollment = await this.lockEnrollmentForReview(tx, actor, prior);
+      if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const assignment = required(await this.repo.find(tx, id, true));
+      const submission = await this.repo.submission(tx, id, true);
+      if (submission !== null) {
+        throw new AppError(409, 'ASSIGNMENT_HAS_SUBMISSION');
+      }
+      const now = this.clock.now();
+      const deleted = await this.repo.softDelete(tx, id, now);
+      if (!deleted) throw new AppError(404, 'NOT_FOUND');
+      await this.kanban?.deleteAssignmentCard(tx, assignment.enrollment_id, id);
+      await appendAudit(tx, actor, 'assignment.deleted', 'assignment', id, {
+        previous_version: assignment.version,
+        version: assignment.version + 1,
+      });
+      await deliverNotification(tx, {
+        userId: enrollment.student_id,
+        lessonId: assignment.lesson_id ?? null,
+        dedupeKey: `assignment:${id}:deleted:${enrollment.student_id}`,
+        title: 'Bài tập đã được thu hồi',
+        body: `Giáo viên đã thu hồi bài tập "${assignment.title}".`,
+        now,
+      });
     });
   }
   async list(
@@ -263,6 +383,25 @@ export class AssignmentsService {
       if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       const assignment = required(await this.repo.find(tx, id, true));
       const current = await this.repo.submission(tx, id, true);
+      const draft = current ? null : await this.repo.submissionRecord(tx, id, true);
+      const targetSubmissionId = current?.id ?? draft?.id ?? null;
+      if (input.answer_text.length === 0) {
+        const attachmentCount = targetSubmissionId
+          ? this.attachmentsRepo
+            ? await this.attachmentsRepo.countByOwner(tx, 'submission', targetSubmissionId)
+            : ((
+                await tx.query<{ cnt: number }>(
+                  `SELECT COUNT(*)::int AS cnt FROM learning_attachments WHERE owner_kind='submission' AND owner_id=$1 AND deleted_at IS NULL`,
+                  [targetSubmissionId],
+                )
+              ).rows[0]?.cnt ?? 0)
+          : 0;
+        if (attachmentCount < 1) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+            { path: ['answer_text'], code: 'TOO_SMALL' },
+          ]);
+        }
+      }
       const revision = Boolean(current?.reviewed_at && current.revision_request_id);
       if (revision && current?.revision_due_at && current.revision_due_at <= this.clock.now()) {
         checkVersion(current.version, input.version);
@@ -285,7 +424,7 @@ export class AssignmentsService {
           prepared.inlineText,
           input.answer_url,
           this.clock.now(),
-          current,
+          current ?? (draft ? { id: draft.id } : null),
           revision,
           { r2Key: prepared.r2Key, sha256: prepared.sha256 },
         );

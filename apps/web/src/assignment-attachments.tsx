@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   IconDownload,
   IconExternalLink,
@@ -126,12 +126,14 @@ export function AttachmentList({
   canUpload,
   refreshKey = 0,
   title = 'Tệp đính kèm',
+  onCountChange,
 }: {
   kind: 'assignment' | 'submission';
   assignmentId: string;
   canUpload: boolean;
   refreshKey?: number;
   title?: string;
+  onCountChange?: (count: number) => void;
 }) {
   const endpoint =
     kind === 'assignment'
@@ -147,6 +149,12 @@ export function AttachmentList({
     `attachments:${kind}:${assignmentId}:${refreshKey}:${localVersion}`,
     async (signal) => request<LearningAttachmentList>(endpoint, { signal }),
   );
+
+  useEffect(() => {
+    if (result.state === 'ready' && onCountChange) {
+      onCountChange(result.data.items.length);
+    }
+  }, [result, onCountChange]);
 
   if (result.state === 'loading') {
     return <p className="text-xs text-muted-foreground">Đang tải danh sách tệp đính kèm…</p>;

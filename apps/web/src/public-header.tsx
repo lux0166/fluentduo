@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { JourneyAssessmentLink } from './landing-journey-links';
 import { MotionSettings } from './motion-settings';
 import './public-foundation.css';
@@ -11,7 +11,13 @@ const navItems = [
   ['#cau-hoi', 'Câu hỏi'],
 ] as const;
 
+const catalogNavItems = [
+  ['/khoa-hoc', 'Khóa học'],
+  ['/giao-vien', 'Giáo viên'],
+] as const;
+
 export function PublicHeader({ navigation }: { navigation?: 'local' | 'home' | undefined }) {
+  const { pathname } = useLocation();
   const menu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
 
@@ -41,6 +47,15 @@ export function PublicHeader({ navigation }: { navigation?: 'local' | 'home' | u
               <a key={href} href={navigation === 'local' ? href : '/' + href}>
                 {label}
               </a>
+            ))}
+            {catalogNavItems.map(([to, label]) => (
+              <Link
+                key={to}
+                to={to}
+                aria-current={pathname === to || pathname.startsWith(to + '/') ? 'page' : undefined}
+              >
+                {label}
+              </Link>
             ))}
           </nav>
         )}
@@ -75,6 +90,11 @@ export function PublicHeader({ navigation }: { navigation?: 'local' | 'home' | u
                 <a key={href} href={navigation === 'local' ? href : '/' + href} onClick={closeMenu}>
                   {label}
                 </a>
+              ))}
+              {catalogNavItems.map(([to, label]) => (
+                <Link key={to} to={to} onClick={closeMenu}>
+                  {label}
+                </Link>
               ))}
               <Link to="/dang-nhap" onClick={closeMenu}>
                 Đăng nhập

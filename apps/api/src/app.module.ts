@@ -30,12 +30,18 @@ import { UserRepository } from './modules/identity/infrastructure/user.repositor
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
 import { AcademicsRepository } from './modules/academics/academics.repository';
+import { EnrollmentChangesController } from './modules/academics/enrollment-changes.controller';
+import { EnrollmentChangesService } from './modules/academics/enrollment-changes.service';
+import { PublicCatalogController } from './modules/academics/public-catalog.controller';
 import { EnrollmentRequestsController } from './modules/academics/enrollment-requests.controller';
 import { EnrollmentRequestsService } from './modules/academics/enrollment-requests.service';
 import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
 import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
 import { EXAMS_CONTROLLERS, EXAMS_PROVIDERS } from './modules/exams/exams.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
+import { SubstitutesController } from './modules/scheduling/substitutes.controller';
+import { SubstitutesService } from './modules/scheduling/substitutes.service';
+import { RecurringAvailabilityService } from './modules/scheduling/recurring-availability.service';
 import { DisputesController } from './modules/scheduling/disputes.controller';
 import { DisputesService } from './modules/scheduling/disputes.service';
 import { AvailabilityService } from './modules/scheduling/availability.service';
@@ -66,8 +72,12 @@ import { FirstConversationController } from './modules/first-conversation/first-
 import { FirstConversationService } from './modules/first-conversation/first-conversation.service';
 import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
 import { FirstConversationAssessmentService } from './modules/first-conversation/assessment.service';
+import { BroadcastsController } from './modules/admin/broadcasts.controller';
+import { BroadcastsService } from './modules/admin/broadcasts.service';
 import { DashboardController } from './modules/admin/dashboard.controller';
 import { DashboardService } from './modules/admin/dashboard.service';
+import { PlatformSettingsController } from './modules/admin/platform-settings.controller';
+import { PlatformSettingsService } from './modules/admin/platform-settings.service';
 
 @Module({})
 export class AppModule {
@@ -80,9 +90,12 @@ export class AppModule {
         UserController,
         RbacController,
         AcademicsController,
+        EnrollmentChangesController,
+        PublicCatalogController,
         EnrollmentRequestsController,
         ...BILLING_CONTROLLERS,
         SchedulingController,
+        SubstitutesController,
         DisputesController,
         ...LEARNING_CONTROLLERS,
         ...AI_CONTROLLERS,
@@ -95,6 +108,8 @@ export class AppModule {
         FirstConversationController,
         FirstConversationAssessmentController,
         DashboardController,
+        PlatformSettingsController,
+        BroadcastsController,
       ],
       providers: [
         { provide: AppConfig, useValue: config },
@@ -121,6 +136,7 @@ export class AppModule {
         UserService,
         AcademicsService,
         AcademicsRepository,
+        EnrollmentChangesService,
         EnrollmentRequestsService,
         ...BILLING_PROVIDERS,
         AvailabilityService,
@@ -132,6 +148,8 @@ export class AppModule {
         LessonSeriesService,
         LessonStateService,
         LessonQueryService,
+        RecurringAvailabilityService,
+        SubstitutesService,
         DisputesService,
         OverdueLessonEscalationService,
         ...LEARNING_PROVIDERS,
@@ -147,6 +165,8 @@ export class AppModule {
         FirstConversationService,
         FirstConversationAssessmentService,
         DashboardService,
+        PlatformSettingsService,
+        BroadcastsService,
         { provide: APP_GUARD, useClass: SessionGuard },
       ],
     };

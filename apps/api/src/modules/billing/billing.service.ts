@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
+import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import {
@@ -29,6 +30,7 @@ export class BillingService {
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(BillingRepository) private readonly repo: BillingRepository,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional() @Inject(Clock) private readonly clock: Clock = new Clock(),
   ) {}
   create(actor: Actor, input: z.infer<typeof paymentInput>, key: unknown) {
     requirePermission(actor, 'billing.manage');
@@ -65,7 +67,7 @@ export class BillingService {
         key,
         input,
         async (tx) => {
-          const body = await this.repo.action(tx, actor, id, input, kind);
+          const body = await this.repo.action(tx, actor, id, input, kind, this.clock.now());
           if (kind === 'confirm') {
             confirmedPayment = body;
           }

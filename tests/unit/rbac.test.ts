@@ -96,13 +96,15 @@ const appError =
   (error: unknown): boolean =>
     error instanceof AppError && error.status === status && error.code === code;
 
-test('ADMIN_PERMISSIONS and ADMIN_PERMISSION_CATALOG define all 21 permissions and 3 sensitive flags', () => {
-  assert.equal(ADMIN_PERMISSIONS.length, 21);
-  assert.equal(new Set(ADMIN_PERMISSIONS).size, 21);
-  assert.equal(ADMIN_PERMISSION_CATALOG.length, 21);
+test('ADMIN_PERMISSIONS and ADMIN_PERMISSION_CATALOG define all 23 permissions and 3 sensitive flags', () => {
+  assert.equal(ADMIN_PERMISSIONS.length, 23);
+  assert.equal(new Set(ADMIN_PERMISSIONS).size, 23);
+  assert.equal(ADMIN_PERMISSION_CATALOG.length, 23);
   assert.ok(ADMIN_PERMISSIONS.includes('support.view'));
   assert.ok(ADMIN_PERMISSIONS.includes('support.manage'));
   assert.ok(ADMIN_PERMISSIONS.includes('payroll.manage'));
+  assert.ok(ADMIN_PERMISSIONS.includes('settings.manage'));
+  assert.ok(ADMIN_PERMISSIONS.includes('notifications.broadcast'));
   assert.deepEqual(
     ADMIN_PERMISSION_CATALOG.map((item) => item.code),
     [...ADMIN_PERMISSIONS],
@@ -119,7 +121,7 @@ test('ADMIN_PERMISSIONS and ADMIN_PERMISSION_CATALOG define all 21 permissions a
   assert.equal(SYSTEM_ROLE_IDS.super_admin, SUPER_ADMIN_ROLE_ID);
 });
 
-test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.sql, 0057_teacher_payroll_cycles.sql and expectedPublicTables include RBAC schema, triggers, backfill and grants', () => {
+test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.sql, 0057_teacher_payroll_cycles.sql, 0061_platform_settings_broadcasts_and_rubric_crud.sql and expectedPublicTables include RBAC schema, triggers, backfill and grants', () => {
   const sql = readFileSync(resolve('database/migrations/0038_admin_rbac.sql'), 'utf8');
   const supportSql = readFileSync(
     resolve('database/migrations/0054_direct_messaging_and_support_tickets.sql'),
@@ -129,6 +131,10 @@ test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.s
     resolve('database/migrations/0057_teacher_payroll_cycles.sql'),
     'utf8',
   );
+  const opsSettingsSql = readFileSync(
+    resolve('database/migrations/0061_platform_settings_broadcasts_and_rubric_crud.sql'),
+    'utf8',
+  );
   assert.match(sql, /CREATE TABLE admin_roles/);
   assert.match(sql, /CREATE TABLE admin_role_permissions/);
   assert.match(sql, /CREATE TABLE user_admin_roles/);
@@ -136,7 +142,8 @@ test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.s
     assert.ok(
       sql.includes(`'${perm}'`) ||
         supportSql.includes(`'${perm}'`) ||
-        payrollSql.includes(`'${perm}'`),
+        payrollSql.includes(`'${perm}'`) ||
+        opsSettingsSql.includes(`'${perm}'`),
       `Missing permission ${perm} in migrations`,
     );
   }
@@ -146,6 +153,11 @@ test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.s
   assert.ok(supportSql.includes(`'${SYSTEM_ROLE_IDS.operations_admin}', 'support.manage'`));
   assert.ok(payrollSql.includes(`'${SYSTEM_ROLE_IDS.super_admin}', 'payroll.manage'`));
   assert.ok(payrollSql.includes(`'${SYSTEM_ROLE_IDS.finance_admin}', 'payroll.manage'`));
+  assert.ok(opsSettingsSql.includes(`'${SYSTEM_ROLE_IDS.super_admin}', 'settings.manage'`));
+  assert.ok(opsSettingsSql.includes(`'${SYSTEM_ROLE_IDS.super_admin}', 'notifications.broadcast'`));
+  assert.ok(
+    opsSettingsSql.includes(`'${SYSTEM_ROLE_IDS.operations_admin}', 'notifications.broadcast'`),
+  );
   for (const roleId of Object.values(SYSTEM_ROLE_IDS)) {
     assert.ok(sql.includes(`'${roleId}'`), `Missing system role ${roleId} in migration`);
   }
@@ -174,6 +186,8 @@ test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.s
     'support_ticket_messages',
     'payroll_runs',
     'payroll_items',
+    'platform_settings',
+    'admin_broadcasts',
   ]) {
     assert.ok(expectedPublicTables.includes(table), `Missing ${table} in expectedPublicTables`);
   }
@@ -507,7 +521,7 @@ test('RbacService enforces permissions, subset escalation, system immutability, 
     ['billing.view'],
   );
 
-  assert.equal(service.listPermissions(viewerOnly).items.length, 21);
+  assert.equal(service.listPermissions(viewerOnly).items.length, 23);
   assert.equal((await service.listRoles(viewerOnly)).items.length, 4);
   assert.throws(() => service.listPermissions(billingOnly), appError(403, 'FORBIDDEN'));
   await assert.rejects(() => service.listRoles(billingOnly), appError(403, 'FORBIDDEN'));

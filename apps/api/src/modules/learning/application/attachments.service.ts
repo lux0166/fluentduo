@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import {
+  isAdminWithAnyPermission,
+  isAdminWithPermission,
+  requireRole,
+} from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient } from '../../../shared/database/database';
@@ -14,10 +18,14 @@ import {
 import { R2StorageService } from '../../../shared/storage/r2-storage.service';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
+import { lessonFor } from '../../scheduling/scheduling.public';
+import type { Lesson } from '../../scheduling/scheduling.public';
 import type { Assignment, Submission } from '../infrastructure/assignments.repository';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import { AttachmentsRepository } from '../infrastructure/attachments.repository';
 import type { LearningAttachmentRow } from '../infrastructure/attachments.repository';
+import { ResourcesRepository } from '../infrastructure/resources.repository';
+import type { TeachingResourceRow } from '../infrastructure/resources.repository';
 import type {
   LearningAttachmentListView,
   LearningAttachmentView,
@@ -39,6 +47,9 @@ export class AttachmentsService {
     @Inject(R2StorageService) private readonly storage: R2StorageService,
     @Inject(AssignmentsRepository) private readonly assignments: AssignmentsRepository,
     @Inject(AttachmentsRepository) private readonly repo: AttachmentsRepository,
+    @Optional()
+    @Inject(ResourcesRepository)
+    private readonly resources?: ResourcesRepository,
   ) {}
 
   private toView(row: LearningAttachmentRow, canDelete: boolean): LearningAttachmentView {
@@ -47,6 +58,8 @@ export class AttachmentsService {
       owner_kind: row.owner_kind,
       owner_id: row.owner_id,
       assignment_id: row.assignment_id,
+      lesson_id: row.lesson_id,
+      resource_id: row.resource_id,
       file_name: row.file_name,
       mime_type: row.mime_type,
       size_bytes: row.size_bytes,
@@ -89,6 +102,35 @@ export class AttachmentsService {
     return actor.id === assignment.teacher_id || actor.id === enr.mentor_id;
   }
 
+  private canModifyLessonAttachments(
+    actor: Actor,
+    lesson: Lesson,
+    enr: { status: string; student_id: string; mentor_id: string },
+  ): boolean {
+    if (enr.status === 'closed' || lesson.status === 'cancelled') return false;
+    if (!actor.roles.includes('teacher') || enr.student_id === actor.id) return false;
+    return actor.id === lesson.teacher_id || actor.id === enr.mentor_id;
+  }
+
+  private canReadResource(actor: Actor, resource: TeachingResourceRow): boolean {
+    if (
+      !actor.roles.includes('teacher') &&
+      !isAdminWithAnyPermission(actor, 'academics.manage', 'academics.view')
+    ) {
+      return false;
+    }
+    return resource.owner_id === actor.id || resource.visibility === 'shared_center';
+  }
+
+  private canModifyResource(actor: Actor, resource: TeachingResourceRow): boolean {
+    if (resource.owner_id === actor.id) {
+      return actor.roles.includes('teacher') || isAdminWithPermission(actor, 'academics.manage');
+    }
+    return (
+      resource.visibility === 'shared_center' && isAdminWithPermission(actor, 'academics.manage')
+    );
+  }
+
   private isSubmissionEditableForAttachments(
     actor: Actor,
     assignment: Assignment,
@@ -112,11 +154,16 @@ export class AttachmentsService {
     submission: Submission | null,
     enr: { status: string; student_id: string },
     now: Date,
-  ): Submission {
+  ): Submission | null {
     requireRole(actor, 'student');
     if (enr.student_id !== actor.id) throw new AppError(404, 'NOT_FOUND');
     if (enr.status === 'closed') throw new AppError(409, 'INVALID_STATE');
-    if (!submission) throw new AppError(409, 'SUBMISSION_REQUIRED');
+    if (!submission) {
+      if (assignment.due_at <= now) {
+        throw new AppError(409, 'DEADLINE_PASSED');
+      }
+      return null;
+    }
     const revision = Boolean(submission.reviewed_at && submission.revision_request_id);
     if (revision) {
       if (!submission.revision_due_at || submission.revision_due_at <= now) {
@@ -156,8 +203,19 @@ export class AttachmentsService {
       const enr = await this.authorizeAssignmentRead(tx, actor, assignment);
       const submission = await this.assignments.submission(tx, assignment.id);
       if (!submission) {
+        const draft = await this.assignments.submissionRecord(tx, assignment.id);
+        if (!draft || !actor.roles.includes('student') || enr.student_id !== actor.id) {
+          return {
+            items: [],
+            max_attachments: MAX_ATTACHMENTS_PER_OWNER,
+            max_upload_bytes: this.storage.maxUploadBytes,
+            storage_enabled: this.storage.isEnabled(),
+          };
+        }
+        const canDelete = enr.status !== 'closed' && assignment.due_at > this.clock.now();
+        const rows = await this.repo.listByOwner(tx, 'submission', draft.id);
         return {
-          items: [],
+          items: rows.map((row) => this.toView(row, canDelete)),
           max_attachments: MAX_ATTACHMENTS_PER_OWNER,
           max_upload_bytes: this.storage.maxUploadBytes,
           storage_enabled: this.storage.isEnabled(),
@@ -220,9 +278,13 @@ export class AttachmentsService {
         enr,
         this.clock.now(),
       );
-      const count = await this.repo.countByOwner(tx, 'submission', writable.id);
-      if (count >= MAX_ATTACHMENTS_PER_OWNER) {
-        throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+      const targetId =
+        writable?.id ?? (await this.assignments.submissionRecord(tx, assignment.id))?.id ?? null;
+      if (targetId) {
+        const count = await this.repo.countByOwner(tx, 'submission', targetId);
+        if (count >= MAX_ATTACHMENTS_PER_OWNER) {
+          throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+        }
       }
     });
   }
@@ -308,21 +370,25 @@ export class AttachmentsService {
       const assignment = required(await this.assignments.find(tx, assignmentId, true));
       const current = await this.assignments.submission(tx, assignment.id, true);
       const now = this.clock.now();
-      const submission = this.assertSubmissionWritableForAttachments(
+      const writable = this.assertSubmissionWritableForAttachments(
         actor,
         assignment,
         current,
         enr,
         now,
       );
-      const count = await this.repo.countByOwner(tx, 'submission', submission.id);
+      const submissionId =
+        writable?.id ??
+        (await this.assignments.submissionRecord(tx, assignment.id, true))?.id ??
+        (await this.assignments.createDraftSubmission(tx, assignment.id)).id;
+      const count = await this.repo.countByOwner(tx, 'submission', submissionId);
       if (count >= MAX_ATTACHMENTS_PER_OWNER) {
         throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
       }
 
       const attachmentId = randomUUID();
       const stored = await this.storage.putObject({
-        relativeKey: `assignments/${assignment.id}/submissions/${submission.id}/attachments/${attachmentId}-${sanitizeR2KeySegment(validated.fileName)}`,
+        relativeKey: `assignments/${assignment.id}/submissions/${submissionId}/attachments/${attachmentId}-${sanitizeR2KeySegment(validated.fileName)}`,
         body: file.buffer,
         contentType: validated.mimeType,
       });
@@ -331,7 +397,7 @@ export class AttachmentsService {
         const row = await this.repo.insert(tx, {
           id: attachmentId,
           owner_kind: 'submission',
-          owner_id: submission.id,
+          owner_id: submissionId,
           assignment_id: assignment.id,
           enrollment_id: assignment.enrollment_id,
           uploaded_by: actor.id,
@@ -342,7 +408,7 @@ export class AttachmentsService {
           r2_key: stored.key,
           created_at: now,
         });
-        await appendAudit(tx, actor, 'learning_attachment.uploaded', 'submission', submission.id, {
+        await appendAudit(tx, actor, 'learning_attachment.uploaded', 'submission', submissionId, {
           attachment_id: attachmentId,
           owner_kind: 'submission',
           mime_type: validated.mimeType,
@@ -356,12 +422,238 @@ export class AttachmentsService {
     });
   }
 
+  async listForLesson(actor: Actor, lessonId: string): Promise<LearningAttachmentListView> {
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read');
+      const enr = await this.loadEnrollmentMeta(tx, lesson.enrollment_id);
+      const canDelete = this.canModifyLessonAttachments(actor, lesson, enr);
+      const rows = await this.repo.listByOwner(tx, 'lesson', lesson.id);
+      return {
+        items: rows.map((row) => this.toView(row, canDelete)),
+        max_attachments: MAX_ATTACHMENTS_PER_OWNER,
+        max_upload_bytes: this.storage.maxUploadBytes,
+        storage_enabled: this.storage.isEnabled(),
+      };
+    });
+  }
+
+  async assertCanUploadForLesson(actor: Actor, lessonId: string): Promise<void> {
+    if (!this.storage.isEnabled()) {
+      throw new AppError(503, 'R2_STORAGE_DISABLED', 'Object storage is currently disabled');
+    }
+    requireRole(actor, 'teacher');
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read');
+      const enr = await this.loadEnrollmentMeta(tx, lesson.enrollment_id);
+      if (
+        enr.student_id === actor.id ||
+        (actor.id !== lesson.teacher_id && actor.id !== enr.mentor_id)
+      ) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      if (enr.status === 'closed' || lesson.status === 'cancelled') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const count = await this.repo.countByOwner(tx, 'lesson', lesson.id);
+      if (count >= MAX_ATTACHMENTS_PER_OWNER) {
+        throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+      }
+    });
+  }
+
+  async uploadForLesson(
+    actor: Actor,
+    lessonId: string,
+    file: UploadedFileInput,
+  ): Promise<LearningAttachmentView> {
+    if (!this.storage.isEnabled()) {
+      throw new AppError(503, 'R2_STORAGE_DISABLED', 'Object storage is currently disabled');
+    }
+    requireRole(actor, 'teacher');
+    const validated = validateAttachmentUpload(file, this.storage.maxUploadBytes);
+
+    return this.db.transaction(async (tx) => {
+      const prior = await lessonFor(tx, actor, lessonId, 'read');
+      const enr = await this.loadEnrollmentMeta(tx, prior.enrollment_id, true);
+      const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
+      if (
+        enr.student_id === actor.id ||
+        (actor.id !== lesson.teacher_id && actor.id !== enr.mentor_id)
+      ) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      if (enr.status === 'closed' || lesson.status === 'cancelled') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const count = await this.repo.countByOwner(tx, 'lesson', lesson.id);
+      if (count >= MAX_ATTACHMENTS_PER_OWNER) {
+        throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+      }
+
+      const attachmentId = randomUUID();
+      const now = this.clock.now();
+      const stored = await this.storage.putObject({
+        relativeKey: `lessons/${lesson.id}/attachments/${attachmentId}-${sanitizeR2KeySegment(validated.fileName)}`,
+        body: file.buffer,
+        contentType: validated.mimeType,
+      });
+
+      try {
+        const row = await this.repo.insert(tx, {
+          id: attachmentId,
+          owner_kind: 'lesson',
+          owner_id: lesson.id,
+          assignment_id: null,
+          lesson_id: lesson.id,
+          resource_id: null,
+          enrollment_id: lesson.enrollment_id,
+          uploaded_by: actor.id,
+          file_name: validated.fileName,
+          mime_type: validated.mimeType,
+          size_bytes: validated.sizeBytes,
+          sha256: stored.sha256,
+          r2_key: stored.key,
+          created_at: now,
+        });
+        await appendAudit(tx, actor, 'learning_attachment.uploaded', 'lesson', lesson.id, {
+          attachment_id: attachmentId,
+          owner_kind: 'lesson',
+          mime_type: validated.mimeType,
+          size_bytes: validated.sizeBytes,
+        });
+        return this.toView(row, true);
+      } catch (error) {
+        await this.storage.deleteObject(stored.key).catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+
+  async listForResource(actor: Actor, resourceId: string): Promise<LearningAttachmentListView> {
+    if (!this.resources) throw new AppError(404, 'NOT_FOUND');
+    const resourcesRepo = this.resources;
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const resource = required(await resourcesRepo.find(tx, resourceId));
+      if (!this.canReadResource(actor, resource)) throw new AppError(404, 'NOT_FOUND');
+      const canDelete = this.canModifyResource(actor, resource);
+      const rows = await this.repo.listByOwner(tx, 'library_resource', resource.id);
+      return {
+        items: rows.map((row) => this.toView(row, canDelete)),
+        max_attachments: MAX_ATTACHMENTS_PER_OWNER,
+        max_upload_bytes: this.storage.maxUploadBytes,
+        storage_enabled: this.storage.isEnabled(),
+      };
+    });
+  }
+
+  async assertCanUploadForResource(actor: Actor, resourceId: string): Promise<void> {
+    if (!this.storage.isEnabled()) {
+      throw new AppError(503, 'R2_STORAGE_DISABLED', 'Object storage is currently disabled');
+    }
+    if (!this.resources) throw new AppError(404, 'NOT_FOUND');
+    const resourcesRepo = this.resources;
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const resource = required(await resourcesRepo.find(tx, resourceId));
+      if (!this.canModifyResource(actor, resource)) throw new AppError(404, 'NOT_FOUND');
+      const count = await this.repo.countByOwner(tx, 'library_resource', resource.id);
+      if (count >= MAX_ATTACHMENTS_PER_OWNER) {
+        throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+      }
+    });
+  }
+
+  async uploadForResource(
+    actor: Actor,
+    resourceId: string,
+    file: UploadedFileInput,
+  ): Promise<LearningAttachmentView> {
+    if (!this.storage.isEnabled()) {
+      throw new AppError(503, 'R2_STORAGE_DISABLED', 'Object storage is currently disabled');
+    }
+    if (!this.resources) throw new AppError(404, 'NOT_FOUND');
+    const resourcesRepo = this.resources;
+    const validated = validateAttachmentUpload(file, this.storage.maxUploadBytes);
+
+    return this.db.transaction(async (tx) => {
+      const resource = required(await resourcesRepo.find(tx, resourceId, true));
+      if (!this.canModifyResource(actor, resource)) throw new AppError(404, 'NOT_FOUND');
+      const count = await this.repo.countByOwner(tx, 'library_resource', resource.id);
+      if (count >= MAX_ATTACHMENTS_PER_OWNER) {
+        throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+      }
+
+      const attachmentId = randomUUID();
+      const now = this.clock.now();
+      const stored = await this.storage.putObject({
+        relativeKey: `teaching-resources/${resource.id}/attachments/${attachmentId}-${sanitizeR2KeySegment(validated.fileName)}`,
+        body: file.buffer,
+        contentType: validated.mimeType,
+      });
+
+      try {
+        const row = await this.repo.insert(tx, {
+          id: attachmentId,
+          owner_kind: 'library_resource',
+          owner_id: resource.id,
+          assignment_id: null,
+          lesson_id: null,
+          resource_id: resource.id,
+          enrollment_id: null,
+          uploaded_by: actor.id,
+          file_name: validated.fileName,
+          mime_type: validated.mimeType,
+          size_bytes: validated.sizeBytes,
+          sha256: stored.sha256,
+          r2_key: stored.key,
+          created_at: now,
+        });
+        await appendAudit(
+          tx,
+          actor,
+          'learning_attachment.uploaded',
+          'teaching_resource',
+          resource.id,
+          {
+            attachment_id: attachmentId,
+            owner_kind: 'library_resource',
+            mime_type: validated.mimeType,
+            size_bytes: validated.sizeBytes,
+          },
+        );
+        return this.toView(row, true);
+      } catch (error) {
+        await this.storage.deleteObject(stored.key).catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+
   async downloadContent(actor: Actor, attachmentId: string, forceDownload: boolean) {
     const row = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const attachment = required(await this.repo.findById(tx, attachmentId));
-      const assignment = required(await this.assignments.find(tx, attachment.assignment_id));
-      await this.authorizeAssignmentRead(tx, actor, assignment);
+      if (attachment.owner_kind === 'assignment' || attachment.owner_kind === 'submission') {
+        const assignment = required(
+          await this.assignments.find(tx, required(attachment.assignment_id)),
+        );
+        const enr = await this.authorizeAssignmentRead(tx, actor, assignment);
+        if (attachment.owner_kind === 'submission') {
+          const submitted = await this.assignments.submission(tx, assignment.id);
+          if (!submitted && (!actor.roles.includes('student') || enr.student_id !== actor.id)) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+        }
+      } else if (attachment.owner_kind === 'lesson' || attachment.owner_kind === 'lesson_note') {
+        await lessonFor(tx, actor, required(attachment.lesson_id), 'read');
+      } else if (attachment.owner_kind === 'library_resource') {
+        if (!this.resources) throw new AppError(404, 'NOT_FOUND');
+        const resource = required(await this.resources.find(tx, required(attachment.resource_id)));
+        if (!this.canReadResource(actor, resource)) throw new AppError(404, 'NOT_FOUND');
+      }
       return attachment;
     });
 
@@ -379,21 +671,68 @@ export class AttachmentsService {
     };
   }
 
+  async removeForLesson(actor: Actor, lessonId: string, attachmentId: string): Promise<void> {
+    requireRole(actor, 'teacher');
+    const r2Key = await this.db.transaction(async (tx) => {
+      const prior = required(await this.repo.findById(tx, attachmentId));
+      if (prior.owner_kind !== 'lesson' || prior.lesson_id !== lessonId) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const enr = await this.loadEnrollmentMeta(tx, required(prior.enrollment_id), true);
+      const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
+      const locked = required(await this.repo.findById(tx, attachmentId, true));
+      if (!this.canModifyLessonAttachments(actor, lesson, enr)) {
+        if (enr.status === 'closed' || lesson.status === 'cancelled') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const now = this.clock.now();
+      const deleted = await this.repo.softDelete(tx, locked.id, actor.id, now);
+      if (!deleted) throw new AppError(404, 'NOT_FOUND');
+      await appendAudit(tx, actor, 'learning_attachment.deleted', 'lesson', lesson.id, {
+        attachment_id: locked.id,
+        owner_kind: locked.owner_kind,
+      });
+      return locked.r2_key;
+    });
+    await this.storage.deleteObject(r2Key).catch(() => undefined);
+  }
+
   async remove(actor: Actor, attachmentId: string): Promise<void> {
     const r2Key = await this.db.transaction(async (tx) => {
       const prior = required(await this.repo.findById(tx, attachmentId));
-      const enr = await this.loadEnrollmentMeta(tx, prior.enrollment_id, true);
-      const assignment = required(await this.assignments.find(tx, prior.assignment_id, true));
-      const locked = required(await this.repo.findById(tx, attachmentId, true));
       const now = this.clock.now();
+      let locked: LearningAttachmentRow;
 
-      if (locked.owner_kind === 'assignment') {
-        if (!this.canModifyAssignmentAttachments(actor, assignment, enr)) {
+      if (prior.owner_kind === 'assignment' || prior.owner_kind === 'submission') {
+        const assignmentId = required(prior.assignment_id);
+        const enr = await this.loadEnrollmentMeta(tx, required(prior.enrollment_id), true);
+        const assignment = required(await this.assignments.find(tx, assignmentId, true));
+        locked = required(await this.repo.findById(tx, attachmentId, true));
+        if (locked.owner_kind === 'assignment') {
+          if (!this.canModifyAssignmentAttachments(actor, assignment, enr)) {
+            throw new AppError(404, 'NOT_FOUND');
+          }
+        } else {
+          const submission = await this.assignments.submission(tx, assignment.id, true);
+          this.assertSubmissionWritableForAttachments(actor, assignment, submission, enr, now);
+        }
+      } else if (prior.owner_kind === 'lesson' || prior.owner_kind === 'lesson_note') {
+        const lessonId = required(prior.lesson_id);
+        const enr = await this.loadEnrollmentMeta(tx, required(prior.enrollment_id), true);
+        const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
+        locked = required(await this.repo.findById(tx, attachmentId, true));
+        if (!this.canModifyLessonAttachments(actor, lesson, enr)) {
           throw new AppError(404, 'NOT_FOUND');
         }
       } else {
-        const submission = await this.assignments.submission(tx, assignment.id, true);
-        this.assertSubmissionWritableForAttachments(actor, assignment, submission, enr, now);
+        if (!this.resources) throw new AppError(404, 'NOT_FOUND');
+        const resource = required(await this.resources.find(tx, required(prior.resource_id), true));
+        locked = required(await this.repo.findById(tx, attachmentId, true));
+        if (!this.canModifyResource(actor, resource)) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
       }
 
       const deleted = await this.repo.softDelete(tx, locked.id, actor.id, now);

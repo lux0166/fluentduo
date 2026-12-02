@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { IconKey, IconUser } from '@tabler/icons-react';
-import { request, safeHttpsUrl, useAction, useLoad } from './api';
+import { IconKey, IconPlus, IconUser, IconX } from '@tabler/icons-react';
+import { request, requestFormData, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Input, Output, User } from './api';
 import { errorCode, errorMessage, roles } from './copy';
-import { VIETNAM_TIMEZONE } from './dates';
+import {
+  VIETNAM_TIMEZONE,
+  listSupportedTimezones,
+  setUserTimezone,
+  timezoneDisplayLabel,
+} from './dates';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './components/ui/card';
@@ -14,12 +19,16 @@ import { Field, Heading, LoadState, Notice } from './ui';
 
 type TeacherProfile = Output<'/api/v1/teachers/me/profile'>;
 type TeacherPayoutAccount = Output<'/api/v1/teachers/me/payout-account'>;
+type CertificationItem = NonNullable<TeacherProfile['certifications']>[number];
 
 export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teacher' }) {
   const hasTeacherProfile = user.roles.includes('teacher');
-  const profile = useLoad('staff-profile:' + user.id + ':' + hasTeacherProfile, async (signal) =>
-    hasTeacherProfile ? request<TeacherProfile>('/teachers/me/profile', { signal }) : undefined,
-  );
+  const profile = useLoad('staff-profile:' + user.id + ':' + hasTeacherProfile, async (signal) => {
+    if (!hasTeacherProfile) return undefined;
+    const row = await request<TeacherProfile>('/teachers/me/profile', { signal });
+    setUserTimezone(row.timezone);
+    return row;
+  });
   const payoutAccountLoad = useLoad(
     'staff-payout-account:' + user.id + ':' + hasTeacherProfile,
     async (signal) =>
@@ -31,6 +40,7 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
   const payoutAccount =
     payoutAccountLoad.result.state === 'ready' ? payoutAccountLoad.result.data : undefined;
   const [conflictNotice, setConflictNotice] = useState('');
+  const [publicConflictNotice, setPublicConflictNotice] = useState('');
   const [payoutConflictNotice, setPayoutConflictNotice] = useState('');
 
   return (
@@ -77,7 +87,9 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
             {teacher && (
               <div className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-[180px_1fr]">
                 <dt className="text-muted-foreground">Múi giờ hồ sơ giáo viên</dt>
-                <dd className="font-medium text-foreground tabular-nums">{teacher.timezone}</dd>
+                <dd className="font-medium text-foreground tabular-nums">
+                  {timezoneDisplayLabel(teacher.timezone)}
+                </dd>
               </div>
             )}
             {teacher?.bio && (
@@ -109,6 +121,90 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
       <div className="mt-5 max-w-2xl">
         <NotificationPreferencesCard key={`${user.id}:email-prefs`} userId={user.id} />
       </div>
+
+      {hasTeacherProfile && (
+        <section className="panel section-gap" aria-label="Múi giờ và quy tắc nhận lịch">
+          <div className="panel-heading">
+            <div>
+              <h2>Múi giờ &amp; Quy tắc nhận lịch</h2>
+              <p className="muted">
+                Áp dụng ngay cho lịch dạy, thông báo và tính toán khung giờ trống cho học viên.
+              </p>
+            </div>
+          </div>
+          {profile.result.state !== 'ready' ? (
+            <LoadState
+              {...(profile.result.state === 'error' && {
+                message: profile.result.message,
+                retry: profile.reload,
+              })}
+            />
+          ) : (
+            teacher && (
+              <TeacherSchedulingPreferencesForm
+                key={teacher.user_id + ':prefs:' + teacher.version}
+                initial={teacher}
+                onSaved={() => profile.reload()}
+              />
+            )
+          )}
+        </section>
+      )}
+
+      {hasTeacherProfile && (
+        <section className="panel section-gap" aria-label="Hồ sơ giảng viên công khai">
+          <div className="panel-heading">
+            <div>
+              <h2>Hồ sơ giảng viên công khai</h2>
+              <p className="muted">
+                Cập nhật ảnh đại diện, chuyên môn và giới thiệu. Thay đổi cần được quản trị duyệt
+                trước khi hiển thị công khai.
+              </p>
+            </div>
+            {teacher && (
+              <Badge
+                variant={
+                  teacher.profile_review_status === 'pending_review'
+                    ? 'secondary'
+                    : teacher.profile_review_status === 'rejected'
+                      ? 'destructive'
+                      : 'success'
+                }
+              >
+                {teacher.profile_review_status === 'pending_review'
+                  ? 'Đang chờ duyệt'
+                  : teacher.profile_review_status === 'rejected'
+                    ? 'Bị từ chối'
+                    : teacher.is_listed_publicly
+                      ? 'Đang hiển thị công khai'
+                      : 'Đã duyệt (chưa công khai)'}
+              </Badge>
+            )}
+          </div>
+          {profile.result.state !== 'ready' ? (
+            <LoadState
+              {...(profile.result.state === 'error' && {
+                message: profile.result.message,
+                retry: profile.reload,
+              })}
+            />
+          ) : (
+            teacher && (
+              <PublicTeacherProfileForm
+                key={teacher.user_id + ':public:' + teacher.version}
+                initial={teacher}
+                conflictNotice={publicConflictNotice}
+                onClearConflict={() => setPublicConflictNotice('')}
+                onReload={profile.reload}
+                onConflict={(msg) => {
+                  setPublicConflictNotice(msg);
+                  profile.reload();
+                }}
+              />
+            )
+          )}
+        </section>
+      )}
 
       {hasTeacherProfile && (
         <section className="panel section-gap" aria-label="Phòng học trực tuyến mặc định">
@@ -429,6 +525,440 @@ function PayoutAccountForm({
       <div className="form-actions">
         <button type="submit" className="button primary" disabled={action.busy}>
           {action.busy ? 'Đang lưu…' : 'Lưu tài khoản nhận lương'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function PublicTeacherProfileForm({
+  initial,
+  conflictNotice,
+  onClearConflict,
+  onReload,
+  onConflict,
+}: {
+  initial: TeacherProfile;
+  conflictNotice: string;
+  onClearConflict: () => void;
+  onReload: () => void;
+  onConflict: (message: string) => void;
+}) {
+  const draft = initial.pending_profile_json;
+  const baseLanguages = Array.isArray(initial.languages) ? initial.languages : ['vi', 'en'];
+  const baseCertifications = Array.isArray(initial.certifications) ? initial.certifications : [];
+  const [headline, setHeadline] = useState(draft?.headline ?? initial.headline ?? '');
+  const [specialties, setSpecialties] = useState(draft?.specialties ?? initial.specialties ?? '');
+  const [experienceYears, setExperienceYears] = useState(
+    String(draft?.experience_years ?? initial.experience_years ?? 0),
+  );
+  const [languagesInput, setLanguagesInput] = useState(
+    (Array.isArray(draft?.languages) ? draft.languages : baseLanguages).join(', '),
+  );
+  const [introVideoUrl, setIntroVideoUrl] = useState(
+    draft?.intro_video_url ?? initial.intro_video_url ?? '',
+  );
+  const [bio, setBio] = useState(draft?.bio ?? initial.bio ?? '');
+  const [certifications, setCertifications] = useState<CertificationItem[]>(
+    Array.isArray(draft?.certifications) ? draft.certifications : baseCertifications,
+  );
+  const [isListedPublicly, setIsListedPublicly] = useState(
+    Boolean(draft?.is_listed_publicly ?? initial.is_listed_publicly),
+  );
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fieldError, setFieldError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [avatarNotice, setAvatarNotice] = useState('');
+  const action = useAction();
+  const avatarAction = useAction();
+
+  async function handleUploadAvatar() {
+    if (!selectedFile) return;
+    setAvatarNotice('');
+    await avatarAction.run(
+      async () => {
+        const formData = new FormData();
+        formData.set('file', selectedFile);
+        await requestFormData<TeacherProfile>('/teachers/me/avatar', formData);
+        setSelectedFile(null);
+        setAvatarNotice('Đã cập nhật ảnh đại diện.');
+        onReload();
+      },
+      (err) => errorMessage(err),
+    );
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice('');
+    onClearConflict();
+    const years = Number(experienceYears.trim());
+    if (!Number.isInteger(years) || years < 0 || years > 60) {
+      setFieldError('Số năm kinh nghiệm phải nằm trong khoảng 0 đến 60.');
+      return;
+    }
+    const videoTrimmed = introVideoUrl.trim();
+    if (videoTrimmed && !videoTrimmed.startsWith('https://')) {
+      setFieldError('Liên kết video giới thiệu phải bắt đầu bằng https://');
+      return;
+    }
+    const langs = languagesInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (langs.length === 0) {
+      setFieldError('Nhập ít nhất một mã ngôn ngữ giảng dạy (ví dụ: vi, en).');
+      return;
+    }
+    const normalizedCerts = certifications
+      .map((c) => ({
+        title: c.title.trim(),
+        issuer: c.issuer?.trim() || null,
+        year: c.year && Number.isInteger(c.year) ? c.year : null,
+      }))
+      .filter((c) => c.title.length > 0);
+    setFieldError('');
+
+    void action.run(
+      async () => {
+        const body: Input<'/api/v1/teachers/me/profile', 'patch'> = {
+          headline: headline.trim() || null,
+          specialties: specialties.trim(),
+          experience_years: years,
+          languages: langs,
+          intro_video_url: videoTrimmed || null,
+          bio: bio.trim(),
+          certifications: normalizedCerts,
+          is_listed_publicly: isListedPublicly,
+          version: initial.version,
+        };
+        await request<TeacherProfile>('/teachers/me/profile', { method: 'PATCH', body });
+        setNotice('Đã gửi thay đổi hồ sơ. Quản trị sẽ xem xét trước khi hiển thị công khai.');
+        onReload();
+      },
+      (error) => {
+        if (errorCode(error) === 'VERSION_CONFLICT') {
+          const msg =
+            'Thông tin vừa thay đổi ở nơi khác — đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
+          onConflict(msg);
+          return msg;
+        }
+        return errorMessage(error);
+      },
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      {initial.profile_review_status === 'rejected' && initial.profile_review_note && (
+        <Notice error>Lý do từ chối gần nhất: {initial.profile_review_note}</Notice>
+      )}
+      {typeof initial.avg_rating === 'number' && (
+        <p className="text-sm text-muted-foreground">
+          Đánh giá trung bình: <strong>{initial.avg_rating.toFixed(1)} ★</strong> (
+          {initial.review_count ?? 0} lượt đánh giá)
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-4 rounded-lg border border-border p-3">
+        {initial.avatar_r2_key ? (
+          <img
+            src={`/api/v1/teachers/me/avatar?v=${initial.version}`}
+            alt={initial.display_name}
+            className="size-16 rounded-full object-cover"
+          />
+        ) : (
+          <span className="flex size-16 items-center justify-center rounded-full bg-secondary text-foreground">
+            <IconUser size={24} aria-hidden="true" />
+          </span>
+        )}
+        <div className="flex flex-col gap-2">
+          <label htmlFor="teacher-avatar-input" className="text-sm font-medium text-foreground">
+            Ảnh đại diện (PNG, JPEG, WebP, GIF)
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id="teacher-avatar-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              disabled={avatarAction.busy}
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!selectedFile || avatarAction.busy}
+              onClick={() => void handleUploadAvatar()}
+            >
+              {avatarAction.busy ? 'Đang tải lên…' : 'Tải ảnh đại diện'}
+            </Button>
+          </div>
+          {avatarNotice && <Notice>{avatarNotice}</Notice>}
+          {avatarAction.error && <Notice error>{avatarAction.error}</Notice>}
+        </div>
+      </div>
+
+      <form noValidate onSubmit={handleSubmit}>
+        <Field id="teacher-public-headline" label="Tiêu đề nổi bật">
+          <input
+            id="teacher-public-headline"
+            type="text"
+            maxLength={200}
+            placeholder="Ví dụ: IELTS 8.5 & Business English Coach"
+            value={headline}
+            disabled={action.busy}
+            onChange={(e) => setHeadline(e.target.value)}
+          />
+        </Field>
+        <Field id="teacher-public-specialties" label="Chuyên môn giảng dạy">
+          <input
+            id="teacher-public-specialties"
+            type="text"
+            maxLength={500}
+            placeholder="IELTS Speaking, Giao tiếp công sở, Phát âm"
+            value={specialties}
+            disabled={action.busy}
+            onChange={(e) => setSpecialties(e.target.value)}
+          />
+        </Field>
+        <Field id="teacher-public-experience" label="Số năm kinh nghiệm">
+          <input
+            id="teacher-public-experience"
+            type="number"
+            min={0}
+            max={60}
+            value={experienceYears}
+            disabled={action.busy}
+            onChange={(e) => setExperienceYears(e.target.value)}
+          />
+        </Field>
+        <Field id="teacher-public-languages" label="Ngôn ngữ giảng dạy (cách nhau bởi dấu phẩy)">
+          <input
+            id="teacher-public-languages"
+            type="text"
+            placeholder="vi, en"
+            value={languagesInput}
+            disabled={action.busy}
+            onChange={(e) => setLanguagesInput(e.target.value)}
+          />
+        </Field>
+        <Field id="teacher-public-video" label="Liên kết video giới thiệu (HTTPS)">
+          <input
+            id="teacher-public-video"
+            type="url"
+            maxLength={2000}
+            placeholder="https://www.youtube.com/watch?v=..."
+            value={introVideoUrl}
+            disabled={action.busy}
+            onChange={(e) => setIntroVideoUrl(e.target.value)}
+          />
+        </Field>
+        <Field id="teacher-public-bio" label="Giới thiệu bản thân">
+          <textarea
+            id="teacher-public-bio"
+            rows={4}
+            maxLength={2000}
+            value={bio}
+            disabled={action.busy}
+            onChange={(e) => setBio(e.target.value)}
+          />
+        </Field>
+
+        <div className="my-3 flex flex-col gap-2 rounded-lg border border-border p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-foreground">Chứng chỉ giảng dạy</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={action.busy || certifications.length >= 20}
+              onClick={() =>
+                setCertifications([...certifications, { title: '', issuer: null, year: null }])
+              }
+            >
+              <IconPlus data-icon="inline-start" aria-hidden="true" />
+              Thêm chứng chỉ
+            </Button>
+          </div>
+          {certifications.map((cert, idx) => (
+            <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_1fr_90px_auto]">
+              <input
+                type="text"
+                placeholder="Tên chứng chỉ (VD: CELTA)"
+                maxLength={160}
+                value={cert.title}
+                disabled={action.busy}
+                onChange={(e) => {
+                  const next = [...certifications];
+                  next[idx] = { ...cert, title: e.target.value };
+                  setCertifications(next);
+                }}
+              />
+              <input
+                type="text"
+                placeholder="Đơn vị cấp"
+                maxLength={160}
+                value={cert.issuer ?? ''}
+                disabled={action.busy}
+                onChange={(e) => {
+                  const next = [...certifications];
+                  next[idx] = { ...cert, issuer: e.target.value || null };
+                  setCertifications(next);
+                }}
+              />
+              <input
+                type="number"
+                placeholder="Năm"
+                min={1950}
+                max={2100}
+                value={cert.year ?? ''}
+                disabled={action.busy}
+                onChange={(e) => {
+                  const next = [...certifications];
+                  next[idx] = {
+                    ...cert,
+                    year: e.target.value ? Number(e.target.value) : null,
+                  };
+                  setCertifications(next);
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Xóa chứng chỉ ${idx + 1}`}
+                disabled={action.busy}
+                onClick={() => setCertifications(certifications.filter((_, i) => i !== idx))}
+              >
+                <IconX className="size-4" />
+              </Button>
+            </div>
+          ))}
+        </div>
+
+        <label className="my-2 flex items-center gap-2 text-sm font-medium text-foreground">
+          <input
+            id="teacher-public-listed"
+            type="checkbox"
+            checked={isListedPublicly}
+            disabled={action.busy}
+            onChange={(e) => setIsListedPublicly(e.target.checked)}
+          />
+          <span>Hiển thị trên danh mục giáo viên công khai</span>
+        </label>
+
+        {fieldError && <Notice error>{fieldError}</Notice>}
+        {notice && <Notice>{notice}</Notice>}
+        {(action.error || conflictNotice) && (
+          <Notice error>{action.error || conflictNotice}</Notice>
+        )}
+        <div className="form-actions">
+          <button type="submit" className="button primary" disabled={action.busy}>
+            {action.busy ? 'Đang gửi…' : 'Gửi duyệt hồ sơ công khai'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function TeacherSchedulingPreferencesForm({
+  initial,
+  onSaved,
+}: {
+  initial: TeacherProfile;
+  onSaved: () => void;
+}) {
+  const [timezone, setTimezone] = useState(initial.timezone);
+  const [bufferMinutes, setBufferMinutes] = useState(String(initial.buffer_minutes ?? 0));
+  const [maxPerDay, setMaxPerDay] = useState(
+    initial.max_lessons_per_day !== null && initial.max_lessons_per_day !== undefined
+      ? String(initial.max_lessons_per_day)
+      : '',
+  );
+  const [notice, setNotice] = useState('');
+  const action = useAction();
+
+  return (
+    <form
+      className="grid gap-3 max-w-xl"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setNotice('');
+        const parsedBuffer = Number(bufferMinutes);
+        const parsedMax = maxPerDay.trim() === '' ? null : Number(maxPerDay);
+        void action.run(
+          async () => {
+            const body: Input<'/api/v1/teachers/me/profile', 'patch'> = {
+              timezone,
+              buffer_minutes: parsedBuffer,
+              max_lessons_per_day: parsedMax,
+              version: initial.version,
+            };
+            const updated = await request<TeacherProfile>('/teachers/me/profile', {
+              method: 'PATCH',
+              body,
+            });
+            setUserTimezone(updated.timezone);
+            setNotice('Đã cập nhật múi giờ và quy tắc nhận lịch.');
+            onSaved();
+          },
+          (error) => errorMessage(error),
+        );
+      }}
+    >
+      <Field id="teacher-pref-timezone" label="Múi giờ giảng dạy (IANA)">
+        <select
+          id="teacher-pref-timezone"
+          value={timezone}
+          disabled={action.busy}
+          onChange={(e) => setTimezone(e.target.value)}
+        >
+          {listSupportedTimezones().map((tz) => (
+            <option key={tz} value={tz}>
+              {timezoneDisplayLabel(tz)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field id="teacher-pref-buffer" label="Thời gian nghỉ đệm giữa buổi">
+          <select
+            id="teacher-pref-buffer"
+            value={bufferMinutes}
+            disabled={action.busy}
+            onChange={(e) => setBufferMinutes(e.target.value)}
+          >
+            {[0, 5, 10, 15, 20, 30].map((mins) => (
+              <option key={mins} value={String(mins)}>
+                {mins === 0 ? 'Không cần nghỉ đệm (0 phút)' : `${mins} phút`}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="teacher-pref-max-day" label="Giới hạn buổi / ngày">
+          <select
+            id="teacher-pref-max-day"
+            value={maxPerDay}
+            disabled={action.busy}
+            onChange={(e) => setMaxPerDay(e.target.value)}
+          >
+            <option value="">Không giới hạn</option>
+            {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={String(n)}>
+                Tối đa {n} buổi/ngày
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {notice && <Notice>{notice}</Notice>}
+      {action.error && <Notice error>{action.error}</Notice>}
+      <div className="form-actions">
+        <button type="submit" className="button primary" disabled={action.busy}>
+          {action.busy ? 'Đang lưu…' : 'Lưu múi giờ & quy tắc'}
         </button>
       </div>
     </form>

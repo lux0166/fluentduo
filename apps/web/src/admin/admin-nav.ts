@@ -149,6 +149,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         requiredPermissions: ['scheduling.view', 'scheduling.manage'],
       },
       {
+        id: 'lesson-substitutes',
+        to: '/admin/lich-hoc/day-thay',
+        label: 'Dạy thay buổi học',
+        shortLabel: 'Dạy thay',
+        group: 'operations',
+        matchPrefixes: ['/admin/lich-hoc/day-thay'],
+        keywords: ['day thay', 'substitute', 'nho day'],
+        requiredPermissions: ['scheduling.view', 'scheduling.manage'],
+      },
+      {
         id: 'availability',
         to: '/admin/gio-ranh',
         label: 'Giờ rảnh GV',
@@ -233,6 +243,26 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['email', 'outbox', 'thu dien tu', 'dead letter', 'retry', 'gui lai'],
         requiredPermissions: ['audit.view', 'users.manage'],
       },
+      {
+        id: 'broadcasts',
+        to: '/admin/thong-bao/gui-hang-loat',
+        label: 'Thông báo hàng loạt',
+        shortLabel: 'Broadcast',
+        group: 'system',
+        matchPrefixes: ['/admin/thong-bao/gui-hang-loat'],
+        keywords: ['thong bao', 'broadcast', 'gui hang loat', 'email', 'hoc vien', 'giao vien'],
+        requiredPermissions: ['notifications.broadcast'],
+      },
+      {
+        id: 'platform-settings',
+        to: '/admin/cai-dat',
+        label: 'Cấu hình vận hành',
+        shortLabel: 'Cấu hình',
+        group: 'system',
+        matchPrefixes: ['/admin/cai-dat'],
+        keywords: ['cai dat', 'cau hinh', 'chinh sach', 'lich hoc', 'vietqr', 'meeting'],
+        requiredPermissions: ['settings.manage'],
+      },
     ],
   },
 ];
@@ -294,7 +324,9 @@ export function isNavItemActive(item: AdminNavItem, pathname: string, search = '
     return true;
   }
   if (
-    (item.id === 'schedule' && normalized.startsWith('/admin/lich-hoc/khieu-nai')) ||
+    (item.id === 'schedule' &&
+      (normalized.startsWith('/admin/lich-hoc/khieu-nai') ||
+        normalized.startsWith('/admin/lich-hoc/day-thay'))) ||
     (item.id === 'payments' && normalized.startsWith('/admin/thanh-toan/cong-giang-vien'))
   ) {
     return false;
@@ -357,6 +389,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupHref: '/admin/thanh-toan/cong-giang-vien',
     };
   }
+  if (normalized === '/admin/thanh-toan/khuyen-mai') {
+    return {
+      groupLabel: 'Tài chính',
+      pageLabel: 'Voucher & Chuyển buổi',
+      groupHref: '/admin/thanh-toan',
+    };
+  }
   if (normalized === '/admin/ho-so-moi') {
     return { groupLabel: 'Học vụ', pageLabel: 'Tạo hồ sơ học', groupHref: '/admin/ho-so' };
   }
@@ -388,6 +427,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupHref: '/admin/lich-hoc',
     };
   }
+  if (normalized === '/admin/lich-hoc/day-thay') {
+    return {
+      groupLabel: 'Vận hành',
+      pageLabel: 'Dạy thay buổi học',
+      groupHref: '/admin/lich-hoc',
+    };
+  }
   if (normalized.startsWith('/admin/hoc-vu/giao-vien/')) {
     return {
       groupLabel: 'Vận hành',
@@ -414,6 +460,20 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Hệ thống',
       pageLabel: 'Hàng đợi Email',
       groupHref: '/admin/email-outbox',
+    };
+  }
+  if (normalized === '/admin/thong-bao/gui-hang-loat') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Thông báo hàng loạt',
+      groupHref: '/admin/thong-bao/gui-hang-loat',
+    };
+  }
+  if (normalized === '/admin/cai-dat') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Cấu hình vận hành',
+      groupHref: '/admin/cai-dat',
     };
   }
   if (normalized.startsWith('/admin/tac-vu-ai/')) {

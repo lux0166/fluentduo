@@ -34,10 +34,13 @@ export interface CreditLotRow {
   remaining_units: number;
   held_units: number;
   refunded_units: number;
+  expired_units: number;
+  transferred_units: number;
+  expires_at: string | null;
   amount_vnd: number;
   lot_source: 'confirmed_payment' | 'legacy_unreconciled';
   payment_reference: string;
-  payment_method: 'cash' | 'bank_transfer';
+  payment_method: 'cash' | 'bank_transfer' | 'complimentary';
   confirmation_source: 'manual_admin' | 'webhook_auto' | 'reconcile_admin';
   payment_version: number;
   created_at: string;
@@ -281,17 +284,31 @@ export class WebhookReconciliationRepository {
         input.confirmed_at,
       ],
     );
+    const validityRow = (
+      await tx.query<{ credit_validity_days: number | null }>(
+        `SELECT c.credit_validity_days
+         FROM enrollments e
+         JOIN courses c ON c.id = e.course_id
+         WHERE e.id = $1`,
+        [input.enrollment_id],
+      )
+    ).rows[0];
+    const expiresAt =
+      validityRow?.credit_validity_days != null
+        ? new Date(input.confirmed_at.getTime() + validityRow.credit_validity_days * 86_400_000)
+        : null;
     await tx.query(
       `INSERT INTO payment_credit_lots (
          id, payment_id, enrollment_id, total_units, remaining_units,
-         held_units, refunded_units, amount_vnd, lot_source, created_at
-       ) VALUES ($1,$2,$3,$4,$4,0,0,$5,'confirmed_payment',$6)`,
+         held_units, refunded_units, amount_vnd, lot_source, expires_at, created_at
+       ) VALUES ($1,$2,$3,$4,$4,0,0,$5,'confirmed_payment',$6,$7)`,
       [
         randomUUID(),
         paymentId,
         input.enrollment_id,
         input.credit_units,
         input.amount_vnd,
+        expiresAt,
         input.confirmed_at,
       ],
     );
@@ -481,11 +498,14 @@ export class WebhookReconciliationRepository {
              SET lot_source='confirmed_payment'
              WHERE id=$1
              RETURNING id, payment_id, enrollment_id, total_units, remaining_units,
-                       held_units, refunded_units, amount_vnd, lot_source, created_at
+                       held_units, refunded_units, expired_units, transferred_units,
+                       expires_at, amount_vnd, lot_source, created_at
            )
            SELECT
              u.id, u.payment_id, u.enrollment_id, u.total_units, u.remaining_units,
-             u.held_units, u.refunded_units, u.amount_vnd, u.lot_source,
+             u.held_units, u.refunded_units, u.expired_units, u.transferred_units,
+             ${iso('u.expires_at', 'expires_at')},
+             u.amount_vnd, u.lot_source,
              p.reference AS payment_reference, p.method AS payment_method,
              p.confirmation_source, p.version AS payment_version,
              ${iso('u.created_at', 'created_at')}
@@ -508,20 +528,36 @@ export class WebhookReconciliationRepository {
     },
   ): Promise<CreditLotRow> {
     const lotId = randomUUID();
+    const validityRow = (
+      await tx.query<{ credit_validity_days: number | null }>(
+        `SELECT c.credit_validity_days
+         FROM enrollments e
+         JOIN courses c ON c.id = e.course_id
+         WHERE e.id = $1`,
+        [payment.enrollment_id],
+      )
+    ).rows[0];
+    const expiresAt =
+      validityRow?.credit_validity_days != null
+        ? new Date(payment.confirmed_at.getTime() + validityRow.credit_validity_days * 86_400_000)
+        : null;
     return required(
       (
         await tx.query<CreditLotRow>(
           `WITH inserted AS (
              INSERT INTO payment_credit_lots (
                id, payment_id, enrollment_id, total_units, remaining_units,
-               held_units, refunded_units, amount_vnd, lot_source, created_at
-             ) VALUES ($1,$2,$3,$4,$4,0,0,$5,'confirmed_payment',$6)
+               held_units, refunded_units, amount_vnd, lot_source, expires_at, created_at
+             ) VALUES ($1,$2,$3,$4,$4,0,0,$5,'confirmed_payment',$6,$7)
              RETURNING id, payment_id, enrollment_id, total_units, remaining_units,
-                       held_units, refunded_units, amount_vnd, lot_source, created_at
+                       held_units, refunded_units, expired_units, transferred_units,
+                       expires_at, amount_vnd, lot_source, created_at
            )
            SELECT
              i.id, i.payment_id, i.enrollment_id, i.total_units, i.remaining_units,
-             i.held_units, i.refunded_units, i.amount_vnd, i.lot_source,
+             i.held_units, i.refunded_units, i.expired_units, i.transferred_units,
+             ${iso('i.expires_at', 'expires_at')},
+             i.amount_vnd, i.lot_source,
              p.reference AS payment_reference, p.method AS payment_method,
              p.confirmation_source, p.version AS payment_version,
              ${iso('i.created_at', 'created_at')}
@@ -533,6 +569,7 @@ export class WebhookReconciliationRepository {
             payment.enrollment_id,
             payment.credit_units,
             payment.amount_vnd,
+            expiresAt,
             payment.confirmed_at,
           ],
         )

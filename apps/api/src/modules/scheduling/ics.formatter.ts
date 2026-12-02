@@ -9,6 +9,17 @@ export interface IcsLessonEvent {
   meeting_url: string | null;
 }
 
+export interface IcsStudentLessonEvent {
+  id: string;
+  starts_at: Date | string;
+  ends_at: Date | string;
+  teacher_name: string;
+  course_title: string;
+  lesson_kind: 'regular' | 'diagnostic';
+  status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show';
+  meeting_url: string | null;
+}
+
 const ICS_MAX_LINE_OCTETS = 75;
 
 export function formatIcsUtcTimestamp(value: Date | string): string {
@@ -70,18 +81,30 @@ export function foldIcsLine(line: string): string {
   return segments.join('\r\n');
 }
 
-export function formatTeacherScheduleIcs(
-  events: readonly IcsLessonEvent[],
+interface NormalizedIcsEvent {
+  id: string;
+  starts_at: Date | string;
+  ends_at: Date | string;
+  counterparty_name: string;
+  course_title: string;
+  lesson_kind: 'regular' | 'diagnostic';
+  status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show';
+  meeting_url: string | null;
+}
+
+function formatScheduleIcs(
+  events: readonly NormalizedIcsEvent[],
   generatedAt: Date,
+  options: { prodId: string; calendarName: string },
 ): string {
   const dtstamp = formatIcsUtcTimestamp(generatedAt);
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//FluentDuo//Teacher Schedule//VI',
+    `PRODID:${options.prodId}`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:FluentDuo Lịch dạy',
+    `X-WR-CALNAME:${options.calendarName}`,
   ];
 
   for (const event of events) {
@@ -96,7 +119,7 @@ export function formatTeacherScheduleIcs(
       `DTSTAMP:${dtstamp}`,
       `DTSTART:${formatIcsUtcTimestamp(event.starts_at)}`,
       `DTEND:${formatIcsUtcTimestamp(event.ends_at)}`,
-      `SUMMARY:${escapeIcsText(`FluentDuo — ${event.student_name} (${event.course_title})`)}`,
+      `SUMMARY:${escapeIcsText(`FluentDuo — ${event.counterparty_name} (${event.course_title})`)}`,
       `DESCRIPTION:${escapeIcsText(descriptionParts.join('\n'))}`,
     );
     if (event.meeting_url) {
@@ -110,4 +133,38 @@ export function formatTeacherScheduleIcs(
 
   lines.push('END:VCALENDAR');
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
+}
+
+export function formatTeacherScheduleIcs(
+  events: readonly IcsLessonEvent[],
+  generatedAt: Date,
+): string {
+  return formatScheduleIcs(
+    events.map((event) => ({
+      ...event,
+      counterparty_name: event.student_name,
+    })),
+    generatedAt,
+    {
+      prodId: '-//FluentDuo//Teacher Schedule//VI',
+      calendarName: 'FluentDuo Lịch dạy',
+    },
+  );
+}
+
+export function formatStudentScheduleIcs(
+  events: readonly IcsStudentLessonEvent[],
+  generatedAt: Date,
+): string {
+  return formatScheduleIcs(
+    events.map((event) => ({
+      ...event,
+      counterparty_name: event.teacher_name,
+    })),
+    generatedAt,
+    {
+      prodId: '-//FluentDuo//Student Schedule//VI',
+      calendarName: 'FluentDuo Lịch học',
+    },
+  );
 }

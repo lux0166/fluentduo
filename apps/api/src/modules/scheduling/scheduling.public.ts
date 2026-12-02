@@ -12,6 +12,7 @@ export interface Lesson {
   availability_id: string;
   starts_at: Date;
   ends_at: Date;
+  duration_minutes: number;
   status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show' | 'cancelled';
   lesson_kind: LessonKind;
   meeting_url: string | null;
@@ -26,7 +27,7 @@ export interface Lesson {
   series_id: string | null;
 }
 export const LESSON_COLUMNS =
-  'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,status,lesson_kind,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at,rescheduled_from_id,reschedule_count,series_id';
+  'id,enrollment_id,student_id,teacher_id,availability_id,starts_at,ends_at,duration_minutes,status,lesson_kind,meeting_url,cancellation_policy,cancellation_reason,cancelled_at,ended_at,version,created_at,rescheduled_from_id,reschedule_count,series_id';
 
 export function canTeachLesson(actor: Actor, lesson: Pick<Lesson, 'teacher_id' | 'student_id'>) {
   return (

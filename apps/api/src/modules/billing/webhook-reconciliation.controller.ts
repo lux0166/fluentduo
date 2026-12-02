@@ -25,6 +25,7 @@ import {
   ThrottleStore,
 } from '../../shared/authorization/throttle-store';
 import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
   creditLotOutput,
@@ -35,7 +36,9 @@ import {
   webhookReceiptOutput,
   webhookResolutionInput,
 } from './billing.dto';
+import { GatewayAdapterRegistry } from './gateways/payment-gateway.adapter';
 import { normalizeWebhookPayload } from './payment.policy';
+import type { GatewayProvider } from './payment.policy';
 import { WebhookReconciliationService } from './webhook-reconciliation.service';
 
 @ApiTags('Billing')
@@ -47,6 +50,8 @@ export class WebhookReconciliationController {
     private readonly service: WebhookReconciliationService,
     @Inject(Clock) private readonly clock: Clock = new Clock(),
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
+    @Optional() @Inject(GatewayAdapterRegistry) private readonly gateways?: GatewayAdapterRegistry,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {
     this.webhookRequests = new Throttle(store, 120, 60 * 1000);
   }
@@ -56,6 +61,11 @@ export class WebhookReconciliationController {
   @HttpCode(200)
   @ApiHeader({
     name: 'x-webhook-signature',
+    required: false,
+    schema: { type: 'string' },
+  })
+  @ApiHeader({
+    name: 'stripe-signature',
     required: false,
     schema: { type: 'string' },
   })
@@ -81,8 +91,18 @@ export class WebhookReconciliationController {
       rawBody,
       signature,
       authorization,
+      body,
+      req.headers as Record<string, string | string[] | undefined>,
     );
-    const { input, rawObject } = normalizeWebhookPayload(provider, body);
+    const registry = this.gateways ?? new GatewayAdapterRegistry(this.config);
+    const adapter = registry.getAdapter(provider as GatewayProvider);
+    const { input, rawObject } = adapter
+      ? adapter.normalizeWebhookPayload(
+          body,
+          this.config?.env.BILLING_BANK_ACCOUNT ?? 'GATEWAY',
+          this.clock.now(),
+        )
+      : normalizeWebhookPayload(provider, body);
     return this.service.receiveWebhook(provider, verificationMode, input, rawObject);
   }
 

@@ -1,14 +1,22 @@
 import { z } from 'zod';
 import { id, instant } from '../../../bootstrap/input';
 
-export const attachmentOwnerKindSchema = z.enum(['assignment', 'submission']);
+export const attachmentOwnerKindSchema = z.enum([
+  'assignment',
+  'submission',
+  'lesson',
+  'lesson_note',
+  'library_resource',
+]);
 
 export const learningAttachmentOutput = z
   .object({
     id,
     owner_kind: attachmentOwnerKindSchema,
     owner_id: id,
-    assignment_id: id,
+    assignment_id: id.nullable(),
+    lesson_id: id.nullable().optional(),
+    resource_id: id.nullable().optional(),
     file_name: z.string().min(1).max(180),
     mime_type: z.string().min(1).max(128),
     size_bytes: z.number().int().positive(),

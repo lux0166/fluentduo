@@ -120,7 +120,7 @@ export async function enrollmentFor(
           ? canAdminAcademicsRead || student || mentor
           : permission === 'billing'
             ? canAdminBilling || student
-            : canAdminBook || student;
+            : canAdminBook || student || mentor;
   if (!allowed) throw new AppError(404, 'NOT_FOUND');
   return enrollment;
 }

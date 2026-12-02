@@ -34,7 +34,7 @@ import { QualityRepository } from './infrastructure/quality.repository';
 import { TeachingContextController } from './presentation/teaching-context.controller';
 import { TeachingContextService } from './application/teaching-context.service';
 import { TeachingContextRepository } from './infrastructure/teaching-context.repository';
-import { RubricsController } from './presentation/rubrics.controller';
+import { AdminRubricsController, RubricsController } from './presentation/rubrics.controller';
 import { RubricsService } from './application/rubrics.service';
 import { RubricsRepository } from './infrastructure/rubrics.repository';
 import { KanbanController } from './presentation/kanban.controller';
@@ -52,6 +52,9 @@ import { AssignmentContentStore } from './application/assignment-content.store';
 import { AttachmentsService } from './application/attachments.service';
 import { AttachmentsRepository } from './infrastructure/attachments.repository';
 import { AttachmentsController } from './presentation/attachments.controller';
+import { ResourcesService } from './application/resources.service';
+import { ResourcesRepository } from './infrastructure/resources.repository';
+import { ResourcesController } from './presentation/resources.controller';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -62,11 +65,13 @@ export const LEARNING_CONTROLLERS = [
   PlansController,
   AssignmentsController,
   AttachmentsController,
+  ResourcesController,
   ProgressController,
   StageProgressController,
   QualityController,
   TeachingContextController,
   RubricsController,
+  AdminRubricsController,
   KanbanController,
   TeacherDashboardController,
   TeacherSnippetsController,
@@ -89,6 +94,8 @@ export const LEARNING_PROVIDERS = [
   AssignmentContentStore,
   AttachmentsService,
   AttachmentsRepository,
+  ResourcesService,
+  ResourcesRepository,
   ProgressService,
   NotesRepository,
   AssessmentsRepository,

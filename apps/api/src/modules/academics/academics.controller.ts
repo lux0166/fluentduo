@@ -1,8 +1,10 @@
+import { createRequire } from 'node:module';
 import {
   Body,
   Controller,
   Get,
   Headers,
+  HttpCode,
   Inject,
   Param,
   Patch,
@@ -11,11 +13,20 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiParam,
+  ApiProduces,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
-import { actorFrom } from '../../shared/authorization/actor';
+import { actorFrom, requireRole } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
+import { AppError } from '../../shared/errors/app-error';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
   adminTeacherProfileOutput,
@@ -30,6 +41,7 @@ import {
 } from '../../bootstrap/output-schemas';
 import { AcademicsService } from './academics.service';
 import {
+  adminTeacherProfileApprovalInput,
   adminTeacherProfilePatch,
   courseInput,
   coursePatch,
@@ -42,6 +54,66 @@ import {
   teacherProfilePatch,
   teacherQuery,
 } from './academics.dto';
+
+interface MulterFactory {
+  (options?: {
+    storage?: unknown;
+    limits?: { fileSize?: number; files?: number; fields?: number; fieldSize?: number };
+  }): {
+    single(
+      fieldName: string,
+    ): (req: Request, res: Response, callback: (error?: unknown) => void) => void;
+  };
+  memoryStorage(): unknown;
+}
+
+const localRequire = createRequire(__filename);
+const multer = localRequire('multer') as MulterFactory;
+
+async function parseAvatarUpload(req: Request, res: Response, maxBytes: number) {
+  const contentType = (req.headers['content-type'] ?? '').toLowerCase();
+  if (!contentType.includes('multipart/form-data')) {
+    throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE');
+  }
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: maxBytes,
+      files: 1,
+      fields: 2,
+      fieldSize: 16 * 1024,
+    },
+  }).single('file');
+
+  await new Promise<void>((resolve, reject) => {
+    upload(req, res, (err: unknown) => {
+      if (!err) {
+        resolve();
+        return;
+      }
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        Reflect.get(err, 'code') === 'LIMIT_FILE_SIZE'
+      ) {
+        reject(new AppError(413, 'ATTACHMENT_TOO_LARGE'));
+        return;
+      }
+      reject(new AppError(400, 'VALIDATION_FAILED'));
+    });
+  });
+
+  const file = Reflect.get(req, 'file') as
+    { originalname?: string; mimetype?: string; buffer?: Buffer } | undefined;
+  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.byteLength === 0) {
+    throw new AppError(400, 'VALIDATION_FAILED');
+  }
+  return {
+    originalName: file.originalname || 'avatar',
+    reportedMimeType: file.mimetype,
+    buffer: file.buffer,
+  };
+}
 
 const enrollmentIdParameter = {
   name: 'id',
@@ -134,6 +206,44 @@ export class AcademicsController {
   patchTeacherProfile(@Req() r: AuthRequest, @Body() b: unknown) {
     return this.service.patchTeacherProfile(actorFrom(r), parse(teacherProfilePatch, b));
   }
+  @Post('teachers/me/avatar')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOutput(teacherProfileOutput)
+  async uploadTeacherAvatar(@Req() r: AuthRequest, @Res({ passthrough: true }) res: Response) {
+    const actor = actorFrom(r);
+    requireRole(actor, 'teacher');
+    const file = await parseAvatarUpload(r, res, this.service.maxAvatarUploadBytes());
+    return this.service.uploadTeacherAvatar(actor, file);
+  }
+  @Get('teachers/me/avatar')
+  @ApiProduces('image/png', 'image/jpeg', 'image/webp', 'image/gif')
+  @ApiResponse({
+    status: 200,
+    description: 'Teacher avatar bytes',
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  async myTeacherAvatar(@Req() r: AuthRequest, @Res() res: Response) {
+    const obj = await this.service.myTeacherAvatar(actorFrom(r));
+    res.setHeader('Content-Type', obj.contentType);
+    res.setHeader('Content-Length', String(obj.sizeBytes));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.status(200).send(obj.body);
+  }
   @Get('teachers/me/payout-account')
   @ApiOutput(teacherPayoutAccountOutput)
   teacherPayoutAccount(@Req() r: AuthRequest) {
@@ -158,6 +268,25 @@ export class AcademicsController {
   adminTeacherProfile(@Req() r: AuthRequest, @Param('id') raw: string) {
     return this.service.adminTeacherProfile(actorFrom(r), parse(id, raw));
   }
+  @Get('admin/teachers/:id/avatar')
+  @ApiProduces('image/png', 'image/jpeg', 'image/webp', 'image/gif')
+  @ApiResponse({
+    status: 200,
+    description: 'Teacher avatar bytes for admin review',
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  async adminTeacherAvatar(@Req() r: AuthRequest, @Param('id') raw: string, @Res() res: Response) {
+    const obj = await this.service.adminTeacherAvatar(actorFrom(r), parse(id, raw));
+    res.setHeader('Content-Type', obj.contentType);
+    res.setHeader('Content-Length', String(obj.sizeBytes));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.status(200).send(obj.body);
+  }
   @Patch('admin/teachers/:id/profile')
   @ApiInput(adminTeacherProfilePatch)
   @ApiOutput(adminTeacherProfileOutput)
@@ -166,6 +295,17 @@ export class AcademicsController {
       actorFrom(r),
       parse(id, raw),
       parse(adminTeacherProfilePatch, b),
+    );
+  }
+  @Post('admin/teachers/:id/profile-approval')
+  @HttpCode(200)
+  @ApiInput(adminTeacherProfileApprovalInput)
+  @ApiOutput(adminTeacherProfileOutput)
+  approveTeacherProfile(@Req() r: AuthRequest, @Param('id') raw: string, @Body() b: unknown) {
+    return this.service.approveOrRejectTeacherProfile(
+      actorFrom(r),
+      parse(id, raw),
+      parse(adminTeacherProfileApprovalInput, b),
     );
   }
 }

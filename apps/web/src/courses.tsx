@@ -28,6 +28,10 @@ import { Spinner } from '@/admin/ui/spinner';
 import { Textarea } from '@/admin/ui/textarea';
 
 export type Course = Output<'/api/v1/courses'>['items'][number];
+type SyllabusItem = NonNullable<Input<'/api/v1/courses'>['syllabus_json']>[number];
+
+const CEFR_OPTIONS = ['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+const DURATION_OPTIONS = [25, 30, 45, 50, 60, 90] as const;
 
 const FIELD_COPY = {
   code: 'Nhập mã khóa học từ 1 đến 40 ký tự.',
@@ -38,6 +42,100 @@ const FIELD_COPY = {
 
 const CLOSE_ICON_CLASS =
   'absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none';
+
+function SyllabusEditor({
+  items,
+  onChange,
+  disabled,
+}: {
+  items: SyllabusItem[];
+  onChange: (next: SyllabusItem[]) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-foreground">Đề cương khóa học (tùy chọn)</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={disabled || items.length >= 30}
+          onClick={() =>
+            onChange([...items, { title: '', description: null, lessons_count: null }])
+          }
+        >
+          <IconPlus data-icon="inline-start" aria-hidden="true" />
+          Thêm học phần
+        </Button>
+      </div>
+      {items.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Chưa có học phần nào.</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {items.map((item, index) => (
+            <div
+              key={index}
+              className="grid gap-2 rounded border border-border/70 p-2 sm:grid-cols-[1fr_100px_auto]"
+            >
+              <TextInput
+                placeholder={`Tên học phần ${index + 1}`}
+                maxLength={200}
+                value={item.title}
+                disabled={disabled}
+                onChange={(event) => {
+                  const next = [...items];
+                  next[index] = { ...item, title: event.target.value };
+                  onChange(next);
+                }}
+              />
+              <TextInput
+                type="number"
+                min={1}
+                max={200}
+                placeholder="Số buổi"
+                value={item.lessons_count ?? ''}
+                disabled={disabled}
+                onChange={(event) => {
+                  const raw = event.target.value.trim();
+                  const next = [...items];
+                  next[index] = {
+                    ...item,
+                    lessons_count: raw ? Number(raw) : null,
+                  };
+                  onChange(next);
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Xóa học phần ${index + 1}`}
+                disabled={disabled}
+                onClick={() => onChange(items.filter((_, idx) => idx !== index))}
+              >
+                <IconX className="size-4" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function normalizeSyllabus(items: SyllabusItem[]): SyllabusItem[] {
+  return items
+    .map((item) => ({
+      title: item.title.trim(),
+      description: item.description?.trim() || null,
+      lessons_count:
+        item.lessons_count && Number.isInteger(item.lessons_count) && item.lessons_count >= 1
+          ? item.lessons_count
+          : null,
+    }))
+    .filter((item) => item.title.length > 0);
+}
 
 function CourseCreateDialogBody({
   close,
@@ -54,7 +152,16 @@ function CourseCreateDialogBody({
     package_units: '',
     price_vnd: '',
     onboarding_policy: 'flexible' as Course['onboarding_policy'],
+    description: '',
+    cefr_from: '' as '' | (typeof CEFR_OPTIONS)[number],
+    cefr_to: '' as '' | (typeof CEFR_OPTIONS)[number],
+    lesson_duration_minutes: 60,
+    credit_validity_days: '',
+    cover_image_url: '',
+    is_trial_eligible: false,
+    is_public: true,
   });
+  const [syllabus, setSyllabus] = useState<SyllabusItem[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const action = useAction();
 
@@ -75,6 +182,22 @@ function CourseCreateDialogBody({
     if (!values.price_vnd.trim() || !Number.isSafeInteger(price) || price < 0) {
       invalid.price_vnd = FIELD_COPY.price_vnd;
     }
+    if (
+      values.cefr_from &&
+      values.cefr_to &&
+      CEFR_OPTIONS.indexOf(values.cefr_from) > CEFR_OPTIONS.indexOf(values.cefr_to)
+    ) {
+      invalid.cefr_to = 'Trình độ đầu ra phải cao hơn hoặc bằng trình độ đầu vào.';
+    }
+    const validityRaw = values.credit_validity_days.trim();
+    const validityNum = validityRaw ? Number(validityRaw) : null;
+    if (validityRaw && (!Number.isInteger(validityNum) || (validityNum ?? 0) < 1)) {
+      invalid.credit_validity_days = 'Hạn dùng phải là số ngày nguyên dương.';
+    }
+    const coverTrimmed = values.cover_image_url.trim();
+    if (coverTrimmed && !coverTrimmed.startsWith('https://')) {
+      invalid.cover_image_url = 'Ảnh bìa phải là liên kết HTTPS hợp lệ.';
+    }
     setErrors(invalid);
     focusField('course-', invalid);
     if (Object.keys(invalid).length) return;
@@ -85,6 +208,15 @@ function CourseCreateDialogBody({
       package_units: units,
       price_vnd: price,
       onboarding_policy: values.onboarding_policy,
+      description: values.description.trim() || null,
+      syllabus_json: normalizeSyllabus(syllabus),
+      cefr_from: values.cefr_from || null,
+      cefr_to: values.cefr_to || null,
+      lesson_duration_minutes: values.lesson_duration_minutes,
+      credit_validity_days: validityNum,
+      is_trial_eligible: values.is_trial_eligible,
+      is_public: values.is_public,
+      cover_image_url: coverTrimmed || null,
     };
 
     void action.run(
@@ -190,6 +322,140 @@ function CourseCreateDialogBody({
               Áp dụng mặc định khi tạo hồ sơ học.
             </FieldDescription>
           </Field>
+
+          <Field>
+            <FieldLabel htmlFor="course-description">Mô tả khóa học</FieldLabel>
+            <Textarea
+              id="course-description"
+              rows={2}
+              maxLength={4000}
+              value={values.description}
+              onChange={(event) => setValues({ ...values, description: event.target.value })}
+              disabled={action.busy}
+            />
+          </Field>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="course-cefr_from">Trình độ đầu vào</FieldLabel>
+              <AdminSelect
+                id="course-cefr_from"
+                value={values.cefr_from}
+                onChange={(event) =>
+                  setValues({
+                    ...values,
+                    cefr_from: event.target.value as typeof values.cefr_from,
+                  })
+                }
+                disabled={action.busy}
+              >
+                <option value="">Không giới hạn</option>
+                {CEFR_OPTIONS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </AdminSelect>
+            </Field>
+            <Field data-invalid={errors.cefr_to ? true : undefined}>
+              <FieldLabel htmlFor="course-cefr_to">Trình độ đầu ra</FieldLabel>
+              <AdminSelect
+                id="course-cefr_to"
+                value={values.cefr_to}
+                onChange={(event) =>
+                  setValues({
+                    ...values,
+                    cefr_to: event.target.value as typeof values.cefr_to,
+                  })
+                }
+                disabled={action.busy}
+              >
+                <option value="">Không giới hạn</option>
+                {CEFR_OPTIONS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </AdminSelect>
+              {errors.cefr_to && <FieldError>{errors.cefr_to}</FieldError>}
+            </Field>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="course-duration">Thời lượng mỗi buổi</FieldLabel>
+              <AdminSelect
+                id="course-duration"
+                value={String(values.lesson_duration_minutes)}
+                onChange={(event) =>
+                  setValues({ ...values, lesson_duration_minutes: Number(event.target.value) })
+                }
+                disabled={action.busy}
+              >
+                {DURATION_OPTIONS.map((m) => (
+                  <option key={m} value={m}>
+                    {m} phút
+                  </option>
+                ))}
+              </AdminSelect>
+            </Field>
+            <Field data-invalid={errors.credit_validity_days ? true : undefined}>
+              <FieldLabel htmlFor="course-validity">Hạn dùng gói (ngày)</FieldLabel>
+              <TextInput
+                id="course-validity"
+                type="number"
+                min={1}
+                max={3650}
+                placeholder="Không giới hạn"
+                value={values.credit_validity_days}
+                onChange={(event) =>
+                  setValues({ ...values, credit_validity_days: event.target.value })
+                }
+                disabled={action.busy}
+              />
+              {errors.credit_validity_days && (
+                <FieldError>{errors.credit_validity_days}</FieldError>
+              )}
+            </Field>
+          </div>
+
+          <Field data-invalid={errors.cover_image_url ? true : undefined}>
+            <FieldLabel htmlFor="course-cover">Ảnh bìa HTTPS (tùy chọn)</FieldLabel>
+            <TextInput
+              id="course-cover"
+              type="url"
+              placeholder="https://..."
+              value={values.cover_image_url}
+              onChange={(event) => setValues({ ...values, cover_image_url: event.target.value })}
+              disabled={action.busy}
+            />
+            {errors.cover_image_url && <FieldError>{errors.cover_image_url}</FieldError>}
+          </Field>
+
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={values.is_public}
+                disabled={action.busy}
+                onChange={(event) => setValues({ ...values, is_public: event.target.checked })}
+              />
+              <span>Hiển thị trên danh mục công khai</span>
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={values.is_trial_eligible}
+                disabled={action.busy}
+                onChange={(event) =>
+                  setValues({ ...values, is_trial_eligible: event.target.checked })
+                }
+              />
+              <span>Cho phép học thử</span>
+            </label>
+          </div>
+
+          <SyllabusEditor items={syllabus} onChange={setSyllabus} disabled={action.busy} />
         </FieldGroup>
 
         {action.error && (
@@ -239,6 +505,21 @@ function CourseEditDialogBody({
   const [priceVnd, setPriceVnd] = useState(String(course.price_vnd));
   const [policy, setPolicy] = useState<Course['onboarding_policy']>(course.onboarding_policy);
   const [active, setActive] = useState(course.active);
+  const [description, setDescription] = useState(course.description ?? '');
+  const [cefrFrom, setCefrFrom] = useState<'' | (typeof CEFR_OPTIONS)[number]>(
+    course.cefr_from ?? '',
+  );
+  const [cefrTo, setCefrTo] = useState<'' | (typeof CEFR_OPTIONS)[number]>(course.cefr_to ?? '');
+  const [durationMinutes, setDurationMinutes] = useState(course.lesson_duration_minutes ?? 60);
+  const [validityDays, setValidityDays] = useState(
+    course.credit_validity_days == null ? '' : String(course.credit_validity_days),
+  );
+  const [coverImageUrl, setCoverImageUrl] = useState(course.cover_image_url ?? '');
+  const [isTrialEligible, setIsTrialEligible] = useState(Boolean(course.is_trial_eligible));
+  const [isPublic, setIsPublic] = useState(course.is_public ?? true);
+  const [syllabus, setSyllabus] = useState<SyllabusItem[]>(
+    Array.isArray(course.syllabus_json) ? course.syllabus_json : [],
+  );
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const action = useAction();
@@ -262,15 +543,46 @@ function CourseEditDialogBody({
     if (!/^\d+$/.test(priceVnd.trim()) || !Number.isSafeInteger(priceNum) || priceNum < 0) {
       invalid.price_vnd = FIELD_COPY.price_vnd;
     }
+    if (cefrFrom && cefrTo && CEFR_OPTIONS.indexOf(cefrFrom) > CEFR_OPTIONS.indexOf(cefrTo)) {
+      invalid.cefr_to = 'Trình độ đầu ra phải cao hơn hoặc bằng trình độ đầu vào.';
+    }
+    const nextValidity = validityDays.trim() ? Number(validityDays.trim()) : null;
+    if (validityDays.trim() && (!Number.isInteger(nextValidity) || (nextValidity ?? 0) < 1)) {
+      invalid.credit_validity_days = 'Hạn dùng phải là số ngày nguyên dương.';
+    }
+    const nextCover = coverImageUrl.trim() || null;
+    if (nextCover && !nextCover.startsWith('https://')) {
+      invalid.cover_image_url = 'Ảnh bìa phải là liên kết HTTPS hợp lệ.';
+    }
+    const nextDescription = description.trim() || null;
+    const nextSyllabus = normalizeSyllabus(syllabus);
     const titleChanged = trimmedTitle !== course.title;
     const unitsChanged = unitsNum !== course.package_units;
     const priceChanged = priceNum !== course.price_vnd;
+    const descChanged = nextDescription !== (course.description ?? null);
+    const cefrFromChanged = (cefrFrom || null) !== course.cefr_from;
+    const cefrToChanged = (cefrTo || null) !== course.cefr_to;
+    const durationChanged = durationMinutes !== course.lesson_duration_minutes;
+    const validityChanged = nextValidity !== course.credit_validity_days;
+    const coverChanged = nextCover !== (course.cover_image_url ?? null);
+    const trialChanged = isTrialEligible !== course.is_trial_eligible;
+    const publicChanged = isPublic !== course.is_public;
+    const syllabusChanged = JSON.stringify(nextSyllabus) !== JSON.stringify(course.syllabus_json);
     if (
       !titleChanged &&
       !unitsChanged &&
       !priceChanged &&
       policy === course.onboarding_policy &&
-      active === course.active
+      active === course.active &&
+      !descChanged &&
+      !cefrFromChanged &&
+      !cefrToChanged &&
+      !durationChanged &&
+      !validityChanged &&
+      !coverChanged &&
+      !trialChanged &&
+      !publicChanged &&
+      !syllabusChanged
     ) {
       invalid.onboarding_policy = 'Thay đổi ít nhất một thông tin khóa học trước khi lưu.';
     }
@@ -295,6 +607,15 @@ function CourseEditDialogBody({
       ...(priceChanged ? { price_vnd: priceNum } : {}),
       ...(policy !== course.onboarding_policy ? { onboarding_policy: policy } : {}),
       ...(active !== course.active ? { active } : {}),
+      ...(descChanged ? { description: nextDescription } : {}),
+      ...(cefrFromChanged ? { cefr_from: cefrFrom || null } : {}),
+      ...(cefrToChanged ? { cefr_to: cefrTo || null } : {}),
+      ...(durationChanged ? { lesson_duration_minutes: durationMinutes } : {}),
+      ...(validityChanged ? { credit_validity_days: nextValidity } : {}),
+      ...(coverChanged ? { cover_image_url: nextCover } : {}),
+      ...(trialChanged ? { is_trial_eligible: isTrialEligible } : {}),
+      ...(publicChanged ? { is_public: isPublic } : {}),
+      ...(syllabusChanged ? { syllabus_json: nextSyllabus } : {}),
     };
 
     void action.run(
@@ -393,6 +714,124 @@ function CourseEditDialogBody({
               <option value="inactive">Ngừng áp dụng</option>
             </AdminSelect>
           </Field>
+
+          <Field>
+            <FieldLabel htmlFor="course-edit-description">Mô tả khóa học</FieldLabel>
+            <Textarea
+              id="course-edit-description"
+              rows={2}
+              maxLength={4000}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              disabled={action.busy}
+            />
+          </Field>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="course-edit-cefr-from">Trình độ đầu vào</FieldLabel>
+              <AdminSelect
+                id="course-edit-cefr-from"
+                value={cefrFrom}
+                onChange={(event) => setCefrFrom(event.target.value as typeof cefrFrom)}
+                disabled={action.busy}
+              >
+                <option value="">Không giới hạn</option>
+                {CEFR_OPTIONS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </AdminSelect>
+            </Field>
+            <Field data-invalid={errors.cefr_to ? true : undefined}>
+              <FieldLabel htmlFor="course-edit-cefr-to">Trình độ đầu ra</FieldLabel>
+              <AdminSelect
+                id="course-edit-cefr-to"
+                value={cefrTo}
+                onChange={(event) => setCefrTo(event.target.value as typeof cefrTo)}
+                disabled={action.busy}
+              >
+                <option value="">Không giới hạn</option>
+                {CEFR_OPTIONS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </AdminSelect>
+              {errors.cefr_to && <FieldError>{errors.cefr_to}</FieldError>}
+            </Field>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="course-edit-duration">Thời lượng mỗi buổi</FieldLabel>
+              <AdminSelect
+                id="course-edit-duration"
+                value={String(durationMinutes)}
+                onChange={(event) => setDurationMinutes(Number(event.target.value))}
+                disabled={action.busy}
+              >
+                {DURATION_OPTIONS.map((m) => (
+                  <option key={m} value={m}>
+                    {m} phút
+                  </option>
+                ))}
+              </AdminSelect>
+            </Field>
+            <Field data-invalid={errors.credit_validity_days ? true : undefined}>
+              <FieldLabel htmlFor="course-edit-validity">Hạn dùng gói (ngày)</FieldLabel>
+              <TextInput
+                id="course-edit-validity"
+                type="number"
+                min={1}
+                max={3650}
+                placeholder="Không giới hạn"
+                value={validityDays}
+                onChange={(event) => setValidityDays(event.target.value)}
+                disabled={action.busy}
+              />
+              {errors.credit_validity_days && (
+                <FieldError>{errors.credit_validity_days}</FieldError>
+              )}
+            </Field>
+          </div>
+
+          <Field data-invalid={errors.cover_image_url ? true : undefined}>
+            <FieldLabel htmlFor="course-edit-cover">Ảnh bìa HTTPS (tùy chọn)</FieldLabel>
+            <TextInput
+              id="course-edit-cover"
+              type="url"
+              placeholder="https://..."
+              value={coverImageUrl}
+              onChange={(event) => setCoverImageUrl(event.target.value)}
+              disabled={action.busy}
+            />
+            {errors.cover_image_url && <FieldError>{errors.cover_image_url}</FieldError>}
+          </Field>
+
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={isPublic}
+                disabled={action.busy}
+                onChange={(event) => setIsPublic(event.target.checked)}
+              />
+              <span>Hiển thị trên danh mục công khai</span>
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={isTrialEligible}
+                disabled={action.busy}
+                onChange={(event) => setIsTrialEligible(event.target.checked)}
+              />
+              <span>Cho phép học thử</span>
+            </label>
+          </div>
+
+          <SyllabusEditor items={syllabus} onChange={setSyllabus} disabled={action.busy} />
 
           <Field data-invalid={errors.reason ? true : undefined}>
             <FieldLabel htmlFor="course-edit-reason">Lý do thay đổi</FieldLabel>
@@ -631,7 +1070,12 @@ export function Courses() {
                       <span className="font-medium text-foreground break-words">
                         {course.title}
                       </span>
-                      <span className="font-mono text-xs text-muted-foreground">{course.code}</span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {course.code} · {course.lesson_duration_minutes ?? 60} phút/buổi
+                        {course.cefr_from || course.cefr_to
+                          ? ` · ${course.cefr_from ?? 'Pre-A1'}–${course.cefr_to ?? 'C2'}`
+                          : ''}
+                      </span>
                     </div>
 
                     <div className="text-sm tabular-nums">{course.package_units} buổi</div>
@@ -642,6 +1086,8 @@ export function Courses() {
                       <Badge variant={course.active ? 'success' : 'secondary'}>
                         {course.active ? 'Đang áp dụng' : 'Ngừng áp dụng'}
                       </Badge>
+                      {course.is_public === false && <Badge variant="outline">Ẩn công khai</Badge>}
+                      {course.is_trial_eligible && <Badge variant="secondary">Học thử</Badge>}
                       <span className="text-xs text-muted-foreground">
                         {onboardingPolicies[course.onboarding_policy]}
                       </span>

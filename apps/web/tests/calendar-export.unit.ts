@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { downloadTeacherScheduleIcs, googleCalendarLessonUrl } from '../src/calendar-export';
+import {
+  downloadStudentScheduleIcs,
+  downloadTeacherScheduleIcs,
+  googleCalendarLessonUrl,
+} from '../src/calendar-export';
 
 test('googleCalendarLessonUrl formats UTC dates, URL-encodes parameters, and keeps only HTTPS meeting locations', () => {
   const urlString = googleCalendarLessonUrl({
@@ -111,6 +115,16 @@ test('downloadTeacherScheduleIcs fetches /api/v1/teacher/schedule.ics with text/
     );
     assert.equal(requests[0]?.accept, 'text/calendar');
     assert.equal(requests[0]?.credentials, 'same-origin');
+
+    const studentFilename = await downloadStudentScheduleIcs(
+      '2026-11-23T00:00:00.000Z',
+      '2026-11-30T00:00:00.000Z',
+    );
+    assert.equal(studentFilename, 'teacher-2026-11-23.ics');
+    assert.equal(
+      requests[1]?.input,
+      '/api/v1/student/schedule.ics?from=2026-11-23T00%3A00%3A00.000Z&to=2026-11-30T00%3A00%3A00.000Z',
+    );
   } finally {
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
