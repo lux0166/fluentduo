@@ -133,7 +133,7 @@ export function AdminAcademics({ view, actor }: { view: View; actor: User }) {
       {(enrollment) =>
         view === 'assessments' ? (
           <div className="flex min-w-0 flex-col gap-5">
-            <Assessments enrollment={enrollment} user={actor} role="admin" />
+            <Assessments enrollment={enrollment} user={actor} role="admin" hideLinks />
           </div>
         ) : view === 'plans' ? (
           <AdminPlans enrollment={enrollment} />

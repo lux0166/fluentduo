@@ -637,9 +637,15 @@
     scroll-margin-top: 120px;
   }
   [data-workspace-shell] [data-slot='input'],
-  [data-workspace-shell] [data-slot='native-select'],
   [data-workspace-shell] [data-slot='textarea'] {
     min-height: 0;
+  }
+  [data-slot='native-select'] {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: none;
+    min-height: 0;
+    padding-right: 2.25rem;
   }
   [data-workspace-shell] [data-slot='input-group-control'] {
     min-height: 0;

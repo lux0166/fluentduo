@@ -162,14 +162,14 @@ export function AdminEmailOutboxPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Người nhận</TableHead>
-                    <TableHead>Mẫu</TableHead>
-                    <TableHead>Tiêu đề</TableHead>
-                    <TableHead>Trạng thái</TableHead>
-                    <TableHead>Lần thử</TableHead>
-                    <TableHead>Mã lỗi</TableHead>
-                    <TableHead>Cập nhật</TableHead>
-                    <TableHead className="text-right">Thao tác</TableHead>
+                    <TableHead className="px-3 pl-4">Người nhận</TableHead>
+                    <TableHead className="hidden px-3 2xl:table-cell">Mẫu</TableHead>
+                    <TableHead className="px-3">Tiêu đề</TableHead>
+                    <TableHead className="px-3">Trạng thái</TableHead>
+                    <TableHead className="hidden px-3 lg:table-cell">Lần thử</TableHead>
+                    <TableHead className="hidden px-3 2xl:table-cell">Mã lỗi</TableHead>
+                    <TableHead className="hidden px-3 lg:table-cell">Cập nhật</TableHead>
+                    <TableHead className="px-3 pr-4 text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -177,24 +177,51 @@ export function AdminEmailOutboxPage() {
                     const retryable = canRetryOutboxItem(item.status);
                     return (
                       <TableRow key={item.id}>
-                        <TableCell className="font-mono text-xs">{item.to_email}</TableCell>
-                        <TableCell className="font-mono text-xs">{item.template_key}</TableCell>
-                        <TableCell className="max-w-xs truncate text-sm">{item.subject}</TableCell>
-                        <TableCell>
-                          <Badge variant={OUTBOX_STATUS_VARIANT[item.status]}>
-                            {OUTBOX_STATUS_LABELS[item.status]}
-                          </Badge>
+                        <TableCell className="max-w-[220px] px-3 py-2.5 pl-4 whitespace-normal">
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <span className="truncate font-mono text-xs text-foreground">
+                              {item.to_email}
+                            </span>
+                            <span className="truncate font-mono text-[11px] text-muted-foreground 2xl:hidden">
+                              {item.template_key}
+                            </span>
+                          </div>
                         </TableCell>
-                        <TableCell className="tabular-nums text-xs">
+                        <TableCell className="hidden px-3 py-2.5 font-mono text-xs 2xl:table-cell">
+                          {item.template_key}
+                        </TableCell>
+                        <TableCell className="max-w-[220px] px-3 py-2.5 text-sm whitespace-normal">
+                          <span className="line-clamp-2">{item.subject}</span>
+                        </TableCell>
+                        <TableCell className="px-3 py-2.5 whitespace-normal">
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge variant={OUTBOX_STATUS_VARIANT[item.status]}>
+                              {OUTBOX_STATUS_LABELS[item.status]}
+                            </Badge>
+                            <span className="text-[11px] text-muted-foreground tabular-nums lg:hidden">
+                              Thử {item.attempts}/{item.max_attempts} ·{' '}
+                              {calendarDate(item.updated_at)}
+                            </span>
+                            {item.last_error && (
+                              <span
+                                title={item.last_error}
+                                className="max-w-[160px] truncate font-mono text-[11px] text-destructive 2xl:hidden"
+                              >
+                                {item.last_error}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden px-3 py-2.5 text-xs tabular-nums lg:table-cell">
                           {item.attempts}/{item.max_attempts}
                         </TableCell>
-                        <TableCell className="font-mono text-xs text-muted-foreground">
+                        <TableCell className="hidden px-3 py-2.5 font-mono text-xs text-muted-foreground 2xl:table-cell">
                           {item.last_error ?? '—'}
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground tabular-nums">
+                        <TableCell className="hidden px-3 py-2.5 text-xs text-muted-foreground tabular-nums lg:table-cell">
                           {calendarDate(item.updated_at)} · {timeLabel(item.updated_at)}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="px-3 py-2.5 pr-4 text-right">
                           {retryable ? (
                             <Button
                               type="button"

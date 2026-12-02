@@ -18,7 +18,7 @@ export function NativeSelect({
         aria-describedby={ariaDescribedBy ?? meta.describedBy}
         aria-invalid={ariaInvalid ?? (meta.invalid || undefined)}
         className={cn(
-          'flex h-11 w-full min-w-0 appearance-none rounded-lg border border-input bg-card py-2 pr-9 pl-3 text-sm text-foreground shadow-2xs transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive',
+          'flex h-11 w-full min-w-0 appearance-none truncate rounded-lg border border-input bg-card py-2 pr-9 pl-3 text-sm text-foreground shadow-2xs transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive',
           className,
         )}
         {...props}

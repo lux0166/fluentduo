@@ -121,8 +121,8 @@ export function AdminAccountsSubnav({
 
 function RolesLoadingSkeleton() {
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
-      <Card className="gap-4 py-4 lg:col-span-4">
+    <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(240px,290px)_minmax(0,1fr)] md:items-start">
+      <Card className="min-w-0 gap-4 py-4">
         <CardHeader className="px-4 pb-0">
           <Skeleton className="h-5 w-36" />
           <Skeleton className="h-4 w-24" />
@@ -133,7 +133,7 @@ function RolesLoadingSkeleton() {
           ))}
         </CardContent>
       </Card>
-      <Card className="gap-4 py-4 lg:col-span-8">
+      <Card className="min-w-0 gap-4 py-4">
         <CardHeader className="px-4 pb-0">
           <Skeleton className="h-6 w-48" />
           <Skeleton className="h-4 w-72" />
@@ -476,8 +476,8 @@ export function AdminRolesPage({ user }: { user: User }) {
           </AlertDescription>
         </Alert>
       ) : (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
-          <Card className="gap-0 overflow-hidden py-0 lg:col-span-4">
+        <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(240px,290px)_minmax(0,1fr)] md:items-start">
+          <Card className="min-w-0 gap-0 overflow-hidden py-0">
             <CardHeader className="flex flex-col gap-3 border-b px-4 py-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-col gap-1">
@@ -544,7 +544,7 @@ export function AdminRolesPage({ user }: { user: User }) {
             </CardContent>
           </Card>
 
-          <Card className="gap-0 overflow-hidden py-0 lg:col-span-8">
+          <Card className="min-w-0 gap-0 overflow-hidden py-0">
             <CardHeader className="flex flex-row items-start justify-between gap-3 border-b px-4 py-4">
               <div className="flex min-w-0 flex-col gap-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">

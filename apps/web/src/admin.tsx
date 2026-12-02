@@ -197,13 +197,11 @@ export function AdminArea(props: AccountsProps) {
               title: 'Nhật ký thay đổi',
               description: 'Lịch sử lộ trình, đánh giá và bài tập.',
             }}
-          >
-            {(enrollment) => (
-              <div className="flex flex-col gap-5">
-                <AdminAcademicSubnav enrollmentId={enrollment.id} />
-                <LearningHistory enrollment={enrollment} role="admin" />
-              </div>
+            beforeToolbar={(enrollment) => (
+              <AdminAcademicSubnav enrollmentId={enrollment?.id ?? null} />
             )}
+          >
+            {(enrollment) => <LearningHistory enrollment={enrollment} role="admin" hideLinks />}
           </AdminEnrollmentSection>,
         )}
       />
@@ -217,13 +215,11 @@ export function AdminArea(props: AccountsProps) {
               title: 'Tiến bộ học tập',
               description: 'Kết quả đánh giá và thay đổi theo giai đoạn.',
             }}
-          >
-            {(enrollment) => (
-              <div className="flex flex-col gap-5">
-                <AdminAcademicSubnav enrollmentId={enrollment.id} />
-                <LearningProgress enrollment={enrollment} role="admin" />
-              </div>
+            beforeToolbar={(enrollment) => (
+              <AdminAcademicSubnav enrollmentId={enrollment?.id ?? null} />
             )}
+          >
+            {(enrollment) => <LearningProgress enrollment={enrollment} role="admin" hideLinks />}
           </AdminEnrollmentSection>,
         )}
       />

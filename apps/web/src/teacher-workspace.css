@@ -323,6 +323,7 @@ html.teacher-theme-transitioning * {
   top: 0;
   height: 100dvh;
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -505,12 +506,15 @@ html.teacher-theme-transitioning * {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
   min-height: 0;
 }
 
 .teacher-workspace .teacher-sidebar-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
+  min-width: 0;
 }
 
 .teacher-workspace .teacher-side-label {
@@ -539,13 +543,16 @@ html.teacher-theme-transitioning * {
 
 .teacher-workspace .teacher-course-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
+  min-width: 0;
 }
 
 .teacher-workspace .teacher-course-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   min-height: 44px;
   padding: 6px 10px;
   border-radius: 8px;
@@ -602,6 +609,7 @@ html.teacher-theme-transitioning * {
 }
 
 .teacher-workspace .teacher-course-count {
+  flex: none;
   font-size: 0.74rem;
   font-weight: 400;
   color: var(--tw-muted);
@@ -764,6 +772,7 @@ html.teacher-theme-transitioning * {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -781,17 +790,22 @@ html.teacher-theme-transitioning * {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: 0.84rem;
 }
 
 .teacher-workspace .teacher-breadcrumb-root {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
   min-height: 44px;
+  line-height: 44px;
   color: var(--tw-muted);
   font-weight: 400;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .teacher-workspace .teacher-breadcrumb-sep {
@@ -800,6 +814,8 @@ html.teacher-theme-transitioning * {
 }
 
 .teacher-workspace .teacher-breadcrumb-current {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--tw-ink);
   font-weight: 500;
   white-space: nowrap;
@@ -2251,6 +2267,24 @@ html.teacher-theme-transitioning * {
   }
 }
 
+@media (max-width: 1100px) {
+  .teacher-workspace .shell-header.teacher-topbar {
+    gap: 8px;
+  }
+  .teacher-workspace .shell-header.teacher-topbar .shell-actions {
+    gap: 6px;
+  }
+  .teacher-workspace .teacher-live-clock {
+    display: none;
+  }
+  .teacher-workspace .teacher-breadcrumb {
+    gap: 4px;
+  }
+  .teacher-workspace .teacher-breadcrumb-root {
+    max-width: 96px;
+  }
+}
+
 @media (min-width: 801px) and (max-width: 1080px) {
   .teacher-workspace {
     --tw-rail-width: 214px;
@@ -2346,6 +2380,7 @@ html.teacher-theme-transitioning * {
     background: var(--tw-rail-bg);
     border-right: 1px solid var(--fd-color-line);
     overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .teacher-workspace.drawer-open .teacher-sidebar-chrome,

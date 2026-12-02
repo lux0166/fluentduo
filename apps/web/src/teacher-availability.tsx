@@ -56,11 +56,13 @@ export function TeacherAvailability({
   teacherName,
   scheduleHref = '/teacher',
   lessonDetailBase = '/teacher/buoi-hoc',
+  embedded = false,
 }: {
   teacherId: string;
   teacherName?: string;
   scheduleHref?: string;
   lessonDetailBase?: string;
+  embedded?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
   const week = params.get('tuan');
@@ -122,45 +124,50 @@ export function TeacherAvailability({
     }
   }, [editing, removing, batchOpen, result.state]);
   const activeTzLabel = timezoneDisplayLabel(getUserTimezone());
+  const availabilityDescription = teacherName
+    ? `Quản lý giờ nhận lịch của ${teacherName}. Múi giờ hiển thị: ${activeTzLabel}.`
+    : `Mở thời gian có thể nhận buổi học. Múi giờ hiển thị: ${activeTzLabel}.`;
+  const headingAside =
+    tab === 'week' ? (
+      <div className="availability-heading-actions">
+        <button
+          id="availability-batch"
+          type="button"
+          className="button secondary"
+          onClick={() => {
+            action.clearError();
+            setMessage('');
+            setBatchOpen(true);
+          }}
+        >
+          Lặp lại / Sao chép
+        </button>
+        <button
+          id="availability-add"
+          className="button primary"
+          onClick={() => {
+            action.clearError();
+            setMessage('');
+            setEditing({});
+          }}
+        >
+          Thêm giờ rảnh
+        </button>
+      </div>
+    ) : undefined;
   return (
     <>
-      <Heading
-        title="Giờ rảnh"
-        description={
-          teacherName
-            ? `Quản lý giờ nhận lịch của ${teacherName}. Múi giờ hiển thị: ${activeTzLabel}.`
-            : `Mở thời gian có thể nhận buổi học. Múi giờ hiển thị: ${activeTzLabel}.`
-        }
-        aside={
-          tab === 'week' ? (
-            <div className="availability-heading-actions">
-              <button
-                id="availability-batch"
-                type="button"
-                className="button secondary"
-                onClick={() => {
-                  action.clearError();
-                  setMessage('');
-                  setBatchOpen(true);
-                }}
-              >
-                Lặp lại / Sao chép
-              </button>
-              <button
-                id="availability-add"
-                className="button primary"
-                onClick={() => {
-                  action.clearError();
-                  setMessage('');
-                  setEditing({});
-                }}
-              >
-                Thêm giờ rảnh
-              </button>
-            </div>
-          ) : undefined
-        }
-      />
+      {embedded ? (
+        <div className="page-heading mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">Giờ rảnh</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{availabilityDescription}</p>
+          </div>
+          {headingAside && <div className="flex flex-wrap items-center gap-2">{headingAside}</div>}
+        </div>
+      ) : (
+        <Heading title="Giờ rảnh" description={availabilityDescription} aside={headingAside} />
+      )}
       {message && <Notice>{message}</Notice>}
       {action.error && !removing && <Notice error>{action.error}</Notice>}
       {!teacherName && (

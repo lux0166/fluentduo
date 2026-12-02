@@ -283,20 +283,21 @@ export function AdminPayrollPage() {
           <CardContent className="p-4">
             <form
               onSubmit={handleGenerateDraft}
-              className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
             >
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="admin-payroll-month" className="text-xs">
                   Tháng kỳ lương (giờ VN)
                 </Label>
                 <TextInput
                   id="admin-payroll-month"
                   type="month"
+                  className="min-w-0"
                   value={month}
                   onChange={(event) => setMonth(event.target.value)}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="payroll-noshow-ratio" className="text-xs">
                   Tỉ lệ HV vắng (%)
                 </Label>
@@ -305,11 +306,12 @@ export function AdminPayrollPage() {
                   type="number"
                   min={0}
                   max={100}
+                  className="min-w-0"
                   value={noShowPercent}
                   onChange={(event) => setNoShowPercent(event.target.value)}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="payroll-late-ratio" className="text-xs">
                   Tỉ lệ hủy muộn (%)
                 </Label>
@@ -318,11 +320,16 @@ export function AdminPayrollPage() {
                   type="number"
                   min={0}
                   max={100}
+                  className="min-w-0"
                   value={lateCancelPercent}
                   onChange={(event) => setLateCancelPercent(event.target.value)}
                 />
               </div>
-              <Button type="submit" disabled={runAction.busy || !validMonth}>
+              <Button
+                type="submit"
+                className="shrink-0 whitespace-nowrap"
+                disabled={runAction.busy || !validMonth}
+              >
                 <IconRefresh data-icon="inline-start" />
                 {runAction.busy ? 'Đang tính…' : 'Tạo / Tính lại nháp'}
               </Button>

@@ -216,32 +216,35 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Nhóm</TableHead>
-                  <TableHead>Học viên</TableHead>
-                  <TableHead>Chi tiết</TableHead>
-                  <TableHead>Trạng thái</TableHead>
-                  <TableHead className="text-right">Thao tác</TableHead>
+                  <TableHead className="px-3">Nhóm</TableHead>
+                  <TableHead className="px-3">Học viên</TableHead>
+                  <TableHead className="px-3">Chi tiết</TableHead>
+                  <TableHead className="hidden px-3 lg:table-cell">Trạng thái</TableHead>
+                  <TableHead className="px-3 text-right">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {visibleRows.map((row) => (
                   <TableRow key={row.key} className="rounded-[10px]">
-                    <TableCell className="p-4">
+                    <TableCell className="px-3 py-2.5">
                       <Badge variant={row.badgeVariant}>{row.kindLabel}</Badge>
                     </TableCell>
-                    <TableCell className="p-4 text-[14px] leading-[16px] font-medium">
+                    <TableCell className="px-3 py-2.5 text-[14px] leading-[18px] font-medium whitespace-normal">
                       {row.subject}
                     </TableCell>
-                    <TableCell className="p-4 text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
-                      {row.detail}
+                    <TableCell className="max-w-[260px] px-3 py-2.5 text-[13px] leading-[18px] font-medium whitespace-normal text-muted-foreground tabular-nums">
+                      <span>{row.detail}</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground lg:hidden">
+                        {row.statusLabel}
+                      </span>
                     </TableCell>
-                    <TableCell className="p-4 text-[13px] leading-[16px] font-medium text-muted-foreground">
+                    <TableCell className="hidden px-3 py-2.5 text-[13px] leading-[18px] font-medium text-muted-foreground lg:table-cell">
                       {row.statusLabel}
                     </TableCell>
-                    <TableCell className="p-4 text-right">
+                    <TableCell className="px-3 py-2.5 text-right whitespace-normal">
                       <Link
                         to={row.actionTo}
-                        className="text-[13px] leading-[16px] font-medium text-foreground underline-offset-4 hover:underline"
+                        className="text-[13px] leading-[18px] font-medium text-foreground underline-offset-4 hover:underline"
                       >
                         {row.actionLabel}
                       </Link>

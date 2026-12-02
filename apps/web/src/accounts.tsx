@@ -32,6 +32,9 @@ import {
 } from '@/admin/ui/sheet';
 import './accounts.css';
 
+const ACCOUNTS_GRID_COLS =
+  'md:grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_112px_124px]! md:gap-2.5! xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1.1fr)_120px_210px]! xl:gap-4!';
+
 function AccountDetails({
   id,
   close,
@@ -564,7 +567,9 @@ export function Accounts(props: AccountsProps) {
               <>
                 {result.data.items.length ? (
                   <div>
-                    <div className="hidden border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid md:grid-cols-[minmax(0,1.8fr)_minmax(0,1.1fr)_auto_auto] md:items-center md:gap-4">
+                    <div
+                      className={`hidden border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid ${ACCOUNTS_GRID_COLS} md:items-center`}
+                    >
                       <span>Tài khoản &amp; Email</span>
                       <span>Vai trò</span>
                       <span>Trạng thái</span>
@@ -575,7 +580,7 @@ export function Accounts(props: AccountsProps) {
                         <li key={row.id}>
                           <article
                             aria-label={'Tài khoản ' + row.email}
-                            className="account-item grid! grid-cols-1! items-center! gap-3! border-t-0! px-4! py-3.5! md:grid-cols-[minmax(0,1.8fr)_minmax(0,1.1fr)_auto_auto]! md:gap-4!"
+                            className={`account-item grid! grid-cols-1! items-center! gap-3! border-t-0! px-4! py-3.5! ${ACCOUNTS_GRID_COLS}`}
                           >
                             <div className="min-w-0">
                               <div className="truncate text-sm font-medium text-foreground">
@@ -600,7 +605,7 @@ export function Accounts(props: AccountsProps) {
                                 {accountStates[row.status]}
                               </Badge>
                             </div>
-                            <div className="flex flex-wrap justify-start gap-2 md:justify-end">
+                            <div className="flex flex-wrap justify-start gap-1.5 md:flex-col md:items-end xl:flex-row xl:justify-end">
                               {canManageRbac && (
                                 <Button
                                   type="button"

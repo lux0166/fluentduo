@@ -18,9 +18,11 @@ import './learning-history.css';
 export function LearningHistory({
   enrollment,
   role,
+  hideLinks = false,
 }: {
   enrollment: Enrollment;
   role: 'admin' | 'teacher';
+  hideLinks?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
   const [defaults] = useState(defaultHistoryRange);
@@ -97,7 +99,7 @@ export function LearningHistory({
           enrollment.course_title_snapshot
         }
       />
-      <LearningLinks role={role} enrollment={enrollment} />
+      {!hideLinks && <LearningLinks role={role} enrollment={enrollment} />}
       <Card aria-label="Nhật ký hồ sơ học">
         <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
           <HistoryFilters
