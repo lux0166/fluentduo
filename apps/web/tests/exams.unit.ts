@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { AI_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../src/api';
 import {
   computeAttemptProgress,
   formatCountdownSeconds,
@@ -137,4 +138,9 @@ test('resolveExamTrackLabel formats Vietnamese track labels cleanly', () => {
   assert.equal(resolveExamTrackLabel('toeic'), 'TOEIC');
   assert.equal(resolveExamTrackLabel('cefr'), 'Chuẩn CEFR');
   assert.equal(resolveExamTrackLabel('general'), 'Giao tiếp tổng hợp');
+});
+
+test('AI_REQUEST_TIMEOUT_MS gives live LLM exam generation and grading ample time above REQUEST_TIMEOUT_MS', () => {
+  assert.ok(AI_REQUEST_TIMEOUT_MS >= 60_000);
+  assert.ok(AI_REQUEST_TIMEOUT_MS > REQUEST_TIMEOUT_MS);
 });
