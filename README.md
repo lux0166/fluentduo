@@ -110,116 +110,213 @@ Hệ thống hỗ trợ trọn vẹn quy trình đào tạo và vận hành th�
 
 ## Hướng dẫn cài đặt và chạy chương trình
 
-### Yêu cầu hệ thống
+### Yêu cầu hệ thống & kiểm tra môi trường
 
 - **Node.js** `24.22.1` (`>=24.22.1 <25`) và **npm** `>=11 <12`.
-- **PostgreSQL** `17.11` (cài trực tiếp hoặc chạy qua Docker).
-- **Caddy 2** (tùy chọn, dùng khi chạy HTTPS cục bộ hoặc chế độ demo tích hợp).
+- **PostgreSQL** `17.11` (cài trực tiếp trên máy hoặc chạy qua Docker Desktop / Docker Engine).
+- **Caddy 2** (tùy chọn cho bước proxy HTTPS cục bộ tại `https://localhost:8443` hoặc chế độ demo tích hợp; vì cookie phiên đăng nhập của hệ thống bật cờ `Secure`, cần truy cập qua HTTPS khi đăng nhập trên trình duyệt).
 
-### Bước 1 — Cài đặt thư viện
-
-```bash
-npm ci
-```
-
-### Bước 2 — Khởi chạy PostgreSQL 17.11
-
-Có thể dùng Docker Compose với `infra/compose/local.yml` (cần truyền `DB_ADMIN_USER`, `DB_ADMIN_PASSWORD`, tùy chọn `DB_NAME`; lắng nghe tại `127.0.0.1:5432`) hoặc dùng PostgreSQL 17.11 đã cài sẵn trên máy:
+Kiểm tra nhanh phiên bản đã cài:
 
 ```bash
-DB_ADMIN_USER=postgres DB_ADMIN_PASSWORD=your_password DB_NAME=fluentduo docker compose -f infra/compose/local.yml up -d
+node -v
+npm -v
+docker --version
+caddy version
 ```
 
-### Bước 3 — Cấu hình biến môi trường (`.env`)
+> **Lưu ý trên Windows PowerShell**: Nếu chạy `npm` gặp lỗi ExecutionPolicy (`npm.ps1 cannot be loaded because running scripts is disabled`), hãy thay `npm` bằng `npm.cmd` (ví dụ `npm.cmd ci`, `npm.cmd run dev`).
 
-Sao chép file mẫu `.env.example` thành `.env`:
+---
 
-- PowerShell (Windows):
+### Cách 1 — Chạy nhanh bản demo tích hợp đầy đủ (khuyến nghị khi kiểm thử cục bộ)
+
+Lệnh `demo:preview` tự kiểm tra Node `24.22.1`, PostgreSQL `17.11` và Caddy 2, tự tạo database mới dạng `fluentduo_p16_*_demo`, chạy toàn bộ 73 SQL migration, tạo admin, nạp dữ liệu mẫu và khởi chạy API (cổng `3002`) cùng Caddy HTTPS tại `https://localhost:8445`:
+
+- **Windows PowerShell**:
   ```powershell
-  Copy-Item .env.example .env
+  $env:LOCAL_ADMIN_DATABASE_URL = "postgresql://postgres:your_password@127.0.0.1:5432/postgres"
+  npm.cmd run demo:preview
   ```
-- Bash (Linux/macOS):
+- **Linux / macOS (Bash)**:
   ```bash
-  cp .env.example .env
+  LOCAL_ADMIN_DATABASE_URL="postgresql://postgres:your_password@127.0.0.1:5432/postgres" npm run demo:preview
   ```
 
-Cập nhật tối thiểu các biến bắt buộc trong `.env`:
-
-- `DATABASE_URL` và `MIGRATOR_DATABASE_URL`: chuỗi kết nối PostgreSQL 17.11 (hoặc dùng `npm run db:provision-local` sau khi bật `ALLOW_LOCAL_PROVISION=true` và điền `LOCAL_ADMIN_DATABASE_URL` để tạo DB và file `.env.*` mới).
-- `CSRF_SECRET`: chuỗi ngẫu nhiên tối thiểu 32 ký tự.
-- `APP_ORIGIN`: origin của frontend (ví dụ `https://localhost:8443` hoặc địa chỉ dev đang dùng).
-
-> **Lưu ý**: Ở môi trường `NODE_ENV=development`, các dịch vụ ngoài mặc định chạy chế độ ngoại tuyến (`BILLING_WEBHOOK_PROVIDER=vietqr_sandbox`, `AI_EXECUTION_MODE=fixture`, `CLASSROOM_EXECUTION_MODE=fixture`, `R2_STORAGE_MODE=disabled`) nên không cần API key bên thứ ba để khởi chạy.
-
-### Bước 4 — Chạy migration và tạo tài khoản quản trị
-
-Chạy toàn bộ SQL migration:
-
-```bash
-npm run db:migrate
-```
-
-_(Tùy chọn)_ Tạo tài khoản quản trị đầu tiên (yêu cầu đặt `ALLOW_ADMIN_BOOTSTRAP=true` và điền `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_PASSWORD` trong `.env`):
-
-```bash
-npm run db:bootstrap-admin
-```
-
-### Bước 5 — Chạy chương trình
-
-#### Chế độ phát triển (Development — mở 2 terminal)
-
-- Terminal 1 — Khởi chạy Backend API (mặc định `127.0.0.1:3000`):
-  ```bash
-  npm run dev
-  ```
-- Terminal 2 — Khởi chạy Frontend Web (Vite dev server):
-  ```bash
-  npm run dev -w @fluentduo/web
-  ```
-
-#### Build & chạy bản Production
-
-```bash
-npm run build
-npm run build:web
-npm start
-```
-
-Có thể dùng Caddy 2 với `infra/caddy/Caddyfile.local` để phục vụ `apps/web/dist` và reverse proxy `/api/*`, `/health/*` về API tại `https://localhost:8443`, hoặc đóng gói API bằng Docker:
-
-```bash
-docker build -f apps/api/Dockerfile -t fluentduo-api .
-```
-
-#### Chế độ demo tích hợp cục bộ (tùy chọn)
-
-Lệnh dưới đây tự tạo database demo, nạp dữ liệu mẫu và khởi chạy full-stack qua HTTPS với Caddy 2 (yêu cầu PostgreSQL 17.11, Caddy 2 và `LOCAL_ADMIN_DATABASE_URL`):
-
-```bash
-npm run demo:preview
-```
-
-Dừng phiên demo theo `run_id` được in ra:
+Khi sẵn sàng, terminal sẽ in JSON chứa `url` (`https://localhost:8445`), `run_id` và đường dẫn `access_file` (chứa email/mật khẩu mẫu cục bộ để đăng nhập thử). Dừng phiên demo bằng:
 
 ```bash
 npm run demo:stop -- --run <run_id>
 ```
 
-### Bước 6 — Kiểm tra chất lượng mã nguồn & kiểm thử
+---
+
+### Cách 2 — Cài đặt và chạy thủ công từng bước
+
+#### Bước 1 — Tải mã nguồn và cài đặt thư viện
 
 ```bash
-npm run lint
-npm run format:check
-npm run typecheck
-npm run repo:check
-npm test
-npm run test:web:unit
+git clone https://github.com/lux0166/fluentduo.git
+cd fluentduo
+npm ci
 ```
 
-Các lệnh kiểm thử mở rộng (yêu cầu PostgreSQL test / trình duyệt Playwright):
+#### Bước 2 — Khởi chạy PostgreSQL 17.11
 
-```bash
-npm run test:integration
-npm run test:web:e2e
-```
+- **Phương án A — Dùng Docker Compose (`infra/compose/local.yml`, lắng nghe tại `127.0.0.1:5432`)**:
+  - Windows PowerShell:
+    ```powershell
+    $env:DB_ADMIN_USER = "postgres"
+    $env:DB_ADMIN_PASSWORD = "your_password"
+    $env:DB_NAME = "fluentduo"
+    docker compose -f infra/compose/local.yml up -d
+    ```
+  - Linux / macOS (Bash):
+    ```bash
+    DB_ADMIN_USER=postgres DB_ADMIN_PASSWORD=your_password DB_NAME=fluentduo docker compose -f infra/compose/local.yml up -d
+    ```
+  Kiểm tra container đạt trạng thái `healthy`:
+  ```bash
+  docker compose -f infra/compose/local.yml ps
+  ```
+- **Phương án B — PostgreSQL 17.11 cài sẵn trên máy**: Đảm bảo dịch vụ PostgreSQL 17.11 đang lắng nghe tại `127.0.0.1:5432` và ghi nhớ mật khẩu tài khoản `postgres`.
+
+#### Bước 3 — Khởi tạo CSDL, phân quyền Role và cấu hình `.env`
+
+Các SQL migration yêu cầu có sẵn 2 role nhóm `app_reader`, `app_writer` (`NOLOGIN`) và tách biệt tài khoản `migrator` (chủ sở hữu schema) với `runtime` (API sử dụng khi chạy). Chọn **1 trong 2** phương án sau:
+
+- **Phương án 3A — Cấp phát tự động bằng CLI `db:provision-local` (khuyến nghị)**:
+  Lệnh này tự tạo `app_reader`, `app_writer`, tạo cặp role `fd_*_migrator` / `fd_*_runtime`, tạo database mới khớp mẫu `fluentduo_*_dev` (hoặc `*_demo`, `*_test`) và sinh sẵn file `.env.demo.local` kèm `CSRF_SECRET` và mật khẩu ngẫu nhiên:
+  - Windows PowerShell:
+    ```powershell
+    $env:ALLOW_LOCAL_PROVISION = "true"
+    $env:LOCAL_ADMIN_DATABASE_URL = "postgresql://postgres:your_password@127.0.0.1:5432/postgres"
+    $env:LOCAL_DATABASE_NAME = "fluentduo_local_dev"
+    $env:LOCAL_ENV_FILE = ".env.demo.local"
+    npm.cmd run db:provision-local
+    Copy-Item .env.demo.local .env
+    ```
+  - Linux / macOS (Bash):
+    ```bash
+    ALLOW_LOCAL_PROVISION=true \
+    LOCAL_ADMIN_DATABASE_URL="postgresql://postgres:your_password@127.0.0.1:5432/postgres" \
+    LOCAL_DATABASE_NAME=fluentduo_local_dev \
+    LOCAL_ENV_FILE=.env.demo.local \
+    npm run db:provision-local
+    cp .env.demo.local .env
+    ```
+
+- **Phương án 3B — Tự tạo bằng SQL và sao chép `.env.example`**:
+  1. Kết nối vào PostgreSQL với quyền `postgres` và chạy khối SQL sau:
+     ```sql
+     CREATE ROLE app_reader NOLOGIN;
+     CREATE ROLE app_writer NOLOGIN;
+     CREATE ROLE app_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'migrator_password';
+     CREATE ROLE app_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'runtime_password';
+     GRANT app_reader, app_writer TO app_runtime;
+     CREATE DATABASE fluentduo OWNER app_migrator;
+     REVOKE ALL ON DATABASE fluentduo FROM PUBLIC;
+     GRANT CONNECT ON DATABASE fluentduo TO app_runtime;
+     ```
+  2. Sao chép `.env.example` thành `.env` (`Copy-Item .env.example .env` trên PowerShell hoặc `cp .env.example .env` trên Bash).
+  3. Sinh `CSRF_SECRET` ngẫu nhiên bằng Node:
+     ```bash
+     node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
+     ```
+  4. Cập nhật các biến cốt lõi trong `.env`:
+
+| Biến môi trường         | Ý nghĩa & giá trị gợi ý                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| `NODE_ENV`              | Đặt `development` khi chạy phát triển cục bộ                                           |
+| `PORT` / `APP_HOST`     | Cổng và host API lắng nghe (mặc định `3000` và `127.0.0.1`)                            |
+| `APP_ORIGIN`            | Origin truy cập từ trình duyệt (ví dụ `https://localhost:8443` khi qua Caddy)          |
+| `DATABASE_URL`          | Chuỗi kết nối role runtime (`postgresql://app_runtime:...@127.0.0.1:5432/fluentduo`)   |
+| `MIGRATOR_DATABASE_URL` | Chuỗi kết nối role migrator (`postgresql://app_migrator:...@127.0.0.1:5432/fluentduo`) |
+| `CSRF_SECRET`           | Chuỗi ngẫu nhiên tối thiểu 32 ký tự vừa tạo ở trên                                     |
+| `TRUST_PROXY_HOPS`      | Đặt `1` khi đứng sau Caddy/Nginx reverse proxy, `0` nếu gọi trực tiếp                  |
+
+> **Lưu ý**: Ở `NODE_ENV=development`, các tích hợp ngoài mặc định chạy ngoại tuyến (`BILLING_WEBHOOK_PROVIDER=vietqr_sandbox`, `AI_EXECUTION_MODE=fixture`, `CLASSROOM_EXECUTION_MODE=fixture`, `R2_STORAGE_MODE=disabled`), không cần API key bên thứ ba để khởi chạy.
+
+#### Bước 4 — Chạy SQL Migration, tạo tài khoản Admin và (tùy chọn) Seed dữ liệu mẫu
+
+1. **Áp dụng toàn bộ 73 SQL migration**:
+
+   ```bash
+   npm run db:migrate
+   ```
+
+   Thành công sẽ in JSON dạng `{"applied":[...]}`.
+
+2. **Tạo tài khoản quản trị viên đầu tiên**:
+   Trong `.env`, đặt `ALLOW_ADMIN_BOOTSTRAP=true` cùng `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` và `BOOTSTRAP_ADMIN_PASSWORD` (tối thiểu 12 ký tự), sau đó chạy:
+
+   ```bash
+   npm run db:bootstrap-admin
+   ```
+
+3. **_(Tùy chọn)_ Nạp dữ liệu mẫu (`db:seed-demo`)**:
+   Chỉ áp dụng cho database tên dạng `fluentduo_*_demo` vừa chạy migration xong và mới có duy nhất 1 tài khoản admin (với `NODE_ENV=development`, `ALLOW_DEMO_SEED=true`, `BOOTSTRAP_ADMIN_EMAIL` kết thúc bằng `@example.invalid`, `DEMO_PASSWORD` >= 20 ký tự):
+   ```bash
+   npm run db:seed-demo
+   ```
+
+#### Bước 5 — Build và khởi chạy ứng dụng
+
+- **Chạy đầy đủ Web + API qua HTTPS cục bộ (`https://localhost:8443`)**:
+  1. Build Backend API và Frontend Web:
+     ```bash
+     npm run build
+     npm run build:web
+     ```
+  2. **Terminal 1** — Khởi chạy Backend API (`http://127.0.0.1:3000`):
+     ```bash
+     npm run dev
+     ```
+     _(Hoặc chạy bản đã biên dịch bằng `npm start`.)_
+  3. Kiểm tra API đã sẵn sàng kết nối DB:
+     ```bash
+     curl http://127.0.0.1:3000/health/live
+     curl http://127.0.0.1:3000/health/ready
+     ```
+     Cả hai endpoint phải trả HTTP `200` (`/health/ready` trả JSON chứa `"status":"ok"`).
+  4. **Terminal 2** — Khởi chạy Caddy 2 reverse proxy phục vụ `apps/web/dist` và chuyển tiếp `/api/*`, `/health/*`:
+     ```bash
+     caddy run --config infra/caddy/Caddyfile.local
+     ```
+  5. Mở trình duyệt truy cập **`https://localhost:8443`** (chấp nhận chứng chỉ tự ký nội bộ của Caddy ở lần đầu mở).
+
+- **Chạy riêng Frontend Vite dev server (hot-reload giao diện khi phát triển)**:
+
+  ```bash
+  npm run dev -w @fluentduo/web
+  ```
+
+- **Đóng gói Backend API bằng Docker**:
+  ```bash
+  docker build -f apps/api/Dockerfile -t fluentduo-api .
+  ```
+
+#### Bước 6 — Kiểm tra chất lượng mã nguồn & kiểm thử
+
+| Lệnh                       | Mục đích                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `npm run lint`             | Kiểm tra ESLint (`--max-warnings 0`) trên toàn bộ API, Web, DB, scripts, tests |
+| `npm run format:check`     | Kiểm tra định dạng mã nguồn theo cấu hình Prettier                             |
+| `npm run typecheck`        | Kiểm tra kiểu TypeScript cho toàn workspace và `@fluentduo/web`                |
+| `npm run repo:check`       | Kiểm tra chính sách tệp theo dõi trong Git (không lọt file nhạy cảm)           |
+| `npm run secrets:check`    | Quét bí mật trong lịch sử Git bằng Gitleaks                                    |
+| `npm run contracts:check`  | Kiểm tra đồng bộ OpenAPI contracts giữa Backend và `@fluentduo/contracts`      |
+| `npm test`                 | Chạy unit test Backend (`tests/unit/*.test.ts`)                                |
+| `npm run test:web:unit`    | Chạy unit test Frontend (`apps/web/tests/*.unit.ts`)                           |
+| `npm run test:integration` | Chạy integration test với PostgreSQL test (`TEST_DATABASE_URL`)                |
+| `npm run test:web:e2e`     | Chạy kiểm thử E2E bằng Playwright                                              |
+
+---
+
+### Xử lý sự cố thường gặp
+
+- **PowerShell báo lỗi không chạy được `npm.ps1`**: Hệ thống Windows đang chặn script `.ps1`; chạy bằng `npm.cmd` thay cho `npm`.
+- **`npm run db:migrate` báo lỗi thiếu role `app_reader` hoặc `app_writer`**: Sử dụng `npm run db:provision-local` ở Bước 3A hoặc chạy đầy đủ khối SQL tạo 2 role `NOLOGIN` ở Bước 3B trước khi migrate.
+- **`GET /health/ready` trả về HTTP `503`**: Kiểm tra PostgreSQL đã chạy đúng cổng, `DATABASE_URL` đúng mật khẩu/tên DB và đã chạy xong `npm run db:migrate`.
+- **Đăng nhập trên trình duyệt không giữ phiên (401/CSRF) khi mở `http://`**: Cookie phiên (`session`, `prelogin_csrf`) được thiết lập thuộc tính `Secure`, vì vậy cần truy cập qua HTTPS (`https://localhost:8443` với Caddy 2 hoặc `npm run demo:preview`).
+- **Xung đột cổng `3000`, `5432` hoặc `8443`**: Kiểm tra tiến trình đang chiếm cổng hoặc điều chỉnh `PORT` trong `.env`.
