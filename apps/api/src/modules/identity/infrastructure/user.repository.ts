@@ -73,6 +73,11 @@ function escapeLike(value: string): string {
 @Injectable()
 export class UserRepository {
   constructor(@Inject(Database) private readonly db: Database) {}
+  async existsByEmail(email: string): Promise<boolean> {
+    const result = await this.db.query('SELECT 1 FROM users WHERE email=$1', [email]);
+    return result.rows.length > 0;
+  }
+
   async credentials(email: string): Promise<CredentialUser | undefined> {
     return (
       await this.db.query<CredentialUser>(

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
-import { activateSignup, secret } from './personalized-flow';
+import { activateSignup, fillCustomStudyPreferences, secret } from './personalized-flow';
 
 test('email-verified learner can skip, resume Listening, and submit a labeled demo Speaking sample before enrollment', async ({
   browser,
@@ -42,12 +42,11 @@ test('email-verified learner can skip, resume Listening, and submit a labeled de
     await learner.getByLabel('Họ và tên *', { exact: true }).fill(name);
     await learner.getByLabel('Email liên hệ *', { exact: true }).fill(email);
     await secret(learner, 'Mật khẩu *', password);
-    await learner
-      .getByLabel('Bạn muốn cải thiện điều gì? *', { exact: true })
-      .fill('Mình muốn thuyết trình ở công sở.');
-    await learner
-      .getByLabel('Thời gian có thể học *', { exact: true })
-      .fill('Hai buổi tối mỗi tuần.');
+    await fillCustomStudyPreferences(
+      learner,
+      'Mình muốn thuyết trình ở công sở.',
+      'Hai buổi tối mỗi tuần.',
+    );
     await learner.getByRole('checkbox').check();
     await learner.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
     await expect(learner.getByRole('heading', { name: 'Đã nhận đăng ký của bạn' })).toBeVisible();

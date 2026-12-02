@@ -166,9 +166,14 @@ export class AdmissionsService {
     const expires = row.email_verification_expires_at;
     if (expires) {
       if (expires <= this.clock.now()) throw new AppError(422, 'SIGNUP_VERIFICATION_EXPIRED');
+      await this.assertEmailAvailable(row.email);
       await this.sendVerification(row, expires, 'initial-' + expires.getTime());
     }
     return { receipt_code: row.id, status: row.status };
+  }
+
+  async assertEmailAvailable(email: string): Promise<void> {
+    if (await this.users.existsByEmail(email)) throw new AppError(409, 'EMAIL_EXISTS');
   }
 
   async submit(input: AdmissionInput, key: string) {
@@ -178,6 +183,7 @@ export class AdmissionsService {
     const hash = createHash('sha256').update(JSON.stringify(details)).digest('hex');
     const existing = await this.findSubmission(key);
     if (existing) return this.replay(existing, hash, password);
+    if (password) await this.assertEmailAvailable(input.email);
     if (password && this.config.env.SIGNUP_EMAIL_TRANSPORT === 'disabled')
       throw new AppError(503, 'SIGNUP_EMAIL_UNAVAILABLE');
     const applicantHash = password ? await this.passwords.hash(password) : null;
@@ -253,6 +259,7 @@ export class AdmissionsService {
       password,
     );
     if (!row || !matched || !row.email_verification_expires_at) return;
+    if (await this.users.existsByEmail(email)) return;
     const now = this.clock.now();
     const expires = row.email_verification_expires_at;
     const refreshed =
