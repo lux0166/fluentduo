@@ -25,6 +25,7 @@ import { CompletionForm } from './lesson-completion';
 import { LessonNotes, preserveLessonFlags } from './lesson-notes';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { LessonVocabPushPanel } from './lesson-vocab-push';
+import { LessonRecordingPlayer } from './lesson-recording-player';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
@@ -273,6 +274,12 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             <h3>Phòng học trực tuyến</h3>
             {lesson.status === 'scheduled' ? (
               <div className="lesson-meeting-actions">
+                <Link
+                  className="button primary"
+                  to={'/teacher/lop-hoc/' + encodeURIComponent(lesson.id)}
+                >
+                  Vào lớp học trực tiếp
+                </Link>
                 <span id={newTabHintId} className="sr-only">
                   Mở trong tab mới
                 </span>
@@ -281,7 +288,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                   return meetingLink ? (
                     <>
                       <a
-                        className="button primary"
+                        className="button secondary"
                         href={meetingLink.href}
                         title={meetingLink.host}
                         target="_blank"
@@ -358,6 +365,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           </div>
         )}
       </section>
+      <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} />
       {lesson.dispute && <TeacherDisputeAlert dispute={lesson.dispute} />}
       {canTeach && latestSubstitute && (
         <section className="panel section-gap" aria-label="Trạng thái nhờ dạy thay">

@@ -27,6 +27,7 @@ import {
 import type { JournalStatusFilter } from './learner-journal-utils';
 import { formatStudyDuration } from './learner-schedule-utils';
 import { LearningLinks } from './learning-links';
+import { LessonRecordingPlayer } from './lesson-recording-player';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
@@ -52,6 +53,7 @@ function JournalLessonCard({
   courseTitle: string;
   enrollmentId: string;
 }) {
+  const [showRecording, setShowRecording] = useState(false);
   const dayKey = dateKey(lesson.starts_at);
   const durationMinutes = lessonDurationMinutes(lesson);
   const hasNotes = lesson.status === 'completed' && Boolean(lesson.has_notes);
@@ -145,6 +147,15 @@ function JournalLessonCard({
 
       <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <LessonStatusBadge status={lesson.status} />
+        {lesson.status === 'completed' && (
+          <button
+            type="button"
+            onClick={() => setShowRecording((prev) => !prev)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span>{showRecording ? 'Ẩn bản ghi' : 'Xem lại bản ghi'}</span>
+          </button>
+        )}
         <Link
           to={'/student/lich-hoc/' + lesson.id + '?ho-so=' + encodeURIComponent(enrollmentId)}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -153,6 +164,11 @@ function JournalLessonCard({
           <IconArrowRight size={14} stroke={2} aria-hidden="true" />
         </Link>
       </div>
+      {showRecording && (
+        <div className="w-full basis-full pt-2">
+          <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} compact />
+        </div>
+      )}
     </article>
   );
 }

@@ -1,0 +1,320 @@
+import { expect, test } from '@playwright/test';
+import type { Enrollment, Lesson, User } from '../src/api';
+
+test('student and teacher can enter embedded 1-1 classroom split-view and replay recorded lesson video', async ({
+  page,
+}) => {
+  const createdAt = '2026-10-01T00:00:00Z';
+  const studentId = '00000000-0000-4000-8000-000000000901';
+  const teacherId = '00000000-0000-4000-8000-000000000902';
+  const enrollmentId = '00000000-0000-4000-8000-000000000903';
+  const lessonId = '00000000-0000-4000-8000-000000000904';
+  const threadId = '00000000-0000-4000-8000-000000000905';
+
+  const now = new Date();
+  const startsAt = new Date(now.getTime() - 5 * 60_000).toISOString();
+  const endsAt = new Date(now.getTime() + 55 * 60_000).toISOString();
+
+  const studentUser: User = {
+    id: studentId,
+    display_name: 'Nguyễn Hà',
+    email: 'ha@example.invalid',
+    status: 'active',
+    roles: ['student'],
+    permissions: [],
+    admin_roles: [],
+    must_change_password: false,
+    version: 1,
+    created_at: createdAt,
+  };
+
+  const teacherUser: User = {
+    id: teacherId,
+    display_name: 'Trần Lan',
+    email: 'lan@example.invalid',
+    status: 'active',
+    roles: ['teacher'],
+    permissions: [],
+    admin_roles: [],
+    must_change_password: false,
+    version: 1,
+    created_at: createdAt,
+  };
+
+  const enrollment: Enrollment = {
+    id: enrollmentId,
+    student_id: studentId,
+    mentor_id: teacherId,
+    course_id: '00000000-0000-4000-8000-000000000906',
+    course_title_snapshot: 'IELTS Speaking 1–1',
+    package_units_snapshot: 12,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
+    status: 'active',
+    version: 1,
+    created_at: createdAt,
+  };
+
+  const lesson: Lesson = {
+    id: lessonId,
+    enrollment_id: enrollmentId,
+    student_id: studentId,
+    teacher_id: teacherId,
+    availability_id: '00000000-0000-4000-8000-000000000907',
+    starts_at: startsAt,
+    ends_at: endsAt,
+    duration_minutes: 60,
+    status: 'scheduled',
+    lesson_kind: 'regular',
+    meeting_url: null,
+    cancellation_policy: null,
+    cancellation_reason: null,
+    cancelled_at: null,
+    ended_at: null,
+    version: 1,
+    created_at: createdAt,
+    rescheduled_from_id: null,
+    reschedule_count: 0,
+    series_id: null,
+    teacher_display_name: teacherUser.display_name,
+    student_display_name: studentUser.display_name,
+    course_title_snapshot: enrollment.course_title_snapshot,
+    has_notes: true,
+    has_feedback: false,
+  };
+
+  let currentUser: User = studentUser;
+  const chatMessages = [
+    {
+      id: '00000000-0000-4000-8000-000000000910',
+      thread_id: threadId,
+      sender_id: teacherId,
+      sender_role: 'teacher',
+      sender_name: teacherUser.display_name,
+      body: 'Chào em, mình bắt đầu nhé!',
+      attachment_id: null,
+      created_at: startsAt,
+    },
+  ];
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+    const method = route.request().method();
+
+    if (path === '/auth/me') return route.fulfill({ json: currentUser });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'mock-csrf' } });
+    if (path === '/notifications')
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    if (path === '/enrollments')
+      return route.fulfill({ json: { items: [enrollment], next_cursor: null } });
+    if (path === '/enrollments/' + enrollmentId) return route.fulfill({ json: enrollment });
+    if (path === '/enrollments/' + enrollmentId + '/credit-ledger') {
+      return route.fulfill({
+        json: { items: [], next_cursor: null, totals: { available: 8, reserved: 1, consumed: 0 } },
+      });
+    }
+    if (path === '/enrollments/' + enrollmentId + '/learning-plans') {
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
+    if (path === '/teachers')
+      return route.fulfill({ json: { items: [teacherUser], next_cursor: null } });
+    if (path === '/students/' + studentId) return route.fulfill({ json: studentUser });
+    if (path === '/scheduling/limits') {
+      return route.fulfill({
+        json: { min_availability_ms: 3_600_000, max_range_ms: 2_592_000_000 },
+      });
+    }
+    if (path === '/lessons') return route.fulfill({ json: { items: [lesson], next_cursor: null } });
+    if (path === '/lessons/' + lessonId) {
+      return route.fulfill({
+        json: {
+          ...lesson,
+          actions: {
+            cancellation: null,
+            can_reschedule: false,
+            reschedule_block: null,
+            reschedule_limit: 2,
+            reschedule_notice_hours: 12,
+            reschedule_teacher_id: null,
+            can_edit_meeting: false,
+            reason_max_length: 500,
+            earliest_slot: startsAt,
+            latest_slot: endsAt,
+          },
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/agenda') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          focus_prompt: 'Part 2 Cue Card: Describe a memorable trip',
+          warmup_tasks: 'Brainstorm 5 collocations',
+          student_questions: 'How to structure conclusion?',
+          can_edit_focus: currentUser.id === teacherId,
+          can_edit_questions: currentUser.id === studentId,
+          version: 1,
+          updated_at: startsAt,
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/notes') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          summary: 'Luyện tập Speaking Part 2 về du lịch.',
+          strengths: 'Phát âm rõ ràng',
+          improvements: 'Mở rộng từ vựng mô tả cảm xúc',
+          error_items: [],
+          takeaways: [],
+          version: 1,
+          updated_at: startsAt,
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/vocab-cards') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000911',
+              prompt_front: 'off the beaten track',
+              answer_back: 'ở nơi ít người biết đến',
+              example_sentence: 'We found a quiet village off the beaten track.',
+              skill: 'speaking',
+              category: 'vocabulary',
+              leitner_box: 1,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/learning-goals') {
+      return route.fulfill({
+        json: { items: [], available_items: [], can_edit: false, source: null },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/attachments') {
+      return route.fulfill({ json: { items: [], max_attachments: 5, storage_enabled: false } });
+    }
+    if (path === '/lessons/' + lessonId + '/feedback') {
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (path === '/lessons/' + lessonId + '/classroom/token' && method === 'POST') {
+      return route.fulfill({
+        json: {
+          provider: 'livekit',
+          room_url: 'wss://livekit.sandbox.fluentduo.invalid',
+          token: 'header.payload.signature',
+          expires_at: endsAt,
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/recording') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          provider: 'livekit',
+          recording_status: 'ready',
+          duration_seconds: 2700,
+          stream_url: `/api/v1/lessons/${lessonId}/recording/content`,
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/attendance-log') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          session: {
+            provider: 'livekit',
+            room_name: `fd-lesson-${lessonId}`,
+            recording_status: 'ready',
+            duration_seconds: 2700,
+          },
+          summary: {
+            student: {
+              first_joined_at: startsAt,
+              last_left_at: endsAt,
+              total_present_seconds: 2700,
+            },
+            teacher: {
+              first_joined_at: startsAt,
+              last_left_at: endsAt,
+              total_present_seconds: 2700,
+            },
+          },
+          events: [],
+        },
+      });
+    }
+    if (path === '/chat/threads') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: threadId,
+              enrollment_id: enrollmentId,
+              student_id: studentId,
+              teacher_id: teacherId,
+              student_name: studentUser.display_name,
+              teacher_name: teacherUser.display_name,
+              course_title: enrollment.course_title_snapshot,
+              unread_count: 0,
+              last_message_at: startsAt,
+              last_message_preview: chatMessages[0]?.body ?? '',
+              created_at: startsAt,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/chat/threads/' + threadId + '/messages' && method === 'GET') {
+      return route.fulfill({ json: { items: chatMessages, next_cursor: null } });
+    }
+    if (path === '/chat/threads/' + threadId + '/messages' && method === 'POST') {
+      const body = route.request().postDataJSON() as { body: string };
+      const msg = {
+        id: '00000000-0000-4000-8000-000000000912',
+        thread_id: threadId,
+        sender_id: currentUser.id,
+        sender_role: currentUser.roles[0] ?? 'student',
+        sender_name: currentUser.display_name,
+        body: body.body,
+        attachment_id: null,
+        created_at: new Date().toISOString(),
+      };
+      chatMessages.push(msg);
+      return route.fulfill({ status: 201, json: msg });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  // 1. Student lesson detail shows "Vào lớp học trực tiếp" CTA and recording player
+  await page.goto(`/student/lich-hoc/${lessonId}?ho-so=${enrollmentId}`);
+  const joinCta = page.getByRole('link', { name: /Vào lớp học trực tiếp/i });
+  await expect(joinCta).toBeVisible();
+  await expect(page.getByTestId('lesson-recording-player')).toBeVisible();
+
+  // 2. Enter embedded classroom split-view
+  await joinCta.click();
+  await expect(page).toHaveURL(new RegExp(`/student/lop-hoc/${lessonId}`));
+  await expect(page.getByTestId('classroom-video-stage')).toBeVisible();
+  await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+
+  // Switch sidebar tabs: Agenda -> Ghi chú -> Từ vựng -> Chat nhanh
+  await expect(page.getByText('Part 2 Cue Card: Describe a memorable trip')).toBeVisible();
+  await page.getByRole('tab', { name: 'Ghi chú' }).click();
+  await expect(page.getByText('Luyện tập Speaking Part 2 về du lịch.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Từ vựng' }).click();
+  await expect(page.getByText('off the beaten track', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Chat nhanh' }).click();
+  await expect(page.getByText('Chào em, mình bắt đầu nhé!')).toBeVisible();
+
+  // 3. Teacher route /teacher/lop-hoc/:id works identically
+  currentUser = teacherUser;
+  await page.goto(`/teacher/lop-hoc/${lessonId}`);
+  await expect(page.getByTestId('classroom-video-stage')).toBeVisible();
+  await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+});

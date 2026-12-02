@@ -1,0 +1,535 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import {
+  IconCamera,
+  IconCameraOff,
+  IconExternalLink,
+  IconMicrophone,
+  IconMicrophoneOff,
+  IconPhoneOff,
+  IconRefresh,
+  IconSend,
+  IconUsers,
+  IconVideo,
+} from '@tabler/icons-react';
+import { request, safeHttpsUrl, useAction, useLoad } from './api';
+import type { Lesson, Output, User } from './api';
+import { errorCode, errorMessage } from './copy';
+import { fullDay, timeLabel, timeRange } from './dates';
+import { LessonAgendaPanel } from './lesson-agenda';
+import { LessonNotes } from './lesson-notes';
+import { LessonVocabPushPanel, StudentLessonVocabList } from './lesson-vocab-push';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input as TextInput } from '@/components/ui/input';
+import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
+
+type TokenResponse = Output<'/api/v1/lessons/{id}/classroom/token', 'post'>;
+type AttendanceResponse = Output<'/api/v1/lessons/{id}/attendance-log'>;
+type ThreadsPage = Output<'/api/v1/chat/threads'>;
+type MessagesPage = Output<'/api/v1/chat/threads/{id}/messages'>;
+
+type SidebarTab = 'agenda' | 'notes' | 'vocab' | 'chat';
+
+function formatPresenceSeconds(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  if (mins <= 0) return `${seconds} giây`;
+  return `${mins} phút`;
+}
+
+function QuickLessonChat({ user, enrollmentId }: { user: User; enrollmentId: string }) {
+  const [draft, setDraft] = useState('');
+  const action = useAction();
+
+  const threadsLoad = useLoad(
+    `classroom-chat-threads:${user.id}:${enrollmentId}`,
+    (signal) => request<ThreadsPage>('/chat/threads?limit=50', { signal }),
+    { retainOnReload: true },
+  );
+
+  const thread = useMemo(() => {
+    const items =
+      threadsLoad.result.state === 'ready' && Array.isArray(threadsLoad.result.data?.items)
+        ? threadsLoad.result.data.items
+        : [];
+    return items.find((item) => item.enrollment_id === enrollmentId) ?? items[0];
+  }, [threadsLoad.result, enrollmentId]);
+
+  const messagesLoad = useLoad(
+    thread ? `classroom-chat-messages:${thread.id}` : 'classroom-chat-messages:none',
+    async (signal) => {
+      if (!thread) return { items: [], next_cursor: null } satisfies MessagesPage;
+      return request<MessagesPage>(
+        `/chat/threads/${encodeURIComponent(thread.id)}/messages?limit=30`,
+        { signal },
+      );
+    },
+    { retainOnReload: true },
+  );
+
+  const messages = useMemo(() => {
+    const raw =
+      messagesLoad.result.state === 'ready' && Array.isArray(messagesLoad.result.data?.items)
+        ? messagesLoad.result.data.items
+        : [];
+    return [...raw].sort(
+      (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id),
+    );
+  }, [messagesLoad.result]);
+
+  if (threadsLoad.result.state === 'loading') return <LoadState />;
+  if (!thread) {
+    return <Empty>Chưa có luồng chat trực tiếp cho hồ sơ học này.</Empty>;
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex max-h-72 flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-muted/25 p-3">
+        {messages.length === 0 ? (
+          <p className="text-xs text-muted-foreground">Chưa có tin nhắn nào trong lớp.</p>
+        ) : (
+          messages.map((msg) => {
+            const mine = msg.sender_id === user.id;
+            return (
+              <div
+                key={msg.id}
+                className={
+                  mine
+                    ? 'self-end rounded-xl bg-primary px-3 py-2 text-xs text-primary-foreground'
+                    : 'self-start rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground'
+                }
+              >
+                <p className="font-semibold opacity-80">{msg.sender_name}</p>
+                <p className="mt-0.5 whitespace-pre-wrap">{msg.body}</p>
+                <p className="mt-1 text-[10px] opacity-70">{timeLabel(msg.created_at)}</p>
+              </div>
+            );
+          })
+        )}
+      </div>
+      {action.error && <Notice error>{action.error}</Notice>}
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = draft.trim();
+          if (!trimmed || action.busy) return;
+          void action.run(async () => {
+            await action.send(
+              `/chat/threads/${encodeURIComponent(thread.id)}/messages`,
+              { method: 'POST', body: { body: trimmed } },
+              true,
+            );
+            setDraft('');
+            messagesLoad.reload();
+          });
+        }}
+      >
+        <TextInput
+          aria-label="Nhập tin nhắn nhanh"
+          placeholder="Nhắn nhanh trong lớp..."
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          disabled={action.busy}
+        />
+        <Button type="submit" size="sm" disabled={action.busy || !draft.trim()}>
+          <IconSend data-icon="inline-start" stroke={1.9} aria-hidden="true" />
+          <span>Gửi</span>
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' | 'teacher' }) {
+  const newTabHintId = useId();
+  const lessonId = useParams().id ?? '';
+  const [params] = useSearchParams();
+  const enrollmentParam = params.get('ho-so');
+  const backHref =
+    role === 'teacher'
+      ? `/teacher/buoi-hoc/${encodeURIComponent(lessonId)}`
+      : `/student/lich-hoc/${encodeURIComponent(lessonId)}` +
+        (enrollmentParam ? `?ho-so=${encodeURIComponent(enrollmentParam)}` : '');
+
+  const [activeTab, setActiveTab] = useState<SidebarTab>('agenda');
+  const [micEnabled, setMicEnabled] = useState(true);
+  const [camEnabled, setCamEnabled] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState('');
+  const [mediaStream, setMediaStream] = useState<MediaStream | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const lessonLoad = useLoad(`classroom-lesson:${lessonId}`, (signal) =>
+    request<Lesson>(`/lessons/${encodeURIComponent(lessonId)}`, { signal }),
+  );
+
+  const tokenLoad = useLoad(
+    `classroom-token:${lessonId}`,
+    async (signal) => {
+      try {
+        const data = await request<TokenResponse>(
+          `/lessons/${encodeURIComponent(lessonId)}/classroom/token`,
+          { method: 'POST', signal },
+        );
+        if (!data || typeof data.token !== 'string' || typeof data.room_url !== 'string') {
+          return {
+            state: 'unavailable' as const,
+            code: 'CLASSROOM_UNAVAILABLE',
+            message: 'Không thể khởi tạo phiên phòng học.',
+          };
+        }
+        return { state: 'ready' as const, data };
+      } catch (caught) {
+        return {
+          state: 'unavailable' as const,
+          code: errorCode(caught) ?? 'REQUEST_FAILED',
+          message: errorMessage(caught),
+        };
+      }
+    },
+    { retainOnReload: true },
+  );
+
+  const attendanceLoad = useLoad(
+    `classroom-attendance:${lessonId}`,
+    async (signal) => {
+      try {
+        const data = await request<Partial<AttendanceResponse>>(
+          `/lessons/${encodeURIComponent(lessonId)}/attendance-log`,
+          { signal },
+        );
+        if (!data || !data.summary || !data.summary.student || !data.summary.teacher) {
+          return null;
+        }
+        return data as AttendanceResponse;
+      } catch {
+        return null;
+      }
+    },
+    { retainOnReload: true },
+  );
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (videoEl) {
+      videoEl.srcObject = mediaStream;
+    }
+  }, [mediaStream]);
+
+  useEffect(() => {
+    return () => {
+      mediaStream?.getTracks().forEach((track) => track.stop());
+    };
+  }, [mediaStream]);
+
+  async function toggleCameraPreview() {
+    setMediaNotice('');
+    if (camEnabled && mediaStream) {
+      mediaStream.getTracks().forEach((track) => track.stop());
+      setMediaStream(null);
+      setCamEnabled(false);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMediaNotice('Trình duyệt hoặc môi trường hiện tại không hỗ trợ camera/micro cục bộ.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: micEnabled,
+      });
+      setMediaStream(stream);
+      setCamEnabled(true);
+    } catch {
+      setMediaNotice('Không thể truy cập camera/micro. Kiểm tra quyền trình duyệt rồi thử lại.');
+    }
+  }
+
+  if (lessonLoad.result.state !== 'ready') {
+    return (
+      <div className="flex flex-col gap-4">
+        <TextLink direction="back" to={backHref}>
+          Về chi tiết buổi học
+        </TextLink>
+        <LoadState
+          {...(lessonLoad.result.state === 'error' && {
+            message: lessonLoad.result.message,
+            retry: lessonLoad.reload,
+          })}
+        />
+      </div>
+    );
+  }
+
+  const lesson = lessonLoad.result.data;
+  const canTeach =
+    role === 'teacher' &&
+    user.roles.includes('teacher') &&
+    user.id === lesson.teacher_id &&
+    user.id !== lesson.student_id;
+  const fallbackMeet = safeHttpsUrl(lesson.meeting_url);
+  const tokenResult = tokenLoad.result.state === 'ready' ? tokenLoad.result.data : null;
+  const attendance = attendanceLoad.result.state === 'ready' ? attendanceLoad.result.data : null;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <TextLink direction="back" to={backHref}>
+          Về chi tiết buổi học
+        </TextLink>
+        <div className="flex items-center gap-2">
+          {tokenResult?.state === 'ready' && (
+            <Badge variant="info" className="pill">
+              {tokenResult.data.provider === 'daily' ? 'Daily WebRTC' : 'LiveKit WebRTC'}
+            </Badge>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              tokenLoad.reload();
+              attendanceLoad.reload();
+            }}
+          >
+            <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+            <span>Làm mới kết nối</span>
+          </Button>
+        </div>
+      </div>
+
+      <Heading
+        title="Phòng học 1-1 trực tiếp"
+        description={`${fullDay(lesson.starts_at)} · ${timeRange(lesson.starts_at, lesson.ends_at)} (${lesson.duration_minutes} phút)`}
+      />
+
+      {tokenLoad.result.state === 'loading' ? (
+        <LoadState />
+      ) : tokenResult?.state === 'unavailable' ? (
+        <Card>
+          <CardContent className="flex flex-col gap-4 p-6">
+            <Notice error={tokenResult.code !== 'CLASSROOM_NOT_OPEN_YET'}>
+              {tokenResult.message}
+            </Notice>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={tokenLoad.reload}>
+                Thử vào lại phòng học
+              </Button>
+              <Button variant="outline" asChild>
+                <Link to={backHref}>Về chi tiết buổi học</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : tokenResult?.state === 'ready' ? (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
+          <div className="flex flex-col gap-4" data-testid="classroom-video-stage">
+            <Card>
+              <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
+                <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-border bg-slate-950 text-slate-100">
+                  {camEnabled && mediaStream ? (
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 px-6 text-center">
+                      <div className="flex size-14 items-center justify-center rounded-2xl bg-slate-800 text-slate-100">
+                        <IconVideo size={28} stroke={1.75} aria-hidden="true" />
+                      </div>
+                      <p className="text-sm font-semibold">
+                        Sẵn sàng kết nối phòng học (
+                        {tokenResult.data.provider === 'daily' ? 'Daily' : 'LiveKit'})
+                      </p>
+                      <p className="max-w-md text-xs text-slate-300">
+                        Phòng học 1-1 đã xác thực token bảo mật cho {user.display_name}. Bật camera
+                        để kiểm tra hình ảnh hoặc mở trực tiếp bằng liên kết dự phòng nếu cần.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {mediaNotice && <Notice>{mediaNotice}</Notice>}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant={micEnabled ? 'outline' : 'destructive'}
+                      size="sm"
+                      onClick={() => setMicEnabled((prev) => !prev)}
+                    >
+                      {micEnabled ? (
+                        <IconMicrophone data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      ) : (
+                        <IconMicrophoneOff
+                          data-icon="inline-start"
+                          stroke={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{micEnabled ? 'Micro đang bật' : 'Đã tắt micro'}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={camEnabled ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => void toggleCameraPreview()}
+                    >
+                      {camEnabled ? (
+                        <IconCamera data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      ) : (
+                        <IconCameraOff data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      )}
+                      <span>{camEnabled ? 'Tắt camera' : 'Bật camera'}</span>
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {fallbackMeet && (
+                      <>
+                        <Button variant="outline" size="sm" asChild>
+                          <a
+                            href={fallbackMeet.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-describedby={newTabHintId}
+                          >
+                            <IconExternalLink
+                              data-icon="inline-start"
+                              stroke={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>Liên kết dự phòng</span>
+                          </a>
+                        </Button>
+                        <span id={newTabHintId} className="sr-only">
+                          Mở trong tab mới
+                        </span>
+                      </>
+                    )}
+                    <Button variant="destructive" size="sm" asChild>
+                      <Link to={backHref}>
+                        <IconPhoneOff data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                        <span>Rời phòng</span>
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                  <span className="truncate">Phòng: {tokenResult.data.room_url}</span>
+                  <span>Hiệu lực tới {timeLabel(tokenResult.data.expires_at)}</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <IconUsers size={18} stroke={1.75} aria-hidden="true" />
+                  <span>Điểm danh tự động</span>
+                </div>
+                {attendance ? (
+                  <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                    <span>
+                      Giáo viên:{' '}
+                      <strong className="text-foreground">
+                        {formatPresenceSeconds(attendance.summary.teacher.total_present_seconds)}
+                      </strong>
+                    </span>
+                    <span>
+                      Học viên:{' '}
+                      <strong className="text-foreground">
+                        {formatPresenceSeconds(attendance.summary.student.total_present_seconds)}
+                      </strong>
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    Hệ thống tự động ghi nhận thời gian tham gia của giáo viên và học viên.
+                  </span>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <aside className="flex flex-col gap-3" data-testid="classroom-sidebar">
+            <Card>
+              <CardContent className="flex flex-col gap-4 p-4">
+                <div
+                  role="tablist"
+                  aria-label="Công cụ trong phòng học"
+                  className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1"
+                >
+                  {(
+                    [
+                      { id: 'agenda', label: 'Agenda' },
+                      { id: 'notes', label: 'Ghi chú' },
+                      { id: 'vocab', label: 'Từ vựng' },
+                      { id: 'chat', label: 'Chat nhanh' },
+                    ] as const
+                  ).map((tab) => {
+                    const selected = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={
+                          selected
+                            ? 'min-h-10 rounded-lg bg-card px-2 py-1.5 text-xs font-semibold text-foreground shadow-xs'
+                            : 'min-h-10 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground'
+                        }
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div role="tabpanel">
+                  {activeTab === 'agenda' && (
+                    <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
+                  )}
+                  {activeTab === 'notes' && (
+                    <LessonNotes
+                      key={lesson.id}
+                      lessonId={lesson.id}
+                      canEdit={canTeach}
+                      revision={lesson.version}
+                      hasNotes={lesson.has_notes}
+                    />
+                  )}
+                  {activeTab === 'vocab' &&
+                    (canTeach ? (
+                      <LessonVocabPushPanel
+                        lessonId={lesson.id}
+                        enrollmentId={lesson.enrollment_id}
+                        revision={lesson.version}
+                        canTeach={canTeach}
+                        enrollmentClosed={false}
+                        lessonCancelled={lesson.status === 'cancelled'}
+                      />
+                    ) : (
+                      <StudentLessonVocabList lessonId={lesson.id} revision={lesson.version} />
+                    ))}
+                  {activeTab === 'chat' && (
+                    <QuickLessonChat user={user} enrollmentId={lesson.enrollment_id} />
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </aside>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -6,6 +6,7 @@ import { fullDay, timeRange } from './dates';
 import { defaultHistoryRange, historyRange } from './history-data';
 import { avatarTone, resolveStudentName, studentInitials } from './teacher-schedule-data';
 import { useTeacherWorkspace } from './teacher-shell';
+import { LessonRecordingPlayer } from './lesson-recording-player';
 import { Empty, Field, Heading, LoadState, Notice, lessonStatus } from './ui';
 
 export function TeacherLessonHistory({ user }: { user: User }) {
@@ -19,6 +20,7 @@ export function TeacherLessonHistory({ user }: { user: User }) {
 
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
+  const [expandedRecordingId, setExpandedRecordingId] = useState<string | null>(null);
   const range = historyRange(from, to, 30);
 
   const { result, reload } = useLoad(
@@ -228,9 +230,25 @@ export function TeacherLessonHistory({ user }: { user: User }) {
                 <span className={'pill ' + (lesson.status === 'completed' ? 'positive' : '')}>
                   {lessonStatus[lesson.status]}
                 </span>
+                {lesson.status === 'completed' && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() =>
+                      setExpandedRecordingId((prev) => (prev === lesson.id ? null : lesson.id))
+                    }
+                  >
+                    {expandedRecordingId === lesson.id ? 'Ẩn bản ghi' : 'Xem lại bản ghi'}
+                  </button>
+                )}
                 <Link className="button secondary" to={'/teacher/buoi-hoc/' + lesson.id}>
                   Chi tiết
                 </Link>
+                {expandedRecordingId === lesson.id && (
+                  <div style={{ flexBasis: '100%' }}>
+                    <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} compact />
+                  </div>
+                )}
               </div>
             );
           })

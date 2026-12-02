@@ -80,6 +80,7 @@ export function isSafeOutboundHttpsUrl(value: string): boolean {
 }
 
 export const SANDBOX_WEBHOOK_FALLBACK_SECRET = 'fluentduo-sandbox-webhook-secret';
+export const SANDBOX_CLASSROOM_WEBHOOK_SECRET = 'fluentduo-sandbox-classroom-webhook-secret';
 
 const envSchema = z
   .object({
@@ -208,6 +209,56 @@ const envSchema = z
     ),
     GOOGLE_CALENDAR_ID: z.string().trim().min(1).max(255).default('primary'),
     GOOGLE_CALENDAR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
+    CLASSROOM_PROVIDER: z.enum(['livekit', 'daily']).default('livekit'),
+    CLASSROOM_EXECUTION_MODE: z.enum(['fixture', 'live']).default('fixture'),
+    CLASSROOM_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(7200).default(3600),
+    CLASSROOM_WEBHOOK_SECRET: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(16)
+        .max(512)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example webhook secret')
+        .optional(),
+    ),
+    LIVEKIT_URL: emptyToUndefined(z.url().optional()),
+    LIVEKIT_API_KEY: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(256)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example LiveKit API key')
+        .optional(),
+    ),
+    LIVEKIT_API_SECRET: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(16)
+        .max(512)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example LiveKit API secret')
+        .optional(),
+    ),
+    DAILY_DOMAIN: emptyToUndefined(z.string().trim().min(1).max(255).optional()),
+    DAILY_API_KEY: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(16)
+        .max(512)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example Daily API key')
+        .optional(),
+    ),
+    DAILY_WEBHOOK_SECRET: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(16)
+        .max(512)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example Daily webhook secret')
+        .optional(),
+    ),
     R2_STORAGE_MODE: z.enum(['disabled', 'local', 'r2']).default('disabled'),
     R2_ENDPOINT: emptyToUndefined(
       z
@@ -387,6 +438,30 @@ const envSchema = z
             path: [key],
             message: 'Cloudflare R2 credentials and bucket are required when R2_STORAGE_MODE=r2',
           });
+        }
+      }
+    }
+    if (data.CLASSROOM_EXECUTION_MODE === 'live') {
+      if (data.CLASSROOM_PROVIDER === 'livekit') {
+        for (const key of ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'] as const) {
+          if (!data[key]) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [key],
+              message: 'LiveKit configuration required when CLASSROOM_EXECUTION_MODE=live',
+            });
+          }
+        }
+      }
+      if (data.CLASSROOM_PROVIDER === 'daily') {
+        for (const key of ['DAILY_DOMAIN', 'DAILY_API_KEY'] as const) {
+          if (!data[key]) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [key],
+              message: 'Daily configuration required when CLASSROOM_EXECUTION_MODE=live',
+            });
+          }
         }
       }
     }

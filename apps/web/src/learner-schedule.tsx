@@ -819,6 +819,18 @@ function MobileWeekStripTimetable({
                             aria-hidden="true"
                           />
                         </Link>
+                        {lesson.status === 'scheduled' && (
+                          <Link
+                            to={buildWithEnrollment(
+                              '/student/lop-hoc/' + encodeURIComponent(lesson.id),
+                              enrollment,
+                            )}
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                          >
+                            <IconVideo size={15} stroke={2} aria-hidden="true" />
+                            <span>Vào lớp học trực tiếp</span>
+                          </Link>
+                        )}
                         {meetingLink && meetLabel && (
                           <>
                             <a
@@ -930,6 +942,18 @@ function ScheduleAgendaList({
                     <div className="flex flex-wrap items-center gap-2">
                       <CompactStatusBadge status={lesson.status} compact={false} />
                       <LessonMetadataBadges lesson={lesson} />
+                      {lesson.status === 'scheduled' && (
+                        <Link
+                          to={buildWithEnrollment(
+                            '/student/lop-hoc/' + encodeURIComponent(lesson.id),
+                            enrollment,
+                          )}
+                          className="fleet-pill-btn inline-flex min-h-11 items-center gap-1.5"
+                        >
+                          <IconVideo size={15} stroke={1.9} aria-hidden="true" />
+                          <span>Vào lớp học trực tiếp</span>
+                        </Link>
+                      )}
                       {meetingLink && meetLabel && (
                         <>
                           <a

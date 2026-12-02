@@ -101,10 +101,12 @@ export function openApiDocument(app: NestExpressApplication) {
           required: true,
           schema:
             name === 'provider'
-              ? {
-                  type: 'string',
-                  enum: ['vietqr_sepay', 'vietqr_sandbox', 'vnpay', 'momo', 'stripe'],
-                }
+              ? path.startsWith('/api/v1/webhooks/classroom/')
+                ? { type: 'string', enum: ['livekit', 'daily'] }
+                : {
+                    type: 'string',
+                    enum: ['vietqr_sepay', 'vietqr_sandbox', 'vnpay', 'momo', 'stripe'],
+                  }
               : { type: 'string', format: 'uuid' },
         }));
       params.unshift(...missingPathParams);
@@ -112,10 +114,12 @@ export function openApiDocument(app: NestExpressApplication) {
         if ('in' in parameter && parameter.in === 'path') {
           parameter.required = true;
           if (parameter.name === 'provider') {
-            parameter.schema = {
-              type: 'string',
-              enum: ['vietqr_sepay', 'vietqr_sandbox', 'vnpay', 'momo', 'stripe'],
-            };
+            parameter.schema = path.startsWith('/api/v1/webhooks/classroom/')
+              ? { type: 'string', enum: ['livekit', 'daily'] }
+              : {
+                  type: 'string',
+                  enum: ['vietqr_sepay', 'vietqr_sandbox', 'vnpay', 'momo', 'stripe'],
+                };
           } else if (!parameter.schema || ['id', 'itemId'].includes(parameter.name)) {
             parameter.schema = { type: 'string', format: 'uuid' };
           }
@@ -124,7 +128,8 @@ export function openApiDocument(app: NestExpressApplication) {
         ['post', 'patch', 'put', 'delete'].includes(method) &&
         path.startsWith('/api/v1/') &&
         !params.some((p) => 'name' in p && p.name === 'X-CSRF-Token') &&
-        !path.startsWith('/api/v1/billing/webhooks/')
+        !path.startsWith('/api/v1/billing/webhooks/') &&
+        !path.startsWith('/api/v1/webhooks/classroom/')
       )
         params.push({
           in: 'header',

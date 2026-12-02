@@ -8,6 +8,7 @@ export default defineConfig(baseConfig, {
     '**/admin-dashboard.spec.ts',
     '**/audit-regressions.spec.ts',
     '**/auth-layout.spec.ts',
+    '**/classroom.spec.ts',
     '**/first-purchase.spec.ts',
     '**/landing-motion.spec.ts',
     '**/landing.spec.ts',

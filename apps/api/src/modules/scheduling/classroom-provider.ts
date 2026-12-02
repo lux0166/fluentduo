@@ -1,0 +1,479 @@
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { AppConfig, SANDBOX_CLASSROOM_WEBHOOK_SECRET } from '../../shared/config/app-config';
+
+export const CLASSROOM_PROVIDERS = ['livekit', 'daily'] as const;
+export type ClassroomProviderName = (typeof CLASSROOM_PROVIDERS)[number];
+export type ClassroomParticipantRole = 'student' | 'teacher';
+export type ClassroomRecordingStatus = 'none' | 'recording' | 'processing' | 'ready' | 'failed';
+
+export const CLASSROOM_OPEN_BEFORE_MS = 15 * 60 * 1000;
+export const CLASSROOM_CLOSE_AFTER_MS = 30 * 60 * 1000;
+
+export interface IssueClassroomTokenInput {
+  lessonId: string;
+  roomName: string;
+  userId: string;
+  displayName: string;
+  role: ClassroomParticipantRole;
+  now: Date;
+  windowCloseAt: Date;
+  providerOverride?: ClassroomProviderName;
+}
+
+export interface IssuedClassroomToken {
+  provider: ClassroomProviderName;
+  room_url: string;
+  token: string;
+  expires_at: string;
+}
+
+export type NormalizedClassroomWebhookEvent =
+  | {
+      kind: 'participant';
+      roomName: string;
+      userId: string;
+      eventType: 'joined' | 'left';
+      occurredAt: Date;
+      externalEventId: string | null;
+    }
+  | {
+      kind: 'recording';
+      roomName: string;
+      status: Exclude<ClassroomRecordingStatus, 'none'>;
+      recordingR2Key: string | null;
+      durationSeconds: number | null;
+      externalEventId: string | null;
+    }
+  | {
+      kind: 'ignored';
+      externalEventId: string | null;
+    };
+
+export interface RoleAttendanceSummary {
+  first_joined_at: string | null;
+  last_left_at: string | null;
+  total_present_seconds: number;
+}
+
+export function isClassroomProvider(value: string): value is ClassroomProviderName {
+  return value === 'livekit' || value === 'daily';
+}
+
+export function classroomRoomNameForLesson(lessonId: string): string {
+  return `fd-lesson-${lessonId}`;
+}
+
+export function isWithinClassroomWindow(startsAt: Date, endsAt: Date, now: Date): boolean {
+  const nowMs = now.getTime();
+  const openAtMs = startsAt.getTime() - CLASSROOM_OPEN_BEFORE_MS;
+  const closeAtMs = endsAt.getTime() + CLASSROOM_CLOSE_AFTER_MS;
+  return nowMs >= openAtMs && nowMs <= closeAtMs;
+}
+
+function safeEqualText(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+export function signHs256Jwt(payload: Record<string, unknown>, secret: string): string {
+  const headerSegment = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' }), 'utf8').toString(
+    'base64url',
+  );
+  const payloadSegment = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signingInput = `${headerSegment}.${payloadSegment}`;
+  const signature = createHmac('sha256', secret).update(signingInput, 'utf8').digest('base64url');
+  return `${signingInput}.${signature}`;
+}
+
+export function verifyHs256Jwt(
+  token: string,
+  secret: string,
+  now: Date = new Date(),
+): Record<string, unknown> | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerSeg, payloadSeg, sigSeg] = parts;
+  if (!headerSeg || !payloadSeg || !sigSeg) return null;
+
+  const signingInput = `${headerSeg}.${payloadSeg}`;
+  const expectedSig = createHmac('sha256', secret).update(signingInput, 'utf8').digest('base64url');
+  if (!safeEqualText(sigSeg, expectedSig)) return null;
+
+  try {
+    const header = JSON.parse(Buffer.from(headerSeg, 'base64url').toString('utf8')) as {
+      alg?: unknown;
+    };
+    if (header.alg !== 'HS256') return null;
+    const payload = JSON.parse(Buffer.from(payloadSeg, 'base64url').toString('utf8')) as Record<
+      string,
+      unknown
+    >;
+    const nowSec = Math.floor(now.getTime() / 1000);
+    if (typeof payload.exp === 'number' && nowSec > payload.exp) return null;
+    if (typeof payload.nbf === 'number' && nowSec < payload.nbf) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export function signHmacSha256Hex(rawBody: Buffer | string, secret: string): string {
+  return createHmac('sha256', secret).update(rawBody).digest('hex');
+}
+
+function readHeader(
+  headers: Record<string, string | string[] | undefined>,
+  name: string,
+): string | null {
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== name.toLowerCase()) continue;
+    const first = Array.isArray(value) ? value[0] : value;
+    if (typeof first === 'string' && first.trim()) return first.trim();
+  }
+  return null;
+}
+
+export function verifyClassroomWebhookSignature(input: {
+  provider: ClassroomProviderName;
+  rawBody: Buffer;
+  headers: Record<string, string | string[] | undefined>;
+  secret: string;
+  now?: Date;
+}): boolean {
+  if (!input.secret) return false;
+
+  const hmacHeader =
+    readHeader(input.headers, 'x-classroom-signature') ??
+    readHeader(input.headers, 'x-webhook-signature') ??
+    readHeader(input.headers, 'x-daily-signature');
+
+  if (hmacHeader) {
+    const expectedHex = createHmac('sha256', input.secret).update(input.rawBody).digest('hex');
+    const expectedBase64 = createHmac('sha256', input.secret)
+      .update(input.rawBody)
+      .digest('base64');
+    const normalized = hmacHeader.startsWith('sha256=')
+      ? hmacHeader.slice('sha256='.length).trim()
+      : hmacHeader;
+    if (safeEqualText(normalized.toLowerCase(), expectedHex)) return true;
+    if (safeEqualText(normalized, expectedBase64)) return true;
+    return false;
+  }
+
+  if (input.provider === 'livekit') {
+    const authHeader = readHeader(input.headers, 'authorization');
+    if (authHeader) {
+      const token = authHeader.toLowerCase().startsWith('bearer ')
+        ? authHeader.slice(7).trim()
+        : authHeader;
+      const claims = verifyHs256Jwt(token, input.secret, input.now);
+      if (!claims || typeof claims.sha256 !== 'string') return false;
+      const bodyHashBase64 = createHash('sha256').update(input.rawBody).digest('base64');
+      return safeEqualText(claims.sha256, bodyHashBase64);
+    }
+  }
+
+  return false;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readString(record: Record<string, unknown> | null, ...keys: string[]): string | null {
+  if (!record) return null;
+  for (const key of keys) {
+    const val = record[key];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return null;
+}
+
+function parseTimestamp(value: unknown): Date {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const ms = value > 10_000_000_000 ? value : value * 1000;
+    return new Date(ms);
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = new Date(value.trim());
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return new Date();
+}
+
+function readOptionalInt(record: Record<string, unknown> | null, ...keys: string[]): number | null {
+  if (!record) return null;
+  for (const key of keys) {
+    const val = record[key];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      return Math.round(val);
+    }
+  }
+  return null;
+}
+
+function sanitizeR2Key(candidate: string | null): string | null {
+  if (!candidate) return null;
+  const trimmed = candidate.replace(/^\/+/, '').trim();
+  if (!trimmed || trimmed.includes('..') || trimmed.includes('\0') || trimmed.length > 512) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function normalizeClassroomWebhookEvent(
+  provider: ClassroomProviderName,
+  rawPayload: unknown,
+): NormalizedClassroomWebhookEvent {
+  const root = asRecord(rawPayload);
+  if (!root) return { kind: 'ignored', externalEventId: null };
+
+  const rawEventId = readString(root, 'id', 'event_id', 'external_event_id');
+  const externalEventId = rawEventId ? `${provider}:${rawEventId}` : null;
+
+  const eventName = (readString(root, 'event', 'type') ?? '').toLowerCase();
+  const nestedPayload = asRecord(root.payload);
+  const roomObj = asRecord(root.room);
+  const participantObj = asRecord(root.participant);
+  const egressObj = asRecord(root.egressInfo) ?? asRecord(root.recording) ?? nestedPayload;
+
+  const roomName =
+    readString(root, 'room_name', 'roomName') ??
+    readString(roomObj, 'name') ??
+    readString(nestedPayload, 'room_name', 'room');
+
+  if (
+    eventName === 'participant_joined' ||
+    eventName === 'participant.joined' ||
+    eventName === 'joined' ||
+    eventName === 'participant_left' ||
+    eventName === 'participant.left' ||
+    eventName === 'left'
+  ) {
+    const userId =
+      readString(participantObj, 'identity', 'user_id', 'id') ??
+      readString(nestedPayload, 'user_id', 'identity', 'participant_id') ??
+      readString(root, 'user_id', 'identity');
+    if (!roomName || !userId) return { kind: 'ignored', externalEventId };
+    const eventType: 'joined' | 'left' =
+      eventName === 'participant_left' || eventName === 'participant.left' || eventName === 'left'
+        ? 'left'
+        : 'joined';
+    const occurredAt = parseTimestamp(
+      root.occurred_at ??
+        root.createdAt ??
+        root.event_ts ??
+        nestedPayload?.joined_at ??
+        nestedPayload?.left_at ??
+        root.timestamp,
+    );
+    return {
+      kind: 'participant',
+      roomName,
+      userId,
+      eventType,
+      occurredAt,
+      externalEventId,
+    };
+  }
+
+  if (
+    eventName === 'egress_started' ||
+    eventName === 'recording.started' ||
+    eventName === 'recording_started' ||
+    eventName === 'egress_ended' ||
+    eventName === 'recording.ready-to-download' ||
+    eventName === 'recording_ready' ||
+    eventName === 'recording.error' ||
+    eventName === 'recording_failed'
+  ) {
+    if (!roomName) return { kind: 'ignored', externalEventId };
+    const egressStatus = (readString(egressObj, 'status') ?? '').toUpperCase();
+    let status: Exclude<ClassroomRecordingStatus, 'none'> = 'processing';
+    if (
+      eventName === 'egress_started' ||
+      eventName === 'recording.started' ||
+      eventName === 'recording_started'
+    ) {
+      status = 'recording';
+    } else if (
+      eventName === 'recording.error' ||
+      eventName === 'recording_failed' ||
+      egressStatus === 'EGRESS_FAILED' ||
+      egressStatus === 'EGRESS_ABORTED' ||
+      egressStatus === 'FAILED'
+    ) {
+      status = 'failed';
+    } else if (
+      eventName === 'recording.ready-to-download' ||
+      eventName === 'recording_ready' ||
+      egressStatus === 'EGRESS_COMPLETE' ||
+      egressStatus === 'READY' ||
+      eventName === 'egress_ended'
+    ) {
+      status = 'ready';
+    }
+    const fileResults = Array.isArray(egressObj?.fileResults) ? egressObj.fileResults : [];
+    const firstFile = asRecord(fileResults[0]);
+    const recordingR2Key = sanitizeR2Key(
+      readString(egressObj, 'recording_r2_key', 'r2_key', 's3_key') ??
+        readString(firstFile, 'filename', 'location') ??
+        readString(root, 'recording_r2_key', 'r2_key'),
+    );
+    const durationSeconds =
+      readOptionalInt(egressObj, 'duration_seconds', 'duration') ??
+      readOptionalInt(root, 'duration_seconds', 'duration');
+    return {
+      kind: 'recording',
+      roomName,
+      status,
+      recordingR2Key,
+      durationSeconds,
+      externalEventId,
+    };
+  }
+
+  return { kind: 'ignored', externalEventId };
+}
+
+export function summarizeAttendanceEvents(
+  events: ReadonlyArray<{
+    user_id: string;
+    role: ClassroomParticipantRole;
+    event_type: 'joined' | 'left';
+    occurred_at: Date | string;
+  }>,
+): { student: RoleAttendanceSummary; teacher: RoleAttendanceSummary } {
+  const byRole: Record<ClassroomParticipantRole, RoleAttendanceSummary> = {
+    student: { first_joined_at: null, last_left_at: null, total_present_seconds: 0 },
+    teacher: { first_joined_at: null, last_left_at: null, total_present_seconds: 0 },
+  };
+  const openJoinByRole: Record<ClassroomParticipantRole, number | null> = {
+    student: null,
+    teacher: null,
+  };
+
+  const sorted = [...events].sort(
+    (a, b) => new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime(),
+  );
+
+  for (const ev of sorted) {
+    const ts = new Date(ev.occurred_at);
+    const ms = ts.getTime();
+    if (Number.isNaN(ms)) continue;
+    const summary = byRole[ev.role];
+    if (ev.event_type === 'joined') {
+      if (!summary.first_joined_at) summary.first_joined_at = ts.toISOString();
+      if (openJoinByRole[ev.role] === null) openJoinByRole[ev.role] = ms;
+    } else {
+      summary.last_left_at = ts.toISOString();
+      const joinedMs = openJoinByRole[ev.role];
+      if (joinedMs !== null && ms >= joinedMs) {
+        summary.total_present_seconds += Math.floor((ms - joinedMs) / 1000);
+        openJoinByRole[ev.role] = null;
+      }
+    }
+  }
+
+  return byRole;
+}
+
+@Injectable()
+export class ClassroomProvider {
+  constructor(@Inject(AppConfig) private readonly config: AppConfig) {}
+
+  defaultProvider(): ClassroomProviderName {
+    return this.config.env.CLASSROOM_PROVIDER;
+  }
+
+  resolveWebhookSecret(provider: ClassroomProviderName): string | null {
+    const explicit =
+      this.config.env.CLASSROOM_WEBHOOK_SECRET ??
+      (provider === 'livekit'
+        ? this.config.env.LIVEKIT_API_SECRET
+        : (this.config.env.DAILY_WEBHOOK_SECRET ?? this.config.env.DAILY_API_KEY));
+    if (explicit) return explicit;
+    if (
+      this.config.env.NODE_ENV !== 'production' &&
+      this.config.env.CLASSROOM_EXECUTION_MODE === 'fixture'
+    ) {
+      return SANDBOX_CLASSROOM_WEBHOOK_SECRET;
+    }
+    return null;
+  }
+
+  async issueRoomToken(input: IssueClassroomTokenInput): Promise<IssuedClassroomToken> {
+    const provider = input.providerOverride ?? this.defaultProvider();
+    const nowSec = Math.floor(input.now.getTime() / 1000);
+    const windowCloseSec = Math.floor(input.windowCloseAt.getTime() / 1000);
+    const maxTtl = this.config.env.CLASSROOM_TOKEN_TTL_SECONDS;
+    const effectiveTtl = Math.max(60, Math.min(maxTtl, windowCloseSec - nowSec + 60));
+    const expSec = nowSec + effectiveTtl;
+    const expiresAt = new Date(expSec * 1000).toISOString();
+
+    if (provider === 'daily') {
+      const domain = this.config.env.DAILY_DOMAIN ?? 'fluentduo-sandbox.daily.co';
+      const secret =
+        this.config.env.DAILY_API_KEY ??
+        this.config.env.CLASSROOM_WEBHOOK_SECRET ??
+        SANDBOX_CLASSROOM_WEBHOOK_SECRET;
+      const token = signHs256Jwt(
+        {
+          r: input.roomName,
+          u: input.userId,
+          user_name: input.displayName,
+          o: input.role === 'teacher',
+          iat: nowSec,
+          exp: expSec,
+          jti: randomUUID(),
+        },
+        secret,
+      );
+      return {
+        provider: 'daily',
+        room_url: `https://${domain}/${encodeURIComponent(input.roomName)}`,
+        token,
+        expires_at: expiresAt,
+      };
+    }
+
+    const roomUrl = this.config.env.LIVEKIT_URL ?? 'wss://livekit.sandbox.fluentduo.invalid';
+    const apiKey = this.config.env.LIVEKIT_API_KEY ?? 'fluentduo-sandbox-livekit-key';
+    const apiSecret =
+      this.config.env.LIVEKIT_API_SECRET ??
+      this.config.env.CLASSROOM_WEBHOOK_SECRET ??
+      SANDBOX_CLASSROOM_WEBHOOK_SECRET;
+
+    const token = signHs256Jwt(
+      {
+        iss: apiKey,
+        sub: input.userId,
+        name: input.displayName,
+        nbf: nowSec,
+        exp: expSec,
+        jti: randomUUID(),
+        metadata: JSON.stringify({ role: input.role, lesson_id: input.lessonId }),
+        video: {
+          roomJoin: true,
+          room: input.roomName,
+          canPublish: true,
+          canSubscribe: true,
+          canPublishData: true,
+        },
+      },
+      apiSecret,
+    );
+
+    return {
+      provider: 'livekit',
+      room_url: roomUrl,
+      token,
+      expires_at: expiresAt,
+    };
+  }
+}

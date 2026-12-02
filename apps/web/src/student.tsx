@@ -15,6 +15,7 @@ import {
   IconMessageChatbot,
   IconRefresh,
   IconStethoscope,
+  IconVideo,
 } from '@tabler/icons-react';
 import { collectPages, request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, User } from './api';
@@ -121,6 +122,12 @@ const SupportTicketsPage = lazy(() =>
 );
 const StudentCatalogPage = lazy(() =>
   import('./student-catalog').then((m) => ({ default: m.StudentCatalogPage })),
+);
+const ClassroomRoomPage = lazy(() =>
+  import('./classroom-room').then((m) => ({ default: m.ClassroomRoomPage })),
+);
+const LessonRecordingPlayer = lazy(() =>
+  import('./lesson-recording-player').then((m) => ({ default: m.LessonRecordingPlayer })),
 );
 
 function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
@@ -530,121 +537,138 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
       {confirmation && <Notice>{confirmation}</Notice>}
       {action.error && !cancel && <Notice error>{action.error}</Notice>}
       {(activeTab === 'all' || activeTab === 'overview') && (
-        <Card>
-          <CardContent className="flex flex-col gap-4 pt-5">
-            <LessonRow
-              lesson={lesson}
-              name={teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
-            >
-              {lesson.lesson_kind === 'diagnostic' && (
-                <Badge variant="info" className="pill">
-                  Đánh giá đầu vào
-                </Badge>
-              )}
-              {lesson.reschedule_count > 0 && (
-                <Badge variant="secondary" className="pill">
-                  Đã đổi lịch ({lesson.reschedule_count}
-                  {policy?.reschedule_limit != null ? '/' + policy.reschedule_limit : ''})
-                </Badge>
-              )}
-              {lesson.series_id && (
-                <Badge variant="secondary" className="pill">
-                  Lịch hàng tuần
-                </Badge>
-              )}
-            </LessonRow>
-            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-              {(() => {
-                const meetingLink =
-                  lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
-                return (
-                  meetingLink && (
-                    <>
-                      <Button asChild>
-                        <a
-                          href={meetingLink.href}
-                          title={meetingLink.host}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-describedby={newTabHintId}
-                        >
-                          <IconExternalLink
-                            data-icon="inline-start"
-                            stroke={1.75}
-                            aria-hidden="true"
-                          />
-                          Mở liên kết buổi học
-                        </a>
-                      </Button>
-                      <span id={newTabHintId} className="sr-only">
-                        Mở trong tab mới
-                      </span>
-                      <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
-                    </>
-                  )
-                );
-              })()}
-              {!safeHttpsUrl(lesson.meeting_url) && lesson.status === 'scheduled' && (
+        <>
+          <Card>
+            <CardContent className="flex flex-col gap-4 pt-5">
+              <LessonRow
+                lesson={lesson}
+                name={teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
+              >
+                {lesson.lesson_kind === 'diagnostic' && (
+                  <Badge variant="info" className="pill">
+                    Đánh giá đầu vào
+                  </Badge>
+                )}
+                {lesson.reschedule_count > 0 && (
+                  <Badge variant="secondary" className="pill">
+                    Đã đổi lịch ({lesson.reschedule_count}
+                    {policy?.reschedule_limit != null ? '/' + policy.reschedule_limit : ''})
+                  </Badge>
+                )}
+                {lesson.series_id && (
+                  <Badge variant="secondary" className="pill">
+                    Lịch hàng tuần
+                  </Badge>
+                )}
+              </LessonRow>
+              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                {lesson.status === 'scheduled' && (
+                  <Button asChild>
+                    <Link
+                      to={
+                        '/student/lop-hoc/' +
+                        encodeURIComponent(lesson.id) +
+                        (params.toString() ? '?' + params.toString() : '')
+                      }
+                    >
+                      <IconVideo data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      Vào lớp học trực tiếp
+                    </Link>
+                  </Button>
+                )}
+                {(() => {
+                  const meetingLink =
+                    lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
+                  return (
+                    meetingLink && (
+                      <>
+                        <Button variant="outline" asChild>
+                          <a
+                            href={meetingLink.href}
+                            title={meetingLink.host}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-describedby={newTabHintId}
+                          >
+                            <IconExternalLink
+                              data-icon="inline-start"
+                              stroke={1.75}
+                              aria-hidden="true"
+                            />
+                            Mở liên kết buổi học
+                          </a>
+                        </Button>
+                        <span id={newTabHintId} className="sr-only">
+                          Mở trong tab mới
+                        </span>
+                        <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
+                      </>
+                    )
+                  );
+                })()}
+                {!safeHttpsUrl(lesson.meeting_url) && lesson.status === 'scheduled' && (
+                  <p className="text-sm text-muted-foreground">
+                    Giáo viên chưa thêm liên kết phòng học. Nếu sắp đến giờ học, hãy liên hệ
+                    FluentDuo để được hỗ trợ.
+                  </p>
+                )}
+                {canReschedule && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={action.busy}
+                    onClick={() => openScheduleAction('reschedule')}
+                  >
+                    Đổi giờ học
+                  </Button>
+                )}
+                {policy?.cancellation && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={action.busy}
+                    onClick={() => openScheduleAction('cancel')}
+                  >
+                    Hủy buổi học
+                  </Button>
+                )}
+              </div>
+              <LessonDisputeActions
+                lesson={lesson}
+                onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
+                onReload={reload}
+              />
+              {lesson.rescheduled_from_id && (
                 <p className="text-sm text-muted-foreground">
-                  Giáo viên chưa thêm liên kết phòng học. Nếu sắp đến giờ học, hãy liên hệ FluentDuo
-                  để được hỗ trợ.
+                  Buổi này được đổi từ buổi trước đó.{' '}
+                  <Link
+                    className="font-medium text-foreground underline underline-offset-4"
+                    to={
+                      '/student/lich-hoc/' +
+                      lesson.rescheduled_from_id +
+                      (params.toString() ? '?' + params.toString() : '')
+                    }
+                  >
+                    Xem buổi trước
+                  </Link>
                 </p>
               )}
-              {canReschedule && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={action.busy}
-                  onClick={() => openScheduleAction('reschedule')}
-                >
-                  Đổi giờ học
-                </Button>
+              {policy?.reschedule_block === 'RESCHEDULE_LIMIT_REACHED' && (
+                <p className="text-sm text-muted-foreground">
+                  Đã đạt giới hạn đổi giờ tối đa ({policy.reschedule_limit} lần) cho chuỗi buổi học
+                  này.
+                </p>
               )}
-              {policy?.cancellation && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={action.busy}
-                  onClick={() => openScheduleAction('cancel')}
-                >
-                  Hủy buổi học
-                </Button>
+              {policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
+                <p className="text-sm text-muted-foreground">
+                  Cần đổi giờ trước giờ bắt đầu ít nhất {policy.reschedule_notice_hours} giờ.
+                  {policy.cancellation && ' Bạn vẫn có thể hủy buổi học nếu cần.'}
+                </p>
               )}
-            </div>
-            <LessonDisputeActions
-              lesson={lesson}
-              onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
-              onReload={reload}
-            />
-            {lesson.rescheduled_from_id && (
-              <p className="text-sm text-muted-foreground">
-                Buổi này được đổi từ buổi trước đó.{' '}
-                <Link
-                  className="font-medium text-foreground underline underline-offset-4"
-                  to={
-                    '/student/lich-hoc/' +
-                    lesson.rescheduled_from_id +
-                    (params.toString() ? '?' + params.toString() : '')
-                  }
-                >
-                  Xem buổi trước
-                </Link>
-              </p>
-            )}
-            {policy?.reschedule_block === 'RESCHEDULE_LIMIT_REACHED' && (
-              <p className="text-sm text-muted-foreground">
-                Đã đạt giới hạn đổi giờ tối đa ({policy.reschedule_limit} lần) cho chuỗi buổi học
-                này.
-              </p>
-            )}
-            {policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
-              <p className="text-sm text-muted-foreground">
-                Cần đổi giờ trước giờ bắt đầu ít nhất {policy.reschedule_notice_hours} giờ.
-                {policy.cancellation && ' Bạn vẫn có thể hủy buổi học nếu cần.'}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+          <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} />
+        </>
       )}
       {(activeTab === 'all' || activeTab === 'notes') && (
         <>
@@ -1082,6 +1106,7 @@ export function StudentArea({ user }: { user: User }) {
           }
         />
         <Route path="lich-hoc/:id" element={<LessonDetail user={user} />} />
+        <Route path="lop-hoc/:id" element={<ClassroomRoomPage user={user} role="student" />} />
         <Route
           path="nang-luc"
           element={

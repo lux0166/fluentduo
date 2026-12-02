@@ -38,6 +38,9 @@ import { EnrollmentRequestsService } from './modules/academics/enrollment-reques
 import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
 import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
+import { ClassroomController } from './modules/scheduling/classroom.controller';
+import { ClassroomProvider } from './modules/scheduling/classroom-provider';
+import { ClassroomService } from './modules/scheduling/classroom.service';
 import { SubstitutesController } from './modules/scheduling/substitutes.controller';
 import { SubstitutesService } from './modules/scheduling/substitutes.service';
 import { RecurringAvailabilityService } from './modules/scheduling/recurring-availability.service';
@@ -94,6 +97,7 @@ export class AppModule {
         EnrollmentRequestsController,
         ...BILLING_CONTROLLERS,
         SchedulingController,
+        ClassroomController,
         SubstitutesController,
         DisputesController,
         ...LEARNING_CONTROLLERS,
@@ -141,6 +145,8 @@ export class AppModule {
         AvailabilityRepository,
         LessonRepository,
         MeetingLinkService,
+        ClassroomProvider,
+        ClassroomService,
         BookingService,
         RescheduleService,
         LessonSeriesService,
