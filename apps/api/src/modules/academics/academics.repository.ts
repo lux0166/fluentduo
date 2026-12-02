@@ -543,6 +543,37 @@ export class AcademicsRepository {
       throw new AppError(404, 'NOT_FOUND');
     const row = await this.student(tx, actor, studentId, true);
     checkVersion(row.version, input.version);
+
+    const displayNameChanged =
+      input.display_name !== undefined && input.display_name !== row.display_name;
+    if (displayNameChanged && input.display_name !== undefined) {
+      if (!isAdminWithPermission(actor, 'academics.manage')) {
+        const recentEdits =
+          (
+            await tx.query<{ count: number }>(
+              `SELECT COUNT(*)::int AS count
+             FROM audit_events
+             WHERE entity_type = 'student'
+               AND entity_id = $1
+               AND action = 'student.display_name_updated'
+               AND created_at >= (CURRENT_TIMESTAMP - INTERVAL '30 days')`,
+              [studentId],
+            )
+          ).rows[0]?.count ?? 0;
+        if (recentEdits >= 2) {
+          throw new AppError(409, 'DISPLAY_NAME_CHANGE_LIMIT_REACHED');
+        }
+      }
+      await tx.query('UPDATE users SET display_name = $2, version = version + 1 WHERE id = $1', [
+        studentId,
+        input.display_name,
+      ]);
+      await appendAudit(tx, actor, 'student.display_name_updated', 'student', studentId, {
+        previous_length: row.display_name.length,
+        next_length: input.display_name.length,
+      });
+    }
+
     await tx.query(
       `UPDATE student_profiles
        SET contact=CASE WHEN $2 THEN $3 ELSE contact END,

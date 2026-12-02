@@ -64,6 +64,7 @@ export class RescheduleService {
     }
     const postCommit: {
       oldProviderEventId: string | null;
+      oldTeacherId: string | null;
       context: LessonMeetingContext | null;
       email: {
         lessonId: string;
@@ -74,6 +75,7 @@ export class RescheduleService {
       } | null;
     } = {
       oldProviderEventId: null,
+      oldTeacherId: null,
       context: null,
       email: null,
     };
@@ -167,6 +169,7 @@ export class RescheduleService {
         );
 
         postCommit.oldProviderEventId = await this.lessons.providerEventId(tx, oldLesson.id);
+        postCommit.oldTeacherId = oldLesson.teacher_id;
 
         // Release old reservation first so guard_credit_movement succeeds even at available=0, reserved=1.
         const cancelledOld = await this.lessons.cancel(
@@ -275,6 +278,7 @@ export class RescheduleService {
           if (needsMeetingContext) {
             postCommit.context = {
               lessonId: newLesson.id,
+              teacherId: newLesson.teacher_id,
               startsAt: new Date(newLesson.starts_at),
               endsAt: new Date(newLesson.ends_at),
               ...participants,
@@ -305,7 +309,10 @@ export class RescheduleService {
       },
     );
     if (postCommit.oldProviderEventId && this.meetingLinks) {
-      await this.meetingLinks.deleteProviderEvent(postCommit.oldProviderEventId);
+      await this.meetingLinks.deleteProviderEvent(
+        postCommit.oldProviderEventId,
+        postCommit.oldTeacherId ?? undefined,
+      );
     }
     let finalResult = result;
     if (postCommit.context && this.meetingLinks && this.db) {

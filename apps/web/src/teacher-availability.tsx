@@ -17,6 +17,7 @@ import {
   weekStart,
 } from './dates';
 import { uncertainWrite } from './setup-forms';
+import { TeacherGoogleCalendarCard } from './teacher-google-calendar-card';
 import {
   Empty,
   Field,
@@ -162,6 +163,11 @@ export function TeacherAvailability({
       />
       {message && <Notice>{message}</Notice>}
       {action.error && !removing && <Notice error>{action.error}</Notice>}
+      {!teacherName && (
+        <div className="section-gap">
+          <TeacherGoogleCalendarCard teacherId={teacherId} onSynced={reload} />
+        </div>
+      )}
       <div className="section-gap" role="tablist" aria-label="Chế độ thiết lập giờ rảnh">
         <div className="form-actions">
           <button

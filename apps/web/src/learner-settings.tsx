@@ -4,6 +4,7 @@ import { IconDeviceDesktop, IconKey, IconMoon, IconSun } from '@tabler/icons-rea
 import type { User } from './api';
 import { StudentAiConsentSettings } from './ai-consent';
 import { NotificationPreferencesCard } from './notification-preferences-card';
+import { PrivacySettingsCard } from './privacy-settings-card';
 import { StudentProfile } from './student-profile';
 import { useLearnerTheme, type LearnerThemePreference } from './learner-theme';
 import { MotionSettings } from './motion-settings';
@@ -77,6 +78,8 @@ export function LearnerSettingsPage({ user }: { user: User }) {
       </div>
 
       {showProfile && <StudentProfile key={user.id} studentId={user.id} />}
+
+      {showProfile && <PrivacySettingsCard key={`${user.id}:privacy`} userId={user.id} />}
 
       {showNotifications && (
         <NotificationPreferencesCard key={`${user.id}:email-prefs`} userId={user.id} />

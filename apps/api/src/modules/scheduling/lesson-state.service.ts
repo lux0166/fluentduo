@@ -74,6 +74,7 @@ export class LessonStateService {
     }
     const postCommit: {
       cancelledProviderEventId: string | null;
+      cancelledTeacherId: string | null;
       email: {
         lessonId: string;
         participants: LessonEmailParticipants;
@@ -84,6 +85,7 @@ export class LessonStateService {
       } | null;
     } = {
       cancelledProviderEventId: null,
+      cancelledTeacherId: null,
       email: null,
     };
     const result = await this.idem.execute(
@@ -100,6 +102,7 @@ export class LessonStateService {
         const isStudent = actor.roles.includes('student') && row.student_id === actor.id;
         if (!center && !isStudent) throw new AppError(404, 'NOT_FOUND');
         postCommit.cancelledProviderEventId = await this.lessons.providerEventId(tx, row.id);
+        postCommit.cancelledTeacherId = row.teacher_id;
         const now = this.clock.now();
         const kind = cancellationKind(
           !center,
@@ -167,7 +170,10 @@ export class LessonStateService {
       },
     );
     if (postCommit.cancelledProviderEventId && this.meetingLinks) {
-      await this.meetingLinks.deleteProviderEvent(postCommit.cancelledProviderEventId);
+      await this.meetingLinks.deleteProviderEvent(
+        postCommit.cancelledProviderEventId,
+        postCommit.cancelledTeacherId ?? undefined,
+      );
     }
     if (postCommit.email && isTransactionalEmailEnabled(this.config)) {
       await dispatchLessonCancelledEmails(this.config.env, postCommit.email);

@@ -85,6 +85,18 @@ export class LessonRepository {
         throw new AppError(409, 'DAILY_LESSON_LIMIT_REACHED');
       }
     }
+
+    const externalBusy = await tx.query(
+      `SELECT 1
+       FROM teacher_external_busy_blocks eb
+       WHERE eb.teacher_id = $1
+         AND tstzrange(eb.starts_at, eb.ends_at, '[)') && tstzrange($2::timestamptz, $3::timestamptz, '[)')
+       LIMIT 1`,
+      [teacherId, start, end],
+    );
+    if (externalBusy.rowCount) {
+      throw new AppError(409, 'SLOT_CONFLICT');
+    }
   }
   async teacherDefaultMeetingUrl(tx: SqlClient, teacherId: string): Promise<string | null> {
     return (

@@ -209,6 +209,24 @@ const envSchema = z
     ),
     GOOGLE_CALENDAR_ID: z.string().trim().min(1).max(255).default('primary'),
     GOOGLE_CALENDAR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
+    GOOGLE_OAUTH_CLIENT_ID: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example OAuth client id')
+        .optional(),
+    ),
+    GOOGLE_OAUTH_CLIENT_SECRET: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example OAuth client secret')
+        .optional(),
+    ),
+    GOOGLE_OAUTH_REDIRECT_URI: emptyToUndefined(z.url().optional()),
+    GOOGLE_CALENDAR_SYNC_INTERVAL_MS: z.coerce.number().int().min(0).max(3600000).default(300000),
     CLASSROOM_PROVIDER: z.enum(['livekit', 'daily']).default('livekit'),
     CLASSROOM_EXECUTION_MODE: z.enum(['fixture', 'live']).default('fixture'),
     CLASSROOM_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(7200).default(3600),

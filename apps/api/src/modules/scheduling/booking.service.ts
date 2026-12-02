@@ -252,6 +252,7 @@ export class BookingService {
           if (needsMeetingContext) {
             postCommit.context = {
               lessonId: lesson.id,
+              teacherId: lesson.teacher_id,
               startsAt: new Date(lesson.starts_at),
               endsAt: new Date(lesson.ends_at),
               ...participants,

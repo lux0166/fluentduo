@@ -10,6 +10,7 @@ import { RecordComparison, useRecordEdit } from './record-edit';
 import { Button } from './components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
 import { InfoTip } from './components/ui/info-tip';
+import { Input as TextInput } from './components/ui/input';
 import { Textarea } from './components/ui/textarea';
 import {
   Field,
@@ -23,6 +24,7 @@ import {
 export type StudentProfileRecord = Output<'/api/v1/students/{id}'>;
 type Body = Input<'/api/v1/students/{id}', 'patch'>;
 const messages = {
+  display_name: 'Tên hiển thị cần từ 1 đến 120 ký tự.',
   contact: 'Thông tin liên hệ không được dài quá 300 ký tự.',
   target_description: 'Mục tiêu học không được dài quá 2.000 ký tự.',
   weekly_study_goal_days: 'Chọn mục tiêu từ 1 đến 7 ngày mỗi tuần.',
@@ -214,6 +216,7 @@ function ProfileEdit({
 }) {
   const [baseline, setBaseline] = useState(profile);
   const [values, setValues] = useState({
+    display_name: profile.display_name,
     contact: profile.contact ?? '',
     target_description: profile.target_description,
     weekly_study_goal_days: profile.weekly_study_goal_days ?? 4,
@@ -244,6 +247,7 @@ function ProfileEdit({
       return row;
     },
     matches: (row, body) =>
+      (body.display_name === undefined || row.display_name === body.display_name) &&
       (!Object.hasOwn(body, 'contact') || row.contact === body.contact) &&
       (body.target_description === undefined ||
         row.target_description === body.target_description) &&
@@ -272,6 +276,7 @@ function ProfileEdit({
     setBaseline(edit.latest);
     if (load)
       setValues({
+        display_name: edit.latest.display_name,
         contact: edit.latest.contact ?? '',
         target_description: edit.latest.target_description,
         weekly_study_goal_days: edit.latest.weekly_study_goal_days ?? 4,
@@ -308,7 +313,8 @@ function ProfileEdit({
         onSubmit={(event) => {
           event.preventDefault();
           if (locked) return;
-          const contact = values.contact.trim() || null,
+          const displayName = values.display_name.trim(),
+            contact = values.contact.trim() || null,
             target = values.target_description.trim();
           const baseGoalDays = baseline.weekly_study_goal_days ?? 4;
           const nextCefr = values.cefr_target || null;
@@ -320,6 +326,9 @@ function ProfileEdit({
             JSON.stringify([...values.preferred_skills].sort()) !==
             JSON.stringify([...baseSkills].sort());
           const invalid: Record<string, string> = {};
+          if (displayName.length < 1 || displayName.length > 120) {
+            invalid.display_name = messages.display_name;
+          }
           if (values.contact.trim().length > 300) invalid.contact = messages.contact;
           if (target.length > 2000) invalid.target_description = messages.target_description;
           if (
@@ -330,6 +339,7 @@ function ProfileEdit({
             invalid.weekly_study_goal_days = messages.weekly_study_goal_days;
           }
           if (
+            displayName === baseline.display_name &&
             contact === baseline.contact &&
             target === baseline.target_description &&
             values.weekly_study_goal_days === baseGoalDays &&
@@ -345,6 +355,7 @@ function ProfileEdit({
           if (Object.keys(invalid).length) return;
           const body: Body = {
             version: baseline.version,
+            ...(displayName !== baseline.display_name && { display_name: displayName }),
             ...(contact !== baseline.contact && { contact }),
             ...(target !== baseline.target_description && { target_description: target }),
             ...(values.weekly_study_goal_days !== baseGoalDays && {
@@ -363,6 +374,25 @@ function ProfileEdit({
           });
         }}
       >
+        <Field
+          id="profile-display_name"
+          label="Tên hiển thị"
+          help="Hiển thị trên hồ sơ và chứng chỉ hoàn thành khóa học (tối đa 2 lần đổi / 30 ngày)."
+          error={errors.display_name}
+        >
+          <TextInput
+            id="profile-display_name"
+            maxLength={120}
+            disabled={locked}
+            value={values.display_name}
+            onChange={(event) => setValues({ ...values, display_name: event.target.value })}
+            aria-invalid={Boolean(errors.display_name)}
+            aria-describedby={
+              'profile-display_name-help' +
+              (errors.display_name ? ' profile-display_name-error' : '')
+            }
+          />
+        </Field>
         <Field
           id="profile-contact"
           label="Thông tin liên hệ"

@@ -270,6 +270,23 @@ const errors: Record<string, string> = {
   DAILY_LESSON_LIMIT_REACHED: 'Giáo viên đã đạt giới hạn số buổi học trong ngày.',
   SUBSTITUTE_REQUEST_EXISTS: 'Buổi học này đã có yêu cầu nhờ dạy thay đang xử lý.',
   SELF_SUBSTITUTE_NOT_ALLOWED: 'Bạn không thể tự nhận yêu cầu dạy thay của chính mình.',
+  DISPLAY_NAME_CHANGE_LIMIT_REACHED:
+    'Bạn đã dùng hết lượt đổi tên hiển thị trong 30 ngày qua (tối đa 2 lần/30 ngày).',
+  CERTIFICATE_STAGES_INCOMPLETE:
+    'Cần hoàn thành toàn bộ các chặng trong lộ trình học đã công bố trước khi nhận chứng chỉ.',
+  CERTIFICATE_REASSESSMENT_REQUIRED:
+    'Cần hoàn thành ít nhất một kỳ tái đánh giá năng lực trước khi nhận chứng chỉ.',
+  CERTIFICATE_TARGET_NOT_MET:
+    'Kết quả đánh giá hiện tại chưa đạt trình độ CEFR mục tiêu để cấp chứng chỉ.',
+  CERTIFICATE_REVOKED: 'Chứng chỉ này đã bị thu hồi và không còn hiệu lực.',
+  INVALID_OAUTH_STATE: 'Phiên kết nối Google Calendar không hợp lệ hoặc đã hết hạn. Hãy thử lại.',
+  CALENDAR_NOT_CONNECTED: 'Chưa kết nối Google Calendar.',
+  CALENDAR_SYNC_FAILED:
+    'Đồng bộ Google Calendar thất bại. Hãy thử kết nối lại hoặc kiểm tra quyền.',
+  GOOGLE_OAUTH_DENIED: 'Bạn đã hủy cấp quyền truy cập Google Calendar.',
+  EXPORT_EXPIRED: 'Bản xuất dữ liệu đã hết hạn tải xuống (quá 7 ngày). Hãy tạo bản xuất mới.',
+  ADMIN_DELETION_NOT_ALLOWED:
+    'Tài khoản quản trị không thể tự xóa trực tiếp. Hãy nhờ quản trị viên khác xử lý.',
 };
 
 export function errorCode(error: unknown) {

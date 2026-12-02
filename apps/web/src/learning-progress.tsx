@@ -16,6 +16,7 @@ import {
 import type { CheckpointWithRubric, ProgressWithRubric, RubricMetadata } from './rubric-catalog';
 import { loadStageReport } from './stage-progress';
 import { Empty, Field, Heading, keepFocusedControlVisible, LoadState, Notice } from './ui';
+import { EnrollmentCertificateCard } from './enrollment-certificate-card';
 import { Card, CardContent } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/native-select';
 import './learning-progress.css';
@@ -307,6 +308,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
           </Card>
         </div>
       )}
+      <EnrollmentCertificateCard enrollmentId={enrollment.id} role={role} />
     </>
   );
 }

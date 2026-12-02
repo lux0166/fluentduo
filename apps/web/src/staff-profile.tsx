@@ -15,6 +15,7 @@ import { Button } from './components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './components/ui/card';
 import { NotificationPreferencesCard } from './notification-preferences-card';
 import { SessionDevicesCard } from './session-devices-card';
+import { TeacherGoogleCalendarCard } from './teacher-google-calendar-card';
 import { Field, Heading, LoadState, Notice } from './ui';
 
 type TeacherProfile = Output<'/api/v1/teachers/me/profile'>;
@@ -121,6 +122,12 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
       <div className="mt-5 max-w-2xl">
         <NotificationPreferencesCard key={`${user.id}:email-prefs`} userId={user.id} />
       </div>
+
+      {hasTeacherProfile && (
+        <div className="mt-5 max-w-2xl">
+          <TeacherGoogleCalendarCard key={`${user.id}:gcal`} teacherId={user.id} />
+        </div>
+      )}
 
       {hasTeacherProfile && (
         <section className="panel section-gap" aria-label="Múi giờ và quy tắc nhận lịch">

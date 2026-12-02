@@ -63,6 +63,9 @@ const PublicTeacherDetailPage = lazy(() =>
 const PublicLegalPage = lazy(() =>
   import('./public-legal').then((module) => ({ default: module.PublicLegalPage })),
 );
+const PublicCertificatePage = lazy(() =>
+  import('./public-certificate').then((module) => ({ default: module.PublicCertificatePage })),
+);
 const FirstConversationPage = lazy(() =>
   import('./first-conversation').then((module) => ({ default: module.FirstConversationPage })),
 );
@@ -575,6 +578,7 @@ export function App() {
   const publicCourses = pathname === '/khoa-hoc';
   const publicTeachers = pathname === '/giao-vien';
   const publicTeacherDetail = /^\/giao-vien\/[^/]+$/.test(pathname);
+  const publicCertificate = /^\/chung-chi\/[^/]+$/.test(pathname);
   const legalKind =
     pathname === '/dieu-khoan'
       ? 'terms'
@@ -593,6 +597,7 @@ export function App() {
     publicCourses ||
     publicTeachers ||
     publicTeacherDetail ||
+    publicCertificate ||
     legalKind !== null;
   const loaded = useLoad(isPublic ? 'session:public' : 'session:private', async (signal) => {
     if (isPublic) return null;
@@ -702,6 +707,16 @@ export function App() {
         <Suspense fallback={routeFallback}>
           <Routes>
             <Route path="/giao-vien/:id" element={<PublicTeacherDetailPage />} />
+          </Routes>
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (publicCertificate)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <Routes>
+            <Route path="/chung-chi/:code" element={<PublicCertificatePage />} />
           </Routes>
         </Suspense>
       </ChunkErrorBoundary>

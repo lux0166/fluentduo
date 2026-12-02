@@ -187,6 +187,13 @@ export class AvailabilityRepository {
                  AND (l.starts_at AT TIME ZONE tp.timezone)::date = (s AT TIME ZONE tp.timezone)::date
              ) < tp.max_lessons_per_day
            )
+           AND NOT EXISTS (
+             SELECT 1
+             FROM teacher_external_busy_blocks eb
+             WHERE eb.teacher_id = $1
+               AND tstzrange(eb.starts_at, eb.ends_at, '[)')
+                   && tstzrange(s, s + ($8::int * INTERVAL '1 minute'), '[)')
+           )
          ORDER BY s, a.id
          LIMIT 1000`,
         [teacherId, from, to, earliest, latest, studentId, reschedulingLessonId, durationMinutes],

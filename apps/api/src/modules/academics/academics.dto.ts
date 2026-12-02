@@ -188,6 +188,7 @@ export const STUDY_SKILLS = ['speaking', 'listening', 'reading', 'writing', 'voc
 
 export const studentPatch = z
   .object({
+    display_name: text(120).optional(),
     contact: z
       .string()
       .trim()
@@ -210,6 +211,7 @@ export const studentPatch = z
   .strict()
   .refine(
     (v) =>
+      v.display_name !== undefined ||
       v.contact !== undefined ||
       v.target_description !== undefined ||
       v.weekly_study_goal_days !== undefined ||

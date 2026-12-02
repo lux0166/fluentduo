@@ -13,8 +13,10 @@ import { R2StorageService } from './shared/storage/r2-storage.service';
 import { SessionGuard } from './modules/identity/identity.public';
 import { HealthController } from './bootstrap/health.controller';
 import { AuthController } from './modules/identity/presentation/auth.controller';
+import { PrivacyController } from './modules/identity/presentation/privacy.controller';
 import { RbacController } from './modules/identity/presentation/rbac.controller';
 import { UserController } from './modules/identity/presentation/user.controller';
+import { PrivacyService } from './modules/identity/application/privacy.service';
 import { PasswordHasher } from './modules/identity/application/password-hasher';
 import {
   DefaultPasswordResetEmailDispatcher,
@@ -58,6 +60,8 @@ import { LessonQueryService } from './modules/scheduling/lesson-query.service';
 import { MeetingLinkService } from './modules/scheduling/meeting-link.service';
 import { OverdueLessonEscalationService } from './modules/scheduling/overdue-escalation.service';
 import { RescheduleService } from './modules/scheduling/reschedule.service';
+import { TeacherCalendarController } from './modules/scheduling/teacher-calendar.controller';
+import { TeacherCalendarService } from './modules/scheduling/teacher-calendar.service';
 import { LEARNING_CONTROLLERS, LEARNING_PROVIDERS } from './modules/learning/learning.module';
 import {
   NOTIFICATIONS_CONTROLLERS,
@@ -91,6 +95,7 @@ export class AppModule {
       controllers: [
         HealthController,
         AuthController,
+        PrivacyController,
         UserController,
         RbacController,
         AcademicsController,
@@ -99,6 +104,7 @@ export class AppModule {
         EnrollmentRequestsController,
         ...BILLING_CONTROLLERS,
         SchedulingController,
+        TeacherCalendarController,
         ClassroomController,
         SubstitutesController,
         DisputesController,
@@ -140,6 +146,7 @@ export class AppModule {
         SessionService,
         CsrfService,
         UserService,
+        PrivacyService,
         AcademicsService,
         AcademicsRepository,
         EnrollmentChangesService,
@@ -157,6 +164,7 @@ export class AppModule {
         LessonStateService,
         LessonQueryService,
         RecurringAvailabilityService,
+        TeacherCalendarService,
         SubstitutesService,
         DisputesService,
         OverdueLessonEscalationService,

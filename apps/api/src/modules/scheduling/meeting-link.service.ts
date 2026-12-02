@@ -1,7 +1,9 @@
 import { randomInt } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfig } from '../../shared/config/app-config';
+import { Database } from '../../shared/database/database';
 import { validateMeetingUrl } from '../../shared/validation/meeting-url';
+import { decryptSecret, deriveAiSettingsKey } from '../ai/domain/secret-box';
 
 const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_CALENDAR_EVENTS_BASE_URL = 'https://www.googleapis.com/calendar/v3/calendars';
@@ -11,6 +13,7 @@ export type MeetingLinkProviderMode = 'manual' | 'google_calendar' | 'google_mee
 
 export interface LessonMeetingContext {
   lessonId: string;
+  teacherId?: string | undefined;
   startsAt: Date;
   endsAt: Date;
   teacherName: string;
@@ -107,14 +110,17 @@ export function extractGoogleMeetLink(
 @Injectable()
 export class MeetingLinkService {
   private readonly logger = new Logger(MeetingLinkService.name);
-  private cachedAccessToken: { token: string; expiresAtMs: number } | null = null;
+  private readonly cachedAccessTokens = new Map<string, { token: string; expiresAtMs: number }>();
   private fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis);
 
-  constructor(@Inject(AppConfig) private readonly config: AppConfig) {}
+  constructor(
+    @Inject(AppConfig) private readonly config: AppConfig,
+    @Optional() @Inject(Database) private readonly db?: Database,
+  ) {}
 
   setFetchForTesting(customFetch: typeof fetch | null): void {
     this.fetchImpl = customFetch ?? globalThis.fetch.bind(globalThis);
-    this.cachedAccessToken = null;
+    this.cachedAccessTokens.clear();
   }
 
   mode(): MeetingLinkProviderMode {
@@ -132,19 +138,61 @@ export class MeetingLinkService {
     return teacherDefaultMeetingUrl;
   }
 
-  private async fetchAccessToken(forceRefresh = false): Promise<string | null> {
-    if (
-      !forceRefresh &&
-      this.cachedAccessToken &&
-      this.cachedAccessToken.expiresAtMs - 60_000 > Date.now()
-    ) {
-      return this.cachedAccessToken.token;
+  private async resolveCalendarTarget(teacherId?: string): Promise<{
+    cacheKey: string;
+    calendarId: string;
+    clientId: string;
+    clientSecret: string;
+    refreshToken: string;
+    isTeacherOverride: boolean;
+  } | null> {
+    if (teacherId && this.db) {
+      const conn = (
+        await this.db.query<{
+          calendar_id: string;
+          encrypted_refresh_token: string;
+          sync_two_way: boolean;
+        }>(
+          `SELECT calendar_id, encrypted_refresh_token, sync_two_way
+           FROM teacher_calendar_connections
+           WHERE teacher_id = $1`,
+          [teacherId],
+        )
+      ).rows[0];
+      if (conn && conn.sync_two_way) {
+        const clientId =
+          this.config.env.GOOGLE_OAUTH_CLIENT_ID ?? this.config.env.GOOGLE_CALENDAR_CLIENT_ID;
+        const clientSecret =
+          this.config.env.GOOGLE_OAUTH_CLIENT_SECRET ??
+          this.config.env.GOOGLE_CALENDAR_CLIENT_SECRET;
+        if (clientId && clientSecret) {
+          try {
+            const decrypted = decryptSecret(
+              conn.encrypted_refresh_token,
+              deriveAiSettingsKey(this.config.env),
+            );
+            if (!decrypted.startsWith('sandbox-refresh-')) {
+              return {
+                cacheKey: `teacher:${teacherId}`,
+                calendarId: conn.calendar_id || 'primary',
+                clientId,
+                clientSecret,
+                refreshToken: decrypted,
+                isTeacherOverride: true,
+              };
+            }
+          } catch {
+            this.logger.warn(`Failed to decrypt calendar token for teacher ${teacherId}`);
+          }
+        }
+      }
     }
 
     const {
       GOOGLE_CALENDAR_CLIENT_ID,
       GOOGLE_CALENDAR_CLIENT_SECRET,
       GOOGLE_CALENDAR_REFRESH_TOKEN,
+      GOOGLE_CALENDAR_ID,
     } = this.config.env;
     if (
       !GOOGLE_CALENDAR_CLIENT_ID ||
@@ -153,11 +201,34 @@ export class MeetingLinkService {
     ) {
       return null;
     }
+    return {
+      cacheKey: 'system',
+      calendarId: GOOGLE_CALENDAR_ID,
+      clientId: GOOGLE_CALENDAR_CLIENT_ID,
+      clientSecret: GOOGLE_CALENDAR_CLIENT_SECRET,
+      refreshToken: GOOGLE_CALENDAR_REFRESH_TOKEN,
+      isTeacherOverride: false,
+    };
+  }
+
+  private async fetchAccessTokenForTarget(
+    target: {
+      cacheKey: string;
+      clientId: string;
+      clientSecret: string;
+      refreshToken: string;
+    },
+    forceRefresh = false,
+  ): Promise<string | null> {
+    const cached = this.cachedAccessTokens.get(target.cacheKey);
+    if (!forceRefresh && cached && cached.expiresAtMs - 60_000 > Date.now()) {
+      return cached.token;
+    }
 
     const body = new URLSearchParams({
-      client_id: GOOGLE_CALENDAR_CLIENT_ID,
-      client_secret: GOOGLE_CALENDAR_CLIENT_SECRET,
-      refresh_token: GOOGLE_CALENDAR_REFRESH_TOKEN,
+      client_id: target.clientId,
+      client_secret: target.clientSecret,
+      refresh_token: target.refreshToken,
       grant_type: 'refresh_token',
     });
 
@@ -182,11 +253,11 @@ export class MeetingLinkService {
       typeof data.expires_in === 'number' && Number.isFinite(data.expires_in)
         ? Math.max(60, data.expires_in)
         : 3600;
-    this.cachedAccessToken = {
+    this.cachedAccessTokens.set(target.cacheKey, {
       token: data.access_token,
       expiresAtMs: Date.now() + expiresInSeconds * 1000,
-    };
-    return this.cachedAccessToken.token;
+    });
+    return data.access_token;
   }
 
   async provisionForBookedLesson(
@@ -199,13 +270,22 @@ export class MeetingLinkService {
       return null;
     }
 
-    const calendarId = encodeURIComponent(this.config.env.GOOGLE_CALENDAR_ID);
-    const endpoint = `${GOOGLE_CALENDAR_EVENTS_BASE_URL}/${calendarId}/events?conferenceDataVersion=1`;
+    let target = await this.resolveCalendarTarget(context.teacherId);
+    if (!target) return null;
+
     const payload = buildGoogleCalendarEventPayload(context);
 
     try {
-      let token = await this.fetchAccessToken(false);
+      let token = await this.fetchAccessTokenForTarget(target, false);
+      if (!token && target.isTeacherOverride) {
+        target = await this.resolveCalendarTarget(undefined);
+        if (!target) return null;
+        token = await this.fetchAccessTokenForTarget(target, false);
+      }
       if (!token) return null;
+
+      const calendarId = encodeURIComponent(target.calendarId);
+      const endpoint = `${GOOGLE_CALENDAR_EVENTS_BASE_URL}/${calendarId}/events?conferenceDataVersion=1`;
 
       let response = await this.fetchImpl(endpoint, {
         method: 'POST',
@@ -218,8 +298,8 @@ export class MeetingLinkService {
       });
 
       if (response.status === 401) {
-        this.cachedAccessToken = null;
-        token = await this.fetchAccessToken(true);
+        this.cachedAccessTokens.delete(target.cacheKey);
+        token = await this.fetchAccessTokenForTarget(target, true);
         if (!token) return null;
         response = await this.fetchImpl(endpoint, {
           method: 'POST',
@@ -263,16 +343,22 @@ export class MeetingLinkService {
     }
   }
 
-  async deleteProviderEvent(providerEventId: string | null | undefined): Promise<void> {
+  async deleteProviderEvent(
+    providerEventId: string | null | undefined,
+    teacherId?: string,
+  ): Promise<void> {
     if (!providerEventId || this.config.env.MEETING_LINK_PROVIDER !== 'google_calendar') {
       return;
     }
 
-    const calendarId = encodeURIComponent(this.config.env.GOOGLE_CALENDAR_ID);
+    const target = await this.resolveCalendarTarget(teacherId);
+    if (!target) return;
+
+    const calendarId = encodeURIComponent(target.calendarId);
     const endpoint = `${GOOGLE_CALENDAR_EVENTS_BASE_URL}/${calendarId}/events/${encodeURIComponent(providerEventId)}`;
 
     try {
-      let token = await this.fetchAccessToken(false);
+      let token = await this.fetchAccessTokenForTarget(target, false);
       if (!token) return;
 
       let response = await this.fetchImpl(endpoint, {
@@ -282,8 +368,8 @@ export class MeetingLinkService {
       });
 
       if (response.status === 401) {
-        this.cachedAccessToken = null;
-        token = await this.fetchAccessToken(true);
+        this.cachedAccessTokens.delete(target.cacheKey);
+        token = await this.fetchAccessTokenForTarget(target, true);
         if (!token) return;
         response = await this.fetchImpl(endpoint, {
           method: 'DELETE',

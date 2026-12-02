@@ -55,6 +55,8 @@ import { AttachmentsController } from './presentation/attachments.controller';
 import { ResourcesService } from './application/resources.service';
 import { ResourcesRepository } from './infrastructure/resources.repository';
 import { ResourcesController } from './presentation/resources.controller';
+import { CertificatesService } from './application/certificates.service';
+import { CertificatesController } from './presentation/certificates.controller';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -66,6 +68,7 @@ export const LEARNING_CONTROLLERS = [
   AssignmentsController,
   AttachmentsController,
   ResourcesController,
+  CertificatesController,
   ProgressController,
   StageProgressController,
   QualityController,
@@ -96,6 +99,7 @@ export const LEARNING_PROVIDERS = [
   AttachmentsRepository,
   ResourcesService,
   ResourcesRepository,
+  CertificatesService,
   ProgressService,
   NotesRepository,
   AssessmentsRepository,
