@@ -431,6 +431,86 @@ export interface paths {
         patch: operations["AcademicsController_patchAdminTeacherProfile"];
         trace?: never;
     };
+    "/api/v1/enrollments/{id}/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["EnrollmentChangesController_listForEnrollment"];
+        put?: never;
+        post: operations["EnrollmentChangesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/enrollment-change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["EnrollmentChangesController_listAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/enrollment-change-requests/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["EnrollmentChangesController_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrollment-change-requests/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["EnrollmentChangesController_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["EnrollmentRequestsController_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/student/enrollment-request": {
         parameters: {
             query?: never;
@@ -4947,6 +5027,423 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    EnrollmentChangesController_listForEnrollment: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            course_title: string;
+                            /** Format: uuid */
+                            current_mentor_id: string;
+                            current_mentor_name: string;
+                            /** @enum {string} */
+                            enrollment_status: "active" | "paused" | "closed";
+                            /** @enum {string} */
+                            kind: "change_mentor" | "pause" | "resume";
+                            /** Format: uuid */
+                            requested_mentor_id: string | null;
+                            requested_mentor_name: string | null;
+                            /** Format: date */
+                            pause_until: string | null;
+                            reason: string;
+                            /** @enum {string} */
+                            status: "pending" | "approved" | "rejected" | "withdrawn";
+                            admin_note: string | null;
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            reviewed_by_name: string | null;
+                            /** Format: date-time */
+                            reviewed_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentChangesController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "change_mentor" | "pause" | "resume";
+                    /** Format: uuid */
+                    requested_mentor_id?: string | null;
+                    /** Format: date */
+                    pause_until?: string | null;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        current_mentor_id: string;
+                        current_mentor_name: string;
+                        /** @enum {string} */
+                        enrollment_status: "active" | "paused" | "closed";
+                        /** @enum {string} */
+                        kind: "change_mentor" | "pause" | "resume";
+                        /** Format: uuid */
+                        requested_mentor_id: string | null;
+                        requested_mentor_name: string | null;
+                        /** Format: date */
+                        pause_until: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "rejected" | "withdrawn";
+                        admin_note: string | null;
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        reviewed_by_name: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentChangesController_listAdmin: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "pending" | "approved" | "rejected" | "withdrawn";
+                kind?: "change_mentor" | "pause" | "resume";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            course_title: string;
+                            /** Format: uuid */
+                            current_mentor_id: string;
+                            current_mentor_name: string;
+                            /** @enum {string} */
+                            enrollment_status: "active" | "paused" | "closed";
+                            /** @enum {string} */
+                            kind: "change_mentor" | "pause" | "resume";
+                            /** Format: uuid */
+                            requested_mentor_id: string | null;
+                            requested_mentor_name: string | null;
+                            /** Format: date */
+                            pause_until: string | null;
+                            reason: string;
+                            /** @enum {string} */
+                            status: "pending" | "approved" | "rejected" | "withdrawn";
+                            admin_note: string | null;
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            reviewed_by_name: string | null;
+                            /** Format: date-time */
+                            reviewed_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentChangesController_review: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "approve" | "reject";
+                    version: number;
+                    admin_note?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        current_mentor_id: string;
+                        current_mentor_name: string;
+                        /** @enum {string} */
+                        enrollment_status: "active" | "paused" | "closed";
+                        /** @enum {string} */
+                        kind: "change_mentor" | "pause" | "resume";
+                        /** Format: uuid */
+                        requested_mentor_id: string | null;
+                        requested_mentor_name: string | null;
+                        /** Format: date */
+                        pause_until: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "rejected" | "withdrawn";
+                        admin_note: string | null;
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        reviewed_by_name: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentChangesController_withdraw: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        student_name: string;
+                        course_title: string;
+                        /** Format: uuid */
+                        current_mentor_id: string;
+                        current_mentor_name: string;
+                        /** @enum {string} */
+                        enrollment_status: "active" | "paused" | "closed";
+                        /** @enum {string} */
+                        kind: "change_mentor" | "pause" | "resume";
+                        /** Format: uuid */
+                        requested_mentor_id: string | null;
+                        requested_mentor_name: string | null;
+                        /** Format: date */
+                        pause_until: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "pending" | "approved" | "rejected" | "withdrawn";
+                        admin_note: string | null;
+                        /** Format: uuid */
+                        reviewed_by: string | null;
+                        reviewed_by_name: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    EnrollmentRequestsController_catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            code: string;
+                            title: string;
+                            package_units: number;
+                            price_vnd: number;
+                            /** @enum {string} */
+                            onboarding_policy: "flexible" | "diagnostic_required";
+                            active: boolean;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            is_trial_eligible: boolean;
+                            already_enrolled: boolean;
+                            /** Format: uuid */
+                            active_enrollment_id: string | null;
+                        }[];
+                        trial_used: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     EnrollmentRequestsController_mine: {
         parameters: {
             query?: never;
@@ -4966,13 +5463,15 @@ export interface operations {
                         course_id: string | null;
                         request: {
                             /** Format: uuid */
-                            course_id: string;
-                            /** Format: uuid */
-                            mentor_id: string;
-                            /** Format: uuid */
                             id: string;
                             /** Format: uuid */
                             student_id: string;
+                            /** Format: uuid */
+                            course_id: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            /** @enum {string} */
+                            request_kind?: "trial" | "standard" | "upgrade";
                             student_name: string;
                             course_name: string;
                             mentor_name: string;
@@ -5018,6 +5517,8 @@ export interface operations {
                     course_id: string;
                     /** Format: uuid */
                     mentor_id: string;
+                    /** @enum {string} */
+                    request_kind?: "trial" | "standard" | "upgrade";
                 };
             };
         };
@@ -5029,13 +5530,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** Format: uuid */
-                        course_id: string;
-                        /** Format: uuid */
-                        mentor_id: string;
-                        /** Format: uuid */
                         id: string;
                         /** Format: uuid */
                         student_id: string;
+                        /** Format: uuid */
+                        course_id: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        /** @enum {string} */
+                        request_kind?: "trial" | "standard" | "upgrade";
                         student_name: string;
                         course_name: string;
                         mentor_name: string;
@@ -5081,6 +5584,8 @@ export interface operations {
                     course_id: string;
                     /** Format: uuid */
                     mentor_id: string;
+                    /** @enum {string} */
+                    request_kind?: "trial" | "standard" | "upgrade";
                     version: number;
                 } | {
                     /** @enum {string} */
@@ -5097,13 +5602,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** Format: uuid */
-                        course_id: string;
-                        /** Format: uuid */
-                        mentor_id: string;
-                        /** Format: uuid */
                         id: string;
                         /** Format: uuid */
                         student_id: string;
+                        /** Format: uuid */
+                        course_id: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        /** @enum {string} */
+                        request_kind?: "trial" | "standard" | "upgrade";
                         student_name: string;
                         course_name: string;
                         mentor_name: string;
@@ -5150,13 +5657,15 @@ export interface operations {
                     "application/json": {
                         items: {
                             /** Format: uuid */
-                            course_id: string;
-                            /** Format: uuid */
-                            mentor_id: string;
-                            /** Format: uuid */
                             id: string;
                             /** Format: uuid */
                             student_id: string;
+                            /** Format: uuid */
+                            course_id: string;
+                            /** Format: uuid */
+                            mentor_id: string;
+                            /** @enum {string} */
+                            request_kind?: "trial" | "standard" | "upgrade";
                             student_name: string;
                             course_name: string;
                             mentor_name: string;
@@ -5256,13 +5765,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** Format: uuid */
-                        course_id: string;
-                        /** Format: uuid */
-                        mentor_id: string;
-                        /** Format: uuid */
                         id: string;
                         /** Format: uuid */
                         student_id: string;
+                        /** Format: uuid */
+                        course_id: string;
+                        /** Format: uuid */
+                        mentor_id: string;
+                        /** @enum {string} */
+                        request_kind?: "trial" | "standard" | "upgrade";
                         student_name: string;
                         course_name: string;
                         mentor_name: string;

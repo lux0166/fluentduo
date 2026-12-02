@@ -193,8 +193,9 @@ export class AcademicsRepository {
     if (!student.rowCount) throw new AppError(404, 'NOT_FOUND');
     const openRequest = await tx.query(
       `SELECT 1 FROM enrollment_requests r LEFT JOIN enrollments e ON e.id=r.enrollment_id
-       WHERE r.student_id=$1 AND r.id IS DISTINCT FROM $3::uuid AND (r.status IN ('pending','needs_change')
-         OR (r.course_id=$2 AND e.status IN ('active','paused'))) LIMIT 1`,
+       WHERE r.student_id=$1 AND r.course_id=$2 AND r.id IS DISTINCT FROM $3::uuid
+         AND (r.status IN ('pending','needs_change') OR e.status IN ('active','paused'))
+       LIMIT 1`,
       [input.student_id, input.course_id, approvingRequestId ?? null],
     );
     if (openRequest.rowCount) throw new AppError(409, 'ENROLLMENT_REQUEST_EXISTS');

@@ -68,6 +68,7 @@ const QUICK_DESTINATIONS = [
   { label: 'Nói 1-1 với Gia sư AI', tag: 'AI Coach', to: '/student/tu-luyen?che-do=tro-chuyen' },
   { label: 'Tin nhắn 1-1 với giáo viên', tag: 'Tin nhắn', to: '/student/tin-nhan' },
   { label: 'Hỗ trợ & Yêu cầu', tag: 'Hỗ trợ', to: '/student/ho-tro' },
+  { label: 'Khóa học & Học thử', tag: 'Khóa học', to: '/student/khoa-hoc' },
   { label: 'Học phí & VietQR', tag: 'Học phí', to: '/student/hoc-phi' },
 ] as const;
 
@@ -160,7 +161,11 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
     ];
   }
 
-  if (pathname.startsWith('/student/lich-hoc') || pathname.startsWith('/student/hoc-phi')) {
+  if (
+    pathname.startsWith('/student/lich-hoc') ||
+    pathname.startsWith('/student/hoc-phi') ||
+    pathname.startsWith('/student/khoa-hoc')
+  ) {
     return [
       {
         label: 'Lịch học',
@@ -171,6 +176,11 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
         label: 'Học phí',
         to: link('/student/hoc-phi'),
         active: pathname.startsWith('/student/hoc-phi'),
+      },
+      {
+        label: 'Khóa học',
+        to: '/student/khoa-hoc',
+        active: pathname.startsWith('/student/khoa-hoc'),
       },
       {
         label: 'Bảng học',

@@ -75,6 +75,7 @@ export const expectedPublicTables = [
   'courses',
   'credit_movements',
   'email_outbox',
+  'enrollment_change_requests',
   'enrollments',
   'idempotency_records',
   'learning_plan_items',

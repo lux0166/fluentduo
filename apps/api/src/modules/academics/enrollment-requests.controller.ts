@@ -11,6 +11,7 @@ import {
   enrollmentSelection,
   enrollmentSelectionUpdate,
   firstPurchaseOutput,
+  studentCatalogOutput,
 } from './enrollment-requests.dto';
 import { EnrollmentRequestsService } from './enrollment-requests.service';
 
@@ -27,6 +28,12 @@ export class EnrollmentRequestsController {
   constructor(
     @Inject(EnrollmentRequestsService) private readonly service: EnrollmentRequestsService,
   ) {}
+
+  @Get('student/catalog')
+  @ApiOutput(studentCatalogOutput)
+  catalog(@Req() req: AuthRequest) {
+    return this.service.catalog(actorFrom(req));
+  }
 
   @Get('student/enrollment-request')
   @ApiOutput(firstPurchaseOutput)

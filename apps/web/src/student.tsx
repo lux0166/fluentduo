@@ -30,6 +30,7 @@ import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { FirstConversationEntry } from './first-conversation-entry';
 import { FirstPurchaseEntry, FirstPurchasePage, loadFirstPurchase } from './first-purchase';
+import { EnrollmentChangeActions } from './enrollment-change-modal';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
@@ -116,6 +117,9 @@ const ChatWorkspace = lazy(() =>
 );
 const SupportTicketsPage = lazy(() =>
   import('./support-tickets').then((m) => ({ default: m.SupportTicketsPage })),
+);
+const StudentCatalogPage = lazy(() =>
+  import('./student-catalog').then((m) => ({ default: m.StudentCatalogPage })),
 );
 
 function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
@@ -249,12 +253,18 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       <Heading
         title="Hôm nay"
         aside={
-          <Badge
-            variant="outline"
-            icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
-          >
-            {fullDay(new Date())}
-          </Badge>
+          <>
+            <Badge
+              variant="outline"
+              icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
+            >
+              {fullDay(new Date())}
+            </Badge>
+            <EnrollmentChangeActions enrollment={enrollment} />
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/student/khoa-hoc">Khóa học</Link>
+            </Button>
+          </>
         }
       />
       <ReassessmentReminder role="student" />
@@ -970,6 +980,7 @@ export function StudentArea({ user }: { user: User }) {
     <Suspense fallback={<LoadState />}>
       <Routes>
         <Route path="mua-buoi-dau" element={<FirstPurchasePage userId={user.id} />} />
+        <Route path="khoa-hoc" element={<StudentCatalogPage userId={user.id} />} />
         <Route
           path="hoc-phi"
           element={

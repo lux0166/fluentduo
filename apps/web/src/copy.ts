@@ -131,6 +131,11 @@ const errors: Record<string, string> = {
   ENROLLMENT_REQUEST_EXISTS:
     'Đã có yêu cầu ghi danh hoặc hồ sơ thử nghiệm cho học viên. Hãy kiểm tra hàng chờ ghi danh.',
   ENROLLMENT_COURSE_UNAVAILABLE: 'Gói học hiện chưa mở ghi danh.',
+  TRIAL_ALREADY_USED:
+    'Bạn đã sử dụng lượt học thử 1-1 rồi. Hãy chọn một gói học chính thức để tiếp tục.',
+  CHANGE_REQUEST_ALREADY_PENDING:
+    'Hồ sơ này đang có một yêu cầu cùng loại đang chờ quản trị viên duyệt.',
+  INVALID_DATE: 'Ngày chọn không hợp lệ. Vui lòng chọn từ hôm nay trở đi.',
   ENROLLMENT_NO_TEACHER_SLOTS:
     'Giáo viên hiện chưa còn giờ trống. Hãy chọn giáo viên khác hoặc liên hệ FluentDuo để được hỗ trợ.',
   FIRST_LESSON_REQUIRES_MENTOR:
