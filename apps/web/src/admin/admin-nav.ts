@@ -148,6 +148,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['chat luong', 'nhan xet', 'giao vien', 'ky danh gia'],
         requiredPermissions: ['quality.view'],
       },
+      {
+        id: 'support',
+        to: '/admin/ho-tro',
+        label: 'Hỗ trợ & Ticket',
+        shortLabel: 'Hỗ trợ',
+        group: 'operations',
+        matchPrefixes: ['/admin/ho-tro'],
+        keywords: ['ho tro', 'support', 'ticket', 'cskh', 'khieu nai'],
+        requiredPermissions: ['support.view', 'support.manage'],
+      },
     ],
   },
   {

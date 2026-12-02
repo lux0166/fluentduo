@@ -384,6 +384,12 @@ function Workspace({
                   <Link className={accountItemClass} to="/student/ho-so">
                     Thông tin học viên
                   </Link>
+                  <Link className={accountItemClass} to="/student/tin-nhan">
+                    Tin nhắn 1-1
+                  </Link>
+                  <Link className={accountItemClass} to="/student/ho-tro">
+                    Hỗ trợ &amp; Yêu cầu
+                  </Link>
                   <Link className={accountItemClass} to="/student/hoc-phi">
                     Học phí &amp; hoàn buổi
                   </Link>

@@ -15,6 +15,7 @@ import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './ad
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
 import { AdminEmailOutboxPage } from './admin/admin-email-outbox';
+import { AdminSupportPage } from './admin/admin-support';
 import { AdminForbiddenPage } from './admin/admin-forbidden';
 import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
 import { AdminRolesPage } from './admin/admin-roles';
@@ -93,6 +94,10 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="email-outbox"
         element={guard(['audit.view', 'users.manage'], <AdminEmailOutboxPage />)}
+      />
+      <Route
+        path="ho-tro"
+        element={guard(['support.view', 'support.manage'], <AdminSupportPage user={props.actor} />)}
       />
       <Route
         path="danh-gia"

@@ -38,6 +38,8 @@ export const ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'scheduling.view',
   'scheduling.manage',
   'quality.view',
+  'support.view',
+  'support.manage',
   'users.view',
   'users.manage',
   'rbac.manage',
@@ -151,6 +153,21 @@ export const ADMIN_PERMISSION_GROUPS: readonly AdminPermissionGroupMeta[] = [
         description: 'Theo dõi báo cáo chất lượng giảng dạy và phản hồi sau buổi học.',
         sensitive: false,
       },
+      {
+        code: 'support.view',
+        group: 'operations',
+        label: 'Xem yêu cầu hỗ trợ',
+        description: 'Xem hàng đợi ticket hỗ trợ từ học viên, giáo viên và ghi chú nội bộ.',
+        sensitive: false,
+      },
+      {
+        code: 'support.manage',
+        group: 'operations',
+        label: 'Xử lý yêu cầu hỗ trợ',
+        description:
+          'Phân công, cập nhật trạng thái, phản hồi và ghi chú nội bộ cho ticket hỗ trợ.',
+        sensitive: false,
+      },
     ],
   },
   {
@@ -226,6 +243,7 @@ const ADMIN_PATH_PRIORITY: ReadonlyArray<{
   { path: '/admin/lich-hoc', permissions: ['scheduling.view', 'scheduling.manage'] },
   { path: '/admin/gio-ranh', permissions: ['scheduling.view', 'scheduling.manage'] },
   { path: '/admin/chat-luong', permissions: ['quality.view'] },
+  { path: '/admin/ho-tro', permissions: ['support.view', 'support.manage'] },
   { path: '/admin/tai-khoan', permissions: ['users.view', 'users.manage', 'rbac.manage'] },
   { path: '/admin/tac-vu-ai', permissions: ['ai.view', 'ai.manage', 'ai.settings.manage'] },
   { path: '/admin/kiem-toan', permissions: ['audit.view'] },

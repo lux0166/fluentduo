@@ -6,7 +6,9 @@ import {
   IconChartBar,
   IconClipboardText,
   IconHome,
+  IconLifebuoy,
   IconMap2,
+  IconMessageCircle,
   IconMessageChatbot,
   IconMoon,
   IconSearch,
@@ -64,6 +66,8 @@ const QUICK_DESTINATIONS = [
   { label: 'Tự luyện Đọc (Reading)', tag: 'Đọc', to: '/student/tu-luyen?ky-nang=reading' },
   { label: 'Tự luyện Viết (Writing)', tag: 'Viết', to: '/student/tu-luyen?ky-nang=writing' },
   { label: 'Nói 1-1 với Gia sư AI', tag: 'AI Coach', to: '/student/tu-luyen?che-do=tro-chuyen' },
+  { label: 'Tin nhắn 1-1 với giáo viên', tag: 'Tin nhắn', to: '/student/tin-nhan' },
+  { label: 'Hỗ trợ & Yêu cầu', tag: 'Hỗ trợ', to: '/student/ho-tro' },
   { label: 'Học phí & VietQR', tag: 'Học phí', to: '/student/hoc-phi' },
 ] as const;
 
@@ -176,15 +180,30 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
     ];
   }
 
-  if (pathname.startsWith('/student/ho-so') || pathname.startsWith('/student/thong-bao')) {
+  if (
+    pathname.startsWith('/student/ho-so') ||
+    pathname.startsWith('/student/thong-bao') ||
+    pathname.startsWith('/student/tin-nhan') ||
+    pathname.startsWith('/student/ho-tro')
+  ) {
     return [
       { label: 'Tổng quan', to: link('/student'), active: pathname === '/student' },
-      { label: 'Hồ sơ', to: '/student/ho-so', active: pathname.startsWith('/student/ho-so') },
+      {
+        label: 'Tin nhắn',
+        to: '/student/tin-nhan',
+        active: pathname.startsWith('/student/tin-nhan'),
+      },
+      {
+        label: 'Hỗ trợ',
+        to: '/student/ho-tro',
+        active: pathname.startsWith('/student/ho-tro'),
+      },
       {
         label: 'Thông báo',
         to: '/student/thong-bao',
         active: pathname.startsWith('/student/thong-bao'),
       },
+      { label: 'Hồ sơ', to: '/student/ho-so', active: pathname.startsWith('/student/ho-so') },
     ];
   }
 
@@ -449,6 +468,32 @@ function LearnerShellInner({
                   </span>
                 </Link>
                 <div className="shell-actions flex shrink-0 items-center gap-1">
+                  <Link
+                    to="/student/tin-nhan"
+                    data-tip="Tin nhắn 1-1"
+                    aria-label="Tin nhắn 1-1"
+                    className={cn(
+                      'inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                      pathname.startsWith('/student/tin-nhan')
+                        ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    <IconMessageCircle size={19} stroke={1.75} aria-hidden="true" />
+                  </Link>
+                  <Link
+                    to="/student/ho-tro"
+                    data-tip="Hỗ trợ & Yêu cầu"
+                    aria-label="Hỗ trợ & Yêu cầu"
+                    className={cn(
+                      'inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                      pathname.startsWith('/student/ho-tro')
+                        ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    <IconLifebuoy size={19} stroke={1.75} aria-hidden="true" />
+                  </Link>
                   <NotificationBellLink
                     to="/student/thong-bao"
                     userId={userId}

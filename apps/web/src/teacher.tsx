@@ -25,6 +25,8 @@ import { TeacherAssignments } from './teacher-assignments';
 import { TeacherGradingQueue } from './teacher-grading-queue';
 import { TeacherAiJobs } from './teacher-ai-jobs';
 import { TeacherLessonHistory } from './teacher-lesson-history';
+import { ChatWorkspace } from './chat-workspace';
+import { SupportTicketsPage } from './support-tickets';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
@@ -196,6 +198,8 @@ export function TeacherArea({ user }: { user: User }) {
       <Route path="lich-su-buoi-hoc" element={<TeacherLessonHistory user={user} />} />
       <Route path="thang-danh-gia" element={<RubricDirectory role="teacher" />} />
       <Route path="gio-ranh" element={<TeacherAvailability teacherId={user.id} />} />
+      <Route path="tin-nhan" element={<ChatWorkspace user={user} role="teacher" />} />
+      <Route path="ho-tro" element={<SupportTicketsPage user={user} role="teacher" />} />
       <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />
       <Route
         path="danh-gia"

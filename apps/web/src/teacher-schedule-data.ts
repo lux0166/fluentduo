@@ -568,6 +568,12 @@ export function teacherBreadcrumb(pathname: string): { section: string; page: st
   if (pathname.startsWith('/teacher/thang-danh-gia')) {
     return { section: 'Vận hành', page: 'Thang đánh giá' };
   }
+  if (pathname.startsWith('/teacher/tin-nhan')) {
+    return { section: 'Vận hành', page: 'Tin nhắn' };
+  }
+  if (pathname.startsWith('/teacher/ho-tro')) {
+    return { section: 'Vận hành', page: 'Hỗ trợ' };
+  }
   if (pathname.startsWith('/teacher/chat-luong')) {
     return { section: 'Vận hành', page: 'Chất lượng giảng dạy' };
   }

@@ -10,6 +10,11 @@ import {
   goalRequirementOutput,
   rubricMetadataOutput,
 } from '../modules/learning/presentation/rubric.contract';
+import {
+  SUPPORT_CATEGORIES,
+  SUPPORT_TICKET_PRIORITIES,
+  SUPPORT_TICKET_STATUSES,
+} from '../modules/messaging/messaging.dto';
 import { id, instant, version } from './input';
 import { ADMIN_PERMISSIONS } from '../shared/authorization/permissions';
 import { VALIDATION_CODES } from '../shared/errors/app-error';
@@ -543,6 +548,79 @@ export const emailOutboxOutput = z
     updated_at: instant,
   })
   .strict();
+
+export const chatThreadOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    student_id: id,
+    teacher_id: id,
+    student_name: z.string(),
+    teacher_name: z.string(),
+    course_title: z.string(),
+    last_message_at: instant.nullable(),
+    last_message_body: z.string().nullable(),
+    last_message_sender_id: id.nullable(),
+    unread_count: count,
+    created_at: instant,
+  })
+  .strict();
+
+export const chatMessageOutput = z
+  .object({
+    id,
+    thread_id: id,
+    sender_id: id,
+    sender_name: z.string(),
+    body: z.string(),
+    attachment_id: id.nullable(),
+    read_at: instant.nullable(),
+    created_at: instant,
+  })
+  .strict();
+
+export const supportTicketMessageOutput = z
+  .object({
+    id,
+    ticket_id: id,
+    author_id: id,
+    author_name: z.string(),
+    is_internal_note: z.boolean(),
+    body: z.string(),
+    created_at: instant,
+  })
+  .strict();
+
+export const supportTicketSummaryOutput = z
+  .object({
+    id,
+    ticket_code: z.string(),
+    requester_id: id,
+    requester_name: z.string(),
+    requester_role: z.enum(['student', 'teacher']),
+    category: z.enum(SUPPORT_CATEGORIES),
+    enrollment_id: id.nullable(),
+    lesson_id: id.nullable(),
+    subject: z.string(),
+    status: z.enum(SUPPORT_TICKET_STATUSES),
+    priority: z.enum(SUPPORT_TICKET_PRIORITIES),
+    assigned_to: id.nullable(),
+    assigned_to_name: z.string().nullable(),
+    sla_due_at: instant,
+    version,
+    created_at: instant,
+    updated_at: instant,
+    message_count: count,
+    last_message_at: instant.nullable(),
+  })
+  .strict();
+
+export const supportTicketDetailOutput = supportTicketSummaryOutput
+  .extend({
+    messages: z.array(supportTicketMessageOutput),
+  })
+  .strict();
+
 export const auditOutput = z
   .object({
     id,

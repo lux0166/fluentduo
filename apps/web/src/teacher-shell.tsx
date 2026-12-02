@@ -10,6 +10,8 @@ import {
   IconHistory,
   IconHome,
   IconLayoutSidebar,
+  IconLifebuoy,
+  IconMessageCircle,
   IconMoon,
   IconRobot,
   IconSearch,
@@ -340,6 +342,8 @@ export function TeacherShell({
       },
       { label: 'Chất lượng giảng dạy', sub: 'Tổng kết tháng giảng dạy', to: '/teacher/chat-luong' },
       { label: 'Thang đánh giá', sub: 'Tra cứu tiêu chí chấm điểm', to: '/teacher/thang-danh-gia' },
+      { label: 'Tin nhắn', sub: 'Nhắn tin 1-1 với học viên', to: '/teacher/tin-nhan' },
+      { label: 'Hỗ trợ', sub: 'Gửi & theo dõi ticket CSKH', to: '/teacher/ho-tro' },
       { label: 'Thông báo', sub: 'Cảnh báo & cập nhật mới', to: '/teacher/thong-bao' },
       { label: 'Thông tin cá nhân', sub: 'Tài khoản & múi giờ', to: '/teacher/thong-tin' },
     ];
@@ -514,6 +518,22 @@ export function TeacherShell({
               >
                 <IconBooks size={17} stroke={1.75} aria-hidden="true" />
                 <span className="teacher-side-label">Thang đánh giá</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/tin-nhan"
+                title={desktopCollapsed ? 'Tin nhắn' : undefined}
+              >
+                <IconMessageCircle size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Tin nhắn</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/ho-tro"
+                title={desktopCollapsed ? 'Hỗ trợ' : undefined}
+              >
+                <IconLifebuoy size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Hỗ trợ</span>
               </NavLink>
               <NavLink
                 className="teacher-side-link"

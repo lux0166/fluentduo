@@ -2556,6 +2556,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_listThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/threads/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_listMessages"];
+        put?: never;
+        post: operations["ChatController_sendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/threads/{id}/reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_markRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TicketsController_list"];
+        put?: never;
+        post: operations["TicketsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support-tickets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TicketsController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["TicketsController_patch"];
+        trace?: never;
+    };
+    "/api/v1/support-tickets/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TicketsController_addMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-events": {
         parameters: {
             query?: never;
@@ -2946,7 +3042,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                             admin_roles: {
                                 /** Format: uuid */
                                 id: string;
@@ -3162,7 +3258,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3254,7 +3350,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                             admin_roles: {
                                 /** Format: uuid */
                                 id: string;
@@ -3318,7 +3414,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3369,7 +3465,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3431,7 +3527,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3493,7 +3589,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3571,7 +3667,7 @@ export interface operations {
                     "application/json": {
                         items: {
                             /** @enum {string} */
-                            code: "dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view";
+                            code: "dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view";
                             /** @enum {string} */
                             group: "overview" | "finance" | "academics" | "operations" | "system";
                             label: string;
@@ -3615,7 +3711,7 @@ export interface operations {
                             name: string;
                             description: string;
                             is_system: boolean;
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                             assigned_user_count: number;
                             version: number;
                             /** Format: date-time */
@@ -3654,7 +3750,7 @@ export interface operations {
                     name: string;
                     /** @default  */
                     description?: string;
-                    permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                    permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                 };
             };
         };
@@ -3671,7 +3767,7 @@ export interface operations {
                         name: string;
                         description: string;
                         is_system: boolean;
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         assigned_user_count: number;
                         version: number;
                         /** Format: date-time */
@@ -3743,7 +3839,7 @@ export interface operations {
                     version: number;
                     name?: string;
                     description?: string;
-                    permissions?: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                    permissions?: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                 };
             };
         };
@@ -3760,7 +3856,7 @@ export interface operations {
                         name: string;
                         description: string;
                         is_system: boolean;
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         assigned_user_count: number;
                         version: number;
                         /** Format: date-time */
@@ -21080,6 +21176,597 @@ export interface operations {
                         created_at: string;
                         /** Format: date-time */
                         updated_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ChatController_listThreads: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            student_name: string;
+                            teacher_name: string;
+                            course_title: string;
+                            /** Format: date-time */
+                            last_message_at: string | null;
+                            last_message_body: string | null;
+                            /** Format: uuid */
+                            last_message_sender_id: string | null;
+                            unread_count: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ChatController_listMessages: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            thread_id: string;
+                            /** Format: uuid */
+                            sender_id: string;
+                            sender_name: string;
+                            body: string;
+                            /** Format: uuid */
+                            attachment_id: string | null;
+                            /** Format: date-time */
+                            read_at: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ChatController_sendMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    body: string;
+                    /** Format: uuid */
+                    attachment_id?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        thread_id: string;
+                        /** Format: uuid */
+                        sender_id: string;
+                        sender_name: string;
+                        body: string;
+                        /** Format: uuid */
+                        attachment_id: string | null;
+                        /** Format: date-time */
+                        read_at: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ChatController_markRead: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        updated_count: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TicketsController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "open" | "in_progress" | "waiting_user" | "resolved" | "closed";
+                category?: "billing" | "scheduling" | "technical" | "teacher_change" | "complaint" | "other";
+                priority?: "low" | "normal" | "high" | "urgent";
+                assigned_to?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            ticket_code: string;
+                            /** Format: uuid */
+                            requester_id: string;
+                            requester_name: string;
+                            /** @enum {string} */
+                            requester_role: "student" | "teacher";
+                            /** @enum {string} */
+                            category: "billing" | "scheduling" | "technical" | "teacher_change" | "complaint" | "other";
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            subject: string;
+                            /** @enum {string} */
+                            status: "open" | "in_progress" | "waiting_user" | "resolved" | "closed";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
+                            /** Format: uuid */
+                            assigned_to: string | null;
+                            assigned_to_name: string | null;
+                            /** Format: date-time */
+                            sla_due_at: string;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                            message_count: number;
+                            /** Format: date-time */
+                            last_message_at: string | null;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TicketsController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    category: "billing" | "scheduling" | "technical" | "teacher_change" | "complaint" | "other";
+                    subject: string;
+                    body: string;
+                    /**
+                     * @default normal
+                     * @enum {string}
+                     */
+                    priority?: "low" | "normal" | "high" | "urgent";
+                    /** Format: uuid */
+                    enrollment_id?: string;
+                    /** Format: uuid */
+                    lesson_id?: string;
+                    /** @enum {string} */
+                    requester_role?: "student" | "teacher";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        ticket_code: string;
+                        /** Format: uuid */
+                        requester_id: string;
+                        requester_name: string;
+                        /** @enum {string} */
+                        requester_role: "student" | "teacher";
+                        /** @enum {string} */
+                        category: "billing" | "scheduling" | "technical" | "teacher_change" | "complaint" | "other";
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        /** Format: uuid */
+                        lesson_id: string | null;
+                        subject: string;
+                        /** @enum {string} */
+                        status: "open" | "in_progress" | "waiting_user" | "resolved" | "closed";
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high" | "urgent";
+                        /** Format: uuid */
+                        assigned_to: string | null;
+                        assigned_to_name: string | null;
+                        /** Format: date-time */
+                        sla_due_at: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        message_count: number;
+                        /** Format: date-time */
+                        last_message_at: string | null;
+                        messages: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            ticket_id: string;
+                            /** Format: uuid */
+                            author_id: string;
+                            author_name: string;
+                            is_internal_note: boolean;
+                            body: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TicketsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        ticket_code: string;
+                        /** Format: uuid */
+                        requester_id: string;
+                        requester_name: string;
+                        /** @enum {string} */
+                        requester_role: "student" | "teacher";
+                        /** @enum {string} */
+                        category: "billing" | "scheduling" | "technical" | "teacher_change" | "complaint" | "other";
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        /** Format: uuid */
+                        lesson_id: string | null;
+                        subject: string;
+                        /** @enum {string} */
+                        status: "open" | "in_progress" | "waiting_user" | "resolved" | "closed";
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high" | "urgent";
+                        /** Format: uuid */
+                        assigned_to: string | null;
+                        assigned_to_name: string | null;
+                        /** Format: date-time */
+                        sla_due_at: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        message_count: number;
+                        /** Format: date-time */
+                        last_message_at: string | null;
+                        messages: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            ticket_id: string;
+                            /** Format: uuid */
+                            author_id: string;
+                            author_name: string;
+                            is_internal_note: boolean;
+                            body: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TicketsController_patch: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    /** @enum {string} */
+                    status?: "open" | "in_progress" | "waiting_user" | "resolved" | "closed";
+                    /** @enum {string} */
+                    priority?: "low" | "normal" | "high" | "urgent";
+                    /** Format: uuid */
+                    assigned_to?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        ticket_code: string;
+                        /** Format: uuid */
+                        requester_id: string;
+                        requester_name: string;
+                        /** @enum {string} */
+                        requester_role: "student" | "teacher";
+                        /** @enum {string} */
+                        category: "billing" | "scheduling" | "technical" | "teacher_change" | "complaint" | "other";
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        /** Format: uuid */
+                        lesson_id: string | null;
+                        subject: string;
+                        /** @enum {string} */
+                        status: "open" | "in_progress" | "waiting_user" | "resolved" | "closed";
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high" | "urgent";
+                        /** Format: uuid */
+                        assigned_to: string | null;
+                        assigned_to_name: string | null;
+                        /** Format: date-time */
+                        sla_due_at: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        updated_at: string;
+                        message_count: number;
+                        /** Format: date-time */
+                        last_message_at: string | null;
+                        messages: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            ticket_id: string;
+                            /** Format: uuid */
+                            author_id: string;
+                            author_name: string;
+                            is_internal_note: boolean;
+                            body: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    TicketsController_addMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    body: string;
+                    /** @default false */
+                    is_internal_note?: boolean;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        ticket_id: string;
+                        /** Format: uuid */
+                        author_id: string;
+                        author_name: string;
+                        is_internal_note: boolean;
+                        body: string;
+                        /** Format: date-time */
+                        created_at: string;
                     };
                 };
             };

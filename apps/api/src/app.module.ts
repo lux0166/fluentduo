@@ -50,6 +50,7 @@ import {
   NOTIFICATIONS_CONTROLLERS,
   NOTIFICATIONS_PROVIDERS,
 } from './modules/notifications/notifications.module';
+import { MESSAGING_CONTROLLERS, MESSAGING_PROVIDERS } from './modules/messaging/messaging.module';
 import { AuditController } from './modules/audit/audit.controller';
 import { AuditService } from './modules/audit/audit.service';
 import { AuditRepository } from './modules/audit/infrastructure/audit.repository';
@@ -82,6 +83,7 @@ export class AppModule {
         ...LEARNING_CONTROLLERS,
         ...AI_CONTROLLERS,
         ...NOTIFICATIONS_CONTROLLERS,
+        ...MESSAGING_CONTROLLERS,
         AuditController,
         LearningHistoryController,
         AdmissionsController,
@@ -129,6 +131,7 @@ export class AppModule {
         ...LEARNING_PROVIDERS,
         ...AI_PROVIDERS,
         ...NOTIFICATIONS_PROVIDERS,
+        ...MESSAGING_PROVIDERS,
         AuditService,
         AuditRepository,
         LearningHistoryService,

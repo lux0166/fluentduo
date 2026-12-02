@@ -110,6 +110,12 @@ const ReassessmentReminder = lazy(() =>
 const AiPracticeWorkspace = lazy(() =>
   import('./ai-practice').then((m) => ({ default: m.AiPracticeWorkspace })),
 );
+const ChatWorkspace = lazy(() =>
+  import('./chat-workspace').then((m) => ({ default: m.ChatWorkspace })),
+);
+const SupportTicketsPage = lazy(() =>
+  import('./support-tickets').then((m) => ({ default: m.SupportTicketsPage })),
+);
 
 function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
   return collectPages<Lesson>(
@@ -1166,6 +1172,8 @@ export function StudentArea({ user }: { user: User }) {
             </EnrollmentArea>
           }
         />
+        <Route path="tin-nhan" element={<ChatWorkspace user={user} role="student" />} />
+        <Route path="ho-tro" element={<SupportTicketsPage user={user} role="student" />} />
         <Route
           path="*"
           element={
