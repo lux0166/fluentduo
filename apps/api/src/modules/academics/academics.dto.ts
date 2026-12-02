@@ -1,6 +1,47 @@
 import { z } from 'zod';
-import { id, pageInput, text, version } from '../../bootstrap/input';
+import { httpsPublicUrl, id, pageInput, text, version } from '../../bootstrap/input';
 import { ONBOARDING_POLICIES } from './onboarding.policy';
+
+export const COURSE_CEFR_LEVELS = ['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+export const LESSON_DURATION_MINUTES = [25, 30, 45, 50, 60, 90] as const;
+
+export const syllabusItemInput = z
+  .object({
+    title: text(200),
+    description: z
+      .union([z.string().trim().max(1000), z.literal('')])
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    lessons_count: z.number().int().min(1).max(200).nullable().optional(),
+  })
+  .strict();
+
+export const certificationItemInput = z
+  .object({
+    title: text(160),
+    issuer: z
+      .union([z.string().trim().max(160), z.literal('')])
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    year: z.number().int().min(1950).max(2100).nullable().optional(),
+  })
+  .strict();
+
+function validCefrRange(from: string | null | undefined, to: string | null | undefined): boolean {
+  if (!from || !to) return true;
+  return (
+    COURSE_CEFR_LEVELS.indexOf(from as (typeof COURSE_CEFR_LEVELS)[number]) <=
+    COURSE_CEFR_LEVELS.indexOf(to as (typeof COURSE_CEFR_LEVELS)[number])
+  );
+}
+
+const optionalNullableHttpsUrl = z
+  .union([httpsPublicUrl, z.literal('')])
+  .transform((value) => (value === '' ? null : value))
+  .nullable()
+  .optional();
 
 export const onboardingPolicyInput = z.enum(ONBOARDING_POLICIES);
 export const courseInput = z
@@ -10,8 +51,28 @@ export const courseInput = z
     package_units: z.number().int().min(1).max(1000),
     price_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     onboarding_policy: onboardingPolicyInput.default('flexible'),
+    description: z
+      .union([z.string().trim().max(4000), z.literal('')])
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    syllabus_json: z.array(syllabusItemInput).max(30).default([]),
+    cefr_from: z.enum(COURSE_CEFR_LEVELS).nullable().optional(),
+    cefr_to: z.enum(COURSE_CEFR_LEVELS).nullable().optional(),
+    lesson_duration_minutes: z
+      .number()
+      .int()
+      .refine((value) => (LESSON_DURATION_MINUTES as readonly number[]).includes(value))
+      .default(60),
+    credit_validity_days: z.number().int().min(1).max(3650).nullable().optional(),
+    is_trial_eligible: z.boolean().default(false),
+    is_public: z.boolean().default(true),
+    cover_image_url: optionalNullableHttpsUrl,
   })
-  .strict();
+  .strict()
+  .refine((v) => validCefrRange(v.cefr_from, v.cefr_to), {
+    path: ['cefr_to'],
+  });
 export const coursePatch = z
   .object({
     title: text(200).optional(),
@@ -19,6 +80,23 @@ export const coursePatch = z
     price_vnd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     onboarding_policy: onboardingPolicyInput.optional(),
     active: z.boolean().optional(),
+    description: z
+      .union([z.string().trim().max(4000), z.literal('')])
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    syllabus_json: z.array(syllabusItemInput).max(30).optional(),
+    cefr_from: z.enum(COURSE_CEFR_LEVELS).nullable().optional(),
+    cefr_to: z.enum(COURSE_CEFR_LEVELS).nullable().optional(),
+    lesson_duration_minutes: z
+      .number()
+      .int()
+      .refine((value) => (LESSON_DURATION_MINUTES as readonly number[]).includes(value))
+      .optional(),
+    credit_validity_days: z.number().int().min(1).max(3650).nullable().optional(),
+    is_trial_eligible: z.boolean().optional(),
+    is_public: z.boolean().optional(),
+    cover_image_url: optionalNullableHttpsUrl,
     version,
     reason: text(1000),
   })
@@ -29,10 +107,37 @@ export const coursePatch = z
       v.package_units !== undefined ||
       v.price_vnd !== undefined ||
       v.onboarding_policy !== undefined ||
-      v.active !== undefined,
-  );
+      v.active !== undefined ||
+      v.description !== undefined ||
+      v.syllabus_json !== undefined ||
+      v.cefr_from !== undefined ||
+      v.cefr_to !== undefined ||
+      v.lesson_duration_minutes !== undefined ||
+      v.credit_validity_days !== undefined ||
+      v.is_trial_eligible !== undefined ||
+      v.is_public !== undefined ||
+      v.cover_image_url !== undefined,
+  )
+  .refine((v) => validCefrRange(v.cefr_from, v.cefr_to), {
+    path: ['cefr_to'],
+  });
 export const courseQuery = pageInput
   .extend({ status: z.enum(['active', 'inactive']).optional(), q: text(120).optional() })
+  .strict();
+export const publicCourseQuery = pageInput
+  .extend({
+    q: text(120).optional(),
+    cefr: z.enum(COURSE_CEFR_LEVELS).optional(),
+    is_trial_eligible: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
+export const publicTeacherQuery = pageInput
+  .extend({
+    specialty: text(120).optional(),
+    language: text(32).optional(),
+    q: text(120).optional(),
+    min_rating: z.coerce.number().min(0).max(5).optional(),
+  })
   .strict();
 export const teacherQuery = pageInput
   .extend({ first_purchase: z.literal('true').optional() })
@@ -108,7 +213,48 @@ export const teacherProfilePatch = z
     default_meeting_url: z
       .union([z.url().max(2048), z.literal('')])
       .transform((value) => (value === '' ? null : value))
-      .nullable(),
+      .nullable()
+      .optional(),
+    bio: z.string().trim().max(2000).optional(),
+    headline: z
+      .union([z.string().trim().max(200), z.literal('')])
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    specialties: z.string().trim().max(500).optional(),
+    experience_years: z.number().int().min(0).max(60).optional(),
+    languages: z
+      .array(text(32))
+      .min(1)
+      .max(10)
+      .transform((items) => [...new Set(items)])
+      .optional(),
+    intro_video_url: optionalNullableHttpsUrl,
+    certifications: z.array(certificationItemInput).max(20).optional(),
+    is_listed_publicly: z.boolean().optional(),
+    version,
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.default_meeting_url !== undefined ||
+      v.bio !== undefined ||
+      v.headline !== undefined ||
+      v.specialties !== undefined ||
+      v.experience_years !== undefined ||
+      v.languages !== undefined ||
+      v.intro_video_url !== undefined ||
+      v.certifications !== undefined ||
+      v.is_listed_publicly !== undefined,
+  );
+
+export const adminTeacherProfileApprovalInput = z
+  .object({
+    decision: z.enum(['approve', 'reject']),
+    reason: z
+      .union([z.string().trim().max(1000), z.literal('')])
+      .transform((value) => (value === '' ? undefined : value))
+      .optional(),
     version,
   })
   .strict();

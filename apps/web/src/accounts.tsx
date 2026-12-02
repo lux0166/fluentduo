@@ -239,7 +239,11 @@ function AccountDetails({
             </div>
 
             {row.roles.includes('teacher') && (
-              <AdminTeacherProfileSection teacherId={row.id} canManage={canMutateTarget} />
+              <AdminTeacherProfileSection
+                teacherId={row.id}
+                canManage={canMutateTarget}
+                canApproveProfile={hasAdminPermission(actor, 'academics.manage')}
+              />
             )}
 
             {(canMutateTarget || canManageRbac) && (

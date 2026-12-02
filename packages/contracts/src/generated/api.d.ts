@@ -383,6 +383,22 @@ export interface paths {
         patch: operations["AcademicsController_patchTeacherProfile"];
         trace?: never;
     };
+    "/api/v1/teachers/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AcademicsController_myTeacherAvatar"];
+        put?: never;
+        post: operations["AcademicsController_uploadTeacherAvatar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teachers/me/payout-account": {
         parameters: {
             query?: never;
@@ -429,6 +445,38 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["AcademicsController_patchAdminTeacherProfile"];
+        trace?: never;
+    };
+    "/api/v1/admin/teachers/{id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AcademicsController_adminTeacherAvatar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teachers/{id}/profile-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AcademicsController_approveTeacherProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/enrollments/{id}/change-requests": {
@@ -489,6 +537,86 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["EnrollmentChangesController_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicCatalogController_courses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/courses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicCatalogController_course"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/teachers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicCatalogController_teachers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/teachers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicCatalogController_teacher"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/teachers/{id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicCatalogController_teacherAvatar"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4207,10 +4335,25 @@ export interface operations {
                             id: string;
                             code: string;
                             title: string;
+                            description: string | null;
+                            syllabus_json: {
+                                title: string;
+                                description?: string | null;
+                                lessons_count?: number | null;
+                            }[];
+                            /** @enum {string|null} */
+                            cefr_from: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            cefr_to: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                             package_units: number;
+                            lesson_duration_minutes: number;
+                            credit_validity_days: number | null;
                             price_vnd: number;
                             /** @enum {string} */
                             onboarding_policy: "flexible" | "diagnostic_required";
+                            is_trial_eligible: boolean;
+                            is_public: boolean;
+                            cover_image_url: string | null;
                             active: boolean;
                             version: number;
                             /** Format: date-time */
@@ -4253,6 +4396,24 @@ export interface operations {
                      * @enum {string}
                      */
                     onboarding_policy?: "flexible" | "diagnostic_required";
+                    description?: string | "" | (null);
+                    syllabus_json?: {
+                        title: string;
+                        description?: string | "" | (null);
+                        lessons_count?: number | null;
+                    }[];
+                    /** @enum {string|null} */
+                    cefr_from?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                    /** @enum {string|null} */
+                    cefr_to?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                    /** @default 60 */
+                    lesson_duration_minutes?: number;
+                    credit_validity_days?: number | null;
+                    /** @default false */
+                    is_trial_eligible?: boolean;
+                    /** @default true */
+                    is_public?: boolean;
+                    cover_image_url?: string | "" | (null);
                 };
             };
         };
@@ -4267,10 +4428,25 @@ export interface operations {
                         id: string;
                         code: string;
                         title: string;
+                        description: string | null;
+                        syllabus_json: {
+                            title: string;
+                            description?: string | null;
+                            lessons_count?: number | null;
+                        }[];
+                        /** @enum {string|null} */
+                        cefr_from: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        /** @enum {string|null} */
+                        cefr_to: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                         package_units: number;
+                        lesson_duration_minutes: number;
+                        credit_validity_days: number | null;
                         price_vnd: number;
                         /** @enum {string} */
                         onboarding_policy: "flexible" | "diagnostic_required";
+                        is_trial_eligible: boolean;
+                        is_public: boolean;
+                        cover_image_url: string | null;
                         active: boolean;
                         version: number;
                         /** Format: date-time */
@@ -4310,6 +4486,21 @@ export interface operations {
                     /** @enum {string} */
                     onboarding_policy?: "flexible" | "diagnostic_required";
                     active?: boolean;
+                    description?: string | "" | (null);
+                    syllabus_json?: {
+                        title: string;
+                        description?: string | "" | (null);
+                        lessons_count?: number | null;
+                    }[];
+                    /** @enum {string|null} */
+                    cefr_from?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                    /** @enum {string|null} */
+                    cefr_to?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                    lesson_duration_minutes?: number;
+                    credit_validity_days?: number | null;
+                    is_trial_eligible?: boolean;
+                    is_public?: boolean;
+                    cover_image_url?: string | "" | (null);
                     version: number;
                     reason: string;
                 };
@@ -4326,10 +4517,25 @@ export interface operations {
                         id: string;
                         code: string;
                         title: string;
+                        description: string | null;
+                        syllabus_json: {
+                            title: string;
+                            description?: string | null;
+                            lessons_count?: number | null;
+                        }[];
+                        /** @enum {string|null} */
+                        cefr_from: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        /** @enum {string|null} */
+                        cefr_to: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                         package_units: number;
+                        lesson_duration_minutes: number;
+                        credit_validity_days: number | null;
                         price_vnd: number;
                         /** @enum {string} */
                         onboarding_policy: "flexible" | "diagnostic_required";
+                        is_trial_eligible: boolean;
+                        is_public: boolean;
+                        cover_image_url: string | null;
                         active: boolean;
                         version: number;
                         /** Format: date-time */
@@ -4734,6 +4940,38 @@ export interface operations {
                         user_id: string;
                         display_name: string;
                         bio: string;
+                        headline: string | null;
+                        specialties: string;
+                        experience_years: number;
+                        languages: string[];
+                        intro_video_url: string | null;
+                        certifications: {
+                            title: string;
+                            issuer?: string | null;
+                            year?: number | null;
+                        }[];
+                        avatar_r2_key: string | null;
+                        avatar_url: string | null;
+                        is_listed_publicly: boolean;
+                        pending_profile_json: {
+                            bio?: string;
+                            headline?: string | null;
+                            specialties?: string;
+                            experience_years?: number;
+                            languages?: string[];
+                            intro_video_url?: string | null;
+                            certifications?: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            is_listed_publicly?: boolean;
+                        } | null;
+                        /** @enum {string} */
+                        profile_review_status: "approved" | "pending_review" | "rejected";
+                        profile_review_note: string | null;
+                        avg_rating: number | null;
+                        review_count: number;
                         timezone: string;
                         default_meeting_url: string | null;
                         version: number;
@@ -4764,7 +5002,19 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    default_meeting_url: string | "" | (null);
+                    default_meeting_url?: string | "" | (null);
+                    bio?: string;
+                    headline?: string | "" | (null);
+                    specialties?: string;
+                    experience_years?: number;
+                    languages?: string[];
+                    intro_video_url?: string | "" | (null);
+                    certifications?: {
+                        title: string;
+                        issuer?: string | "" | (null);
+                        year?: number | null;
+                    }[];
+                    is_listed_publicly?: boolean;
                     version: number;
                 };
             };
@@ -4780,6 +5030,146 @@ export interface operations {
                         user_id: string;
                         display_name: string;
                         bio: string;
+                        headline: string | null;
+                        specialties: string;
+                        experience_years: number;
+                        languages: string[];
+                        intro_video_url: string | null;
+                        certifications: {
+                            title: string;
+                            issuer?: string | null;
+                            year?: number | null;
+                        }[];
+                        avatar_r2_key: string | null;
+                        avatar_url: string | null;
+                        is_listed_publicly: boolean;
+                        pending_profile_json: {
+                            bio?: string;
+                            headline?: string | null;
+                            specialties?: string;
+                            experience_years?: number;
+                            languages?: string[];
+                            intro_video_url?: string | null;
+                            certifications?: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            is_listed_publicly?: boolean;
+                        } | null;
+                        /** @enum {string} */
+                        profile_review_status: "approved" | "pending_review" | "rejected";
+                        profile_review_note: string | null;
+                        avg_rating: number | null;
+                        review_count: number;
+                        timezone: string;
+                        default_meeting_url: string | null;
+                        version: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_myTeacherAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Teacher avatar bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_uploadTeacherAvatar: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                        bio: string;
+                        headline: string | null;
+                        specialties: string;
+                        experience_years: number;
+                        languages: string[];
+                        intro_video_url: string | null;
+                        certifications: {
+                            title: string;
+                            issuer?: string | null;
+                            year?: number | null;
+                        }[];
+                        avatar_r2_key: string | null;
+                        avatar_url: string | null;
+                        is_listed_publicly: boolean;
+                        pending_profile_json: {
+                            bio?: string;
+                            headline?: string | null;
+                            specialties?: string;
+                            experience_years?: number;
+                            languages?: string[];
+                            intro_video_url?: string | null;
+                            certifications?: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            is_listed_publicly?: boolean;
+                        } | null;
+                        /** @enum {string} */
+                        profile_review_status: "approved" | "pending_review" | "rejected";
+                        profile_review_note: string | null;
+                        avg_rating: number | null;
+                        review_count: number;
                         timezone: string;
                         default_meeting_url: string | null;
                         version: number;
@@ -4949,10 +5339,40 @@ export interface operations {
                         user_id: string;
                         display_name: string;
                         bio: string;
+                        headline: string | null;
                         specialties: string;
                         experience_years: number;
                         profile_url: string | null;
                         hourly_rate_vnd: number | null;
+                        languages: string[];
+                        intro_video_url: string | null;
+                        certifications: {
+                            title: string;
+                            issuer?: string | null;
+                            year?: number | null;
+                        }[];
+                        avatar_r2_key: string | null;
+                        avatar_url: string | null;
+                        is_listed_publicly: boolean;
+                        pending_profile_json: {
+                            bio?: string;
+                            headline?: string | null;
+                            specialties?: string;
+                            experience_years?: number;
+                            languages?: string[];
+                            intro_video_url?: string | null;
+                            certifications?: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            is_listed_publicly?: boolean;
+                        } | null;
+                        /** @enum {string} */
+                        profile_review_status: "approved" | "pending_review" | "rejected";
+                        profile_review_note: string | null;
+                        avg_rating: number | null;
+                        review_count: number;
                         timezone: string;
                         default_meeting_url: string | null;
                         version: number;
@@ -5005,10 +5425,156 @@ export interface operations {
                         user_id: string;
                         display_name: string;
                         bio: string;
+                        headline: string | null;
                         specialties: string;
                         experience_years: number;
                         profile_url: string | null;
                         hourly_rate_vnd: number | null;
+                        languages: string[];
+                        intro_video_url: string | null;
+                        certifications: {
+                            title: string;
+                            issuer?: string | null;
+                            year?: number | null;
+                        }[];
+                        avatar_r2_key: string | null;
+                        avatar_url: string | null;
+                        is_listed_publicly: boolean;
+                        pending_profile_json: {
+                            bio?: string;
+                            headline?: string | null;
+                            specialties?: string;
+                            experience_years?: number;
+                            languages?: string[];
+                            intro_video_url?: string | null;
+                            certifications?: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            is_listed_publicly?: boolean;
+                        } | null;
+                        /** @enum {string} */
+                        profile_review_status: "approved" | "pending_review" | "rejected";
+                        profile_review_note: string | null;
+                        avg_rating: number | null;
+                        review_count: number;
+                        timezone: string;
+                        default_meeting_url: string | null;
+                        version: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_adminTeacherAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Teacher avatar bytes for admin review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_approveTeacherProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "approve" | "reject";
+                    reason?: string | "";
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                        bio: string;
+                        headline: string | null;
+                        specialties: string;
+                        experience_years: number;
+                        profile_url: string | null;
+                        hourly_rate_vnd: number | null;
+                        languages: string[];
+                        intro_video_url: string | null;
+                        certifications: {
+                            title: string;
+                            issuer?: string | null;
+                            year?: number | null;
+                        }[];
+                        avatar_r2_key: string | null;
+                        avatar_url: string | null;
+                        is_listed_publicly: boolean;
+                        pending_profile_json: {
+                            bio?: string;
+                            headline?: string | null;
+                            specialties?: string;
+                            experience_years?: number;
+                            languages?: string[];
+                            intro_video_url?: string | null;
+                            certifications?: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            is_listed_publicly?: boolean;
+                        } | null;
+                        /** @enum {string} */
+                        profile_review_status: "approved" | "pending_review" | "rejected";
+                        profile_review_note: string | null;
+                        avg_rating: number | null;
+                        review_count: number;
                         timezone: string;
                         default_meeting_url: string | null;
                         version: number;
@@ -5381,6 +5947,269 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PublicCatalogController_courses: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                q?: string;
+                cefr?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                is_trial_eligible?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            code: string;
+                            title: string;
+                            description: string | null;
+                            syllabus_json: {
+                                title: string;
+                                description?: string | null;
+                                lessons_count?: number | null;
+                            }[];
+                            /** @enum {string|null} */
+                            cefr_from: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            cefr_to: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            package_units: number;
+                            lesson_duration_minutes: number;
+                            credit_validity_days: number | null;
+                            price_vnd: number;
+                            /** @enum {string} */
+                            onboarding_policy: "flexible" | "diagnostic_required";
+                            is_trial_eligible: boolean;
+                            cover_image_url: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PublicCatalogController_course: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        title: string;
+                        description: string | null;
+                        syllabus_json: {
+                            title: string;
+                            description?: string | null;
+                            lessons_count?: number | null;
+                        }[];
+                        /** @enum {string|null} */
+                        cefr_from: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        /** @enum {string|null} */
+                        cefr_to: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        package_units: number;
+                        lesson_duration_minutes: number;
+                        credit_validity_days: number | null;
+                        price_vnd: number;
+                        /** @enum {string} */
+                        onboarding_policy: "flexible" | "diagnostic_required";
+                        is_trial_eligible: boolean;
+                        cover_image_url: string | null;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PublicCatalogController_teachers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                specialty?: string;
+                language?: string;
+                q?: string;
+                min_rating?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            display_name: string;
+                            headline: string | null;
+                            bio: string;
+                            specialties: string;
+                            experience_years: number;
+                            languages: string[];
+                            certifications: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            intro_video_url: string | null;
+                            avatar_url: string | null;
+                            timezone: string;
+                            avg_rating: number | null;
+                            review_count: number;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PublicCatalogController_teacher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        display_name: string;
+                        headline: string | null;
+                        bio: string;
+                        specialties: string;
+                        experience_years: number;
+                        languages: string[];
+                        certifications: {
+                            title: string;
+                            issuer?: string | null;
+                            year?: number | null;
+                        }[];
+                        intro_video_url: string | null;
+                        avatar_url: string | null;
+                        timezone: string;
+                        avg_rating: number | null;
+                        review_count: number;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PublicCatalogController_teacherAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public teacher avatar image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             400: components["responses"]["Problem"];

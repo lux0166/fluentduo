@@ -93,6 +93,7 @@ const errors: Record<string, string> = {
   SELF_BOOKING_NOT_ALLOWED: 'Học viên và giáo viên của buổi học phải là hai tài khoản khác nhau.',
   SELF_FEEDBACK_NOT_ALLOWED: 'Bạn không thể đánh giá buổi học do chính mình giảng dạy.',
   TEACHER_UNAVAILABLE: 'Giáo viên này hiện không nhận đặt lịch.',
+  NO_PENDING_PROFILE_REVIEW: 'Giáo viên hiện không có thay đổi hồ sơ nào đang chờ duyệt.',
   INSUFFICIENT_CREDITS: 'Bạn đã hết số buổi có thể đặt. Hãy liên hệ quản trị để kiểm tra gói học.',
   POLICY_CONFIRMATION_REQUIRED: copy.lateCancellation,
   PAYMENT_REFERENCE_EXISTS:

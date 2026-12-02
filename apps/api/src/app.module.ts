@@ -32,6 +32,7 @@ import { AcademicsService } from './modules/academics/academics.service';
 import { AcademicsRepository } from './modules/academics/academics.repository';
 import { EnrollmentChangesController } from './modules/academics/enrollment-changes.controller';
 import { EnrollmentChangesService } from './modules/academics/enrollment-changes.service';
+import { PublicCatalogController } from './modules/academics/public-catalog.controller';
 import { EnrollmentRequestsController } from './modules/academics/enrollment-requests.controller';
 import { EnrollmentRequestsService } from './modules/academics/enrollment-requests.service';
 import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
@@ -82,6 +83,7 @@ export class AppModule {
         RbacController,
         AcademicsController,
         EnrollmentChangesController,
+        PublicCatalogController,
         EnrollmentRequestsController,
         ...BILLING_CONTROLLERS,
         SchedulingController,

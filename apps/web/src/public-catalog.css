@@ -1,0 +1,250 @@
+.fd-public .catalog-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding-block: clamp(2rem, 5vw, 4rem);
+}
+
+.fd-public .catalog-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--editorial-rule);
+}
+
+.fd-public .catalog-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-inline-size: 42rem;
+}
+
+.fd-public .catalog-kicker {
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lp-action);
+}
+
+.fd-public .catalog-lead {
+  font-size: 1.0625rem;
+  color: var(--lp-text-muted);
+}
+
+.fd-public .catalog-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr));
+  gap: 1rem;
+  align-items: end;
+  padding: 1.25rem;
+  border: 1px solid var(--lp-border-subtle);
+  border-radius: 0.25rem;
+  background: var(--lp-surface);
+}
+
+.fd-public .catalog-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.875rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--lp-text);
+  cursor: pointer;
+}
+
+.fd-public .catalog-checkbox input {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  accent-color: var(--lp-action);
+}
+
+.fd-public .catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(19.5rem, 1fr));
+  gap: 1.5rem;
+}
+
+.fd-public .catalog-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  border: 1px solid var(--lp-border-subtle);
+  border-radius: 0.25rem;
+  background: var(--lp-surface);
+}
+
+.fd-public .catalog-cover {
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.25rem;
+  background: var(--lp-navy-mist);
+}
+
+.fd-public .catalog-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.fd-public .catalog-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--lp-navy-mist);
+  color: var(--lp-text);
+}
+
+.fd-public .catalog-badge-accent {
+  background: var(--lp-coral-wash);
+  color: var(--lp-action);
+}
+
+.fd-public .catalog-card-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.fd-public .catalog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  font-size: 0.875rem;
+  color: var(--lp-text-muted);
+}
+
+.fd-public .catalog-price {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--lp-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.fd-public .catalog-syllabus {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--lp-border-subtle);
+  font-size: 0.875rem;
+}
+
+.fd-public .catalog-syllabus-list {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--lp-text-muted);
+}
+
+.fd-public .teacher-card-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.fd-public .teacher-avatar {
+  inline-size: 4rem;
+  block-size: 4rem;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--lp-navy-mist);
+  flex-shrink: 0;
+}
+
+.fd-public .teacher-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 4rem;
+  block-size: 4rem;
+  border-radius: 999px;
+  background: var(--lp-navy-mist);
+  color: var(--lp-text);
+  font-size: 1.25rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.fd-public .catalog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+}
+
+.fd-public .teacher-detail-card {
+  display: grid;
+  gap: 2rem;
+  padding: clamp(1.5rem, 3vw, 2.5rem);
+  border: 1px solid var(--lp-border-subtle);
+  border-radius: 0.25rem;
+  background: var(--lp-surface);
+}
+
+.fd-public .legal-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  max-inline-size: 52rem;
+  padding-block: clamp(2rem, 5vw, 4rem);
+}
+
+.fd-public .legal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--lp-border-subtle);
+}
+
+.fd-public .legal-section h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.fd-public .legal-section ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.fd-public .public-catalog-footer {
+  margin-top: 2rem;
+  padding-block: 2rem 3rem;
+  border-top: 1px solid var(--editorial-rule);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  font-size: 0.875rem;
+  color: var(--lp-text-muted);
+}
+
+.fd-public .public-catalog-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.fd-public .public-catalog-footer a:hover {
+  color: var(--lp-action);
+  text-decoration: underline;
+}

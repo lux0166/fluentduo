@@ -104,10 +104,15 @@ function JourneyFooter() {
         <nav aria-label="Điều hướng cuối trang">
           <a href="#lo-trinh">Lộ trình</a>
           <a href="#cau-hoi">Câu hỏi</a>
+          <Link to="/khoa-hoc">Khóa học</Link>
+          <Link to="/giao-vien">Giáo viên</Link>
           <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
           <Link to="/dang-nhap">Đăng nhập</Link>
         </nav>
         <div className="footer-meta">
+          <Link to="/dieu-khoan">Điều khoản sử dụng</Link>
+          <Link to="/chinh-sach-bao-mat">Chính sách bảo mật</Link>
+          <Link to="/chinh-sach-hoan-huy">Chính sách hoàn hủy</Link>
           <a href="/photo-credits.html">Nguồn ảnh và giấy phép</a>
           <span>© {new Date().getFullYear()} FluentDuo</span>
         </div>
