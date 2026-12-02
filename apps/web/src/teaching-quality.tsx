@@ -22,9 +22,87 @@ import {
 import './quality.css';
 
 type Report = Output<'/api/v1/reports/teaching-quality'>;
+type QualityPulse = Output<'/api/v1/teacher/quality-pulse'>;
 type Teacher = Output<'/api/v1/users'>['items'][number];
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
+
+function TeacherQualityPulseCard({ userId }: { userId: string }) {
+  const pulse = useLoad(`teacher:quality-pulse:${userId}`, (signal) =>
+    request<QualityPulse>('/teacher/quality-pulse', { signal }),
+  );
+  const data = pulse.result.state === 'ready' ? pulse.result.data : null;
+
+  return (
+    <section
+      className="panel section-gap"
+      aria-labelledby="quality-pulse-title"
+      data-testid="teacher-quality-pulse"
+    >
+      <div className="panel-heading">
+        <div>
+          <h2 id="quality-pulse-title">Nhịp độ hài lòng 30 ngày (ẩn danh)</h2>
+          <p className="muted">
+            Tổng hợp trượt 30 ngày gần nhất; chỉ hiển thị điểm khi đạt tối thiểu 5 phản hồi từ ít
+            nhất 3 học viên khác nhau và không bao giờ lộ tên hay nhận xét riêng lẻ.
+          </p>
+        </div>
+      </div>
+      {pulse.result.state !== 'ready' ? (
+        <LoadState
+          {...(pulse.result.state === 'error' && {
+            message: pulse.result.message,
+            retry: pulse.reload,
+          })}
+        />
+      ) : (
+        data &&
+        (data.insufficient_data ? (
+          <p className="quality-info">
+            Chưa đủ ngưỡng ẩn danh để hiển thị điểm 30 ngày (cần ít nhất{' '}
+            {data.minimum_feedback_count} phản hồi từ tối thiểu {data.minimum_distinct_students} học
+            viên khác nhau). Tỷ lệ hoàn thành hiện tại:{' '}
+            {data.teacher_completion_rate === null
+              ? 'Chưa có dữ liệu'
+              : percent.format(data.teacher_completion_rate)}
+            .
+          </p>
+        ) : (
+          <dl className="quality-stats">
+            <div>
+              <dt>Mức độ hài lòng (30 ngày)</dt>
+              <dd>
+                {data.average_satisfaction === null
+                  ? 'Chưa có dữ liệu'
+                  : number.format(data.average_satisfaction) + ' / 5'}
+              </dd>
+            </div>
+            <div>
+              <dt>Phù hợp nội dung (30 ngày)</dt>
+              <dd>
+                {data.average_content_fit === null
+                  ? 'Chưa có dữ liệu'
+                  : number.format(data.average_content_fit) + ' / 5'}
+              </dd>
+            </div>
+            <div>
+              <dt>Số phản hồi ẩn danh</dt>
+              <dd>{data.feedback_count === null ? '—' : number.format(data.feedback_count)}</dd>
+            </div>
+            <div>
+              <dt>Tỷ lệ hoàn thành dạy</dt>
+              <dd>
+                {data.teacher_completion_rate === null
+                  ? 'Chưa có dữ liệu'
+                  : percent.format(data.teacher_completion_rate)}
+              </dd>
+            </div>
+          </dl>
+        ))
+      )}
+    </section>
+  );
+}
 export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | 'teacher' }) {
   const [params, setParams] = useSearchParams();
   const [defaults] = useState(defaultHistoryRange);
@@ -84,6 +162,7 @@ export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | '
       {!admin && (
         <>
           <TeacherMonthlySummary />
+          <TeacherQualityPulseCard userId={user.id} />
           <div
             className="quality-section-boundary"
             role="separator"

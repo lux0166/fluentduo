@@ -9,6 +9,7 @@ import { Skeleton } from '@/admin/ui/skeleton';
 import { request, useLoad } from './api';
 import { dateKey, shiftDay } from './dates';
 import { DashboardCharts } from './admin/dashboard-charts';
+import { AdminBiAnalytics } from './admin/admin-bi-analytics';
 import { DashboardKpiStrip } from './admin/dashboard-kpi-strip';
 import { validateDashboardPeriod, type DashboardData } from './admin/dashboard-utils';
 import { DashboardWorkQueue } from './admin/dashboard-work-queue';
@@ -210,6 +211,7 @@ export function AdminDashboard() {
         <>
           <DashboardKpiStrip data={data} />
           <DashboardCharts data={data} />
+          <AdminBiAnalytics from={data.from} to={data.to} embedded />
           <DashboardWorkQueue data={data} />
         </>
       )}

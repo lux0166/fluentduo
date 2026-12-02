@@ -10,6 +10,8 @@ export interface Actor {
   display_name: string;
   email: string;
   must_change_password: boolean;
+  mfa_verified?: boolean;
+  mfa_enabled?: boolean;
   session_id: string;
   csrf_token_hash: string;
   csrf_nonce?: string | null;

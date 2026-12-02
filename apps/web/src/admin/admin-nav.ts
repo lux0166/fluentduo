@@ -65,6 +65,28 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['thu lao', 'luong', 'payroll', 'giang vien', 'chi tra', 'cong day'],
         requiredPermissions: ['payroll.manage', 'billing.view', 'billing.manage'],
       },
+      {
+        id: 'analytics',
+        to: '/admin/bao-cao-tai-chinh',
+        label: 'Báo cáo tài chính & BI',
+        shortLabel: 'Tài chính BI',
+        group: 'finance',
+        matchPrefixes: ['/admin/bao-cao-tai-chinh'],
+        keywords: [
+          'bao cao',
+          'tai chinh',
+          'deferred',
+          'recognized',
+          'gross margin',
+          'bien loi nhuan',
+          'utilization',
+          'retention',
+          'cohort',
+          'csv',
+          'bi',
+        ],
+        requiredPermissions: ['billing.view', 'dashboard.view'],
+      },
     ],
   },
   {
@@ -394,6 +416,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Tài chính',
       pageLabel: 'Voucher & Chuyển buổi',
       groupHref: '/admin/thanh-toan',
+    };
+  }
+  if (normalized === '/admin/bao-cao-tai-chinh') {
+    return {
+      groupLabel: 'Tài chính',
+      pageLabel: 'Báo cáo tài chính & BI',
+      groupHref: '/admin/bao-cao-tai-chinh',
     };
   }
   if (normalized === '/admin/ho-so-moi') {

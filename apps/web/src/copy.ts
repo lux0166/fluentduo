@@ -287,6 +287,16 @@ const errors: Record<string, string> = {
   EXPORT_EXPIRED: 'Bản xuất dữ liệu đã hết hạn tải xuống (quá 7 ngày). Hãy tạo bản xuất mới.',
   ADMIN_DELETION_NOT_ALLOWED:
     'Tài khoản quản trị không thể tự xóa trực tiếp. Hãy nhờ quản trị viên khác xử lý.',
+  MFA_REQUIRED: 'Tài khoản của bạn yêu cầu hoàn tất xác thực 2 bước (OTP) trước khi tiếp tục.',
+  MFA_INVALID_CODE: 'Mã xác thực OTP hoặc mã khôi phục chưa đúng hoặc đã hết hạn.',
+  MFA_NOT_ENABLED: 'Tài khoản này chưa bật xác thực 2 bước TOTP.',
+  MFA_ALREADY_ENABLED: 'Xác thực 2 bước TOTP đã được bật trước đó.',
+  MFA_NOT_CONFIGURED: 'Hãy khởi tạo mã thiết lập TOTP trước khi xác nhận bật 2FA.',
+  OAUTH_STATE_INVALID: 'Phiên đăng nhập Google đã hết hạn hoặc không hợp lệ. Hãy thử lại.',
+  OAUTH_EMAIL_NOT_VERIFIED: 'Email Google của bạn chưa được xác minh nên không thể đăng nhập.',
+  OAUTH_ACCOUNT_NOT_FOUND:
+    'Chưa tìm thấy tài khoản FluentDuo khớp với email Google này. Hãy liên hệ quản trị viên hoặc đăng ký học trước.',
+  OAUTH_DISABLED: 'Đăng nhập qua Google hiện chưa được kích hoạt trên máy chủ.',
 };
 
 export function errorCode(error: unknown) {

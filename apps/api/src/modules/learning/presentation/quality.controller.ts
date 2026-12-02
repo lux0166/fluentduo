@@ -13,6 +13,7 @@ import {
   qualityOutput,
   qualityOverviewOutput,
   qualityOverviewQuery,
+  qualityPulseOutput,
   qualityQuery,
 } from './quality.contract';
 @ApiCookieAuth()
@@ -58,5 +59,14 @@ export class QualityController {
   @ApiOutput(pageOf(qualityFeedbackInboxItem))
   feedbackInbox(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.quality.feedbackInbox(actorFrom(req), parse(qualityFeedbackInboxQuery, query));
+  }
+  @Get('teacher/quality-pulse')
+  @ApiOperation({
+    description:
+      'Teacher rolling 30-day anonymized quality pulse. Returns null averages until at least 5 feedbacks from at least 3 distinct students are collected.',
+  })
+  @ApiOutput(qualityPulseOutput)
+  qualityPulse(@Req() req: AuthRequest) {
+    return this.quality.qualityPulse(actorFrom(req));
   }
 }

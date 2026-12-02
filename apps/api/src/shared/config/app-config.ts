@@ -321,6 +321,11 @@ const envSchema = z
     VAPID_PUBLIC_KEY: emptyToUndefined(z.string().trim().min(16).max(512).optional()),
     VAPID_PRIVATE_KEY: emptyToUndefined(z.string().trim().min(16).max(512).optional()),
     VAPID_SUBJECT: emptyToUndefined(z.string().trim().min(3).max(255).optional()),
+    GOOGLE_OAUTH_MODE: z.enum(['fixture', 'live', 'disabled']).default('fixture'),
+    GOOGLE_OAUTH_CLIENT_ID: emptyToUndefined(z.string().trim().min(1).max(256).optional()),
+    GOOGLE_OAUTH_CLIENT_SECRET: emptyToUndefined(z.string().trim().min(1).max(512).optional()),
+    GOOGLE_OAUTH_REDIRECT_URI: emptyToUndefined(z.url().optional()),
+    AUTH_REQUIRE_ADMIN_MFA: booleanEnv('false'),
   })
   .superRefine((data, ctx) => {
     if (data.SIGNUP_EMAIL_TRANSPORT === 'resend') {
@@ -486,6 +491,24 @@ const envSchema = z
         }
       }
     }
+    if (data.NODE_ENV === 'production' && data.GOOGLE_OAUTH_MODE === 'fixture') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_OAUTH_MODE'],
+        message: 'GOOGLE_OAUTH_MODE cannot be fixture in production',
+      });
+    }
+    if (data.GOOGLE_OAUTH_MODE === 'live') {
+      for (const key of ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET'] as const) {
+        if (!data[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Google OAuth client credentials required when GOOGLE_OAUTH_MODE=live',
+          });
+        }
+      }
+    }
   });
 
 export class AppConfig {
@@ -495,9 +518,17 @@ export class AppConfig {
       typeof input.AI_EXECUTION_MODE === 'string' && input.AI_EXECUTION_MODE.trim() === ''
         ? undefined
         : input.AI_EXECUTION_MODE;
+    const rawGoogleOAuthMode =
+      typeof input.GOOGLE_OAUTH_MODE === 'string' && input.GOOGLE_OAUTH_MODE.trim() === ''
+        ? undefined
+        : input.GOOGLE_OAUTH_MODE;
     const normalizedInput: NodeJS.ProcessEnv =
-      input.NODE_ENV === 'production' && rawAiMode === undefined
-        ? { ...input, AI_EXECUTION_MODE: 'disabled' }
+      input.NODE_ENV === 'production'
+        ? {
+            ...input,
+            ...(rawAiMode === undefined ? { AI_EXECUTION_MODE: 'disabled' } : {}),
+            ...(rawGoogleOAuthMode === undefined ? { GOOGLE_OAUTH_MODE: 'disabled' } : {}),
+          }
         : input;
     const result = envSchema.safeParse(normalizedInput);
     if (!result.success) {

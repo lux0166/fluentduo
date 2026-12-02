@@ -53,11 +53,53 @@ export const userOutput = z
     roles: z.array(role).min(1).max(3),
     permissions: z.array(adminPermission),
     admin_roles: z.array(userAdminRoleOutput),
+    mfa_enabled: z.boolean().optional(),
+    mfa_verified: z.boolean().optional(),
+    mfa_policy_required: z.boolean().optional(),
   })
   .strict();
 export const csrfOutput = z.object({ csrf_token: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 export const sessionOutput = z
-  .object({ user: userOutput, csrf_token: csrfOutput.shape.csrf_token })
+  .object({
+    user: userOutput,
+    csrf_token: csrfOutput.shape.csrf_token,
+    mfa_required: z.boolean().optional(),
+  })
+  .strict();
+export const mfaStatusOutput = z
+  .object({
+    enabled: z.boolean(),
+    enabled_at: instant.nullable(),
+    recovery_codes_remaining: count,
+    mfa_policy_required: z.boolean(),
+  })
+  .strict();
+export const mfaSetupOutput = z
+  .object({
+    secret: z.string(),
+    otpauth_uri: z.string(),
+    recovery_codes: z.array(z.string()),
+  })
+  .strict();
+export const mfaVerifyOutput = z
+  .object({
+    enabled: z.boolean(),
+    enabled_at: instant.nullable(),
+  })
+  .strict();
+export const mfaChallengeOutput = z
+  .object({
+    mfa_verified: z.boolean(),
+    user: userOutput,
+  })
+  .strict();
+export const oauthCallbackOutput = z
+  .object({
+    user: userOutput,
+    csrf_token: csrfOutput.shape.csrf_token,
+    mfa_required: z.boolean(),
+    redirect_to: z.string(),
+  })
   .strict();
 export const passwordResetRequestOutput = z.object({ accepted: z.boolean() }).strict();
 export const sessionDeviceOutput = z

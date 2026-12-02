@@ -24,7 +24,7 @@ import {
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { actorFrom } from '../../../shared/authorization/actor';
 import { AppError } from '../../../shared/errors/app-error';
-import { PasswordFlow, PublicRoute } from '../../../shared/authorization/route-metadata';
+import { MfaFlow, PasswordFlow, PublicRoute } from '../../../shared/authorization/route-metadata';
 import {
   AUTH_FAILURE_LIMIT,
   AUTH_FAILURE_WINDOW_MS,
@@ -90,6 +90,7 @@ export class AuthController {
     return { ip };
   }
   @PublicRoute()
+  @MfaFlow()
   @PasswordFlow()
   @ApiOperation({ security: [] })
   @ApiOutput(csrfOutput)
@@ -136,18 +137,35 @@ export class AuthController {
       expires: result.expires,
     });
     response.clearCookie(PRELOGIN_COOKIE, { ...secureCookieOptions, sameSite: 'strict' });
-    return { user: result.user, csrf_token: result.csrf_token };
+    return {
+      user: result.user,
+      csrf_token: result.csrf_token,
+      mfa_required: result.mfa_required,
+    };
   }
   @Get('sessions')
   @ApiOutput(sessionDeviceListOutput)
   listSessions(@Req() request: AuthRequest) {
     return this.sessions.listSessions(actorFrom(request));
   }
+  @MfaFlow()
   @PasswordFlow()
   @Delete('sessions/current')
   @HttpCode(204)
   @ApiNoContentResponse()
   async logout(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.sessions.logout(actorFrom(request));
+    response.clearCookie(SESSION_COOKIE, secureCookieOptions);
+  }
+  @MfaFlow()
+  @PasswordFlow()
+  @Post('logout')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  async logoutAlias(
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
@@ -198,6 +216,7 @@ export class AuthController {
     const input = parse(passwordResetConfirmInput, body);
     await this.passwordResets.confirmReset(input.token, input.new_password, ip);
   }
+  @MfaFlow()
   @PasswordFlow()
   @Get('me')
   @ApiOutput(userOutput)

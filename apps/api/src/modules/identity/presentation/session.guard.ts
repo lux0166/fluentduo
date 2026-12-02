@@ -2,7 +2,11 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { AuthRequest } from '../../../shared/authorization/actor';
-import { PASSWORD_FLOW, PUBLIC_ROUTE } from '../../../shared/authorization/route-metadata';
+import {
+  MFA_FLOW,
+  PASSWORD_FLOW,
+  PUBLIC_ROUTE,
+} from '../../../shared/authorization/route-metadata';
 import {
   AUTH_FAILURE_LIMIT,
   AUTH_FAILURE_WINDOW_MS,
@@ -55,6 +59,11 @@ export class SessionGuard implements CanActivate {
     } else {
       await this.writeRequests.hit(`api:user:write:${actor.id}`, now);
     }
+    if (
+      actor.mfa_verified === false &&
+      !this.reflector.getAllAndOverride<boolean>(MFA_FLOW, targets)
+    )
+      throw new AppError(403, 'MFA_REQUIRED');
     if (
       actor.must_change_password &&
       !this.reflector.getAllAndOverride<boolean>(PASSWORD_FLOW, targets)

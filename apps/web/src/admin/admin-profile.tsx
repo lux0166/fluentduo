@@ -22,6 +22,7 @@ import { Button } from '@/admin/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
 import { Separator } from '@/admin/ui/separator';
 import { Skeleton } from '@/admin/ui/skeleton';
+import { MfaSetupCard } from '../mfa-setup-card';
 import { SessionDevicesCard } from '../session-devices-card';
 import { hasAdminPermission } from './admin-permissions';
 
@@ -246,6 +247,8 @@ export function AdminProfilePage({
           </Card>
         </div>
       </div>
+
+      <MfaSetupCard key={`${user.id}:mfa`} userId={user.id} />
 
       <SessionDevicesCard key={`${user.id}:sessions`} userId={user.id} />
     </div>

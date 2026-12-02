@@ -122,6 +122,8 @@ export const expectedPublicTables = [
   'teaching_resources',
   'throttle_hits',
   'user_admin_roles',
+  'user_mfa_totp',
+  'user_oauth_identities',
   'user_roles',
   'users',
   'voucher_redemptions',

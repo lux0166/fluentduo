@@ -18,6 +18,7 @@ export interface SessionDeviceMetadata {
   ipAddress?: string | null;
   deviceLabel?: string | null;
   lastSeenAt?: Date;
+  mfaVerified?: boolean;
 }
 
 const LAST_SEEN_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
@@ -29,7 +30,7 @@ export class SessionRepository {
     const staleThreshold = new Date(now.getTime() - LAST_SEEN_TOUCH_INTERVAL_MS);
     const result = await this.db.query<Actor>(
       `WITH matched AS (
-        SELECT s.id, s.user_id, s.csrf_token_hash, s.csrf_nonce
+        SELECT s.id, s.user_id, s.csrf_token_hash, s.csrf_nonce, s.mfa_verified
         FROM sessions s
         JOIN users u ON u.id=s.user_id
         WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>$2 AND u.status='active'
@@ -41,6 +42,8 @@ export class SessionRepository {
       )
       SELECT u.id,u.email,u.display_name,u.must_change_password,
       m.id AS session_id,m.csrf_token_hash,m.csrf_nonce,
+      m.mfa_verified,
+      EXISTS(SELECT 1 FROM user_mfa_totp totp WHERE totp.user_id=u.id AND totp.enabled_at IS NOT NULL) AS mfa_enabled,
       ARRAY(SELECT r.role FROM user_roles r WHERE r.user_id=u.id ORDER BY r.role) AS roles,
       ARRAY(
         SELECT DISTINCT arp.permission
@@ -72,8 +75,8 @@ export class SessionRepository {
     metadata: SessionDeviceMetadata = {},
   ): Promise<void> {
     await tx.query(
-      `INSERT INTO sessions(id,user_id,token_hash,csrf_token_hash,csrf_nonce,created_at,expires_at,user_agent,ip_address,last_seen_at,device_label)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::inet,$10,$11)`,
+      `INSERT INTO sessions(id,user_id,token_hash,csrf_token_hash,csrf_nonce,created_at,expires_at,user_agent,ip_address,last_seen_at,device_label,mfa_verified)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::inet,$10,$11,$12)`,
       [
         id,
         userId,
@@ -86,8 +89,16 @@ export class SessionRepository {
         metadata.ipAddress ?? null,
         metadata.lastSeenAt ?? now,
         metadata.deviceLabel ?? null,
+        metadata.mfaVerified ?? true,
       ],
     );
+  }
+  async markMfaVerified(tx: SqlClient, sessionId: string): Promise<boolean> {
+    const result = await tx.query(
+      `UPDATE sessions SET mfa_verified = TRUE WHERE id = $1 AND revoked_at IS NULL`,
+      [sessionId],
+    );
+    return result.rowCount === 1;
   }
   async listForUser(
     userId: string,

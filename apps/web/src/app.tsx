@@ -786,12 +786,13 @@ export function App() {
     return (
       <Navigate to="/dang-nhap" replace state={skipReturnToRef.current ? null : { returnTo }} />
     );
+  const mfaPending = Boolean(user && user.mfa_verified === false);
   const voluntaryPasswordChange = Boolean(
-    user && !user.must_change_password && pathname === '/doi-mat-khau',
+    user && !mfaPending && !user.must_change_password && pathname === '/doi-mat-khau',
   );
-  if (user && !user.must_change_password && authRoute && !voluntaryPasswordChange)
+  if (user && !mfaPending && !user.must_change_password && authRoute && !voluntaryPasswordChange)
     return <Navigate to={workspaceDestination(user, returnTo)} replace />;
-  if (!user || user.must_change_password || voluntaryPasswordChange)
+  if (!user || mfaPending || user.must_change_password || voluntaryPasswordChange)
     return (
       <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>

@@ -25,6 +25,8 @@ const FEEDBACK_WINDOW_DAYS = 30;
 const FEEDBACK_WINDOW_MS = FEEDBACK_WINDOW_DAYS * DAY_MS;
 const MAX_REPORT_WINDOW_DAYS = 90;
 const MINIMUM_FEEDBACK_COUNT = 3;
+const PULSE_MIN_FEEDBACK_COUNT = 5;
+const PULSE_MIN_DISTINCT_STUDENTS = 3;
 
 /** Teacher completion rate excluding learner-initiated cancellations. */
 export function computeTeacherCompletionRate(counts: {
@@ -249,6 +251,57 @@ export class QualityService {
         comment: item.comment,
         created_at: item.created_at,
       })),
+    };
+  }
+  async qualityPulse(actor: Actor) {
+    requireRole(actor, 'teacher');
+    const now = this.clock.now();
+    const from = new Date(now.getTime() - FEEDBACK_WINDOW_MS);
+    const fromIso = from.toISOString();
+    const toIso = now.toISOString();
+
+    const totals = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      if (!(await this.repo.teacherExists(tx, actor.id))) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      return required(await this.repo.totals(tx, actor.id, fromIso, toIso, now, now));
+    });
+
+    const {
+      completed,
+      no_show,
+      cancelled,
+      student_cancelled,
+      pending_overdue,
+      feedback_count,
+      feedback_students,
+    } = totals;
+    const resolved = completed + no_show + cancelled;
+    const insufficient =
+      feedback_count < PULSE_MIN_FEEDBACK_COUNT || feedback_students < PULSE_MIN_DISTINCT_STUDENTS;
+
+    return {
+      teacher_id: actor.id,
+      window_days: 30 as const,
+      from: fromIso,
+      to: toIso,
+      as_of: now.toISOString(),
+      minimum_feedback_count: 5 as const,
+      minimum_distinct_students: 3 as const,
+      lessons: { completed, no_show, cancelled, pending_overdue },
+      completion_rate: resolved ? completed / resolved : null,
+      teacher_completion_rate: computeTeacherCompletionRate({
+        completed,
+        no_show,
+        cancelled,
+        student_cancelled,
+      }),
+      feedback_count: insufficient ? null : feedback_count,
+      feedback_rate: !insufficient && completed ? feedback_count / completed : null,
+      average_satisfaction: insufficient ? null : totals.average_satisfaction,
+      average_content_fit: insufficient ? null : totals.average_content_fit,
+      insufficient_data: insufficient,
     };
   }
 }

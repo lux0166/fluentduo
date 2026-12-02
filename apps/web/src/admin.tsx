@@ -33,6 +33,7 @@ import {
 } from './admin-schedule';
 import type { AccountsProps } from './accounts-data';
 import { AdminBillingQueue } from './billing-records';
+import { AdminBiAnalytics } from './admin/admin-bi-analytics';
 import { AdminPaymentsPage } from './admin/admin-payments';
 import { AdminPayrollPage } from './admin/payments/admin-payroll-card';
 import { AdminReconciliationCard } from './admin/payments/admin-payments-reconciliation';
@@ -287,6 +288,10 @@ export function AdminArea(props: AccountsProps) {
             </div>
           </div>,
         )}
+      />
+      <Route
+        path="bao-cao-tai-chinh"
+        element={guard(['billing.view', 'dashboard.view'], <AdminBiAnalytics />)}
       />
       <Route
         path="thanh-toan"

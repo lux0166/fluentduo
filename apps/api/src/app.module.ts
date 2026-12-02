@@ -13,9 +13,13 @@ import { R2StorageService } from './shared/storage/r2-storage.service';
 import { SessionGuard } from './modules/identity/identity.public';
 import { HealthController } from './bootstrap/health.controller';
 import { AuthController } from './modules/identity/presentation/auth.controller';
+import { MfaController } from './modules/identity/presentation/mfa.controller';
+import { OAuthController } from './modules/identity/presentation/oauth.controller';
 import { PrivacyController } from './modules/identity/presentation/privacy.controller';
 import { RbacController } from './modules/identity/presentation/rbac.controller';
 import { UserController } from './modules/identity/presentation/user.controller';
+import { MfaService } from './modules/identity/application/mfa.service';
+import { OAuthService } from './modules/identity/application/oauth.service';
 import { PrivacyService } from './modules/identity/application/privacy.service';
 import { PasswordHasher } from './modules/identity/application/password-hasher';
 import {
@@ -84,6 +88,8 @@ import { BroadcastsController } from './modules/admin/broadcasts.controller';
 import { BroadcastsService } from './modules/admin/broadcasts.service';
 import { DashboardController } from './modules/admin/dashboard.controller';
 import { DashboardService } from './modules/admin/dashboard.service';
+import { FinancialAnalyticsController } from './modules/admin/financial-analytics.controller';
+import { FinancialAnalyticsService } from './modules/admin/financial-analytics.service';
 import { PlatformSettingsController } from './modules/admin/platform-settings.controller';
 import { PlatformSettingsService } from './modules/admin/platform-settings.service';
 
@@ -95,6 +101,8 @@ export class AppModule {
       controllers: [
         HealthController,
         AuthController,
+        MfaController,
+        OAuthController,
         PrivacyController,
         UserController,
         RbacController,
@@ -118,6 +126,7 @@ export class AppModule {
         FirstConversationController,
         FirstConversationAssessmentController,
         DashboardController,
+        FinancialAnalyticsController,
         PlatformSettingsController,
         BroadcastsController,
         RealtimeController,
@@ -144,6 +153,8 @@ export class AppModule {
         UserRepository,
         RbacService,
         SessionService,
+        MfaService,
+        OAuthService,
         CsrfService,
         UserService,
         PrivacyService,
@@ -180,6 +191,7 @@ export class AppModule {
         FirstConversationService,
         FirstConversationAssessmentService,
         DashboardService,
+        FinancialAnalyticsService,
         PlatformSettingsService,
         BroadcastsService,
         { provide: APP_GUARD, useClass: SessionGuard },

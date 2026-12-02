@@ -88,6 +88,13 @@ export class SessionService {
         const current = required(await this.users.lock(tx, user.id));
         if (current.status !== 'active' || current.password_hash !== user.password_hash)
           throw new AppError(401, 'INVALID_CREDENTIALS');
+        const mfaRow = (
+          await tx.query<{ enabled_at: Date | null }>(
+            'SELECT enabled_at FROM user_mfa_totp WHERE user_id = $1',
+            [user.id],
+          )
+        ).rows[0];
+        const mfaEnabled = Boolean(mfaRow?.enabled_at);
         await this.sessions.purgeExpired(tx, now);
         if (previousTokenHash) await this.sessions.revokeByTokenHash(tx, previousTokenHash, now);
         await this.sessions.create(
@@ -104,17 +111,101 @@ export class SessionService {
             ipAddress: safeIp,
             deviceLabel,
             lastSeenAt: now,
+            mfaVerified: !mfaEnabled,
           },
         );
-        return safeUser(current);
+        const safe = safeUser(current);
+        return {
+          user: {
+            ...safe,
+            created_at: new Date(safe.created_at).toISOString(),
+            mfa_enabled: mfaEnabled,
+            mfa_verified: !mfaEnabled,
+            mfa_policy_required:
+              safe.roles.includes('admin') && this.config.env.AUTH_REQUIRE_ADMIN_MFA && !mfaEnabled,
+          },
+          mfaRequired: mfaEnabled,
+        };
       });
       await this.loginAttempts.clear([pairKey]);
       // Intentionally preserve ipAttempts after a successful login to mitigate password spraying across accounts from one IP.
-      return { user: loggedIn, token, csrf_token: csrfToken, expires };
+      return {
+        user: loggedIn.user,
+        token,
+        csrf_token: csrfToken,
+        expires,
+        mfa_required: loggedIn.mfaRequired,
+      };
     } finally {
       releasePair?.();
       releaseIp();
     }
+  }
+  async issueSessionForVerifiedUser(
+    userId: string,
+    ip: string,
+    previousTokenHash?: string,
+    userAgent?: string,
+  ) {
+    const now = this.clock.now();
+    const token = newToken();
+    const sessionId = randomUUID();
+    const csrfNonce = newToken();
+    const csrfToken = sessionCsrfToken(this.config.env.CSRF_SECRET, sessionId, csrfNonce);
+    const expires = new Date(now.getTime() + this.config.env.SESSION_HOURS * 60 * 60 * 1000);
+    const safeIp = normalizeIpAddress(ip);
+    const normalizedUa = userAgent?.trim().slice(0, 512) || null;
+    const deviceLabel = parseDeviceLabel(userAgent);
+
+    const out = await this.db.transaction(async (tx) => {
+      const current = required(await this.users.lock(tx, userId));
+      if (current.status !== 'active') throw new AppError(401, 'INVALID_CREDENTIALS');
+      const mfaRow = (
+        await tx.query<{ enabled_at: Date | null }>(
+          'SELECT enabled_at FROM user_mfa_totp WHERE user_id = $1',
+          [userId],
+        )
+      ).rows[0];
+      const mfaEnabled = Boolean(mfaRow?.enabled_at);
+      await this.sessions.purgeExpired(tx, now);
+      if (previousTokenHash) await this.sessions.revokeByTokenHash(tx, previousTokenHash, now);
+      await this.sessions.create(
+        tx,
+        sessionId,
+        userId,
+        hashToken(token),
+        hashToken(csrfToken),
+        now,
+        expires,
+        csrfNonce,
+        {
+          userAgent: normalizedUa,
+          ipAddress: safeIp,
+          deviceLabel,
+          lastSeenAt: now,
+          mfaVerified: !mfaEnabled,
+        },
+      );
+      const safe = safeUser(current);
+      return {
+        user: {
+          ...safe,
+          created_at: new Date(safe.created_at).toISOString(),
+          mfa_enabled: mfaEnabled,
+          mfa_verified: !mfaEnabled,
+          mfa_policy_required:
+            safe.roles.includes('admin') && this.config.env.AUTH_REQUIRE_ADMIN_MFA && !mfaEnabled,
+        },
+        mfaRequired: mfaEnabled,
+      };
+    });
+    return {
+      user: out.user,
+      token,
+      csrf_token: csrfToken,
+      expires,
+      mfa_required: out.mfaRequired,
+    };
   }
   async logout(actor: Actor): Promise<void> {
     await this.sessions.revoke(this.db, actor.session_id, this.clock.now());
@@ -176,11 +267,22 @@ export class SessionService {
   }
   async me(actor: Actor) {
     const user = required(await this.users.find(actor.id));
+    const mfaRow = (
+      await this.db.query<{ enabled_at: Date | null }>(
+        'SELECT enabled_at FROM user_mfa_totp WHERE user_id = $1',
+        [actor.id],
+      )
+    ).rows[0];
+    const mfaEnabled = Boolean(mfaRow?.enabled_at);
     return {
       ...user,
       permissions: user.permissions ?? [],
       admin_roles: user.admin_roles ?? [],
       created_at: new Date(user.created_at).toISOString(),
+      mfa_enabled: mfaEnabled,
+      mfa_verified: actor.mfa_verified ?? true,
+      mfa_policy_required:
+        user.roles.includes('admin') && this.config.env.AUTH_REQUIRE_ADMIN_MFA && !mfaEnabled,
     };
   }
   async changePassword(

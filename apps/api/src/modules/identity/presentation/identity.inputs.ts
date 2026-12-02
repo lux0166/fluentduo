@@ -91,3 +91,19 @@ export const listUsersInput = pageInput
     q: text(120).optional(),
   })
   .strict();
+export const mfaCodeInput = z
+  .object({
+    code: z.string().trim().min(4).max(32),
+  })
+  .strict();
+export const oauthStartQuery = z
+  .object({
+    redirect_to: z.string().trim().max(256).optional(),
+  })
+  .strict();
+export const oauthCallbackQuery = z
+  .object({
+    code: z.string().trim().min(1).max(2048),
+    state: z.string().trim().min(1).max(2048),
+  })
+  .strict();
