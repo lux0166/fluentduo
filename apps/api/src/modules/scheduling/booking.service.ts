@@ -3,7 +3,13 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
+import {
+  dispatchLessonScheduledEmails,
+  isTransactionalEmailEnabled,
+} from '../../shared/email/transactional-email';
+import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { AppError } from '../../shared/errors/app-error';
 import {
@@ -44,6 +50,7 @@ export class BookingService {
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Inject(Database) private readonly db: Database,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
   async options(actor: Actor, enrollmentId: string, teacherId: string) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
@@ -110,7 +117,16 @@ export class BookingService {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    const postCommit: { context: LessonMeetingContext | null } = { context: null };
+    const postCommit: {
+      context: LessonMeetingContext | null;
+      email: {
+        lessonId: string;
+        startsAt: Date | string;
+        endsAt: Date | string;
+        meetingUrl: string | null;
+        participants: LessonEmailParticipants;
+      } | null;
+    } = { context: null, email: null };
     const result = await this.idem.execute(
       actor,
       'POST /lessons',
@@ -194,14 +210,27 @@ export class BookingService {
         await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
           version: lesson.version,
         });
-        if (this.meetingLinks?.mode() === 'google_calendar') {
+        const needsMeetingContext = this.meetingLinks?.mode() === 'google_calendar';
+        const needsEmailContext = isTransactionalEmailEnabled(this.config);
+        if (needsMeetingContext || needsEmailContext) {
           const participants = await this.lessons.lessonParticipants(tx, lesson.id);
-          postCommit.context = {
-            lessonId: lesson.id,
-            startsAt: new Date(lesson.starts_at),
-            endsAt: new Date(lesson.ends_at),
-            ...participants,
-          };
+          if (needsMeetingContext) {
+            postCommit.context = {
+              lessonId: lesson.id,
+              startsAt: new Date(lesson.starts_at),
+              endsAt: new Date(lesson.ends_at),
+              ...participants,
+            };
+          }
+          if (needsEmailContext) {
+            postCommit.email = {
+              lessonId: lesson.id,
+              startsAt: lesson.starts_at,
+              endsAt: lesson.ends_at,
+              meetingUrl: lesson.meeting_url ?? null,
+              participants,
+            };
+          }
         }
         return { status: 201, body: { ...lesson, credits } };
       },
@@ -215,6 +244,7 @@ export class BookingService {
         await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
       },
     );
+    let finalResult = result;
     if (postCommit.context && this.meetingLinks) {
       const ctx = postCommit.context;
       const provisioned = await this.meetingLinks.provisionForBookedLesson(ctx);
@@ -240,9 +270,26 @@ export class BookingService {
           );
           return payload;
         });
-        return { status: result.status, body: updatedBody };
+        if (postCommit.email) {
+          postCommit.email.meetingUrl = updatedBody.meeting_url ?? provisioned.meetingUrl;
+        }
+        finalResult = { status: result.status, body: updatedBody };
       }
     }
-    return result;
+    if (postCommit.email && isTransactionalEmailEnabled(this.config)) {
+      await dispatchLessonScheduledEmails(this.config.env, {
+        kind: 'booked',
+        targetId: postCommit.email.lessonId,
+        participants: postCommit.email.participants,
+        lessons: [
+          {
+            startsAt: postCommit.email.startsAt,
+            endsAt: postCommit.email.endsAt,
+            meetingUrl: postCommit.email.meetingUrl,
+          },
+        ],
+      });
+    }
+    return finalResult;
   }
 }

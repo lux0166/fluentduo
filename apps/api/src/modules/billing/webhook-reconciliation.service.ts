@@ -7,6 +7,10 @@ import { Clock } from '../../shared/clock/clock';
 import { AppConfig, SANDBOX_WEBHOOK_FALLBACK_SECRET } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
+import {
+  dispatchPaymentConfirmedEmail,
+  isTransactionalEmailEnabled,
+} from '../../shared/email/transactional-email';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -177,13 +181,45 @@ export class WebhookReconciliationService {
   }
 
   async reconcileEvent(eventId: string, skipLocked = true): Promise<WebhookEventRow> {
-    return this.db.transaction((tx) => this.reconcileEventInTx(tx, eventId, skipLocked));
+    let matchedEmail: {
+      paymentId: string;
+      enrollmentId: string;
+      amountVnd: number;
+      creditUnits: number;
+      reference: string;
+    } | null = null;
+    const row = await this.db.transaction((tx) =>
+      this.reconcileEventInTx(tx, eventId, skipLocked, (matched) => {
+        matchedEmail = matched;
+      }),
+    );
+    if (matchedEmail && isTransactionalEmailEnabled(this.config)) {
+      const payment = matchedEmail as {
+        paymentId: string;
+        enrollmentId: string;
+        amountVnd: number;
+        creditUnits: number;
+        reference: string;
+      };
+      await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+        ...payment,
+        confirmationSourceLabel: 'Đối soát chuyển khoản tự động',
+      });
+    }
+    return row;
   }
 
   private async reconcileEventInTx(
     tx: SqlClient,
     eventId: string,
     skipLocked: boolean,
+    onMatched?: (payment: {
+      paymentId: string;
+      enrollmentId: string;
+      amountVnd: number;
+      creditUnits: number;
+      reference: string;
+    }) => void,
   ): Promise<WebhookEventRow> {
     const locked = await this.repo.lockReceivedForWorker(tx, eventId, skipLocked);
     if (!locked) {
@@ -257,11 +293,12 @@ export class WebhookReconciliationService {
     }
 
     const now = this.clock.now();
+    const reference = `WEBHOOK:${event.provider}:${event.provider_tx_id}`;
     const paymentId = await this.repo.createConfirmedPaymentAndGrant(tx, {
       enrollment_id: order.enrollment_id,
       amount_vnd: order.amount_vnd,
       credit_units: order.credit_units,
-      reference: `WEBHOOK:${event.provider}:${event.provider_tx_id}`,
+      reference,
       confirmation_source: 'webhook_auto',
       confirmed_by: null,
       confirmed_at: now,
@@ -273,6 +310,13 @@ export class WebhookReconciliationService {
       version: 1,
     });
     await this.notifyConfirmedPayment(tx, order.enrollment_id, paymentId, order.credit_units, now);
+    onMatched?.({
+      paymentId,
+      enrollmentId: order.enrollment_id,
+      amountVnd: order.amount_vnd,
+      creditUnits: order.credit_units,
+      reference,
+    });
     return matched;
   }
 
@@ -304,14 +348,21 @@ export class WebhookReconciliationService {
     });
   }
 
-  resolve(
+  async resolve(
     actor: Actor,
     eventId: string,
     input: z.infer<typeof webhookResolutionInput>,
     key: unknown,
   ) {
     requirePermission(actor, 'billing.manage');
-    return this.idem.execute(
+    let resolvedEmail: {
+      paymentId: string;
+      enrollmentId: string;
+      amountVnd: number;
+      creditUnits: number;
+      reference: string;
+    } | null = null;
+    const result = await this.idem.execute(
       actor,
       `POST /billing/webhook-events/${eventId}/resolutions`,
       key,
@@ -357,11 +408,12 @@ export class WebhookReconciliationService {
         if (mentorChanged && !input.learner_consented_to_mentor_change)
           throw new AppError(409, 'MENTOR_CHANGE_CONSENT_REQUIRED');
 
+        const reference = `WEBHOOK:${event.provider}:${event.provider_tx_id}`;
         const paymentId = await this.repo.createConfirmedPaymentAndGrant(tx, {
           enrollment_id: order.enrollment_id,
           amount_vnd: order.amount_vnd,
           credit_units: order.credit_units,
-          reference: `WEBHOOK:${event.provider}:${event.provider_tx_id}`,
+          reference,
           confirmation_source: 'reconcile_admin',
           confirmed_by: actor.id,
           confirmed_at: now,
@@ -401,10 +453,31 @@ export class WebhookReconciliationService {
           order.credit_units,
           now,
         );
+        resolvedEmail = {
+          paymentId,
+          enrollmentId: order.enrollment_id,
+          amountVnd: order.amount_vnd,
+          creditUnits: order.credit_units,
+          reference,
+        };
         return { status: 200, body: toWebhookEventDto(reconciled) };
       },
       () => requirePermission(actor, 'billing.manage'),
     );
+    if (resolvedEmail && isTransactionalEmailEnabled(this.config)) {
+      const payment = resolvedEmail as {
+        paymentId: string;
+        enrollmentId: string;
+        amountVnd: number;
+        creditUnits: number;
+        reference: string;
+      };
+      await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+        ...payment,
+        confirmationSourceLabel: 'Đối soát chuyển khoản bởi quản trị viên',
+      });
+    }
+    return result;
   }
 
   private async notifyConfirmedPayment(

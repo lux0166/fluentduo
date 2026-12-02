@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { AppConfig } from '../../shared/config/app-config';
+import {
+  deliverTransactionalEmail,
+  renderNotificationReminderEmail,
+} from '../../shared/email/transactional-email';
 
 export interface NotificationEmailMessage {
   notificationId: string;
@@ -181,30 +182,22 @@ export async function deliverNotificationEmail(
   message: NotificationEmailMessage,
 ): Promise<void> {
   if (env.SIGNUP_EMAIL_TRANSPORT === 'disabled') return;
-  try {
-    if (env.SIGNUP_EMAIL_TRANSPORT === 'local' && env.SIGNUP_EMAIL_LOCAL_DIR) {
-      await writeLocalEmailFile(
-        env.SIGNUP_EMAIL_LOCAL_DIR,
-        `notification-${message.notificationId}.json`,
-        {
-          notification_id: message.notificationId,
-          dedupe_key: message.dedupeKey,
-          to: message.to,
-          subject: message.subject,
-          text: message.text,
-        },
-      );
-      return;
-    }
-    if (env.SIGNUP_EMAIL_TRANSPORT === 'resend') {
-      await sendViaResend(env, {
-        idempotencyKey: `fluentduo/notification/${message.notificationId}`,
-        to: message.to,
-        subject: message.subject,
-        text: message.text,
-      });
-    }
-  } catch {
-    // Best-effort outbound mail: never fail DB notification delivery or log PII/credentials.
-  }
+  const rendered = renderNotificationReminderEmail({
+    title: message.subject,
+    body: message.text,
+    appOrigin: env.APP_ORIGIN,
+  });
+  await deliverTransactionalEmail(
+    env,
+    {
+      idempotencyKey: `fluentduo/notification/${message.notificationId}`,
+      localFilename: `notification-${message.notificationId}.json`,
+      dedupeKey: message.dedupeKey,
+      to: message.to,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+    },
+    { notification_id: message.notificationId },
+  );
 }

@@ -1,6 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
+import {
+  dispatchPaymentConfirmedEmail,
+  isTransactionalEmailEnabled,
+} from '../../shared/email/transactional-email';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
 import {
@@ -23,6 +28,7 @@ export class BillingService {
     @Inject(Pagination) private readonly pages: Pagination,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(BillingRepository) private readonly repo: BillingRepository,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
   create(actor: Actor, input: z.infer<typeof paymentInput>, key: unknown) {
     requirePermission(actor, 'billing.manage');
@@ -51,14 +57,36 @@ export class BillingService {
       kind === 'confirm'
         ? `POST /payment-records/${id}/confirmations`
         : `POST /payment-records/${id}/voids`;
-    return this.idem.execute(
-      actor,
-      operation,
-      key,
-      input,
-      async (tx) => ({ status: 200, body: await this.repo.action(tx, actor, id, input, kind) }),
-      () => requirePermission(actor, 'billing.manage'),
-    );
+    let confirmedPayment: Payment | null = null;
+    return this.idem
+      .execute(
+        actor,
+        operation,
+        key,
+        input,
+        async (tx) => {
+          const body = await this.repo.action(tx, actor, id, input, kind);
+          if (kind === 'confirm') {
+            confirmedPayment = body;
+          }
+          return { status: 200, body };
+        },
+        () => requirePermission(actor, 'billing.manage'),
+      )
+      .then(async (result) => {
+        if (confirmedPayment && isTransactionalEmailEnabled(this.config)) {
+          const payment = confirmedPayment as Payment;
+          await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+            paymentId: payment.id,
+            enrollmentId: payment.enrollment_id,
+            amountVnd: payment.amount_vnd,
+            creditUnits: payment.credit_units,
+            reference: payment.reference,
+            confirmationSourceLabel: 'Xác nhận thủ công bởi quản trị viên',
+          });
+        }
+        return result;
+      });
   }
   async list(actor: Actor, input: z.infer<typeof paymentQuery>) {
     const canAdminRead = isAdminWithAnyPermission(

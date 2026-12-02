@@ -6,6 +6,11 @@ import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission, requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
+import {
+  dispatchLessonCancelledEmails,
+  isTransactionalEmailEnabled,
+} from '../../shared/email/transactional-email';
+import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -63,8 +68,19 @@ export class LessonStateService {
     ) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    const postCommit: { cancelledProviderEventId: string | null } = {
+    const postCommit: {
+      cancelledProviderEventId: string | null;
+      email: {
+        lessonId: string;
+        participants: LessonEmailParticipants;
+        startsAt: Date | string;
+        endsAt: Date | string;
+        reason: string;
+        policy: 'refundable' | 'late';
+      } | null;
+    } = {
       cancelledProviderEventId: null,
+      email: null,
     };
     const result = await this.idem.execute(
       actor,
@@ -121,6 +137,16 @@ export class LessonStateService {
           reason: input.reason,
           policy: kind === 'release' ? 'refundable' : 'late',
         });
+        if (isTransactionalEmailEnabled(this.config)) {
+          postCommit.email = {
+            lessonId: row.id,
+            participants: await this.lessons.lessonParticipants(tx, row.id),
+            startsAt: row.starts_at,
+            endsAt: row.ends_at,
+            reason: input.reason,
+            policy: kind === 'release' ? 'refundable' : 'late',
+          };
+        }
         return { status: 200, body: { ...updated, credits } };
       },
       async (tx) => {
@@ -136,6 +162,9 @@ export class LessonStateService {
     );
     if (postCommit.cancelledProviderEventId && this.meetingLinks) {
       await this.meetingLinks.deleteProviderEvent(postCommit.cancelledProviderEventId);
+    }
+    if (postCommit.email && isTransactionalEmailEnabled(this.config)) {
+      await dispatchLessonCancelledEmails(this.config.env, postCommit.email);
     }
     return result;
   }
