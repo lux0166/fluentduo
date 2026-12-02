@@ -43,13 +43,22 @@ interface AvailableCourseRow {
   package_units: number;
   price_vnd: number;
   onboarding_policy: OnboardingPolicy;
+  is_trial_eligible: boolean;
   active: boolean;
   version: number;
   created_at: string;
 }
 
-function isCourseTrialEligible(course: { package_units: number; code: string }): boolean {
-  return course.package_units <= 2 || course.code.toUpperCase().startsWith('TRIAL');
+function isCourseTrialEligible(course: {
+  is_trial_eligible?: boolean;
+  package_units: number;
+  code: string;
+}): boolean {
+  return (
+    Boolean(course.is_trial_eligible) ||
+    course.package_units <= 2 ||
+    course.code.toUpperCase().startsWith('TRIAL')
+  );
 }
 
 @Injectable()
@@ -268,7 +277,7 @@ export class EnrollmentRequestsService {
     requireRole(actor, 'student');
     const [coursesRes, enrollmentsRes, openRequestsRes, trialUsed] = await Promise.all([
       this.db.query<AvailableCourseRow & { price_vnd: string | number }>(
-        `SELECT id, code, title, package_units, price_vnd, onboarding_policy, active, version,
+        `SELECT id, code, title, package_units, price_vnd, onboarding_policy, is_trial_eligible, active, version,
                 to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
          FROM courses
          WHERE active = TRUE
