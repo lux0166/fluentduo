@@ -111,6 +111,16 @@ export const teacherProfileOutput = z
     version,
   })
   .strict();
+export const teacherPayoutAccountOutput = z
+  .object({
+    user_id: id,
+    bank_bin: z.string().nullable(),
+    bank_name: z.string().nullable(),
+    bank_account_number: z.string().nullable(),
+    bank_account_holder: z.string().nullable(),
+    version,
+  })
+  .strict();
 export const adminTeacherProfileOutput = z
   .object({
     user_id: id,

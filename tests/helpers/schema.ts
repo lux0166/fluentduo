@@ -90,6 +90,8 @@ export const expectedPublicTables = [
   'notifications',
   'password_reset_tokens',
   'payment_records',
+  'payroll_items',
+  'payroll_runs',
   'schema_migrations',
   'sessions',
   'student_profiles',

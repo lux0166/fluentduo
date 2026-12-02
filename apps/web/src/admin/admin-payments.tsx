@@ -853,7 +853,7 @@ export function AdminPaymentsPage() {
             <Link to="/admin/thanh-toan/doi-soat">Đối soát chuyển khoản</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
-            <Link to="/admin/thanh-toan/cong-giang-vien">Thù lao giảng viên</Link>
+            <Link to="/admin/thanh-toan/cong-giang-vien">Kỳ lương giảng viên</Link>
           </Button>
           {current &&
             canManageBilling &&

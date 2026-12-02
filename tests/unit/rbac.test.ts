@@ -96,12 +96,13 @@ const appError =
   (error: unknown): boolean =>
     error instanceof AppError && error.status === status && error.code === code;
 
-test('ADMIN_PERMISSIONS and ADMIN_PERMISSION_CATALOG define all 20 permissions and 3 sensitive flags', () => {
-  assert.equal(ADMIN_PERMISSIONS.length, 20);
-  assert.equal(new Set(ADMIN_PERMISSIONS).size, 20);
-  assert.equal(ADMIN_PERMISSION_CATALOG.length, 20);
+test('ADMIN_PERMISSIONS and ADMIN_PERMISSION_CATALOG define all 21 permissions and 3 sensitive flags', () => {
+  assert.equal(ADMIN_PERMISSIONS.length, 21);
+  assert.equal(new Set(ADMIN_PERMISSIONS).size, 21);
+  assert.equal(ADMIN_PERMISSION_CATALOG.length, 21);
   assert.ok(ADMIN_PERMISSIONS.includes('support.view'));
   assert.ok(ADMIN_PERMISSIONS.includes('support.manage'));
+  assert.ok(ADMIN_PERMISSIONS.includes('payroll.manage'));
   assert.deepEqual(
     ADMIN_PERMISSION_CATALOG.map((item) => item.code),
     [...ADMIN_PERMISSIONS],
@@ -118,10 +119,14 @@ test('ADMIN_PERMISSIONS and ADMIN_PERMISSION_CATALOG define all 20 permissions a
   assert.equal(SYSTEM_ROLE_IDS.super_admin, SUPER_ADMIN_ROLE_ID);
 });
 
-test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.sql and expectedPublicTables include RBAC schema, triggers, backfill and grants', () => {
+test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.sql, 0057_teacher_payroll_cycles.sql and expectedPublicTables include RBAC schema, triggers, backfill and grants', () => {
   const sql = readFileSync(resolve('database/migrations/0038_admin_rbac.sql'), 'utf8');
   const supportSql = readFileSync(
     resolve('database/migrations/0054_direct_messaging_and_support_tickets.sql'),
+    'utf8',
+  );
+  const payrollSql = readFileSync(
+    resolve('database/migrations/0057_teacher_payroll_cycles.sql'),
     'utf8',
   );
   assert.match(sql, /CREATE TABLE admin_roles/);
@@ -129,7 +134,9 @@ test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.s
   assert.match(sql, /CREATE TABLE user_admin_roles/);
   for (const perm of ADMIN_PERMISSIONS) {
     assert.ok(
-      sql.includes(`'${perm}'`) || supportSql.includes(`'${perm}'`),
+      sql.includes(`'${perm}'`) ||
+        supportSql.includes(`'${perm}'`) ||
+        payrollSql.includes(`'${perm}'`),
       `Missing permission ${perm} in migrations`,
     );
   }
@@ -137,6 +144,8 @@ test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.s
   assert.ok(supportSql.includes(`'${SYSTEM_ROLE_IDS.super_admin}', 'support.manage'`));
   assert.ok(supportSql.includes(`'${SYSTEM_ROLE_IDS.operations_admin}', 'support.view'`));
   assert.ok(supportSql.includes(`'${SYSTEM_ROLE_IDS.operations_admin}', 'support.manage'`));
+  assert.ok(payrollSql.includes(`'${SYSTEM_ROLE_IDS.super_admin}', 'payroll.manage'`));
+  assert.ok(payrollSql.includes(`'${SYSTEM_ROLE_IDS.finance_admin}', 'payroll.manage'`));
   for (const roleId of Object.values(SYSTEM_ROLE_IDS)) {
     assert.ok(sql.includes(`'${roleId}'`), `Missing system role ${roleId} in migration`);
   }
@@ -163,6 +172,8 @@ test('migration 0038_admin_rbac.sql, 0054_direct_messaging_and_support_tickets.s
     'chat_messages',
     'support_tickets',
     'support_ticket_messages',
+    'payroll_runs',
+    'payroll_items',
   ]) {
     assert.ok(expectedPublicTables.includes(table), `Missing ${table} in expectedPublicTables`);
   }
@@ -496,7 +507,7 @@ test('RbacService enforces permissions, subset escalation, system immutability, 
     ['billing.view'],
   );
 
-  assert.equal(service.listPermissions(viewerOnly).items.length, 20);
+  assert.equal(service.listPermissions(viewerOnly).items.length, 21);
   assert.equal((await service.listRoles(viewerOnly)).items.length, 4);
   assert.throws(() => service.listPermissions(billingOnly), appError(403, 'FORBIDDEN'));
   await assert.rejects(() => service.listRoles(billingOnly), appError(403, 'FORBIDDEN'));

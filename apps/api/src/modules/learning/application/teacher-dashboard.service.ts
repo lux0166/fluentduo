@@ -330,6 +330,7 @@ export class TeacherDashboardService {
   ): Promise<AdminPayrollSummary> {
     requireAnyPermission(
       actor,
+      'payroll.manage',
       'billing.view',
       'billing.manage',
       'academics.view',
@@ -351,7 +352,7 @@ export class TeacherDashboardService {
              u.id AS teacher_id,
              u.display_name,
              COUNT(l.id) FILTER (WHERE l.status = 'completed')::int AS completed_lessons,
-             ROUND((COUNT(l.id) FILTER (WHERE l.status = 'completed') * 1.0)::numeric, 1)::float8 AS taught_hours,
+             ROUND((COALESCE(SUM(EXTRACT(EPOCH FROM (l.ends_at - l.starts_at)) / 3600.0) FILTER (WHERE l.status = 'completed'), 0))::numeric, 1)::float8 AS taught_hours,
              tp.hourly_rate_vnd::bigint AS hourly_rate_vnd
            FROM teacher_profiles tp
            JOIN users u ON u.id = tp.user_id
@@ -360,9 +361,14 @@ export class TeacherDashboardService {
             AND l.student_id <> u.id
             AND l.starts_at >= $1::timestamptz
             AND l.starts_at < $2::timestamptz
-           WHERE u.status = 'active'
-             AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher')
-           GROUP BY u.id, u.display_name, tp.hourly_rate_vnd
+           WHERE EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher')
+           GROUP BY u.id, u.display_name, u.status, tp.hourly_rate_vnd
+           HAVING u.status = 'active'
+               OR COUNT(l.id) FILTER (
+                    WHERE l.status = 'completed'
+                       OR l.status = 'no_show'
+                       OR (l.status = 'cancelled' AND l.cancellation_policy = 'late')
+                  ) > 0
            ORDER BY u.display_name ASC, u.id ASC`,
           [window.startIso, window.endIso],
         )

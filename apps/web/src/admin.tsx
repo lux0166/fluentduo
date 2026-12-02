@@ -240,7 +240,13 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="thanh-toan/cong-giang-vien"
         element={guard(
-          ['billing.view', 'billing.manage', 'academics.view', 'academics.manage'],
+          [
+            'payroll.manage',
+            'billing.view',
+            'billing.manage',
+            'academics.view',
+            'academics.manage',
+          ],
           <AdminPayrollPage />,
         )}
       />

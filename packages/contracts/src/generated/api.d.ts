@@ -383,6 +383,22 @@ export interface paths {
         patch: operations["AcademicsController_patchTeacherProfile"];
         trace?: never;
     };
+    "/api/v1/teachers/me/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AcademicsController_teacherPayoutAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AcademicsController_patchTeacherPayoutAccount"];
+        trace?: never;
+    };
     "/api/v1/teachers": {
         parameters: {
             query?: never;
@@ -825,6 +841,134 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["RefundsController_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payroll/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayrollController_listRuns"];
+        put?: never;
+        post: operations["PayrollController_createOrRecalculateRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payroll/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayrollController_getRunDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payroll/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PayrollController_adjustItem"];
+        trace?: never;
+    };
+    "/api/v1/admin/payroll/runs/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayrollController_approveRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payroll/items/{itemId}/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PayrollController_settleItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payroll/runs/{id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayrollController_exportRunCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/payslips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayrollController_listTeacherPayslips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/payslips/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayrollController_getTeacherPayslipDetail"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3122,7 +3266,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                             admin_roles: {
                                 /** Format: uuid */
                                 id: string;
@@ -3338,7 +3482,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3430,7 +3574,7 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                             roles: ("admin" | "teacher" | "student")[];
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                             admin_roles: {
                                 /** Format: uuid */
                                 id: string;
@@ -3494,7 +3638,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3545,7 +3689,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3607,7 +3751,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3669,7 +3813,7 @@ export interface operations {
                         /** Format: date-time */
                         created_at: string;
                         roles: ("admin" | "teacher" | "student")[];
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         admin_roles: {
                             /** Format: uuid */
                             id: string;
@@ -3747,7 +3891,7 @@ export interface operations {
                     "application/json": {
                         items: {
                             /** @enum {string} */
-                            code: "dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view";
+                            code: "dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view";
                             /** @enum {string} */
                             group: "overview" | "finance" | "academics" | "operations" | "system";
                             label: string;
@@ -3791,7 +3935,7 @@ export interface operations {
                             name: string;
                             description: string;
                             is_system: boolean;
-                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                             assigned_user_count: number;
                             version: number;
                             /** Format: date-time */
@@ -3830,7 +3974,7 @@ export interface operations {
                     name: string;
                     /** @default  */
                     description?: string;
-                    permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                    permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                 };
             };
         };
@@ -3847,7 +3991,7 @@ export interface operations {
                         name: string;
                         description: string;
                         is_system: boolean;
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         assigned_user_count: number;
                         version: number;
                         /** Format: date-time */
@@ -3919,7 +4063,7 @@ export interface operations {
                     version: number;
                     name?: string;
                     description?: string;
-                    permissions?: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                    permissions?: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                 };
             };
         };
@@ -3936,7 +4080,7 @@ export interface operations {
                         name: string;
                         description: string;
                         is_system: boolean;
-                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
+                        permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "audit.view")[];
                         assigned_user_count: number;
                         version: number;
                         /** Format: date-time */
@@ -4558,6 +4702,92 @@ export interface operations {
                         bio: string;
                         timezone: string;
                         default_meeting_url: string | null;
+                        version: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_teacherPayoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        user_id: string;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
+                        version: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AcademicsController_patchTeacherPayoutAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    bank_bin?: string | null;
+                    bank_name: string;
+                    bank_account_number: string;
+                    bank_account_holder: string;
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        user_id: string;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
                         version: number;
                     };
                 };
@@ -6743,6 +6973,654 @@ export interface operations {
                             consumed: number;
                             refunded: number;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_listRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "draft" | "approved" | "paid";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            period_month: string;
+                            /** @enum {string} */
+                            status: "draft" | "approved" | "paid";
+                            no_show_pay_ratio: number;
+                            late_cancel_pay_ratio: number;
+                            total_payout_vnd: number;
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            /** Format: date-time */
+                            approved_at: string | null;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            item_count?: number;
+                            paid_item_count?: number;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_createOrRecalculateRun: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    period_month: string;
+                    /** @default 0.5 */
+                    no_show_pay_ratio?: number;
+                    /** @default 0.5 */
+                    late_cancel_pay_ratio?: number;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        period_month: string;
+                        /** @enum {string} */
+                        status: "draft" | "approved" | "paid";
+                        no_show_pay_ratio: number;
+                        late_cancel_pay_ratio: number;
+                        total_payout_vnd: number;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        approved_at: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        item_count?: number;
+                        paid_item_count?: number;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            run_id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            teacher_display_name: string;
+                            teacher_status: string;
+                            completed_lessons: number;
+                            student_noshow_lessons: number;
+                            late_cancel_lessons: number;
+                            taught_hours: number;
+                            hourly_rate_snapshot_vnd: number;
+                            base_payout_vnd: number;
+                            noshow_payout_vnd: number;
+                            bonus_vnd: number;
+                            deduction_vnd: number;
+                            adjustment_note: string | null;
+                            final_payout_vnd: number;
+                            /** @enum {string} */
+                            payout_status: "pending" | "paid";
+                            payout_reference: string | null;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            version: number;
+                            bank_bin: string | null;
+                            bank_name: string | null;
+                            bank_account_number: string | null;
+                            bank_account_holder: string | null;
+                            /** @enum {string} */
+                            run_status?: "draft" | "approved" | "paid";
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_getRunDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        period_month: string;
+                        /** @enum {string} */
+                        status: "draft" | "approved" | "paid";
+                        no_show_pay_ratio: number;
+                        late_cancel_pay_ratio: number;
+                        total_payout_vnd: number;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        approved_at: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        item_count?: number;
+                        paid_item_count?: number;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            run_id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            teacher_display_name: string;
+                            teacher_status: string;
+                            completed_lessons: number;
+                            student_noshow_lessons: number;
+                            late_cancel_lessons: number;
+                            taught_hours: number;
+                            hourly_rate_snapshot_vnd: number;
+                            base_payout_vnd: number;
+                            noshow_payout_vnd: number;
+                            bonus_vnd: number;
+                            deduction_vnd: number;
+                            adjustment_note: string | null;
+                            final_payout_vnd: number;
+                            /** @enum {string} */
+                            payout_status: "pending" | "paid";
+                            payout_reference: string | null;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            version: number;
+                            bank_bin: string | null;
+                            bank_name: string | null;
+                            bank_account_number: string | null;
+                            bank_account_holder: string | null;
+                            /** @enum {string} */
+                            run_status?: "draft" | "approved" | "paid";
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_adjustItem: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    bonus_vnd?: number;
+                    deduction_vnd?: number;
+                    adjustment_note?: string | null;
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        run_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        teacher_display_name: string;
+                        teacher_status: string;
+                        completed_lessons: number;
+                        student_noshow_lessons: number;
+                        late_cancel_lessons: number;
+                        taught_hours: number;
+                        hourly_rate_snapshot_vnd: number;
+                        base_payout_vnd: number;
+                        noshow_payout_vnd: number;
+                        bonus_vnd: number;
+                        deduction_vnd: number;
+                        adjustment_note: string | null;
+                        final_payout_vnd: number;
+                        /** @enum {string} */
+                        payout_status: "pending" | "paid";
+                        payout_reference: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        version: number;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
+                        /** @enum {string} */
+                        run_status?: "draft" | "approved" | "paid";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_approveRun: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        period_month: string;
+                        /** @enum {string} */
+                        status: "draft" | "approved" | "paid";
+                        no_show_pay_ratio: number;
+                        late_cancel_pay_ratio: number;
+                        total_payout_vnd: number;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        approved_at: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        item_count?: number;
+                        paid_item_count?: number;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            run_id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            teacher_display_name: string;
+                            teacher_status: string;
+                            completed_lessons: number;
+                            student_noshow_lessons: number;
+                            late_cancel_lessons: number;
+                            taught_hours: number;
+                            hourly_rate_snapshot_vnd: number;
+                            base_payout_vnd: number;
+                            noshow_payout_vnd: number;
+                            bonus_vnd: number;
+                            deduction_vnd: number;
+                            adjustment_note: string | null;
+                            final_payout_vnd: number;
+                            /** @enum {string} */
+                            payout_status: "pending" | "paid";
+                            payout_reference: string | null;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            version: number;
+                            bank_bin: string | null;
+                            bank_name: string | null;
+                            bank_account_number: string | null;
+                            bank_account_holder: string | null;
+                            /** @enum {string} */
+                            run_status?: "draft" | "approved" | "paid";
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_settleItem: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    payout_reference: string;
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        run_id: string;
+                        /** Format: uuid */
+                        teacher_id: string;
+                        teacher_display_name: string;
+                        teacher_status: string;
+                        completed_lessons: number;
+                        student_noshow_lessons: number;
+                        late_cancel_lessons: number;
+                        taught_hours: number;
+                        hourly_rate_snapshot_vnd: number;
+                        base_payout_vnd: number;
+                        noshow_payout_vnd: number;
+                        bonus_vnd: number;
+                        deduction_vnd: number;
+                        adjustment_note: string | null;
+                        final_payout_vnd: number;
+                        /** @enum {string} */
+                        payout_status: "pending" | "paid";
+                        payout_reference: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        version: number;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
+                        /** @enum {string} */
+                        run_status?: "draft" | "approved" | "paid";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_exportRunCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payroll run CSV export */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_listTeacherPayslips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            run_id: string;
+                            /** Format: uuid */
+                            item_id: string;
+                            period_month: string;
+                            /** @enum {string} */
+                            run_status: "approved" | "paid";
+                            no_show_pay_ratio: number;
+                            late_cancel_pay_ratio: number;
+                            completed_lessons: number;
+                            student_noshow_lessons: number;
+                            late_cancel_lessons: number;
+                            taught_hours: number;
+                            hourly_rate_snapshot_vnd: number;
+                            base_payout_vnd: number;
+                            noshow_payout_vnd: number;
+                            bonus_vnd: number;
+                            deduction_vnd: number;
+                            adjustment_note: string | null;
+                            final_payout_vnd: number;
+                            /** @enum {string} */
+                            payout_status: "pending" | "paid";
+                            payout_reference: string | null;
+                            /** Format: date-time */
+                            paid_at: string | null;
+                            /** Format: date-time */
+                            approved_at: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PayrollController_getTeacherPayslipDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        run_id: string;
+                        /** Format: uuid */
+                        item_id: string;
+                        period_month: string;
+                        /** @enum {string} */
+                        run_status: "approved" | "paid";
+                        no_show_pay_ratio: number;
+                        late_cancel_pay_ratio: number;
+                        completed_lessons: number;
+                        student_noshow_lessons: number;
+                        late_cancel_lessons: number;
+                        taught_hours: number;
+                        hourly_rate_snapshot_vnd: number;
+                        base_payout_vnd: number;
+                        noshow_payout_vnd: number;
+                        bonus_vnd: number;
+                        deduction_vnd: number;
+                        adjustment_note: string | null;
+                        final_payout_vnd: number;
+                        /** @enum {string} */
+                        payout_status: "pending" | "paid";
+                        payout_reference: string | null;
+                        /** Format: date-time */
+                        paid_at: string | null;
+                        /** Format: date-time */
+                        approved_at: string | null;
+                        bank_bin: string | null;
+                        bank_name: string | null;
+                        bank_account_number: string | null;
+                        bank_account_holder: string | null;
+                        lessons: {
+                            /** Format: uuid */
+                            lesson_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            student_display_name: string;
+                            course_title: string;
+                            /** Format: date-time */
+                            starts_at: string;
+                            /** Format: date-time */
+                            ends_at: string;
+                            status: string;
+                            cancellation_policy: string | null;
+                            duration_hours: number;
+                            /** @enum {string} */
+                            payout_category: "completed" | "student_noshow" | "late_cancel";
+                            payout_vnd: number;
+                        }[];
                     };
                 };
             };

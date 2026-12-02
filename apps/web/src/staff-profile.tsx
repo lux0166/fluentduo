@@ -13,14 +13,25 @@ import { SessionDevicesCard } from './session-devices-card';
 import { Field, Heading, LoadState, Notice } from './ui';
 
 type TeacherProfile = Output<'/api/v1/teachers/me/profile'>;
+type TeacherPayoutAccount = Output<'/api/v1/teachers/me/payout-account'>;
 
 export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teacher' }) {
   const hasTeacherProfile = user.roles.includes('teacher');
   const profile = useLoad('staff-profile:' + user.id + ':' + hasTeacherProfile, async (signal) =>
     hasTeacherProfile ? request<TeacherProfile>('/teachers/me/profile', { signal }) : undefined,
   );
+  const payoutAccountLoad = useLoad(
+    'staff-payout-account:' + user.id + ':' + hasTeacherProfile,
+    async (signal) =>
+      hasTeacherProfile
+        ? request<TeacherPayoutAccount>('/teachers/me/payout-account', { signal })
+        : undefined,
+  );
   const teacher = profile.result.state === 'ready' ? profile.result.data : undefined;
+  const payoutAccount =
+    payoutAccountLoad.result.state === 'ready' ? payoutAccountLoad.result.data : undefined;
   const [conflictNotice, setConflictNotice] = useState('');
+  const [payoutConflictNotice, setPayoutConflictNotice] = useState('');
 
   return (
     <>
@@ -126,6 +137,40 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
                 onConflict={(msg) => {
                   setConflictNotice(msg);
                   profile.reload();
+                }}
+              />
+            )
+          )}
+        </section>
+      )}
+
+      {hasTeacherProfile && (
+        <section className="panel section-gap" aria-label="Tài khoản ngân hàng nhận lương">
+          <div className="panel-heading">
+            <div>
+              <h2>Tài khoản ngân hàng nhận lương</h2>
+              <p className="muted">
+                Dùng để bộ phận tài chính đối soát và chuyển khoản thù lao giảng dạy hàng tháng.
+              </p>
+            </div>
+          </div>
+          {payoutAccountLoad.result.state !== 'ready' ? (
+            <LoadState
+              {...(payoutAccountLoad.result.state === 'error' && {
+                message: payoutAccountLoad.result.message,
+                retry: payoutAccountLoad.reload,
+              })}
+            />
+          ) : (
+            payoutAccount && (
+              <PayoutAccountForm
+                key={payoutAccount.user_id + ':' + payoutAccount.version}
+                initial={payoutAccount}
+                conflictNotice={payoutConflictNotice}
+                onClearConflict={() => setPayoutConflictNotice('')}
+                onConflict={(msg) => {
+                  setPayoutConflictNotice(msg);
+                  payoutAccountLoad.reload();
                 }}
               />
             )
@@ -262,6 +307,129 @@ function DefaultMeetingForm({
             Xóa link mặc định
           </button>
         )}
+      </div>
+    </form>
+  );
+}
+
+function PayoutAccountForm({
+  initial,
+  conflictNotice,
+  onClearConflict,
+  onConflict,
+}: {
+  initial: TeacherPayoutAccount;
+  conflictNotice: string;
+  onClearConflict: () => void;
+  onConflict: (message: string) => void;
+}) {
+  const [bankBin, setBankBin] = useState(initial.bank_bin ?? '');
+  const [bankName, setBankName] = useState(initial.bank_name ?? '');
+  const [accountNumber, setAccountNumber] = useState(initial.bank_account_number ?? '');
+  const [accountHolder, setAccountHolder] = useState(initial.bank_account_holder ?? '');
+  const [version, setVersion] = useState(initial.version);
+  const [fieldError, setFieldError] = useState('');
+  const [notice, setNotice] = useState('');
+  const action = useAction();
+
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setNotice('');
+        onClearConflict();
+        const trimmedName = bankName.trim();
+        const trimmedNumber = accountNumber.trim();
+        const trimmedHolder = accountHolder.trim();
+        if (!trimmedName || !trimmedNumber || !trimmedHolder) {
+          setFieldError('Vui lòng nhập đầy đủ tên ngân hàng, số tài khoản và tên chủ tài khoản.');
+          return;
+        }
+        setFieldError('');
+        void action.run(
+          async () => {
+            const body: Input<'/api/v1/teachers/me/payout-account', 'patch'> = {
+              bank_bin: bankBin.trim() || null,
+              bank_name: trimmedName,
+              bank_account_number: trimmedNumber,
+              bank_account_holder: trimmedHolder,
+              version,
+            };
+            const updated = await request<TeacherPayoutAccount>('/teachers/me/payout-account', {
+              method: 'PATCH',
+              body,
+            });
+            setVersion(updated.version);
+            setBankBin(updated.bank_bin ?? '');
+            setBankName(updated.bank_name ?? '');
+            setAccountNumber(updated.bank_account_number ?? '');
+            setAccountHolder(updated.bank_account_holder ?? '');
+            setNotice('Đã lưu tài khoản ngân hàng nhận lương.');
+          },
+          (error) => {
+            const code = errorCode(error);
+            if (code === 'VERSION_CONFLICT') {
+              const conflictMsg =
+                'Thông tin vừa thay đổi ở nơi khác — đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
+              onConflict(conflictMsg);
+              return conflictMsg;
+            }
+            return errorMessage(error);
+          },
+        );
+      }}
+    >
+      <Field id="payout-bank-bin" label="Mã BIN ngân hàng (tùy chọn)">
+        <input
+          id="payout-bank-bin"
+          type="text"
+          placeholder="Ví dụ: 970436"
+          maxLength={20}
+          value={bankBin}
+          disabled={action.busy}
+          onChange={(event) => setBankBin(event.target.value)}
+        />
+      </Field>
+      <Field id="payout-bank-name" label="Tên ngân hàng *">
+        <input
+          id="payout-bank-name"
+          type="text"
+          placeholder="Ví dụ: Vietcombank"
+          maxLength={120}
+          value={bankName}
+          disabled={action.busy}
+          onChange={(event) => setBankName(event.target.value)}
+        />
+      </Field>
+      <Field id="payout-account-number" label="Số tài khoản *">
+        <input
+          id="payout-account-number"
+          type="text"
+          placeholder="Nhập số tài khoản nhận lương"
+          maxLength={64}
+          value={accountNumber}
+          disabled={action.busy}
+          onChange={(event) => setAccountNumber(event.target.value)}
+        />
+      </Field>
+      <Field id="payout-account-holder" label="Tên chủ tài khoản *" error={fieldError}>
+        <input
+          id="payout-account-holder"
+          type="text"
+          placeholder="NGUYEN VAN A"
+          maxLength={120}
+          value={accountHolder}
+          disabled={action.busy}
+          onChange={(event) => setAccountHolder(event.target.value)}
+        />
+      </Field>
+      {notice && <Notice>{notice}</Notice>}
+      {(action.error || conflictNotice) && <Notice error>{action.error || conflictNotice}</Notice>}
+      <div className="form-actions">
+        <button type="submit" className="button primary" disabled={action.busy}>
+          {action.busy ? 'Đang lưu…' : 'Lưu tài khoản nhận lương'}
+        </button>
       </div>
     </form>
   );

@@ -31,6 +31,7 @@ export const ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   'billing.view',
   'billing.manage',
   'billing.refunds.approve',
+  'payroll.manage',
   'academics.view',
   'academics.manage',
   'admissions.view',
@@ -89,6 +90,14 @@ export const ADMIN_PERMISSION_GROUPS: readonly AdminPermissionGroupMeta[] = [
         label: 'Phê duyệt & chi hoàn tiền',
         description: 'Phê duyệt, từ chối hoặc xác nhận đã chi trả các yêu cầu hoàn tiền.',
         sensitive: true,
+      },
+      {
+        code: 'payroll.manage',
+        group: 'finance',
+        label: 'Quản lý kỳ lương giảng viên',
+        description:
+          'Tạo kỳ lương, điều chỉnh thưởng phạt, phê duyệt, chi trả và xuất bảng lương giảng viên.',
+        sensitive: false,
       },
     ],
   },
@@ -236,6 +245,10 @@ const ADMIN_PATH_PRIORITY: ReadonlyArray<{
   {
     path: '/admin/thanh-toan',
     permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+  },
+  {
+    path: '/admin/thanh-toan/cong-giang-vien',
+    permissions: ['payroll.manage'],
   },
   { path: '/admin/ho-so', permissions: ['academics.view', 'academics.manage'] },
   { path: '/admin/dang-ky', permissions: ['admissions.view', 'admissions.manage'] },

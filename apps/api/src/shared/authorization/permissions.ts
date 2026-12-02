@@ -3,6 +3,7 @@ export const ADMIN_PERMISSIONS = [
   'billing.view',
   'billing.manage',
   'billing.refunds.approve',
+  'payroll.manage',
   'academics.view',
   'academics.manage',
   'admissions.view',
@@ -71,6 +72,14 @@ export const ADMIN_PERMISSION_CATALOG: readonly AdminPermissionCatalogItem[] = [
     label: 'Phê duyệt & chi hoàn tiền',
     description: 'Phê duyệt, từ chối hoặc xác nhận đã chi trả các yêu cầu hoàn tiền.',
     sensitive: true,
+  },
+  {
+    code: 'payroll.manage',
+    group: 'finance',
+    label: 'Quản lý kỳ lương giảng viên',
+    description:
+      'Tạo kỳ lương, điều chỉnh thưởng phạt, phê duyệt, chi trả và xuất bảng lương giảng viên.',
+    sensitive: false,
   },
   {
     code: 'academics.view',

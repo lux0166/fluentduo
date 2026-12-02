@@ -4,6 +4,7 @@ import {
   IconBell,
   IconBellRinging,
   IconBooks,
+  IconCashBanknote,
   IconChartBar,
   IconChecklist,
   IconChevronRight,
@@ -344,6 +345,7 @@ export function TeacherShell({
       { label: 'Thang đánh giá', sub: 'Tra cứu tiêu chí chấm điểm', to: '/teacher/thang-danh-gia' },
       { label: 'Tin nhắn', sub: 'Nhắn tin 1-1 với học viên', to: '/teacher/tin-nhan' },
       { label: 'Hỗ trợ', sub: 'Gửi & theo dõi ticket CSKH', to: '/teacher/ho-tro' },
+      { label: 'Thu nhập', sub: 'Phiếu lương & bảng kê giảng dạy', to: '/teacher/thu-nhap' },
       { label: 'Thông báo', sub: 'Cảnh báo & cập nhật mới', to: '/teacher/thong-bao' },
       { label: 'Thông tin cá nhân', sub: 'Tài khoản & múi giờ', to: '/teacher/thong-tin' },
     ];
@@ -534,6 +536,14 @@ export function TeacherShell({
               >
                 <IconLifebuoy size={17} stroke={1.75} aria-hidden="true" />
                 <span className="teacher-side-label">Hỗ trợ</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/thu-nhap"
+                title={desktopCollapsed ? 'Thu nhập' : undefined}
+              >
+                <IconCashBanknote size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Thu nhập</span>
               </NavLink>
               <NavLink
                 className="teacher-side-link"

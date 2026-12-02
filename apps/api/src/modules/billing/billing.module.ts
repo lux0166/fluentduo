@@ -6,6 +6,9 @@ import { BillingWorkerService } from './billing-worker.service';
 import { PaymentOrdersController } from './payment-orders.controller';
 import { PaymentOrdersRepository } from './payment-orders.repository';
 import { PaymentOrdersService } from './payment-orders.service';
+import { PayrollController } from './payroll.controller';
+import { PayrollRepository } from './payroll.repository';
+import { PayrollService } from './payroll.service';
 import { RefundsController } from './refunds.controller';
 import { RefundsRepository } from './refunds.repository';
 import { RefundsService } from './refunds.service';
@@ -18,6 +21,7 @@ export const BILLING_CONTROLLERS = [
   PaymentOrdersController,
   WebhookReconciliationController,
   RefundsController,
+  PayrollController,
 ];
 
 export const BILLING_PROVIDERS = [
@@ -30,6 +34,8 @@ export const BILLING_PROVIDERS = [
   BillingWorkerService,
   RefundsService,
   RefundsRepository,
+  PayrollService,
+  PayrollRepository,
 ];
 
 @Module({
@@ -41,6 +47,7 @@ export const BILLING_PROVIDERS = [
     WebhookReconciliationService,
     BillingWorkerService,
     RefundsService,
+    PayrollService,
   ],
 })
 export class BillingModule {}

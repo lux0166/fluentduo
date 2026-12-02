@@ -77,6 +77,11 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
     pageLabel: 'Thanh toán',
     groupHref: '/admin/thanh-toan',
   });
+  assert.deepEqual(resolveAdminBreadcrumb('/admin/thanh-toan/cong-giang-vien'), {
+    groupLabel: 'Tài chính',
+    pageLabel: 'Thù lao giảng viên',
+    groupHref: '/admin/thanh-toan/cong-giang-vien',
+  });
   assert.deepEqual(resolveAdminBreadcrumb('/admin/thong-bao'), {
     groupLabel: 'Tài khoản',
     pageLabel: 'Thông báo',
@@ -125,7 +130,7 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
   assert.equal(firstAllowedAdminPath(superAdmin), '/admin');
 
   const financeAdmin = {
-    permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+    permissions: ['billing.view', 'billing.manage', 'billing.refunds.approve', 'payroll.manage'],
   };
   const financeGroups = filterAdminNavGroups(financeAdmin);
   assert.deepEqual(
@@ -134,13 +139,18 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
   );
   assert.deepEqual(
     financeGroups.flatMap((g) => g.items.map((i) => i.id)),
-    ['payments'],
+    ['payments', 'payroll'],
   );
   assert.deepEqual(
     filterAdminNavItems(ADMIN_MOBILE_DOCK, financeAdmin).map((i) => i.id),
     ['payments'],
   );
   assert.equal(firstAllowedAdminPath(financeAdmin), '/admin/thanh-toan');
+
+  const payrollOnlyAdmin = {
+    permissions: ['payroll.manage'],
+  };
+  assert.equal(firstAllowedAdminPath(payrollOnlyAdmin), '/admin/thanh-toan/cong-giang-vien');
 
   const zeroPermsUser = { permissions: [] };
   assert.equal(filterAdminNavGroups(zeroPermsUser).length, 0);

@@ -420,6 +420,69 @@ export class AcademicsRepository {
     );
     return this.teacherProfile(tx, teacherId);
   }
+  async teacherPayoutAccount(
+    sql: SqlClient,
+    teacherId: string,
+    lock = false,
+  ): Promise<{
+    user_id: string;
+    bank_bin: string | null;
+    bank_name: string | null;
+    bank_account_number: string | null;
+    bank_account_holder: string | null;
+    version: number;
+  }> {
+    return required(
+      (
+        await sql.query<{
+          user_id: string;
+          bank_bin: string | null;
+          bank_name: string | null;
+          bank_account_number: string | null;
+          bank_account_holder: string | null;
+          version: number;
+        }>(
+          `SELECT p.user_id,p.bank_bin,p.bank_name,p.bank_account_number,p.bank_account_holder,p.version
+           FROM teacher_profiles p
+           JOIN users u ON u.id=p.user_id
+           WHERE p.user_id=$1
+             AND u.status='active'
+             AND NOT u.must_change_password
+             AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='teacher')${lock ? ' FOR UPDATE OF p' : ''}`,
+          [teacherId],
+        )
+      ).rows[0],
+    );
+  }
+  async updateTeacherPayoutAccount(
+    tx: SqlClient,
+    teacherId: string,
+    input: {
+      bank_bin?: string | null | undefined;
+      bank_name: string;
+      bank_account_number: string;
+      bank_account_holder: string;
+    },
+  ) {
+    await tx.query(
+      `UPDATE teacher_profiles
+       SET bank_bin=CASE WHEN $2 THEN $3 ELSE bank_bin END,
+           bank_name=$4,
+           bank_account_number=$5,
+           bank_account_holder=$6,
+           version=version+1
+       WHERE user_id=$1`,
+      [
+        teacherId,
+        Object.hasOwn(input, 'bank_bin'),
+        input.bank_bin ?? null,
+        input.bank_name,
+        input.bank_account_number,
+        input.bank_account_holder,
+      ],
+    );
+    return this.teacherPayoutAccount(tx, teacherId);
+  }
   async adminTeacherProfile(
     sql: SqlClient,
     teacherId: string,

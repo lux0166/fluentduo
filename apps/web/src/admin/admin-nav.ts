@@ -55,6 +55,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['thanh toan', 'vietqr', 'hoan tien', 'doi soat', 'so buoi', 'bien lai'],
         requiredPermissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
       },
+      {
+        id: 'payroll',
+        to: '/admin/thanh-toan/cong-giang-vien',
+        label: 'Thù lao giảng viên',
+        shortLabel: 'Thù lao GV',
+        group: 'finance',
+        matchPrefixes: ['/admin/thanh-toan/cong-giang-vien'],
+        keywords: ['thu lao', 'luong', 'payroll', 'giang vien', 'chi tra', 'cong day'],
+        requiredPermissions: ['payroll.manage', 'billing.view', 'billing.manage'],
+      },
     ],
   },
   {
@@ -283,7 +293,10 @@ export function isNavItemActive(item: AdminNavItem, pathname: string, search = '
   if (item.id === 'enrollments' && legacyFile) {
     return true;
   }
-  if (item.id === 'schedule' && normalized.startsWith('/admin/lich-hoc/khieu-nai')) {
+  if (
+    (item.id === 'schedule' && normalized.startsWith('/admin/lich-hoc/khieu-nai')) ||
+    (item.id === 'payments' && normalized.startsWith('/admin/thanh-toan/cong-giang-vien'))
+  ) {
     return false;
   }
   if (item.exact) {
@@ -335,6 +348,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Tài chính',
       pageLabel: 'Hàng đợi thanh toán',
       groupHref: '/admin/thanh-toan',
+    };
+  }
+  if (normalized === '/admin/thanh-toan/cong-giang-vien') {
+    return {
+      groupLabel: 'Tài chính',
+      pageLabel: 'Thù lao giảng viên',
+      groupHref: '/admin/thanh-toan/cong-giang-vien',
     };
   }
   if (normalized === '/admin/ho-so-moi') {

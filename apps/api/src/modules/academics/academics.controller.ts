@@ -25,6 +25,7 @@ import {
   enrollmentReadOutput,
   studentOutput,
   teacherOutput,
+  teacherPayoutAccountOutput,
   teacherProfileOutput,
 } from '../../bootstrap/output-schemas';
 import { AcademicsService } from './academics.service';
@@ -37,6 +38,7 @@ import {
   enrollmentPatch,
   enrollmentQuery,
   studentPatch,
+  teacherPayoutAccountPatch,
   teacherProfilePatch,
   teacherQuery,
 } from './academics.dto';
@@ -131,6 +133,20 @@ export class AcademicsController {
   @ApiOutput(teacherProfileOutput)
   patchTeacherProfile(@Req() r: AuthRequest, @Body() b: unknown) {
     return this.service.patchTeacherProfile(actorFrom(r), parse(teacherProfilePatch, b));
+  }
+  @Get('teachers/me/payout-account')
+  @ApiOutput(teacherPayoutAccountOutput)
+  teacherPayoutAccount(@Req() r: AuthRequest) {
+    return this.service.teacherPayoutAccount(actorFrom(r));
+  }
+  @Patch('teachers/me/payout-account')
+  @ApiInput(teacherPayoutAccountPatch)
+  @ApiOutput(teacherPayoutAccountOutput)
+  patchTeacherPayoutAccount(@Req() r: AuthRequest, @Body() b: unknown) {
+    return this.service.patchTeacherPayoutAccount(
+      actorFrom(r),
+      parse(teacherPayoutAccountPatch, b),
+    );
   }
   @Get('teachers') @ApiQueryInput(teacherQuery) @ApiOutput(pageOf(teacherOutput)) teachers(
     @Query() q: unknown,

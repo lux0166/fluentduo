@@ -12,6 +12,7 @@ export default defineConfig(baseConfig, {
     '**/landing-motion.spec.ts',
     '**/landing.spec.ts',
     '**/password-reset.spec.ts',
+    '**/payroll.spec.ts',
     '**/learner-kanban.spec.ts',
     '**/learner-study-loop.spec.ts',
     '**/messaging-support.spec.ts',

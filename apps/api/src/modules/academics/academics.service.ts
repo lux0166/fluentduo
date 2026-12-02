@@ -35,6 +35,7 @@ import type {
   enrollmentPatch,
   enrollmentQuery,
   studentPatch,
+  teacherPayoutAccountPatch,
   teacherProfilePatch,
 } from './academics.dto';
 
@@ -248,6 +249,30 @@ export class AcademicsService {
       return updated;
     });
   }
+  teacherPayoutAccount(actor: Actor) {
+    requireRole(actor, 'teacher');
+    return this.repo.teacherPayoutAccount(this.db, actor.id);
+  }
+  patchTeacherPayoutAccount(actor: Actor, input: z.infer<typeof teacherPayoutAccountPatch>) {
+    requireRole(actor, 'teacher');
+    return this.db.transaction(async (tx) => {
+      const row = await this.repo.teacherPayoutAccount(tx, actor.id, true);
+      checkVersion(row.version, input.version);
+      const updated = await this.repo.updateTeacherPayoutAccount(tx, actor.id, input);
+      await appendAudit(
+        tx,
+        actor,
+        'teacher_profile.payout_account_updated',
+        'teacher_profile',
+        actor.id,
+        {
+          previous_version: row.version,
+          version: updated.version,
+        },
+      );
+      return updated;
+    });
+  }
   teachers(input: {
     limit: number;
     cursor?: string | undefined;
@@ -267,6 +292,7 @@ export class AcademicsService {
       'academics.manage',
       'billing.view',
       'billing.manage',
+      'payroll.manage',
     );
     return this.repo.adminTeacherProfile(this.db, teacherId);
   }

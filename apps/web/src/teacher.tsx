@@ -27,6 +27,7 @@ import { TeacherAiJobs } from './teacher-ai-jobs';
 import { TeacherLessonHistory } from './teacher-lesson-history';
 import { ChatWorkspace } from './chat-workspace';
 import { SupportTicketsPage } from './support-tickets';
+import { TeacherPayslips } from './teacher-payslips';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
@@ -200,6 +201,7 @@ export function TeacherArea({ user }: { user: User }) {
       <Route path="gio-ranh" element={<TeacherAvailability teacherId={user.id} />} />
       <Route path="tin-nhan" element={<ChatWorkspace user={user} role="teacher" />} />
       <Route path="ho-tro" element={<SupportTicketsPage user={user} role="teacher" />} />
+      <Route path="thu-nhap" element={<TeacherPayslips user={user} />} />
       <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />
       <Route
         path="danh-gia"

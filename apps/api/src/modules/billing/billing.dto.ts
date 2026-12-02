@@ -321,3 +321,166 @@ export const refundWithBalanceOutput = refundRequestOutput
     balance: detailedCreditBalanceOutput,
   })
   .strict();
+
+export const periodMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+export const payrollRunStatusSchema = z.enum(['draft', 'approved', 'paid']);
+export const payrollPayoutStatusSchema = z.enum(['pending', 'paid']);
+
+export const payrollRunCreateInput = z
+  .object({
+    period_month: periodMonthSchema,
+    no_show_pay_ratio: z.number().min(0).max(1).default(0.5),
+    late_cancel_pay_ratio: z.number().min(0).max(1).default(0.5),
+  })
+  .strict();
+
+export const payrollRunQuery = pageInput
+  .extend({
+    status: payrollRunStatusSchema.optional(),
+  })
+  .strict();
+
+export const payrollItemAdjustmentInput = z
+  .object({
+    bonus_vnd: money.optional(),
+    deduction_vnd: money.optional(),
+    adjustment_note: z
+      .string()
+      .trim()
+      .max(1000)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    version: version.optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.bonus_vnd !== undefined || v.deduction_vnd !== undefined || v.adjustment_note !== undefined,
+  );
+
+export const payrollRunApproveInput = z
+  .object({
+    version: version.optional(),
+    note: text(1000).optional(),
+  })
+  .strict();
+
+export const payrollItemSettleInput = z
+  .object({
+    payout_reference: text(128),
+    version: version.optional(),
+  })
+  .strict();
+
+export const payrollItemOutput = z
+  .object({
+    id,
+    run_id: id,
+    teacher_id: id,
+    teacher_display_name: z.string(),
+    teacher_status: z.string(),
+    completed_lessons: count,
+    student_noshow_lessons: count,
+    late_cancel_lessons: count,
+    taught_hours: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    hourly_rate_snapshot_vnd: money,
+    base_payout_vnd: money,
+    noshow_payout_vnd: money,
+    bonus_vnd: money,
+    deduction_vnd: money,
+    adjustment_note: z.string().nullable(),
+    final_payout_vnd: money,
+    payout_status: payrollPayoutStatusSchema,
+    payout_reference: z.string().nullable(),
+    paid_at: instant.nullable(),
+    version,
+    bank_bin: z.string().nullable(),
+    bank_name: z.string().nullable(),
+    bank_account_number: z.string().nullable(),
+    bank_account_holder: z.string().nullable(),
+    run_status: payrollRunStatusSchema.optional(),
+  })
+  .strict();
+
+export const payrollRunOutput = z
+  .object({
+    id,
+    period_month: periodMonthSchema,
+    status: payrollRunStatusSchema,
+    no_show_pay_ratio: z.number().min(0).max(1),
+    late_cancel_pay_ratio: z.number().min(0).max(1),
+    total_payout_vnd: money,
+    approved_by: id.nullable(),
+    approved_at: instant.nullable(),
+    paid_at: instant.nullable(),
+    version,
+    created_at: instant,
+    item_count: count.optional(),
+    paid_item_count: count.optional(),
+  })
+  .strict();
+
+export const payrollRunDetailOutput = payrollRunOutput
+  .extend({
+    items: z.array(payrollItemOutput),
+  })
+  .strict();
+
+export const teacherPayslipSummaryOutput = z
+  .object({
+    run_id: id,
+    item_id: id,
+    period_month: periodMonthSchema,
+    run_status: z.enum(['approved', 'paid']),
+    no_show_pay_ratio: z.number().min(0).max(1),
+    late_cancel_pay_ratio: z.number().min(0).max(1),
+    completed_lessons: count,
+    student_noshow_lessons: count,
+    late_cancel_lessons: count,
+    taught_hours: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    hourly_rate_snapshot_vnd: money,
+    base_payout_vnd: money,
+    noshow_payout_vnd: money,
+    bonus_vnd: money,
+    deduction_vnd: money,
+    adjustment_note: z.string().nullable(),
+    final_payout_vnd: money,
+    payout_status: payrollPayoutStatusSchema,
+    payout_reference: z.string().nullable(),
+    paid_at: instant.nullable(),
+    approved_at: instant.nullable(),
+  })
+  .strict();
+
+export const teacherPayslipListOutput = z
+  .object({
+    items: z.array(teacherPayslipSummaryOutput),
+  })
+  .strict();
+
+export const teacherPayslipLessonOutput = z
+  .object({
+    lesson_id: id,
+    enrollment_id: id,
+    student_display_name: z.string(),
+    course_title: z.string(),
+    starts_at: instant,
+    ends_at: instant,
+    status: z.string(),
+    cancellation_policy: z.string().nullable(),
+    duration_hours: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    payout_category: z.enum(['completed', 'student_noshow', 'late_cancel']),
+    payout_vnd: money,
+  })
+  .strict();
+
+export const teacherPayslipDetailOutput = teacherPayslipSummaryOutput
+  .extend({
+    bank_bin: z.string().nullable(),
+    bank_name: z.string().nullable(),
+    bank_account_number: z.string().nullable(),
+    bank_account_holder: z.string().nullable(),
+    lessons: z.array(teacherPayslipLessonOutput),
+  })
+  .strict();

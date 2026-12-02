@@ -113,6 +113,22 @@ export const teacherProfilePatch = z
   })
   .strict();
 
+export const teacherPayoutAccountPatch = z
+  .object({
+    bank_bin: z
+      .string()
+      .trim()
+      .max(20)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    bank_name: text(120),
+    bank_account_number: text(64),
+    bank_account_holder: text(120),
+    version,
+  })
+  .strict();
+
 export const adminTeacherProfilePatch = z
   .object({
     bio: z.string().trim().max(2000).optional(),
