@@ -482,7 +482,7 @@ test('unread badge reconciles after an uncertain read and links admins to the le
     }
   });
   await page.goto('/admin/thong-bao');
-  const bell = page.getByRole('link', { name: 'Thông báo' });
+  const bell = page.getByRole('link', { name: 'Thông báo', exact: true });
   await expect(bell).toHaveAccessibleDescription('1 thông báo chưa đọc');
   await expect(page.getByRole('link', { name: 'Xem buổi học' })).toHaveAttribute(
     'href',

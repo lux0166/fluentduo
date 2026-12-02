@@ -188,9 +188,10 @@ export function LearnerBillingConsole({
     request<PaymentsPage>(recordsPath, { signal }),
   );
 
-  const referralsLoad = useLoad(`referrals:me:${revision}`, (signal) =>
-    request<ReferralSummary>('/referrals/me', { signal }).catch(() => null),
-  );
+  const referralsLoad = useLoad(`referrals:me:${revision}`, async (signal) => {
+    const res = await request<ReferralSummary>('/referrals/me', { signal }).catch(() => null);
+    return res && typeof res.code === 'string' && Array.isArray(res.rewards) ? res : null;
+  });
 
   const refundsLoad = useLoad(`refunds:${enrollment.id}:${revision}`, async (signal) => {
     const [lotsData, refunds] = await Promise.all([
@@ -1700,7 +1701,7 @@ export function LearnerBillingConsole({
                       </form>
                     )}
 
-                    {referralData.rewards.length > 0 && (
+                    {Array.isArray(referralData.rewards) && referralData.rewards.length > 0 && (
                       <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
                         <span className="text-xs font-medium text-muted-foreground">
                           Lịch sử giới thiệu ({referralData.rewarded_count}/

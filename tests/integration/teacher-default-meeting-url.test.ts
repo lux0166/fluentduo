@@ -44,6 +44,8 @@ test('teacher owns GET/PATCH /api/v1/teachers/me/profile with optimistic version
     avg_rating: null,
     review_count: 0,
     timezone: 'Asia/Ho_Chi_Minh',
+    buffer_minutes: 0,
+    max_lessons_per_day: null,
     default_meeting_url: null,
     version: 1,
   });
@@ -74,6 +76,8 @@ test('teacher owns GET/PATCH /api/v1/teachers/me/profile with optimistic version
     review_count: 0,
     timezone: 'Asia/Ho_Chi_Minh',
     default_meeting_url: 'https://meet.google.com/room-one',
+    buffer_minutes: 0,
+    max_lessons_per_day: null,
     version: 2,
   });
 

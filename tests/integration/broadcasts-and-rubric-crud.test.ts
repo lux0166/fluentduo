@@ -424,4 +424,10 @@ test('admin rubrics CRUD: create, clone, edit unused criteria, block edit with 4
   });
   assert.equal(newAssessmentAfterArchive.status, 422);
   assert.equal(objectBody(newAssessmentAfterArchive.body).code, 'INVALID_RUBRIC');
+
+  const archiveCloneRes = await admin.request(
+    'POST',
+    `/api/v1/admin/rubrics/${encodeURIComponent(clonedVersion)}/archive`,
+  );
+  assert.equal(archiveCloneRes.status, 200, JSON.stringify(archiveCloneRes.body));
 });

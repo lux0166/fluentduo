@@ -134,7 +134,7 @@ export class VouchersService {
                  RETURNING ${VOUCHER_COLUMNS}`,
                 [
                   randomUUID(),
-                  input.code,
+                  input.code.trim().toUpperCase(),
                   input.discount_type,
                   input.discount_value,
                   input.max_discount_vnd ?? null,
@@ -261,16 +261,17 @@ export class VouchersService {
     sql: SqlClient,
     params: { code: string; courseId: string; grossAmountVnd: number; now: Date },
   ): Promise<z.infer<typeof voucherValidationOutput>> {
+    const normalizedCode = params.code.trim().toUpperCase();
     const voucher = (
       await sql.query<PromoVoucherRow>(
         `SELECT ${VOUCHER_COLUMNS} FROM promo_vouchers WHERE code = $1`,
-        [params.code],
+        [normalizedCode],
       )
     ).rows[0];
     if (!voucher) {
       return {
         valid: false,
-        code: params.code,
+        code: normalizedCode,
         discount_type: null,
         discount_value: null,
         max_discount_vnd: null,
@@ -322,6 +323,7 @@ export class VouchersService {
       now: Date;
     },
   ): Promise<{ voucher: PromoVoucherRow; discount_vnd: number; final_amount_vnd: number }> {
+    const normalizedCode = params.code.trim().toUpperCase();
     const claimed = (
       await tx.query<PromoVoucherRow>(
         `UPDATE promo_vouchers
@@ -336,7 +338,7 @@ export class VouchersService {
            AND min_order_vnd <= $4
            AND (max_uses IS NULL OR used_count < max_uses)
          RETURNING ${VOUCHER_COLUMNS}`,
-        [params.code, params.now, params.courseId, params.grossAmountVnd],
+        [normalizedCode, params.now, params.courseId, params.grossAmountVnd],
       )
     ).rows[0];
 
@@ -492,7 +494,7 @@ export class VouchersService {
         const refCode = (
           await tx.query<{ id: string; student_id: string; code: string }>(
             'SELECT id, student_id, code FROM referral_codes WHERE code = $1',
-            [input.code],
+            [input.code.trim().toUpperCase()],
           )
         ).rows[0];
         if (!refCode) {

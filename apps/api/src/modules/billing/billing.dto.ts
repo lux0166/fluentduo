@@ -14,8 +14,7 @@ export const voucherCodeSchema = z
   .trim()
   .min(2)
   .max(40)
-  .regex(/^[A-Za-z0-9_-]+$/)
-  .transform((v) => v.toUpperCase());
+  .regex(/^[A-Za-z0-9_-]+$/);
 
 export const paymentInput = z
   .object({
