@@ -3439,6 +3439,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exams/papers/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ExamsController_listPaperAttachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/teacher/papers/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExamsController_uploadPaperAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/attachments/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ExamsController_downloadAttachmentContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/teacher/papers/{id}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ExamsController_deletePaperAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exams/papers/{id}/attempts": {
         parameters: {
             query?: never;
@@ -26743,6 +26807,8 @@ export interface operations {
                             enrollment_id: string | null;
                             total_points: number;
                             question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
                             attempts_count: number;
                             wrong_question_count: number;
                             best_percent: number | null;
@@ -26787,6 +26853,8 @@ export interface operations {
                             enrollment_id: string | null;
                             total_points: number;
                             question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
                             attempts_count: number;
                             wrong_question_count: number;
                             best_percent: number | null;
@@ -26831,6 +26899,8 @@ export interface operations {
                             enrollment_id: string | null;
                             total_points: number;
                             question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
                             attempts_count: number;
                             wrong_question_count: number;
                             best_percent: number | null;
@@ -26994,6 +27064,8 @@ export interface operations {
                         enrollment_id: string | null;
                         total_points: number;
                         question_count: number;
+                        attachment_count: number;
+                        stored_in_r2: boolean;
                         attempts_count: number;
                         wrong_question_count: number;
                         best_percent: number | null;
@@ -27028,6 +27100,24 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
                         }[];
                     };
                 };
@@ -27085,6 +27175,8 @@ export interface operations {
                             enrollment_id: string | null;
                             total_points: number;
                             question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
                             attempts_count: number;
                             wrong_question_count: number;
                             best_percent: number | null;
@@ -27213,6 +27305,8 @@ export interface operations {
                         enrollment_id: string | null;
                         total_points: number;
                         question_count: number;
+                        attachment_count: number;
+                        stored_in_r2: boolean;
                         attempts_count: number;
                         wrong_question_count: number;
                         best_percent: number | null;
@@ -27247,6 +27341,24 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
                         }[];
                     };
                 };
@@ -27344,6 +27456,8 @@ export interface operations {
                         enrollment_id: string | null;
                         total_points: number;
                         question_count: number;
+                        attachment_count: number;
+                        stored_in_r2: boolean;
                         attempts_count: number;
                         wrong_question_count: number;
                         best_percent: number | null;
@@ -27378,6 +27492,24 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
                         }[];
                     };
                 };
@@ -27681,6 +27813,8 @@ export interface operations {
                         enrollment_id: string | null;
                         total_points: number;
                         question_count: number;
+                        attachment_count: number;
+                        stored_in_r2: boolean;
                         attempts_count: number;
                         wrong_question_count: number;
                         best_percent: number | null;
@@ -27716,8 +27850,202 @@ export interface operations {
                             explanation: string | null;
                             points: number;
                         }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
+                        }[];
                     };
                 };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_listPaperAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_uploadPaperAttachment: {
+        parameters: {
+            query?: {
+                question_id?: string;
+            };
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        paper_id: string;
+                        /** Format: uuid */
+                        question_id: string | null;
+                        file_name: string;
+                        mime_type: string;
+                        size_bytes: number;
+                        sha256: string;
+                        /** Format: uuid */
+                        uploaded_by: string;
+                        created_at: string;
+                        content_url: string;
+                        download_url: string;
+                        can_delete: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_downloadAttachmentContent: {
+        parameters: {
+            query?: {
+                download?: "0" | "1" | "true" | "false";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exam attachment bytes from Cloudflare R2 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_deletePaperAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
@@ -27842,6 +28170,8 @@ export interface operations {
                             enrollment_id: string | null;
                             total_points: number;
                             question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
                             attempts_count: number;
                             wrong_question_count: number;
                             best_percent: number | null;
@@ -27877,6 +28207,24 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
                         }[];
                     };
                 };
@@ -27990,6 +28338,8 @@ export interface operations {
                             enrollment_id: string | null;
                             total_points: number;
                             question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
                             attempts_count: number;
                             wrong_question_count: number;
                             best_percent: number | null;
@@ -28025,6 +28375,24 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
                         }[];
                     };
                 };
@@ -28291,6 +28659,8 @@ export interface operations {
                             enrollment_id: string | null;
                             total_points: number;
                             question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
                             attempts_count: number;
                             wrong_question_count: number;
                             best_percent: number | null;
@@ -28326,6 +28696,24 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
                         }[];
                     };
                 };

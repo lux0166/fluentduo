@@ -86,6 +86,7 @@ export const expectedPublicTables = [
   'enrollment_change_requests',
   'enrollments',
   'exam_assignments',
+  'exam_attachments',
   'exam_attempts',
   'exam_papers',
   'exam_questions',

@@ -1,14 +1,45 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { createRequire } from 'node:module';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Optional,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiNoContentResponse,
+  ApiProduces,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
+import { AppError } from '../../shared/errors/app-error';
+import { R2StorageService } from '../../shared/storage/r2-storage.service';
+import type { UploadedFileInput } from '../learning/application/attachments.service';
 import {
   assignExamPaperInput,
   checkPracticeQuestionInput,
   checkPracticeQuestionOutputSchema,
   createTeacherPaperInput,
   examAssignmentRecordOutputSchema,
+  examAttachmentContentQuery,
+  examAttachmentListOutputSchema,
+  examAttachmentOutputSchema,
+  examAttachmentUploadQuery,
   examAttemptOutputSchema,
   examAttemptRunnerOutputSchema,
   examPaperDetailOutputSchema,
@@ -26,11 +57,95 @@ import {
 } from './exams.dto';
 import { ExamsService } from './exams.service';
 
+interface MulterOptions {
+  storage?: unknown;
+  limits?: {
+    fileSize?: number;
+    files?: number;
+    fields?: number;
+    fieldSize?: number;
+  };
+}
+
+interface MulterInstance {
+  single(
+    fieldName: string,
+  ): (req: Request, res: Response, callback: (error?: unknown) => void) => void;
+}
+
+interface MulterFactory {
+  (options?: MulterOptions): MulterInstance;
+  memoryStorage(): unknown;
+}
+
+const localRequire = createRequire(__filename);
+const multer = localRequire('multer') as MulterFactory;
+
+async function parseMultipartExamAttachment(
+  req: Request,
+  res: Response,
+  maxBytes: number,
+): Promise<UploadedFileInput> {
+  const contentType = (req.headers['content-type'] ?? '').toLowerCase();
+  if (!contentType.includes('multipart/form-data')) {
+    throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE');
+  }
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: maxBytes,
+      files: 1,
+      fields: 4,
+      fieldSize: 32 * 1024,
+    },
+  }).single('file');
+
+  await new Promise<void>((resolve, reject) => {
+    upload(req, res, (err: unknown) => {
+      if (!err) {
+        resolve();
+        return;
+      }
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        Reflect.get(err, 'code') === 'LIMIT_FILE_SIZE'
+      ) {
+        reject(new AppError(413, 'ATTACHMENT_TOO_LARGE'));
+        return;
+      }
+      reject(new AppError(400, 'VALIDATION_FAILED'));
+    });
+  });
+
+  const file = Reflect.get(req, 'file') as
+    | {
+        originalname?: string;
+        mimetype?: string;
+        buffer?: Buffer;
+      }
+    | undefined;
+
+  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.byteLength === 0) {
+    throw new AppError(400, 'VALIDATION_FAILED');
+  }
+
+  return {
+    originalName: file.originalname || 'attachment',
+    reportedMimeType: file.mimetype,
+    buffer: file.buffer,
+  };
+}
+
 @ApiTags('Exams')
 @ApiCookieAuth()
 @Controller('exams')
 export class ExamsController {
-  constructor(@Inject(ExamsService) private readonly exams: ExamsService) {}
+  constructor(
+    @Inject(ExamsService) private readonly exams: ExamsService,
+    @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
+  ) {}
 
   @Get('student-hub')
   @ApiQueryInput(studentExamHubQuery)
@@ -107,6 +222,98 @@ export class ExamsController {
   @ApiOutput(examPaperDetailOutputSchema)
   getPaper(@Req() req: AuthRequest, @Param('id') rawId: string) {
     return this.exams.getPaper(actorFrom(req), parse(id, rawId));
+  }
+
+  @Get('papers/:id/attachments')
+  @ApiOutput(examAttachmentListOutputSchema)
+  listPaperAttachments(@Req() req: AuthRequest, @Param('id') rawId: string) {
+    return this.exams.listPaperAttachments(actorFrom(req), parse(id, rawId));
+  }
+
+  @Post('teacher/papers/:id/attachments')
+  @ApiConsumes('multipart/form-data')
+  @ApiQueryInput(examAttachmentUploadQuery)
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOutput(examAttachmentOutputSchema, 201)
+  async uploadPaperAttachment(
+    @Req() req: AuthRequest,
+    @Param('id') rawId: string,
+    @Query() query: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const actor = actorFrom(req);
+    const paperId = parse(id, rawId);
+    const parsedQuery = parse(examAttachmentUploadQuery, query);
+    await this.exams.assertCanManagePaperAttachments(actor, paperId);
+    const file = await parseMultipartExamAttachment(
+      req,
+      response,
+      this.storage?.maxUploadBytes ?? 10 * 1024 * 1024,
+    );
+    const created = await this.exams.uploadPaperAttachment(
+      actor,
+      paperId,
+      file,
+      parsedQuery.question_id,
+    );
+    response.status(201);
+    return created;
+  }
+
+  @Get('attachments/:id/content')
+  @ApiQueryInput(examAttachmentContentQuery)
+  @ApiProduces('application/octet-stream')
+  @ApiResponse({
+    status: 200,
+    description: 'Exam attachment bytes from Cloudflare R2',
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  async downloadAttachmentContent(
+    @Req() req: AuthRequest,
+    @Param('id') rawId: string,
+    @Query() query: unknown,
+    @Res() response: Response,
+  ) {
+    const parsedQuery = parse(examAttachmentContentQuery, query);
+    const forceDownload = parsedQuery.download === '1' || parsedQuery.download === 'true';
+    const result = await this.exams.downloadAttachmentContent(
+      actorFrom(req),
+      parse(id, rawId),
+      forceDownload,
+    );
+    response.setHeader('Content-Type', result.mimeType);
+    response.setHeader('Content-Length', String(result.sizeBytes));
+    response.setHeader('Content-Disposition', result.contentDisposition);
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, max-age=300');
+    response.status(200).send(result.body);
+  }
+
+  @Delete('teacher/papers/:id/attachments/:attachmentId')
+  @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Deleted' })
+  deletePaperAttachment(
+    @Req() req: AuthRequest,
+    @Param('id') rawId: string,
+    @Param('attachmentId') rawAttachmentId: string,
+  ) {
+    return this.exams.deletePaperAttachment(
+      actorFrom(req),
+      parse(id, rawId),
+      parse(id, rawAttachmentId),
+    );
   }
 
   @Post('papers/:id/attempts')

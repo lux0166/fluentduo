@@ -157,6 +157,41 @@ export const teacherAttemptsQuery = z
   })
   .strict();
 
+export const examAttachmentContentQuery = z
+  .object({
+    download: z.enum(['1', 'true', '0', 'false']).optional(),
+  })
+  .strict();
+
+export const examAttachmentUploadQuery = z
+  .object({
+    question_id: id.optional(),
+  })
+  .strict();
+
+export const examAttachmentOutputSchema = z
+  .object({
+    id,
+    paper_id: id,
+    question_id: id.nullable(),
+    file_name: z.string(),
+    mime_type: z.string(),
+    size_bytes: z.number().int().min(1),
+    sha256: z.string(),
+    uploaded_by: id,
+    created_at: z.string(),
+    content_url: z.string(),
+    download_url: z.string(),
+    can_delete: z.boolean(),
+  })
+  .strict();
+
+export const examAttachmentListOutputSchema = z
+  .object({
+    items: z.array(examAttachmentOutputSchema),
+  })
+  .strict();
+
 export const examQuestionOutputSchema = z
   .object({
     id,
@@ -200,6 +235,8 @@ export const examPaperSummaryOutputSchema = z
     enrollment_id: id.nullable(),
     total_points: z.number().int().min(0),
     question_count: z.number().int().min(0),
+    attachment_count: z.number().int().min(0),
+    stored_in_r2: z.boolean(),
     attempts_count: z.number().int().min(0),
     wrong_question_count: z.number().int().min(0),
     best_percent: z.number().min(0).max(100).nullable(),
@@ -214,6 +251,7 @@ export const examPaperSummaryOutputSchema = z
 
 export const examPaperDetailOutputSchema = examPaperSummaryOutputSchema.extend({
   questions: z.array(examQuestionOutputSchema),
+  attachments: z.array(examAttachmentOutputSchema),
 });
 
 export const examGradingDetailOutputSchema = z
@@ -267,6 +305,7 @@ export const examAttemptRunnerOutputSchema = z
     attempt: examAttemptOutputSchema,
     paper: examPaperSummaryOutputSchema,
     questions: z.array(examQuestionOutputSchema),
+    attachments: z.array(examAttachmentOutputSchema),
   })
   .strict();
 

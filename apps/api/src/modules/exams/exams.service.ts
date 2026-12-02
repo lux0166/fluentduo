@@ -1,17 +1,27 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import type { Actor } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
+import type { SqlClient } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
+import {
+  contentDispositionForAttachment,
+  sanitizeR2KeySegment,
+  validateAttachmentUpload,
+} from '../../shared/storage/file-policy';
+import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { enrollmentFor } from '../academics/academics.public';
 import { AiProviderException, AiProviderRegistry } from '../ai/infrastructure/ai-provider';
 import { KnowledgeGraphService } from '../ai/application/knowledge-graph.service';
 import type { KnowledgeGraphAiSnapshot } from '../ai/knowledge-graph.dto';
 import { appendAudit } from '../audit/audit.public';
 import type { Skill } from '../learning/learning.public';
+import type { UploadedFileInput } from '../learning/application/attachments.service';
 import { deliverNotification } from '../notifications/notifications.public';
+import { ExamContentStore } from './exam-content.store';
 import type {
   assignExamPaperInput,
   checkPracticeQuestionInput,
@@ -41,9 +51,12 @@ import {
 import {
   ExamsRepository,
   type ExamAssignmentRow,
+  type ExamAttachmentRow,
   type ExamAttemptRow,
   type ExamPaperRow,
 } from './exams.repository';
+
+export const MAX_EXAM_ATTACHMENTS_PER_PAPER = 10;
 
 function mapAiError(error: unknown): never {
   if (error instanceof AiProviderException) {
@@ -163,6 +176,8 @@ function toPaperSummaryDto(
     enrollment_id: row.enrollment_id,
     total_points: row.total_points,
     question_count: row.question_count,
+    attachment_count: Number(row.attachment_count ?? 0),
+    stored_in_r2: Boolean(row.content_r2_key),
     attempts_count: stats.attempts_count,
     wrong_question_count: stats.wrong_question_count,
     best_percent: stats.best_percent,
@@ -179,6 +194,23 @@ function toPaperSummaryDto(
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
     version: row.version,
+  };
+}
+
+function toAttachmentDto(row: ExamAttachmentRow, canDelete: boolean) {
+  return {
+    id: row.id,
+    paper_id: row.paper_id,
+    question_id: row.question_id,
+    file_name: row.file_name,
+    mime_type: row.mime_type,
+    size_bytes: row.size_bytes,
+    sha256: row.sha256,
+    uploaded_by: row.uploaded_by,
+    created_at: row.created_at.toISOString(),
+    content_url: `/api/v1/exams/attachments/${row.id}/content`,
+    download_url: `/api/v1/exams/attachments/${row.id}/content?download=1`,
+    can_delete: canDelete,
   };
 }
 
@@ -225,15 +257,51 @@ function canReadTeacherPapers(actor: Actor): boolean {
   );
 }
 
+function canManagePaperAttachments(actor: Actor, paper: ExamPaperRow): boolean {
+  if (isAdminWithPermission(actor, 'academics.manage')) {
+    return paper.source_type === 'teacher' || paper.source_type === 'bank';
+  }
+  return (
+    actor.roles.includes('teacher') &&
+    paper.source_type === 'teacher' &&
+    paper.author_id === actor.id
+  );
+}
+
 @Injectable()
 export class ExamsService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(ExamsRepository) private readonly repo: ExamsRepository,
+    @Inject(ExamContentStore) private readonly contentStore: ExamContentStore,
+    @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
     @Optional() @Inject(KnowledgeGraphService) private readonly kg?: KnowledgeGraphService,
     @Optional() @Inject(AiProviderRegistry) private readonly ai?: AiProviderRegistry,
   ) {}
+
+  private async authorizePaperRead(sql: SqlClient, actor: Actor, paper: ExamPaperRow) {
+    const isStaffAuthor =
+      isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage') ||
+      (actor.roles.includes('teacher') &&
+        (paper.author_id === actor.id || paper.visibility === 'library'));
+    if (!isStaffAuthor) {
+      if (!actor.roles.includes('student')) throw new AppError(403, 'FORBIDDEN');
+      if (paper.visibility === 'private' && paper.enrollment_id) {
+        await enrollmentFor(sql, actor, paper.enrollment_id, 'read');
+      } else if (paper.visibility === 'assigned') {
+        const check = await sql.query<{ id: string }>(
+          `SELECT ea.id FROM exam_assignments ea
+           JOIN enrollments e ON e.id = ea.enrollment_id
+           WHERE ea.paper_id = $1 AND e.student_id = $2
+           LIMIT 1`,
+          [paper.id, actor.id],
+        );
+        if (!check.rows[0]) throw new AppError(403, 'FORBIDDEN');
+      }
+    }
+    return { isStaffAuthor };
+  }
 
   async listStudentHub(actor: Actor, enrollmentId: string) {
     if (
@@ -243,7 +311,7 @@ export class ExamsService {
       throw new AppError(403, 'FORBIDDEN');
     }
     const now = this.clock.now();
-    return this.db.transaction(async (tx) => {
+    const raw = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'read');
       const assignedRows = await this.repo.listAssignedPapersForEnrollment(tx, enrollment.id);
@@ -251,47 +319,49 @@ export class ExamsService {
       const bankPapers = await this.repo.listPracticeBankPapers(tx);
       const attempts = await this.repo.listAttemptsForEnrollment(tx, enrollment.id);
       const kgSnapshot = this.kg ? await this.kg.loadAiSnapshot(tx, enrollment.id, now) : null;
-
-      const assignedIds = new Set(assignedRows.map((r) => r.paper.id));
-      const assigned_exams = assignedRows.map((item) =>
-        toPaperSummaryDto(item.paper, attempts, item.assignment),
-      );
-      const ai_exams = aiPapers.map((p) => toPaperSummaryDto(p, attempts));
-      const practice_bank = bankPapers
-        .filter((p) => !assignedIds.has(p.id) || p.visibility === 'library')
-        .map((p) => toPaperSummaryDto(p, attempts));
-
-      const gradedAttempts = attempts.filter(
-        (a) => a.status === 'graded' || a.status === 'submitted',
-      );
-      const pendingAssigned = assigned_exams.filter((e) => e.attempts_count === 0).length;
-      const avgPercent = gradedAttempts.length
-        ? roundScore(
-            gradedAttempts.reduce((acc, a) => acc + Number(a.percent_score), 0) /
-              gradedAttempts.length,
-          )
-        : null;
-
-      const wrongTotal = new Map<string, number>();
-      for (const summary of [...assigned_exams, ...ai_exams, ...practice_bank]) {
-        wrongTotal.set(summary.id, summary.wrong_question_count);
-      }
-      const wrong_questions_total = Array.from(wrongTotal.values()).reduce((a, b) => a + b, 0);
-
-      return {
-        assigned_exams,
-        ai_exams,
-        practice_bank,
-        recent_attempts: attempts.slice(0, 15).map(toAttemptDto),
-        summary: {
-          pending_assigned: pendingAssigned,
-          avg_percent: avgPercent,
-          completed_count: gradedAttempts.length,
-          wrong_questions_total,
-        },
-        kg_focus_topics: extractKgFocusTopics(kgSnapshot),
-      };
+      return { assignedRows, aiPapers, bankPapers, attempts, kgSnapshot };
     });
+
+    const attempts = await this.contentStore.hydrateAttempts(raw.attempts);
+    const assignedIds = new Set(raw.assignedRows.map((r) => r.paper.id));
+    const assigned_exams = raw.assignedRows.map((item) =>
+      toPaperSummaryDto(item.paper, attempts, item.assignment),
+    );
+    const ai_exams = raw.aiPapers.map((p) => toPaperSummaryDto(p, attempts));
+    const practice_bank = raw.bankPapers
+      .filter((p) => !assignedIds.has(p.id) || p.visibility === 'library')
+      .map((p) => toPaperSummaryDto(p, attempts));
+
+    const gradedAttempts = attempts.filter(
+      (a) => a.status === 'graded' || a.status === 'submitted',
+    );
+    const pendingAssigned = assigned_exams.filter((e) => e.attempts_count === 0).length;
+    const avgPercent = gradedAttempts.length
+      ? roundScore(
+          gradedAttempts.reduce((acc, a) => acc + Number(a.percent_score), 0) /
+            gradedAttempts.length,
+        )
+      : null;
+
+    const wrongTotal = new Map<string, number>();
+    for (const summary of [...assigned_exams, ...ai_exams, ...practice_bank]) {
+      wrongTotal.set(summary.id, summary.wrong_question_count);
+    }
+    const wrong_questions_total = Array.from(wrongTotal.values()).reduce((a, b) => a + b, 0);
+
+    return {
+      assigned_exams,
+      ai_exams,
+      practice_bank,
+      recent_attempts: attempts.slice(0, 15).map(toAttemptDto),
+      summary: {
+        pending_assigned: pendingAssigned,
+        avg_percent: avgPercent,
+        completed_count: gradedAttempts.length,
+        wrong_questions_total,
+      },
+      kg_focus_topics: extractKgFocusTopics(raw.kgSnapshot),
+    };
   }
 
   async generateAiExam(actor: Actor, input: z.infer<typeof generateAiExamInput>) {
@@ -358,43 +428,56 @@ export class ExamsService {
       }
     }
 
-    return this.db.transaction(async (tx) => {
-      const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', true);
-      if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
-      const focusSkills = Array.from(new Set<Skill>(draft.questions.map((q) => q.skill)));
-      const paper = await this.repo.insertPaperWithQuestions(tx, {
-        source_type: 'ai',
-        status: 'published',
-        visibility: 'private',
-        title: draft.title,
-        summary: draft.summary,
-        exam_track: input.exam_track,
-        cefr_level: input.cefr_level,
-        focus_skills: focusSkills,
-        duration_minutes: input.duration_minutes,
-        pass_percent: 70,
-        is_timed: true,
-        author_id: null,
-        enrollment_id: enrollment.id,
-        ai_metadata: {
-          provider: providerLabel,
-          model: modelLabel,
-          weak_topics: weakTopics,
-        },
-        questions: draft.questions,
+    const paperId = randomUUID();
+    const totalPoints = draft.questions.reduce((acc, q) => acc + q.points, 0);
+    const stored = await this.contentStore.writePaperQuestions(paperId, draft.questions);
+    try {
+      return await this.db.transaction(async (tx) => {
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+        const focusSkills = Array.from(new Set<Skill>(draft.questions.map((q) => q.skill)));
+        const paper = await this.repo.insertPaperWithQuestions(tx, {
+          id: paperId,
+          source_type: 'ai',
+          status: 'published',
+          visibility: 'private',
+          title: draft.title,
+          summary: draft.summary,
+          exam_track: input.exam_track,
+          cefr_level: input.cefr_level,
+          focus_skills: focusSkills,
+          duration_minutes: input.duration_minutes,
+          pass_percent: 70,
+          is_timed: true,
+          author_id: null,
+          enrollment_id: enrollment.id,
+          ai_metadata: {
+            provider: providerLabel,
+            model: modelLabel,
+            weak_topics: weakTopics,
+          },
+          content_r2_key: stored.r2Key,
+          content_sha256: stored.sha256,
+          total_points: totalPoints,
+          questions: stored.inlineQuestions,
+        });
+        await appendAudit(tx, actor, 'exam.ai_generated', 'exam_paper', paper.id, {
+          enrollment_id: enrollment.id,
+          exam_track: input.exam_track,
+          question_count: paper.question_count,
+          stored_in_r2: Boolean(stored.r2Key),
+        });
+        const masked = stored.fullQuestions.map((q) => maskQuestionForStudent(q, false));
+        return {
+          ...toPaperSummaryDto(paper),
+          questions: masked,
+          attachments: [],
+        };
       });
-      await appendAudit(tx, actor, 'exam.ai_generated', 'exam_paper', paper.id, {
-        enrollment_id: enrollment.id,
-        exam_track: input.exam_track,
-        question_count: paper.question_count,
-      });
-      const questions = await this.repo.listPaperQuestions(tx, paper.id);
-      const masked = questions.map((q) => maskQuestionForStudent(q, false));
-      return {
-        ...toPaperSummaryDto(paper),
-        questions: masked,
-      };
-    });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(stored.r2Key);
+      throw error;
+    }
   }
 
   async listTeacherPapers(actor: Actor) {
@@ -418,34 +501,48 @@ export class ExamsService {
     }
     const questions = normalizeQuestionInputs(input.questions);
     const focusSkills = Array.from(new Set<Skill>(questions.map((q) => q.skill)));
-    return this.db.transaction(async (tx) => {
-      const paper = await this.repo.insertPaperWithQuestions(tx, {
-        source_type: 'teacher',
-        status: input.status,
-        visibility: input.visibility,
-        title: input.title,
-        summary: input.summary,
-        exam_track: input.exam_track,
-        cefr_level: input.cefr_level,
-        focus_skills: focusSkills,
-        duration_minutes: input.duration_minutes,
-        pass_percent: input.pass_percent,
-        is_timed: input.is_timed,
-        author_id: actor.id,
-        enrollment_id: null,
-        ai_metadata: null,
-        questions,
+    const totalPoints = questions.reduce((acc, q) => acc + q.points, 0);
+    const paperId = randomUUID();
+    const stored = await this.contentStore.writePaperQuestions(paperId, questions);
+
+    try {
+      return await this.db.transaction(async (tx) => {
+        const paper = await this.repo.insertPaperWithQuestions(tx, {
+          id: paperId,
+          source_type: 'teacher',
+          status: input.status,
+          visibility: input.visibility,
+          title: input.title,
+          summary: input.summary,
+          exam_track: input.exam_track,
+          cefr_level: input.cefr_level,
+          focus_skills: focusSkills,
+          duration_minutes: input.duration_minutes,
+          pass_percent: input.pass_percent,
+          is_timed: input.is_timed,
+          author_id: actor.id,
+          enrollment_id: null,
+          ai_metadata: null,
+          content_r2_key: stored.r2Key,
+          content_sha256: stored.sha256,
+          total_points: totalPoints,
+          questions: stored.inlineQuestions,
+        });
+        await appendAudit(tx, actor, 'exam.created', 'exam_paper', paper.id, {
+          question_count: paper.question_count,
+          visibility: paper.visibility,
+          stored_in_r2: Boolean(stored.r2Key),
+        });
+        return {
+          ...toPaperSummaryDto(paper),
+          questions: stored.fullQuestions.map((q) => maskQuestionForStudent(q, true)),
+          attachments: [],
+        };
       });
-      await appendAudit(tx, actor, 'exam.created', 'exam_paper', paper.id, {
-        question_count: paper.question_count,
-        visibility: paper.visibility,
-      });
-      const storedQuestions = await this.repo.listPaperQuestions(tx, paper.id);
-      return {
-        ...toPaperSummaryDto(paper),
-        questions: storedQuestions.map((q) => maskQuestionForStudent(q, true)),
-      };
-    });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(stored.r2Key);
+      throw error;
+    }
   }
 
   async updateTeacherPaper(
@@ -466,38 +563,88 @@ export class ExamsService {
       ? normalizedQuestions.reduce((acc, q) => acc + q.points, 0)
       : undefined;
 
-    return this.db.transaction(async (tx) => {
-      const existing = required(await this.repo.findPaper(tx, paperId, true));
+    const existingSnapshot = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const existing = required(await this.repo.findPaper(tx, paperId));
       if (existing.source_type !== 'teacher') throw new AppError(409, 'INVALID_STATE');
       if (!isAdminWithPermission(actor, 'academics.manage') && existing.author_id !== actor.id) {
         throw new AppError(403, 'FORBIDDEN');
       }
       checkVersion(existing.version, input.version);
-      const updated = required(
-        await this.repo.updatePaper(tx, paperId, {
-          title: input.title,
-          summary: input.summary,
-          exam_track: input.exam_track,
-          cefr_level: input.cefr_level,
-          focus_skills: focusSkills,
-          duration_minutes: input.duration_minutes,
-          pass_percent: input.pass_percent,
-          is_timed: input.is_timed,
-          visibility: input.visibility,
-          status: input.status,
-          total_points: totalPoints,
-          ...(normalizedQuestions ? { questions: normalizedQuestions } : {}),
-        }),
-      );
-      await appendAudit(tx, actor, 'exam.updated', 'exam_paper', paperId, {
-        version: updated.version,
-      });
-      const storedQuestions = await this.repo.listPaperQuestions(tx, paperId);
-      return {
-        ...toPaperSummaryDto(updated),
-        questions: storedQuestions.map((q) => maskQuestionForStudent(q, true)),
-      };
+      return existing;
     });
+
+    const stored = normalizedQuestions
+      ? await this.contentStore.writePaperQuestions(paperId, normalizedQuestions)
+      : null;
+
+    let result: {
+      updated: ExamPaperRow;
+      inlineQuestions: ExamQuestionRecord[];
+      attachmentRows: ExamAttachmentRow[];
+    };
+    try {
+      result = await this.db.transaction(async (tx) => {
+        const existing = required(await this.repo.findPaper(tx, paperId, true));
+        if (existing.source_type !== 'teacher') throw new AppError(409, 'INVALID_STATE');
+        if (!isAdminWithPermission(actor, 'academics.manage') && existing.author_id !== actor.id) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        checkVersion(existing.version, input.version);
+        const updated = required(
+          await this.repo.updatePaper(tx, paperId, {
+            title: input.title,
+            summary: input.summary,
+            exam_track: input.exam_track,
+            cefr_level: input.cefr_level,
+            focus_skills: focusSkills,
+            duration_minutes: input.duration_minutes,
+            pass_percent: input.pass_percent,
+            is_timed: input.is_timed,
+            visibility: input.visibility,
+            status: input.status,
+            total_points: totalPoints,
+            ...(stored
+              ? {
+                  content_r2_key: stored.r2Key,
+                  content_sha256: stored.sha256,
+                  questions: stored.inlineQuestions,
+                }
+              : {}),
+          }),
+        );
+        await appendAudit(tx, actor, 'exam.updated', 'exam_paper', paperId, {
+          version: updated.version,
+        });
+        const inlineQuestions = await this.repo.listPaperQuestions(tx, paperId);
+        const attachmentRows = await this.repo.listAttachmentsForPaper(tx, paperId);
+        return { updated, inlineQuestions, attachmentRows };
+      });
+    } catch (error) {
+      if (stored?.r2Key) await this.contentStore.deleteBestEffort(stored.r2Key);
+      throw error;
+    }
+
+    if (
+      stored &&
+      existingSnapshot.content_r2_key &&
+      existingSnapshot.content_r2_key !== stored.r2Key
+    ) {
+      await this.contentStore.deleteBestEffort(existingSnapshot.content_r2_key);
+    }
+
+    const fullQuestions = stored
+      ? stored.fullQuestions
+      : await this.contentStore.readPaperQuestionsOrFallback(
+          result.inlineQuestions,
+          result.updated.content_r2_key,
+        );
+    const canDelete = canManagePaperAttachments(actor, result.updated);
+    return {
+      ...toPaperSummaryDto(result.updated),
+      questions: fullQuestions.map((q) => maskQuestionForStudent(q, true)),
+      attachments: result.attachmentRows.map((a) => toAttachmentDto(a, canDelete)),
+    };
   }
 
   async assignPaper(actor: Actor, paperId: string, input: z.infer<typeof assignExamPaperInput>) {
@@ -555,44 +702,36 @@ export class ExamsService {
     }
     const needsReview =
       query.needs_review === 'true' ? true : query.needs_review === 'false' ? false : undefined;
-    return this.db.transaction(async (tx) => {
+    const rawAttempts = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const attempts = await this.repo.listTeacherAttempts(tx, actor.id, needsReview);
-      return {
-        attempts: attempts.map(toAttemptDto),
-      };
+      return this.repo.listTeacherAttempts(tx, actor.id, needsReview);
     });
+    const hydrated = await this.contentStore.hydrateAttempts(rawAttempts);
+    return {
+      attempts: hydrated.map(toAttemptDto),
+    };
   }
 
   async getPaper(actor: Actor, paperId: string) {
-    return this.db.transaction(async (tx) => {
+    const raw = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const paper = required(await this.repo.findPaper(tx, paperId));
-      const isStaffAuthor =
-        isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage') ||
-        (actor.roles.includes('teacher') &&
-          (paper.author_id === actor.id || paper.visibility === 'library'));
-      if (!isStaffAuthor) {
-        if (!actor.roles.includes('student')) throw new AppError(403, 'FORBIDDEN');
-        if (paper.visibility === 'private' && paper.enrollment_id) {
-          await enrollmentFor(tx, actor, paper.enrollment_id, 'read');
-        } else if (paper.visibility === 'assigned') {
-          const check = await tx.query<{ id: string }>(
-            `SELECT ea.id FROM exam_assignments ea
-             JOIN enrollments e ON e.id = ea.enrollment_id
-             WHERE ea.paper_id = $1 AND e.student_id = $2
-             LIMIT 1`,
-            [paper.id, actor.id],
-          );
-          if (!check.rows[0]) throw new AppError(403, 'FORBIDDEN');
-        }
-      }
-      const questions = await this.repo.listPaperQuestions(tx, paper.id);
-      return {
-        ...toPaperSummaryDto(paper),
-        questions: questions.map((q) => maskQuestionForStudent(q, isStaffAuthor)),
-      };
+      const { isStaffAuthor } = await this.authorizePaperRead(tx, actor, paper);
+      const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
+      const attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
+      return { paper, isStaffAuthor, inlineQuestions, attachments };
     });
+
+    const questions = await this.contentStore.readPaperQuestionsOrFallback(
+      raw.inlineQuestions,
+      raw.paper.content_r2_key,
+    );
+    const canDelete = canManagePaperAttachments(actor, raw.paper);
+    return {
+      ...toPaperSummaryDto(raw.paper),
+      questions: questions.map((q) => maskQuestionForStudent(q, raw.isStaffAuthor)),
+      attachments: raw.attachments.map((a) => toAttachmentDto(a, canDelete)),
+    };
   }
 
   async startAttempt(actor: Actor, paperId: string, input: z.infer<typeof startExamAttemptInput>) {
@@ -600,7 +739,60 @@ export class ExamsService {
       throw new AppError(403, 'FORBIDDEN');
     }
     const now = this.clock.now();
-    return this.db.transaction(async (tx) => {
+    const prep = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'read');
+      if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+      const paper = required(await this.repo.findPaper(tx, paperId));
+      if (paper.status !== 'published') throw new AppError(409, 'INVALID_STATE');
+      if (paper.visibility === 'private' && paper.enrollment_id !== enrollment.id) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      const assignment = await this.repo.findAssignment(tx, paper.id, enrollment.id);
+      if (paper.visibility === 'assigned' && !assignment) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
+      const allAttempts = await this.repo.listAttemptsForEnrollment(tx, enrollment.id);
+      const attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
+      return { enrollment, paper, assignment, inlineQuestions, allAttempts, attachments };
+    });
+
+    const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
+      prep.inlineQuestions,
+      prep.paper.content_r2_key,
+    );
+    if (allQuestions.length === 0) throw new AppError(409, 'EMPTY_EXAM_PAPER');
+
+    let selectedQuestions = allQuestions;
+    if (input.attempt_mode === 'retry_wrong') {
+      const latestFinishedRaw = prep.allAttempts.find(
+        (a) => a.paper_id === prep.paper.id && (a.status === 'graded' || a.status === 'submitted'),
+      );
+      const latestFinished = latestFinishedRaw
+        ? await this.contentStore.hydrateAttempt(latestFinishedRaw)
+        : null;
+      const wrongSet = new Set<string>();
+      if (latestFinished) {
+        for (const [qId, detail] of Object.entries(latestFinished.grading_details ?? {})) {
+          if (detail && detail.is_correct === false && detail.needs_manual === false) {
+            wrongSet.add(qId);
+          }
+        }
+      }
+      selectedQuestions = allQuestions.filter((q) => wrongSet.has(q.id));
+      if (selectedQuestions.length === 0) {
+        throw new AppError(409, 'NO_WRONG_QUESTIONS');
+      }
+    }
+
+    const maxScore = selectedQuestions.reduce((acc, q) => acc + q.points, 0);
+    const expiresAt =
+      input.attempt_mode === 'exam' && prep.paper.is_timed
+        ? new Date(now.getTime() + prep.paper.duration_minutes * 60_000)
+        : null;
+
+    const inserted = await this.db.transaction(async (tx) => {
       const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'read', true);
       if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
       const paper = required(await this.repo.findPaper(tx, paperId, true));
@@ -608,7 +800,6 @@ export class ExamsService {
       if (paper.visibility === 'private' && paper.enrollment_id !== enrollment.id) {
         throw new AppError(403, 'FORBIDDEN');
       }
-
       const assignment = await this.repo.findAssignment(tx, paper.id, enrollment.id);
       if (paper.visibility === 'assigned' && !assignment) {
         throw new AppError(403, 'FORBIDDEN');
@@ -622,36 +813,6 @@ export class ExamsService {
           throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
         }
       }
-
-      const allQuestions = await this.repo.listPaperQuestions(tx, paper.id);
-      if (allQuestions.length === 0) throw new AppError(409, 'EMPTY_EXAM_PAPER');
-
-      let selectedQuestions = allQuestions;
-      if (input.attempt_mode === 'retry_wrong') {
-        const allAttempts = await this.repo.listAttemptsForEnrollment(tx, enrollment.id);
-        const latestFinished = allAttempts.find(
-          (a) => a.paper_id === paper.id && (a.status === 'graded' || a.status === 'submitted'),
-        );
-        const wrongSet = new Set<string>();
-        if (latestFinished) {
-          for (const [qId, detail] of Object.entries(latestFinished.grading_details ?? {})) {
-            if (detail && detail.is_correct === false && detail.needs_manual === false) {
-              wrongSet.add(qId);
-            }
-          }
-        }
-        selectedQuestions = allQuestions.filter((q) => wrongSet.has(q.id));
-        if (selectedQuestions.length === 0) {
-          throw new AppError(409, 'NO_WRONG_QUESTIONS');
-        }
-      }
-
-      const maxScore = selectedQuestions.reduce((acc, q) => acc + q.points, 0);
-      const expiresAt =
-        input.attempt_mode === 'exam' && paper.is_timed
-          ? new Date(now.getTime() + paper.duration_minutes * 60_000)
-          : null;
-
       const attempt = await this.repo.insertAttempt(tx, {
         paper_id: paper.id,
         enrollment_id: enrollment.id,
@@ -663,22 +824,23 @@ export class ExamsService {
         started_at: now,
         expires_at: expiresAt,
       });
-
       await appendAudit(tx, actor, 'exam.attempt_started', 'exam_attempt', attempt.id, {
         paper_id: paper.id,
         attempt_mode: attempt.attempt_mode,
       });
-
-      return {
-        attempt: toAttemptDto(attempt),
-        paper: toPaperSummaryDto(paper, [], assignment),
-        questions: selectedQuestions.map((q) => maskQuestionForStudent(q, false)),
-      };
+      return { attempt, paper, assignment };
     });
+
+    return {
+      attempt: toAttemptDto(inserted.attempt),
+      paper: toPaperSummaryDto(inserted.paper, [], inserted.assignment),
+      questions: selectedQuestions.map((q) => maskQuestionForStudent(q, false)),
+      attachments: prep.attachments.map((a) => toAttachmentDto(a, false)),
+    };
   }
 
   async getAttempt(actor: Actor, attemptId: string) {
-    return this.db.transaction(async (tx) => {
+    const raw = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const attempt = required(await this.repo.findAttempt(tx, attemptId));
       const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
@@ -690,27 +852,34 @@ export class ExamsService {
       if (!isTeacherOrAdmin && attempt.student_id !== actor.id) {
         throw new AppError(403, 'FORBIDDEN');
       }
-
-      const allQuestions = await this.repo.listPaperQuestions(tx, paper.id);
-      const idSet = new Set(attempt.question_ids);
-      const questions = idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
-      const attemptFinished =
-        attempt.status === 'submitted' ||
-        attempt.status === 'graded' ||
-        attempt.status === 'expired';
-      const masked = questions.map((q) => {
-        const checkedInPractice =
-          attempt.attempt_mode !== 'exam' && Boolean(attempt.grading_details?.[q.id]);
-        const reveal = isTeacherOrAdmin || attemptFinished || checkedInPractice;
-        return maskQuestionForStudent(q, reveal);
-      });
-
-      return {
-        attempt: toAttemptDto(attempt),
-        paper: toPaperSummaryDto(paper),
-        questions: masked,
-      };
+      const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
+      const attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
+      return { attempt, paper, isTeacherOrAdmin, inlineQuestions, attachments };
     });
+
+    const attempt = await this.contentStore.hydrateAttempt(raw.attempt);
+    const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
+      raw.inlineQuestions,
+      raw.paper.content_r2_key,
+    );
+    const idSet = new Set(attempt.question_ids);
+    const questions = idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
+    const attemptFinished =
+      attempt.status === 'submitted' || attempt.status === 'graded' || attempt.status === 'expired';
+    const masked = questions.map((q) => {
+      const checkedInPractice =
+        attempt.attempt_mode !== 'exam' && Boolean(attempt.grading_details?.[q.id]);
+      const reveal = raw.isTeacherOrAdmin || attemptFinished || checkedInPractice;
+      return maskQuestionForStudent(q, reveal);
+    });
+    const canDelete = canManagePaperAttachments(actor, raw.paper);
+
+    return {
+      attempt: toAttemptDto(attempt),
+      paper: toPaperSummaryDto(raw.paper),
+      questions: masked,
+      attachments: raw.attachments.map((a) => toAttachmentDto(a, canDelete)),
+    };
   }
 
   async saveAttemptAnswers(
@@ -718,8 +887,9 @@ export class ExamsService {
     attemptId: string,
     input: z.infer<typeof saveAttemptAnswersInput>,
   ) {
-    return this.db.transaction(async (tx) => {
-      const attempt = required(await this.repo.findAttempt(tx, attemptId, true));
+    const rawAttempt = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
       await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
       if (attempt.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
         throw new AppError(403, 'FORBIDDEN');
@@ -727,9 +897,50 @@ export class ExamsService {
       if (attempt.status !== 'in_progress') {
         throw new AppError(409, 'INVALID_STATE');
       }
-      const merged = { ...(attempt.answers ?? {}), ...input.answers };
-      const updated = required(await this.repo.updateAttemptDraftAnswers(tx, attempt.id, merged));
-      return toAttemptDto(updated);
+      return attempt;
+    });
+
+    const hydrated = await this.contentStore.hydrateAttempt(rawAttempt);
+    const merged = { ...(hydrated.answers ?? {}), ...input.answers };
+    const storedAnswers = await this.contentStore.writeAttemptAnswers(
+      hydrated.paper_id,
+      hydrated.id,
+      merged,
+    );
+
+    let updated: ExamAttemptRow;
+    try {
+      updated = await this.db.transaction(async (tx) => {
+        const locked = required(await this.repo.findAttempt(tx, attemptId, true));
+        checkVersion(locked.version, hydrated.version);
+        if (locked.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
+        return required(
+          await this.repo.updateAttemptDraftAnswers(
+            tx,
+            locked.id,
+            storedAnswers.inlineAnswers,
+            undefined,
+            {
+              answers_r2_key: storedAnswers.r2Key,
+              answers_sha256: storedAnswers.sha256,
+            },
+          ),
+        );
+      });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
+      throw error;
+    }
+
+    if (rawAttempt.answers_r2_key && rawAttempt.answers_r2_key !== storedAnswers.r2Key) {
+      await this.contentStore.deleteBestEffort(rawAttempt.answers_r2_key);
+    }
+
+    return toAttemptDto({
+      ...updated,
+      answers: merged,
+      grading_details: hydrated.grading_details,
+      teacher_feedback: hydrated.teacher_feedback,
     });
   }
 
@@ -738,8 +949,9 @@ export class ExamsService {
     attemptId: string,
     input: z.infer<typeof checkPracticeQuestionInput>,
   ) {
-    return this.db.transaction(async (tx) => {
-      const attempt = required(await this.repo.findAttempt(tx, attemptId, true));
+    const raw = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
       await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
       if (attempt.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
         throw new AppError(403, 'FORBIDDEN');
@@ -748,28 +960,85 @@ export class ExamsService {
       if (attempt.attempt_mode === 'exam') {
         throw new AppError(409, 'EXAM_MODE_HIDES_SOLUTIONS');
       }
-      const allQuestions = await this.repo.listPaperQuestions(tx, attempt.paper_id);
-      const question = allQuestions.find(
-        (q) => q.id === input.question_id && attempt.question_ids.includes(q.id),
-      );
-      if (!question) throw new AppError(404, 'NOT_FOUND');
-
-      const detail = gradeObjectiveQuestion(question, input.answer);
-      const nextAnswers = { ...(attempt.answers ?? {}), [question.id]: input.answer };
-      const nextDetails: Record<string, QuestionGradingDetail> = {
-        ...(attempt.grading_details ?? {}),
-        [question.id]: detail,
-      };
-      await this.repo.updateAttemptDraftAnswers(tx, attempt.id, nextAnswers, nextDetails);
-      return {
-        question_id: question.id,
-        is_correct: Boolean(detail.is_correct),
-        awarded_points: detail.awarded_points,
-        max_points: detail.max_points,
-        correct_answer: question.correct_answer,
-        explanation: question.explanation,
-      };
+      const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
+      const inlineQuestions = await this.repo.listPaperQuestions(tx, attempt.paper_id);
+      return { attempt, paper, inlineQuestions };
     });
+
+    const hydrated = await this.contentStore.hydrateAttempt(raw.attempt);
+    const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
+      raw.inlineQuestions,
+      raw.paper.content_r2_key,
+    );
+    const question = allQuestions.find(
+      (q) => q.id === input.question_id && hydrated.question_ids.includes(q.id),
+    );
+    if (!question) throw new AppError(404, 'NOT_FOUND');
+
+    const detail = gradeObjectiveQuestion(question, input.answer);
+    const nextAnswers = { ...(hydrated.answers ?? {}), [question.id]: input.answer };
+    const nextDetails: Record<string, QuestionGradingDetail> = {
+      ...(hydrated.grading_details ?? {}),
+      [question.id]: detail,
+    };
+
+    const storedAnswers = await this.contentStore.writeAttemptAnswers(
+      raw.paper.id,
+      hydrated.id,
+      nextAnswers,
+    );
+    let storedGrading;
+    try {
+      storedGrading = await this.contentStore.writeAttemptGrading(
+        raw.paper.id,
+        hydrated.id,
+        nextDetails,
+        hydrated.teacher_feedback ?? '',
+      );
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
+      throw error;
+    }
+
+    try {
+      await this.db.transaction(async (tx) => {
+        const locked = required(await this.repo.findAttempt(tx, attemptId, true));
+        checkVersion(locked.version, hydrated.version);
+        if (locked.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
+        await this.repo.updateAttemptDraftAnswers(
+          tx,
+          locked.id,
+          storedAnswers.inlineAnswers,
+          storedGrading.inlineGrading,
+          {
+            answers_r2_key: storedAnswers.r2Key,
+            answers_sha256: storedAnswers.sha256,
+            grading_r2_key: storedGrading.r2Key,
+            grading_sha256: storedGrading.sha256,
+          },
+        );
+      });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
+      await this.contentStore.deleteBestEffort(storedGrading.r2Key);
+      throw error;
+    }
+
+    if (raw.attempt.answers_r2_key && raw.attempt.answers_r2_key !== storedAnswers.r2Key) {
+      await this.contentStore.deleteBestEffort(raw.attempt.answers_r2_key);
+    }
+    if (raw.attempt.grading_r2_key && raw.attempt.grading_r2_key !== storedGrading.r2Key) {
+      await this.contentStore.deleteBestEffort(raw.attempt.grading_r2_key);
+    }
+
+    return {
+      question_id: question.id,
+      is_correct: Boolean(detail.is_correct),
+      awarded_points: detail.awarded_points,
+      max_points: detail.max_points,
+      correct_answer: question.correct_answer,
+      explanation: question.explanation,
+    };
   }
 
   async submitAttempt(
@@ -777,159 +1046,171 @@ export class ExamsService {
     attemptId: string,
     input: z.infer<typeof submitExamAttemptInput>,
   ) {
-    const now = this.clock.now();
-    const prep = await this.db.transaction(async (tx) => {
-      const attempt = required(await this.repo.findAttempt(tx, attemptId, true));
+    const raw = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
       const enrollment = await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
       if (attempt.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
         throw new AppError(403, 'FORBIDDEN');
       }
       if (attempt.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
       const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
-      const allQuestions = await this.repo.listPaperQuestions(tx, paper.id);
-      const idSet = new Set(attempt.question_ids);
-      const activeQuestions =
-        idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
+      const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
+      const attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
+      return { attempt, enrollment, paper, inlineQuestions, attachments };
+    });
 
-      const mergedAnswers: Record<string, string> = {
-        ...(attempt.answers ?? {}),
-        ...(input.answers ?? {}),
-      };
-      const objectiveResult = gradeAttemptObjective(activeQuestions, mergedAnswers);
+    const hydratedAttempt = await this.contentStore.hydrateAttempt(raw.attempt);
+    const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
+      raw.inlineQuestions,
+      raw.paper.content_r2_key,
+    );
+    const idSet = new Set(hydratedAttempt.question_ids);
+    const activeQuestions =
+      idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
 
-      // Save merged answers inside tx1 before optional AI grading outside transaction.
-      const needsAiEssayGrade =
-        objectiveResult.needsManualReview &&
-        (paper.source_type === 'ai' || paper.source_type === 'bank') &&
-        Boolean(this.ai?.isEnabled());
+    const mergedAnswers: Record<string, string> = {
+      ...(hydratedAttempt.answers ?? {}),
+      ...(input.answers ?? {}),
+    };
+    const objectiveResult = gradeAttemptObjective(activeQuestions, mergedAnswers);
+    const needsAiEssayGrade =
+      objectiveResult.needsManualReview &&
+      (raw.paper.source_type === 'ai' || raw.paper.source_type === 'bank') &&
+      Boolean(this.ai?.isEnabled());
 
-      if (!needsAiEssayGrade) {
-        const finalStatus = objectiveResult.needsManualReview ? 'submitted' : 'graded';
+    const finalDetails: Record<string, QuestionGradingDetail> = { ...objectiveResult.details };
+    let manualScore: number | null = objectiveResult.needsManualReview ? null : 0;
+    let totalScore = objectiveResult.autoScore;
+    let percentScore = objectiveResult.percentScore;
+    let remainingManual = objectiveResult.needsManualReview;
+    let aiEssayGraded = false;
+
+    if (needsAiEssayGrade) {
+      let summedEssay = 0;
+      let stillNeedsManual = false;
+      for (const q of activeQuestions) {
+        if (q.question_type !== 'essay') continue;
+        const studentAnswer = (mergedAnswers[q.id] ?? '').trim();
+        if (!studentAnswer) {
+          finalDetails[q.id] = {
+            awarded_points: 0,
+            max_points: q.points,
+            is_correct: false,
+            needs_manual: false,
+            comment: 'Học viên để trống câu tự luận.',
+          };
+          continue;
+        }
+        const aiGrade = await this.gradeEssayWithAi(q, studentAnswer);
+        if (aiGrade) {
+          const clamped = Math.min(q.points, Math.max(0, roundScore(aiGrade.awarded_points)));
+          summedEssay += clamped;
+          finalDetails[q.id] = {
+            awarded_points: clamped,
+            max_points: q.points,
+            is_correct: clamped >= q.points * 0.7,
+            needs_manual: false,
+            comment: aiGrade.comment,
+          };
+        } else {
+          stillNeedsManual = true;
+        }
+      }
+      remainingManual = stillNeedsManual;
+      manualScore = stillNeedsManual ? null : roundScore(summedEssay);
+      totalScore = roundScore(objectiveResult.autoScore + roundScore(summedEssay));
+      percentScore = computePercentScore(totalScore, objectiveResult.maxScore);
+      aiEssayGraded = !stillNeedsManual;
+    }
+
+    const storedAnswers = await this.contentStore.writeAttemptAnswers(
+      raw.paper.id,
+      hydratedAttempt.id,
+      mergedAnswers,
+    );
+    let storedGrading;
+    try {
+      storedGrading = await this.contentStore.writeAttemptGrading(
+        raw.paper.id,
+        hydratedAttempt.id,
+        finalDetails,
+        hydratedAttempt.teacher_feedback ?? '',
+      );
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
+      throw error;
+    }
+
+    const finalStatus = remainingManual ? 'submitted' : 'graded';
+    const submittedAt = this.clock.now();
+    let saved: ExamAttemptRow;
+    try {
+      saved = await this.db.transaction(async (tx) => {
+        const locked = required(await this.repo.findAttempt(tx, attemptId, true));
+        checkVersion(locked.version, hydratedAttempt.version);
+        if (locked.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
         const finalized = required(
-          await this.repo.finalizeAttemptSubmission(tx, attempt.id, {
+          await this.repo.finalizeAttemptSubmission(tx, locked.id, {
             status: finalStatus,
-            answers: mergedAnswers,
-            grading_details: objectiveResult.details,
+            answers: storedAnswers.inlineAnswers,
+            grading_details: storedGrading.inlineGrading,
             auto_score: objectiveResult.autoScore,
-            manual_score: objectiveResult.needsManualReview ? null : 0,
-            total_score: objectiveResult.autoScore,
+            manual_score: manualScore,
+            total_score: totalScore,
             max_score: objectiveResult.maxScore,
-            percent_score: objectiveResult.percentScore,
-            needs_teacher_review: objectiveResult.needsManualReview,
-            submitted_at: now,
+            percent_score: percentScore,
+            needs_teacher_review: remainingManual,
+            submitted_at: submittedAt,
+            answers_r2_key: storedAnswers.r2Key,
+            answers_sha256: storedAnswers.sha256,
+            grading_r2_key: storedGrading.r2Key,
+            grading_sha256: storedGrading.sha256,
           }),
         );
-        if (objectiveResult.needsManualReview && paper.source_type === 'teacher') {
-          const teacherRecipient = paper.author_id ?? enrollment.mentor_id;
+        if (remainingManual && raw.paper.source_type === 'teacher') {
+          const teacherRecipient = raw.paper.author_id ?? raw.enrollment.mentor_id;
           await deliverNotification(tx, {
             userId: teacherRecipient,
-            dedupeKey: `exam_attempt:${attempt.id}:submitted`,
-            title: `Bài thi chờ chấm tự luận: ${paper.title}`,
+            dedupeKey: `exam_attempt:${locked.id}:submitted`,
+            title: `Bài thi chờ chấm tự luận: ${raw.paper.title}`,
             body: `Học viên đã nộp bài kiểm tra có phần tự luận cần giảng viên chấm điểm.`,
-            now,
+            now: submittedAt,
           });
         }
-        await appendAudit(tx, actor, 'exam.attempt_submitted', 'exam_attempt', attempt.id, {
+        await appendAudit(tx, actor, 'exam.attempt_submitted', 'exam_attempt', locked.id, {
           status: finalStatus,
-          percent_score: objectiveResult.percentScore,
-        });
-        return {
-          done: {
-            attempt: toAttemptDto(finalized),
-            paper: toPaperSummaryDto(paper),
-            questions: activeQuestions.map((q) => maskQuestionForStudent(q, true)),
-          },
-        };
-      }
-
-      await this.repo.updateAttemptDraftAnswers(tx, attempt.id, mergedAnswers);
-      return {
-        pendingAi: {
-          attemptId: attempt.id,
-          paperId: paper.id,
-          activeQuestions,
-          mergedAnswers,
-          objectiveResult,
-        },
-      };
-    });
-
-    if (prep.done || !prep.pendingAi) {
-      if (prep.done) return prep.done;
-      throw new AppError(500, 'INTERNAL_ERROR');
-    }
-
-    const {
-      activeQuestions,
-      mergedAnswers,
-      objectiveResult,
-      attemptId: lockedAttemptId,
-    } = prep.pendingAi;
-    const finalDetails: Record<string, QuestionGradingDetail> = { ...objectiveResult.details };
-    let manualScore = 0;
-    let remainingManual = false;
-
-    for (const q of activeQuestions) {
-      if (q.question_type !== 'essay') continue;
-      const studentAnswer = (mergedAnswers[q.id] ?? '').trim();
-      if (!studentAnswer) {
-        finalDetails[q.id] = {
-          awarded_points: 0,
-          max_points: q.points,
-          is_correct: false,
-          needs_manual: false,
-          comment: 'Học viên để trống câu tự luận.',
-        };
-        continue;
-      }
-      const aiGrade = await this.gradeEssayWithAi(q, studentAnswer);
-      if (aiGrade) {
-        const clamped = Math.min(q.points, Math.max(0, roundScore(aiGrade.awarded_points)));
-        manualScore += clamped;
-        finalDetails[q.id] = {
-          awarded_points: clamped,
-          max_points: q.points,
-          is_correct: clamped >= q.points * 0.7,
-          needs_manual: false,
-          comment: aiGrade.comment,
-        };
-      } else {
-        remainingManual = true;
-      }
-    }
-
-    const roundedManual = roundScore(manualScore);
-    const totalScore = roundScore(objectiveResult.autoScore + roundedManual);
-    const percentScore = computePercentScore(totalScore, objectiveResult.maxScore);
-
-    return this.db.transaction(async (tx) => {
-      const attempt = required(await this.repo.findAttempt(tx, lockedAttemptId, true));
-      const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
-      const finalized = required(
-        await this.repo.finalizeAttemptSubmission(tx, attempt.id, {
-          status: remainingManual ? 'submitted' : 'graded',
-          answers: mergedAnswers,
-          grading_details: finalDetails,
-          auto_score: objectiveResult.autoScore,
-          manual_score: remainingManual ? null : roundedManual,
-          total_score: totalScore,
-          max_score: objectiveResult.maxScore,
           percent_score: percentScore,
-          needs_teacher_review: remainingManual,
-          submitted_at: this.clock.now(),
-        }),
-      );
-      await appendAudit(tx, actor, 'exam.attempt_submitted', 'exam_attempt', attempt.id, {
-        status: finalized.status,
-        percent_score: percentScore,
-        ai_essay_graded: !remainingManual,
+          ai_essay_graded: aiEssayGraded,
+          stored_in_r2: Boolean(storedAnswers.r2Key && storedGrading.r2Key),
+        });
+        return finalized;
       });
-      return {
-        attempt: toAttemptDto(finalized),
-        paper: toPaperSummaryDto(paper),
-        questions: activeQuestions.map((q) => maskQuestionForStudent(q, true)),
-      };
-    });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
+      await this.contentStore.deleteBestEffort(storedGrading.r2Key);
+      throw error;
+    }
+
+    if (raw.attempt.answers_r2_key && raw.attempt.answers_r2_key !== storedAnswers.r2Key) {
+      await this.contentStore.deleteBestEffort(raw.attempt.answers_r2_key);
+    }
+    if (raw.attempt.grading_r2_key && raw.attempt.grading_r2_key !== storedGrading.r2Key) {
+      await this.contentStore.deleteBestEffort(raw.attempt.grading_r2_key);
+    }
+
+    const canDelete = canManagePaperAttachments(actor, raw.paper);
+    return {
+      attempt: toAttemptDto({
+        ...saved,
+        answers: mergedAnswers,
+        grading_details: finalDetails,
+        teacher_feedback: hydratedAttempt.teacher_feedback,
+      }),
+      paper: toPaperSummaryDto(raw.paper),
+      questions: activeQuestions.map((q) => maskQuestionForStudent(q, true)),
+      attachments: raw.attachments.map((a) => toAttachmentDto(a, canDelete)),
+    };
   }
 
   private async gradeEssayWithAi(
@@ -991,11 +1272,11 @@ export class ExamsService {
     if (!isAdminWithPermission(actor, 'academics.manage') && !actor.roles.includes('teacher')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    const now = this.clock.now();
-    return this.db.transaction(async (tx) => {
-      const attempt = required(await this.repo.findAttempt(tx, attemptId, true));
+    const raw = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
       const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
-      const enrollment = await enrollmentFor(tx, actor, attempt.enrollment_id, 'mentor', true);
+      const enrollment = await enrollmentFor(tx, actor, attempt.enrollment_id, 'mentor');
       if (
         !isAdminWithPermission(actor, 'academics.manage') &&
         paper.author_id !== actor.id &&
@@ -1006,58 +1287,257 @@ export class ExamsService {
       if (attempt.status === 'in_progress') {
         throw new AppError(409, 'INVALID_STATE');
       }
-      const allQuestions = await this.repo.listPaperQuestions(tx, paper.id);
-      const idSet = new Set(attempt.question_ids);
-      const activeQuestions =
-        idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
-
-      let computed;
-      try {
-        computed = applyTeacherManualGrades(
-          activeQuestions,
-          attempt.grading_details ?? {},
-          Number(attempt.auto_score),
-          input.grades,
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '';
-        if (
-          msg.startsWith('EXCEEDS_MAX_POINTS:') ||
-          msg.startsWith('NEGATIVE_POINTS:') ||
-          msg.startsWith('UNKNOWN_QUESTION:')
-        ) {
-          throw new AppError(422, 'VALIDATION_FAILED');
-        }
-        throw err;
-      }
-
-      const updated = required(
-        await this.repo.applyTeacherReview(tx, attempt.id, {
-          grading_details: computed.details,
-          manual_score: computed.manualScore,
-          total_score: computed.totalScore,
-          max_score: computed.maxScore,
-          percent_score: computed.percentScore,
-          needs_teacher_review: computed.needsTeacherReview,
-          teacher_feedback: input.teacher_feedback,
-          reviewed_by: actor.id,
-          reviewed_at: now,
-        }),
-      );
-      if (!computed.needsTeacherReview) {
-        await deliverNotification(tx, {
-          userId: attempt.student_id,
-          dedupeKey: `exam_attempt:${attempt.id}:graded:${updated.version}`,
-          title: `Đã có điểm bài kiểm tra: ${paper.title}`,
-          body: `Giảng viên đã chấm xong phần tự luận (${computed.percentScore}%). Vào Thi & Luyện đề để xem nhận xét chi tiết.`,
-          now,
-        });
-      }
-      await appendAudit(tx, actor, 'exam.attempt_graded', 'exam_attempt', attempt.id, {
-        total_score: computed.totalScore,
-        percent_score: computed.percentScore,
-      });
-      return toAttemptDto(updated);
+      const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
+      return { attempt, paper, enrollment, inlineQuestions };
     });
+
+    const hydratedAttempt = await this.contentStore.hydrateAttempt(raw.attempt);
+    const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
+      raw.inlineQuestions,
+      raw.paper.content_r2_key,
+    );
+    const idSet = new Set(hydratedAttempt.question_ids);
+    const activeQuestions =
+      idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
+
+    let computed;
+    try {
+      computed = applyTeacherManualGrades(
+        activeQuestions,
+        hydratedAttempt.grading_details ?? {},
+        Number(hydratedAttempt.auto_score),
+        input.grades,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (
+        msg.startsWith('EXCEEDS_MAX_POINTS:') ||
+        msg.startsWith('NEGATIVE_POINTS:') ||
+        msg.startsWith('UNKNOWN_QUESTION:')
+      ) {
+        throw new AppError(422, 'VALIDATION_FAILED');
+      }
+      throw err;
+    }
+
+    const storedGrading = await this.contentStore.writeAttemptGrading(
+      raw.paper.id,
+      hydratedAttempt.id,
+      computed.details,
+      input.teacher_feedback,
+    );
+
+    const now = this.clock.now();
+    let updated: ExamAttemptRow;
+    try {
+      updated = await this.db.transaction(async (tx) => {
+        const locked = required(await this.repo.findAttempt(tx, attemptId, true));
+        checkVersion(locked.version, hydratedAttempt.version);
+        if (locked.status === 'in_progress') throw new AppError(409, 'INVALID_STATE');
+        const nextRow = required(
+          await this.repo.applyTeacherReview(tx, locked.id, {
+            grading_details: storedGrading.inlineGrading,
+            manual_score: computed.manualScore,
+            total_score: computed.totalScore,
+            max_score: computed.maxScore,
+            percent_score: computed.percentScore,
+            needs_teacher_review: computed.needsTeacherReview,
+            teacher_feedback: storedGrading.inlineFeedback,
+            reviewed_by: actor.id,
+            reviewed_at: now,
+            grading_r2_key: storedGrading.r2Key,
+            grading_sha256: storedGrading.sha256,
+          }),
+        );
+        if (!computed.needsTeacherReview) {
+          await deliverNotification(tx, {
+            userId: locked.student_id,
+            dedupeKey: `exam_attempt:${locked.id}:graded:${nextRow.version}`,
+            title: `Đã có điểm bài kiểm tra: ${raw.paper.title}`,
+            body: `Giảng viên đã chấm xong phần tự luận (${computed.percentScore}%). Vào Thi & Luyện đề để xem nhận xét chi tiết.`,
+            now,
+          });
+        }
+        await appendAudit(tx, actor, 'exam.attempt_graded', 'exam_attempt', locked.id, {
+          total_score: computed.totalScore,
+          percent_score: computed.percentScore,
+        });
+        return nextRow;
+      });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedGrading.r2Key);
+      throw error;
+    }
+
+    if (raw.attempt.grading_r2_key && raw.attempt.grading_r2_key !== storedGrading.r2Key) {
+      await this.contentStore.deleteBestEffort(raw.attempt.grading_r2_key);
+    }
+
+    return toAttemptDto({
+      ...updated,
+      answers: hydratedAttempt.answers,
+      grading_details: computed.details,
+      teacher_feedback: input.teacher_feedback,
+    });
+  }
+
+  async listPaperAttachments(actor: Actor, paperId: string) {
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const paper = required(await this.repo.findPaper(tx, paperId));
+      await this.authorizePaperRead(tx, actor, paper);
+      const rows = await this.repo.listAttachmentsForPaper(tx, paper.id);
+      const canDelete = canManagePaperAttachments(actor, paper);
+      return {
+        items: rows.map((row) => toAttachmentDto(row, canDelete)),
+      };
+    });
+  }
+
+  async assertCanManagePaperAttachments(actor: Actor, paperId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const paper = required(await this.repo.findPaper(tx, paperId));
+      if (!canManagePaperAttachments(actor, paper)) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      const existingCount = await this.repo.countActiveAttachmentsForPaper(tx, paper.id);
+      if (existingCount >= MAX_EXAM_ATTACHMENTS_PER_PAPER) {
+        throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+      }
+    });
+  }
+
+  async uploadPaperAttachment(
+    actor: Actor,
+    paperId: string,
+    file: UploadedFileInput,
+    questionId?: string,
+  ) {
+    if (!this.storage || !this.storage.isEnabled()) {
+      throw new AppError(
+        503,
+        'R2_STORAGE_DISABLED',
+        'Object storage is currently disabled in server configuration',
+      );
+    }
+    const validated = validateAttachmentUpload(file, this.storage.maxUploadBytes);
+
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const paper = required(await this.repo.findPaper(tx, paperId));
+      if (!canManagePaperAttachments(actor, paper)) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      const count = await this.repo.countActiveAttachmentsForPaper(tx, paper.id);
+      if (count >= MAX_EXAM_ATTACHMENTS_PER_PAPER) {
+        throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+      }
+      if (questionId) {
+        const exists = await this.repo.questionExistsInPaper(tx, paper.id, questionId);
+        if (!exists) throw new AppError(404, 'NOT_FOUND');
+      }
+    });
+
+    const attachmentId = randomUUID();
+    const safeSegment = sanitizeR2KeySegment(validated.fileName);
+    const stored = await this.storage.putObject({
+      relativeKey: `exams/${paperId}/attachments/${attachmentId}-${safeSegment}`,
+      body: file.buffer,
+      contentType: validated.mimeType,
+    });
+
+    try {
+      const inserted = await this.db.transaction(async (tx) => {
+        const paper = required(await this.repo.findPaper(tx, paperId, true));
+        if (!canManagePaperAttachments(actor, paper)) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        const count = await this.repo.countActiveAttachmentsForPaper(tx, paper.id);
+        if (count >= MAX_EXAM_ATTACHMENTS_PER_PAPER) {
+          throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
+        }
+        const row = await this.repo.insertAttachment(tx, {
+          id: attachmentId,
+          paper_id: paper.id,
+          question_id: questionId ?? null,
+          uploaded_by: actor.id,
+          file_name: validated.fileName,
+          mime_type: validated.mimeType,
+          size_bytes: validated.sizeBytes,
+          sha256: stored.sha256,
+          r2_key: stored.key,
+        });
+        await appendAudit(tx, actor, 'exam.attachment.uploaded', 'exam_attachment', row.id, {
+          paper_id: paper.id,
+          file_name: row.file_name,
+          mime_type: row.mime_type,
+          size_bytes: row.size_bytes,
+        });
+        return row;
+      });
+      return toAttachmentDto(inserted, true);
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(stored.key);
+      throw error;
+    }
+  }
+
+  async downloadAttachmentContent(actor: Actor, attachmentId: string, forceDownload: boolean) {
+    if (!this.storage || !this.storage.isEnabled()) {
+      throw new AppError(
+        503,
+        'R2_STORAGE_DISABLED',
+        'Object storage is currently disabled in server configuration',
+      );
+    }
+    const row = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const att = required(await this.repo.findAttachmentById(tx, attachmentId));
+      const paper = required(await this.repo.findPaper(tx, att.paper_id));
+      await this.authorizePaperRead(tx, actor, paper);
+      return att;
+    });
+
+    const object = await this.storage.getObject(row.r2_key);
+    const safeFileName = sanitizeR2KeySegment(row.file_name);
+    validateAttachmentUpload(
+      {
+        originalName: safeFileName,
+        reportedMimeType: row.mime_type,
+        buffer: object.body,
+      },
+      this.storage.maxUploadBytes,
+    );
+    return {
+      body: object.body,
+      mimeType: row.mime_type,
+      sizeBytes: object.sizeBytes,
+      contentDisposition: contentDispositionForAttachment(
+        row.file_name,
+        row.mime_type,
+        forceDownload,
+      ),
+    };
+  }
+
+  async deletePaperAttachment(actor: Actor, paperId: string, attachmentId: string): Promise<void> {
+    const r2Key = await this.db.transaction(async (tx) => {
+      const paper = required(await this.repo.findPaper(tx, paperId, true));
+      if (!canManagePaperAttachments(actor, paper)) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      const att = required(await this.repo.findAttachmentById(tx, attachmentId));
+      if (att.paper_id !== paper.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      await this.repo.softDeleteAttachment(tx, att.id, actor.id);
+      await appendAudit(tx, actor, 'exam.attachment.deleted', 'exam_attachment', att.id, {
+        paper_id: paper.id,
+        file_name: att.file_name,
+      });
+      return att.r2_key;
+    });
+    await this.contentStore.deleteBestEffort(r2Key);
   }
 }
