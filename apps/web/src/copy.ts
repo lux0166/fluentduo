@@ -265,6 +265,10 @@ const errors: Record<string, string> = {
   R2_UPLOAD_FAILED: 'Tải tệp lên Cloudflare R2 thất bại. Vui lòng thử lại.',
   R2_DOWNLOAD_FAILED: 'Không thể tải tệp từ Cloudflare R2. Vui lòng thử lại.',
   R2_REQUEST_ERROR: 'Lỗi kết nối đến dịch vụ lưu trữ Cloudflare R2.',
+  PRACTICE_BANK_INVALID_FILE: 'Tệp có mục cần xem lại. Hãy kiểm tra lại nội dung trước khi lưu.',
+  PRACTICE_BANK_IMPORT_CONFLICT:
+    'Một đề đã có cùng ID nhưng nội dung khác. Hãy cập nhật ID trong tệp.',
+  PRACTICE_BANK_CONTENT_UNAVAILABLE: 'Chưa thể xác minh nội dung đã lưu của đề.',
   INVALID_LESSON_DURATION: 'Thời lượng buổi học không khớp với cấu hình của khóa học.',
   INVALID_TIMEZONE: 'Múi giờ IANA không hợp lệ.',
   DAILY_LESSON_LIMIT_REACHED: 'Giáo viên đã đạt giới hạn số buổi học trong ngày.',

@@ -270,6 +270,23 @@ export class ExamsRepository {
     ).rows;
   }
 
+  async listBankPapersForAdmin(
+    sql: SqlClient,
+    offset: number,
+    limit: number,
+    status: ExamStatus | null,
+  ) {
+    return (
+      await sql.query<ExamPaperRow>(
+        `${PAPER_SELECT}
+         WHERE p.source_type = 'bank' AND ($3::text IS NULL OR p.status = $3)
+         ORDER BY p.created_at DESC, p.id DESC
+         LIMIT $1 OFFSET $2`,
+        [limit, offset, status],
+      )
+    ).rows;
+  }
+
   async listTeacherPapers(sql: SqlClient, teacherId: string): Promise<ExamPaperRow[]> {
     return (
       await sql.query<ExamPaperRow>(

@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   IconArrowLeft,
   IconArrowRight,
-  IconCheck,
   IconClock,
   IconDownload,
   IconExternalLink,
@@ -11,7 +10,6 @@ import {
   IconPaperclip,
   IconRefresh,
   IconSend,
-  IconX,
 } from '@tabler/icons-react';
 import { AI_REQUEST_TIMEOUT_MS, request, useAction, useLoad } from '../api';
 import { formatFileSize } from '../assignment-attachments';
@@ -215,8 +213,6 @@ export function ExamRunner() {
   const details = attempt.grading_details ?? {};
   const isFinished =
     attempt.status === 'submitted' || attempt.status === 'graded' || attempt.status === 'expired';
-  const canPracticeCheck =
-    !isFinished && attempt.attempt_mode !== 'exam' && activeQuestion?.question_type !== 'essay';
 
   const wrongQuestionsCount = questions.filter((q) => {
     const d = details[q.id];
@@ -233,52 +229,6 @@ export function ExamRunner() {
       if (next.has(questionId)) next.delete(questionId);
       else next.add(questionId);
       return next;
-    });
-  }
-
-  function handleCheckPracticeQuestion(q: ExamQuestion) {
-    const val = (answers[q.id] ?? '').trim();
-    if (!val) return;
-    void action.run(async () => {
-      const checked = await action.send<{
-        question_id: string;
-        is_correct: boolean;
-        awarded_points: number;
-        max_points: number;
-        correct_answer: string | null;
-        explanation: string;
-      }>(`/exams/attempts/${attempt.id}/check-question`, {
-        method: 'POST',
-        body: { question_id: q.id, answer: val },
-      });
-
-      setOverrideData({
-        attempt: {
-          ...attempt,
-          answers: { ...attempt.answers, [q.id]: val },
-          grading_details: {
-            ...details,
-            [q.id]: {
-              awarded_points: checked.awarded_points,
-              max_points: checked.max_points,
-              is_correct: checked.is_correct,
-              needs_manual: false,
-              comment: null,
-            },
-          },
-        },
-        paper,
-        questions: questions.map((item) =>
-          item.id === q.id
-            ? {
-                ...item,
-                correct_answer: checked.correct_answer,
-                explanation: checked.explanation,
-              }
-            : item,
-        ),
-        attachments,
-      });
     });
   }
 
@@ -547,9 +497,6 @@ export function ExamRunner() {
                   {activeQuestion.options.map((opt) => {
                     const selected =
                       (answers[activeQuestion.id] ?? '').toLowerCase() === opt.key.toLowerCase();
-                    const detail = details[activeQuestion.id];
-                    const isSolution =
-                      activeQuestion.correct_answer?.toLowerCase() === opt.key.toLowerCase();
                     return (
                       <button
                         key={opt.key}
@@ -563,11 +510,6 @@ export function ExamRunner() {
                           selected
                             ? 'border-primary bg-primary/8 font-semibold text-foreground'
                             : 'border-border text-foreground hover:bg-muted/60',
-                          detail && isSolution && 'border-primary bg-primary/10',
-                          detail &&
-                            selected &&
-                            detail.is_correct === false &&
-                            'border-destructive bg-destructive/10',
                         )}
                       >
                         <span className="flex items-center gap-3">
@@ -576,12 +518,6 @@ export function ExamRunner() {
                           </span>
                           <span>{opt.text}</span>
                         </span>
-                        {detail && isSolution && (
-                          <IconCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                        )}
-                        {detail && selected && detail.is_correct === false && (
-                          <IconX className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-                        )}
                       </button>
                     );
                   })}
@@ -610,19 +546,6 @@ export function ExamRunner() {
                   </span>
                 </div>
               )}
-
-              {details[activeQuestion.id] && (
-                <Alert variant={details[activeQuestion.id]?.is_correct ? 'default' : 'destructive'}>
-                  <AlertTitle>
-                    {details[activeQuestion.id]?.is_correct
-                      ? 'Chính xác!'
-                      : `Chưa chính xác — Đáp án đúng: ${activeQuestion.correct_answer ?? ''}`}
-                  </AlertTitle>
-                  {activeQuestion.explanation && (
-                    <AlertDescription>{activeQuestion.explanation}</AlertDescription>
-                  )}
-                </Alert>
-              )}
             </CardContent>
 
             <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4">
@@ -648,19 +571,6 @@ export function ExamRunner() {
                   <IconArrowRight data-icon="inline-end" aria-hidden="true" />
                 </Button>
               </div>
-
-              {canPracticeCheck && activeQuestion && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={action.busy || !(answers[activeQuestion.id] ?? '').trim()}
-                  onClick={() => handleCheckPracticeQuestion(activeQuestion)}
-                >
-                  <IconCheck data-icon="inline-start" aria-hidden="true" />
-                  Kiểm tra câu này
-                </Button>
-              )}
             </CardFooter>
           </Card>
         )}

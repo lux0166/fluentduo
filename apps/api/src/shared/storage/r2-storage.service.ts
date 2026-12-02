@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
-import { AppConfig } from '../config/app-config';
+import { AppConfig, type R2StorageEnv } from '../config/app-config';
 import { AppError } from '../errors/app-error';
 import { buildPrefixedR2Key } from './file-policy';
 import { sha256Hex, signR2Request } from './r2-sigv4';
@@ -36,7 +36,7 @@ interface LocalObjectMeta {
 
 @Injectable()
 export class R2StorageService {
-  constructor(@Inject(AppConfig) private readonly config: AppConfig) {}
+  constructor(@Inject(AppConfig) private readonly config: { env: R2StorageEnv }) {}
 
   get mode(): 'disabled' | 'local' | 'r2' {
     return this.config.env.R2_STORAGE_MODE;

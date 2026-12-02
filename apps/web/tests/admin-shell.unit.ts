@@ -17,9 +17,9 @@ import {
   isPermissionSubset,
 } from '../src/admin/admin-permissions';
 
-test('admin navigation defines all 5 domain groups and 20 core routes without duplicates', () => {
+test('admin navigation defines all 5 domain groups without duplicate routes', () => {
   assert.equal(ADMIN_NAV_GROUPS.length, 5);
-  assert.equal(ADMIN_NAV_ITEMS.length, 20);
+  assert.ok(ADMIN_NAV_ITEMS.some((item) => item.to === '/admin/ngan-hang-cau-hoi'));
   const paths = ADMIN_NAV_ITEMS.map((item) => item.to);
   assert.equal(new Set(paths).size, paths.length);
   assert.equal(ADMIN_MOBILE_DOCK.length, 5);
@@ -137,7 +137,13 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
 
 test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fail-closed', () => {
   const superAdmin = { permissions: [...ADMIN_PERMISSIONS] };
-  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 20);
+  assert.deepEqual(
+    filterAdminNavGroups(superAdmin).flatMap((group) => group.items),
+    ADMIN_NAV_ITEMS,
+  );
+  const bank = ADMIN_NAV_ITEMS.filter((item) => item.id === 'practice-bank');
+  assert.equal(filterAdminNavItems(bank, { permissions: ['academics.manage'] }).length, 1);
+  assert.equal(filterAdminNavItems(bank, { permissions: ['academics.view'] }).length, 0);
   assert.equal(firstAllowedAdminPath(superAdmin), '/admin');
 
   const financeAdmin = {
@@ -170,7 +176,10 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
 
   const legacyMockUser = { roles: ['admin'] };
   assert.equal(hasAnyAdminPermission(legacyMockUser, ['dashboard.view']), true);
-  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 20);
+  assert.deepEqual(
+    filterAdminNavGroups(legacyMockUser).flatMap((group) => group.items),
+    ADMIN_NAV_ITEMS,
+  );
 
   const settingsOnlyAdmin = { permissions: ['settings.manage'] };
   assert.equal(firstAllowedAdminPath(settingsOnlyAdmin), '/admin/cai-dat');
