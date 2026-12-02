@@ -10,7 +10,7 @@ import {
   IconSparkles,
   IconTargetArrow,
 } from '@tabler/icons-react';
-import { request, useAction, useLoad } from '../api';
+import { AI_REQUEST_TIMEOUT_MS, request, useAction, useLoad } from '../api';
 import type { Enrollment } from '../api';
 import { fullDay } from '../dates';
 import { Empty, Field, Heading, Notice } from '../ui';
@@ -212,6 +212,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
     void action.run(async () => {
       const generated = await action.send<{ id: string }>('/exams/ai-generate', {
         method: 'POST',
+        timeoutMs: AI_REQUEST_TIMEOUT_MS,
         body: {
           enrollment_id: enrollment.id,
           exam_track: aiTrack,

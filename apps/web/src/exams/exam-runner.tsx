@@ -10,7 +10,7 @@ import {
   IconSend,
   IconX,
 } from '@tabler/icons-react';
-import { request, useAction, useLoad } from '../api';
+import { AI_REQUEST_TIMEOUT_MS, request, useAction, useLoad } from '../api';
 import { LoadState, Notice } from '../ui';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -112,6 +112,7 @@ export function ExamRunner() {
         `/exams/attempts/${runnerData.attempt.id}/submit`,
         {
           method: 'POST',
+          timeoutMs: AI_REQUEST_TIMEOUT_MS,
           body: { answers },
         },
       );
@@ -211,6 +212,7 @@ export function ExamRunner() {
         `/exams/attempts/${attempt.id}/submit`,
         {
           method: 'POST',
+          timeoutMs: AI_REQUEST_TIMEOUT_MS,
           body: { answers },
         },
       );

@@ -51,6 +51,7 @@ export class ApiError extends Error {
 
 export const REQUEST_TIMEOUT_MS = 10_000;
 export const UPLOAD_TIMEOUT_MS = 30_000;
+export const AI_REQUEST_TIMEOUT_MS = 90_000;
 
 export function timeoutSignal(ms = REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(ms);

@@ -246,13 +246,11 @@ export class ExamsService {
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'read');
-      const [assignedRows, aiPapers, bankPapers, attempts, kgSnapshot] = await Promise.all([
-        this.repo.listAssignedPapersForEnrollment(tx, enrollment.id),
-        this.repo.listAiPapersForEnrollment(tx, enrollment.id),
-        this.repo.listPracticeBankPapers(tx),
-        this.repo.listAttemptsForEnrollment(tx, enrollment.id),
-        this.kg ? this.kg.loadAiSnapshot(tx, enrollment.id, now) : Promise.resolve(null),
-      ]);
+      const assignedRows = await this.repo.listAssignedPapersForEnrollment(tx, enrollment.id);
+      const aiPapers = await this.repo.listAiPapersForEnrollment(tx, enrollment.id);
+      const bankPapers = await this.repo.listPracticeBankPapers(tx);
+      const attempts = await this.repo.listAttemptsForEnrollment(tx, enrollment.id);
+      const kgSnapshot = this.kg ? await this.kg.loadAiSnapshot(tx, enrollment.id, now) : null;
 
       const assignedIds = new Set(assignedRows.map((r) => r.paper.id));
       const assigned_exams = assignedRows.map((item) =>
@@ -405,10 +403,8 @@ export class ExamsService {
     }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const [papers, pending] = await Promise.all([
-        this.repo.listTeacherPapers(tx, actor.id),
-        this.repo.countTeacherPendingReview(tx, actor.id),
-      ]);
+      const papers = await this.repo.listTeacherPapers(tx, actor.id);
+      const pending = await this.repo.countTeacherPendingReview(tx, actor.id);
       return {
         papers: papers.map((p) => toPaperSummaryDto(p)),
         pending_review_count: pending,
