@@ -430,6 +430,10 @@ test('formatHoursTotal, formatBlockTime, studentInitials, teacherBreadcrumb, and
     section: 'Học viên',
     page: 'Đánh giá năng lực',
   });
+  assert.deepEqual(teacherBreadcrumb('/teacher/hoc-lieu'), {
+    section: 'Vận hành',
+    page: 'Thư viện học liệu',
+  });
 
   const clipped = dayAvailabilitiesForKey(
     [{ id: 'avail-42', starts_at: '2026-11-25T02:00:00Z', ends_at: '2026-11-25T05:00:00Z' }],

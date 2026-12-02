@@ -371,6 +371,35 @@ export class KanbanRepository {
     return (res.rowCount ?? 0) > 0;
   }
 
+  async syncAssignmentCardMeta(
+    sql: SqlClient,
+    enrollmentId: string,
+    assignmentId: string,
+    title: string,
+    skill: Skill | null,
+    dueDate: string | null,
+    now: Date,
+  ): Promise<void> {
+    await sql.query(
+      `UPDATE learning_kanban_cards
+       SET title=$3, skill=$4, due_date=$5, updated_at=$6, version=version+1
+       WHERE enrollment_id=$1 AND origin='teacher' AND source_ref_type='assignment' AND source_ref_id=$2`,
+      [enrollmentId, assignmentId, title, skill, dueDate, now],
+    );
+  }
+
+  async deleteAssignmentCard(
+    sql: SqlClient,
+    enrollmentId: string,
+    assignmentId: string,
+  ): Promise<void> {
+    await sql.query(
+      `DELETE FROM learning_kanban_cards
+       WHERE enrollment_id=$1 AND origin='teacher' AND source_ref_type='assignment' AND source_ref_id=$2`,
+      [enrollmentId, assignmentId],
+    );
+  }
+
   async listSubtasksForCards(
     sql: SqlClient,
     cardIds: readonly string[],
@@ -697,6 +726,7 @@ export class KanbanRepository {
         `SELECT a.id
          FROM assignments a
          WHERE a.enrollment_id=$1
+           AND a.deleted_at IS NULL
            AND NOT EXISTS (
              SELECT 1
              FROM learning_kanban_cards c

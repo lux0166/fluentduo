@@ -25,6 +25,7 @@ import { loadScheduleLimits } from './availability-data';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { preserveLessonFlags } from './lesson-flags';
 import { LessonDisputeActions } from './lesson-dispute-modal';
+import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
@@ -664,6 +665,11 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
           {user.roles.includes('student') && user.id === lesson.student_id && (
             <StudentLessonVocabList lessonId={id} revision={lesson.version} />
           )}
+          <LessonAttachmentsPanel
+            lessonId={lesson.id}
+            canUpload={false}
+            refreshKey={lesson.version}
+          />
         </>
       )}
       {(activeTab === 'all' || activeTab === 'feedback') && (

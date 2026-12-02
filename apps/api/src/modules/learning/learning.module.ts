@@ -52,6 +52,9 @@ import { AssignmentContentStore } from './application/assignment-content.store';
 import { AttachmentsService } from './application/attachments.service';
 import { AttachmentsRepository } from './infrastructure/attachments.repository';
 import { AttachmentsController } from './presentation/attachments.controller';
+import { ResourcesService } from './application/resources.service';
+import { ResourcesRepository } from './infrastructure/resources.repository';
+import { ResourcesController } from './presentation/resources.controller';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -62,6 +65,7 @@ export const LEARNING_CONTROLLERS = [
   PlansController,
   AssignmentsController,
   AttachmentsController,
+  ResourcesController,
   ProgressController,
   StageProgressController,
   QualityController,
@@ -90,6 +94,8 @@ export const LEARNING_PROVIDERS = [
   AssignmentContentStore,
   AttachmentsService,
   AttachmentsRepository,
+  ResourcesService,
+  ResourcesRepository,
   ProgressService,
   NotesRepository,
   AssessmentsRepository,

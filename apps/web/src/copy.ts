@@ -101,6 +101,8 @@ const errors: Record<string, string> = {
   DEADLINE_PASSED: 'Bài tập đã quá hạn nộp.',
   INVALID_DEADLINE: 'Hãy chọn hạn nộp sau thời điểm hiện tại.',
   SUBMISSION_ALREADY_REVIEWED: 'Giáo viên đã chấm bài này. Bạn có thể xem điểm và nhận xét.',
+  ASSIGNMENT_ALREADY_GRADED: 'Bài tập đã được chấm điểm nên không thể chỉnh sửa.',
+  ASSIGNMENT_HAS_SUBMISSION: 'Bài tập đã có bài nộp của học viên nên không thể thu hồi.',
   VERSION_CONFLICT: 'Thông tin vừa được cập nhật. Hãy kiểm tra phiên bản mới trước khi gửi lại.',
   INVALID_STATE: 'Trạng thái đã thay đổi. Hãy kiểm tra thông tin rồi thử lại.',
   REQUEST_IN_PROGRESS: 'Yêu cầu đang được xử lý. Hãy đợi một chút rồi thử lại.',

@@ -173,7 +173,7 @@ async function snapshot(db: Client, normalized: boolean) {
             : normalized && oldName === 'lessons'
               ? " - 'lesson_kind' - 'rescheduled_from_id' - 'reschedule_count' - 'series_id' - 'cancelled_by'"
               : normalized && oldName === 'assignments'
-                ? " - 'focus_skill' - 'content_r2_key' - 'content_sha256'"
+                ? " - 'focus_skill' - 'content_r2_key' - 'content_sha256' - 'template_id'"
                 : ''
         } AS row FROM ${normalized ? view : oldName} t ORDER BY ${key}`,
       )

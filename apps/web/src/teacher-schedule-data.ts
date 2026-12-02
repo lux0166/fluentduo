@@ -572,6 +572,9 @@ export function teacherBreadcrumb(pathname: string): { section: string; page: st
   if (pathname.startsWith('/teacher/thang-danh-gia')) {
     return { section: 'Vận hành', page: 'Thang đánh giá' };
   }
+  if (pathname.startsWith('/teacher/hoc-lieu')) {
+    return { section: 'Vận hành', page: 'Thư viện học liệu' };
+  }
   if (pathname.startsWith('/teacher/tin-nhan')) {
     return { section: 'Vận hành', page: 'Tin nhắn' };
   }

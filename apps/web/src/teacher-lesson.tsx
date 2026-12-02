@@ -22,6 +22,7 @@ import { TeacherDisputeAlert } from './lesson-dispute-modal';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm } from './lesson-completion';
 import { LessonNotes, preserveLessonFlags } from './lesson-notes';
+import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { LessonVocabPushPanel } from './lesson-vocab-push';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
@@ -358,6 +359,11 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             enrollmentClosed={enrollmentClosed}
             lessonCancelled={lesson.status === 'cancelled'}
             planGoals={planGoals}
+          />
+          <LessonAttachmentsPanel
+            lessonId={lesson.id}
+            canUpload={canTeach && lesson.status !== 'cancelled' && !enrollmentClosed}
+            refreshKey={lesson.version}
           />
           {canTeach && lesson.status !== 'cancelled' && (
             <section

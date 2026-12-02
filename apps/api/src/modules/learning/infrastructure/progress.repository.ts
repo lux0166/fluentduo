@@ -26,7 +26,7 @@ export class ProgressRepository {
     ).rows[0];
     const assignments = (
       await sql.query<{ assigned: number; submitted: number; reviewed: number }>(
-        `SELECT count(*)::int AS assigned,count(s.id)::int AS submitted,count(s.reviewed_at)::int AS reviewed FROM assignments a LEFT JOIN submissions s ON s.assignment_id=a.id WHERE a.enrollment_id=$1`,
+        `SELECT count(*)::int AS assigned,count(s.submitted_at)::int AS submitted,count(s.reviewed_at)::int AS reviewed FROM assignments a LEFT JOIN submissions s ON s.assignment_id=a.id WHERE a.enrollment_id=$1 AND a.deleted_at IS NULL`,
         [enrollmentId],
       )
     ).rows[0];

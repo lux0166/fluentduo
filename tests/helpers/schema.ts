@@ -104,6 +104,7 @@ export const expectedPublicTables = [
   'teacher_availabilities',
   'teacher_feedback_snippets',
   'teacher_profiles',
+  'teaching_resources',
   'throttle_hits',
   'user_admin_roles',
   'user_roles',

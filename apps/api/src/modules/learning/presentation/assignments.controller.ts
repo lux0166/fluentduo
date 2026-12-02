@@ -1,24 +1,32 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
   Param,
+  Patch,
   Post,
   Put,
   Query,
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { assignmentOutput, pageOf, submissionOutput } from '../../../bootstrap/output-schemas';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { AssignmentsService } from '../application/assignments.service';
-import { assignmentInput, assignmentQuery, reviewInput, submissionInput } from './learning-input';
+import {
+  assignmentEditInput,
+  assignmentInput,
+  assignmentQuery,
+  reviewInput,
+  submissionInput,
+} from './learning-input';
 
 @ApiTags('Assignments')
 @ApiCookieAuth()
@@ -42,6 +50,22 @@ export class AssignmentsController {
   get(@Req() req: AuthRequest, @Param('id') assignmentId: string) {
     return this.assignments.get(actorFrom(req), parse(id, assignmentId));
   }
+  @Patch('assignments/:id')
+  @ApiInput(assignmentEditInput)
+  @ApiOutput(assignmentOutput)
+  update(@Req() req: AuthRequest, @Param('id') assignmentId: string, @Body() body: unknown) {
+    return this.assignments.update(
+      actorFrom(req),
+      parse(id, assignmentId),
+      parse(assignmentEditInput, body),
+    );
+  }
+  @Delete('assignments/:id')
+  @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Deleted' })
+  remove(@Req() req: AuthRequest, @Param('id') assignmentId: string) {
+    return this.assignments.remove(actorFrom(req), parse(id, assignmentId));
+  }
   @ApiOutput(submissionOutput)
   @Get('assignments/:id/submission')
   submission(@Req() req: AuthRequest, @Param('id') assignmentId: string) {
@@ -64,6 +88,18 @@ export class AssignmentsController {
     );
     response.status(result.status);
     return result.body;
+  }
+  @Post('assignments/:id/submission')
+  @ApiInput(submissionInput)
+  @ApiOutput(submissionOutput)
+  @ApiOutput(submissionOutput, 201)
+  submitPost(
+    @Req() req: AuthRequest,
+    @Param('id') assignmentId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.submit(req, assignmentId, body, response);
   }
   @Post('submissions/:id/reviews')
   @HttpCode(200)

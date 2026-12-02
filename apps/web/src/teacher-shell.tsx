@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import {
   IconBell,
   IconBellRinging,
+  IconBook,
   IconBooks,
   IconCashBanknote,
   IconChartBar,
@@ -343,6 +344,11 @@ export function TeacherShell({
       },
       { label: 'Chất lượng giảng dạy', sub: 'Tổng kết tháng giảng dạy', to: '/teacher/chat-luong' },
       { label: 'Thang đánh giá', sub: 'Tra cứu tiêu chí chấm điểm', to: '/teacher/thang-danh-gia' },
+      {
+        label: 'Thư viện học liệu',
+        sub: 'Mẫu bài tập & tài liệu giảng dạy',
+        to: '/teacher/hoc-lieu',
+      },
       { label: 'Tin nhắn', sub: 'Nhắn tin 1-1 với học viên', to: '/teacher/tin-nhan' },
       { label: 'Hỗ trợ', sub: 'Gửi & theo dõi ticket CSKH', to: '/teacher/ho-tro' },
       { label: 'Thu nhập', sub: 'Phiếu lương & bảng kê giảng dạy', to: '/teacher/thu-nhap' },
@@ -520,6 +526,14 @@ export function TeacherShell({
               >
                 <IconBooks size={17} stroke={1.75} aria-hidden="true" />
                 <span className="teacher-side-label">Thang đánh giá</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
+                to="/teacher/hoc-lieu"
+                title={desktopCollapsed ? 'Thư viện học liệu' : undefined}
+              >
+                <IconBook size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Thư viện học liệu</span>
               </NavLink>
               <NavLink
                 className="teacher-side-link"

@@ -551,6 +551,7 @@ export const assignmentOutput = z
     due_at: instant,
     version,
     created_at: instant,
+    template_id: id.nullable().optional(),
   })
   .strict();
 export const submissionOutput = z

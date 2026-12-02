@@ -19,6 +19,14 @@ export interface Assignment {
   due_at: Date;
   version: number;
   created_at: string;
+  template_id?: string | null | undefined;
+}
+export interface SubmissionRecordMeta {
+  id: string;
+  assignment_id: string;
+  submitted_at: Date | null;
+  reviewed_at: Date | null;
+  version: number;
 }
 export interface Submission {
   id: string;
@@ -42,7 +50,7 @@ export interface Submission {
 }
 const columns = (
   now: string,
-) => `a.id,a.enrollment_id,a.lesson_id,a.teacher_id,a.title,a.instructions,a.content_r2_key,a.content_sha256,a.due_at,a.version,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+) => `a.id,a.enrollment_id,a.lesson_id,a.teacher_id,a.title,a.instructions,a.content_r2_key,a.content_sha256,a.due_at,a.version,to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,a.template_id,
   COALESCE(a.focus_skill,(SELECT CASE WHEN COUNT(DISTINCT i.skill)=1 THEN MIN(i.skill) ELSE NULL END FROM assignment_learning_goals g JOIN learning_plan_items i ON i.id=g.item_id WHERE g.assignment_id=a.id)) AS focus_skill,
   CASE WHEN s.id IS NULL THEN 'not_submitted' WHEN s.revision_request_id IS NOT NULL THEN CASE WHEN s.revision_due_at>COALESCE(${now}::timestamptz,CURRENT_TIMESTAMP) THEN 'revision_requested' ELSE 'revision_expired' END WHEN s.reviewed_at IS NOT NULL THEN 'reviewed' ELSE 'submitted' END AS submission_state,
   COALESCE(s.revision_due_at,a.due_at) AS action_due_at`;
@@ -115,7 +123,7 @@ export class AssignmentsRepository {
     return (
       (
         await sql.query(
-          'SELECT id FROM assignments WHERE enrollment_id=$1 AND teacher_id=$2 LIMIT 1',
+          'SELECT id FROM assignments WHERE enrollment_id=$1 AND teacher_id=$2 AND deleted_at IS NULL LIMIT 1',
           [enrollmentId, teacherId],
         )
       ).rowCount === 1
@@ -143,6 +151,7 @@ export class AssignmentsRepository {
       content_r2_key?: string | null | undefined;
       content_sha256?: string | null | undefined;
       due_at: string;
+      template_id?: string | null | undefined;
     },
     actorId: string,
     now: Date,
@@ -150,7 +159,7 @@ export class AssignmentsRepository {
   ) {
     const id = explicitId ?? randomUUID();
     await sql.query(
-      'INSERT INTO assignments (id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at,content_r2_key,content_sha256) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      'INSERT INTO assignments (id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at,content_r2_key,content_sha256,template_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
       [
         id,
         data.enrollment_id,
@@ -162,6 +171,7 @@ export class AssignmentsRepository {
         now,
         data.content_r2_key ?? null,
         data.content_sha256 ?? null,
+        data.template_id ?? null,
       ],
     );
     if (data.lesson_id)
@@ -170,6 +180,72 @@ export class AssignmentsRepository {
         data.lesson_id,
       ]);
     return id;
+  }
+  async update(
+    sql: SqlClient,
+    id: string,
+    data: {
+      title: string;
+      instructions: string;
+      content_r2_key: string | null;
+      content_sha256: string | null;
+      due_at: Date | string;
+      focus_skill: Skill | null;
+    },
+  ): Promise<void> {
+    await sql.query(
+      `UPDATE assignments
+       SET title=$2, instructions=$3, content_r2_key=$4, content_sha256=$5, due_at=$6, focus_skill=$7, version=version+1
+       WHERE id=$1 AND deleted_at IS NULL`,
+      [
+        id,
+        data.title,
+        data.instructions,
+        data.content_r2_key,
+        data.content_sha256,
+        data.due_at,
+        data.focus_skill,
+      ],
+    );
+  }
+  async softDelete(sql: SqlClient, id: string, now: Date): Promise<boolean> {
+    const res = await sql.query(
+      'UPDATE assignments SET deleted_at=$2, version=version+1 WHERE id=$1 AND deleted_at IS NULL',
+      [id, now],
+    );
+    return (res.rowCount ?? 0) === 1;
+  }
+  async submissionRecord(
+    sql: SqlClient,
+    assignmentId: string,
+    lock = false,
+  ): Promise<SubmissionRecordMeta | null> {
+    return (
+      (
+        await sql.query<SubmissionRecordMeta>(
+          `SELECT id, assignment_id, submitted_at, reviewed_at, version
+           FROM submissions
+           WHERE assignment_id=$1${lock ? ' FOR UPDATE' : ''}`,
+          [assignmentId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+  async createDraftSubmission(
+    sql: SqlClient,
+    assignmentId: string,
+    id = randomUUID(),
+  ): Promise<SubmissionRecordMeta> {
+    const row = (
+      await sql.query<SubmissionRecordMeta>(
+        `INSERT INTO submissions (id, assignment_id, answer_text, answer_url, submitted_at, version)
+         VALUES ($1, $2, '', NULL, NULL, 1)
+         RETURNING id, assignment_id, submitted_at, reviewed_at, version`,
+        [id, assignmentId],
+      )
+    ).rows[0];
+    if (!row) throw new Error('Draft submission row missing');
+    return row;
   }
   async submission(sql: SqlClient, assignmentId: string, lock = false) {
     if (lock)
@@ -200,7 +276,7 @@ export class AssignmentsRepository {
     answer: string,
     url: string | null,
     now: Date,
-    existing: Submission | null,
+    existing: Pick<Submission, 'id'> | null,
     revision = false,
     content?: { r2Key: string | null; sha256: string | null },
   ) {
