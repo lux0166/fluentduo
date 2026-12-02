@@ -1279,6 +1279,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teacher-availability-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SchedulingController_listRules"];
+        put?: never;
+        post: operations["SchedulingController_createRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher-availability-rules/materialize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SchedulingController_materializeRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher-availability-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["SchedulingController_deleteRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lesson-slots": {
         parameters: {
             query?: never;
@@ -1335,6 +1383,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["SchedulingController_exportTeacherIcs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/schedule.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SchedulingController_exportStudentIcs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1465,6 +1529,102 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["SchedulingController_bookSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/substitute-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubstitutesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/substitute-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SubstitutesController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/substitute-requests/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubstitutesController_claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/substitute-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubstitutesController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/substitute-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubstitutesController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/substitute-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubstitutesController_reject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5065,6 +5225,7 @@ export interface operations {
                     /** Format: date */
                     target_deadline?: string | null;
                     preferred_skills?: ("speaking" | "listening" | "reading" | "writing" | "vocabulary")[];
+                    timezone?: string;
                     version: number;
                 };
             };
@@ -5156,6 +5317,8 @@ export interface operations {
                         avg_rating: number | null;
                         review_count: number;
                         timezone: string;
+                        buffer_minutes: number;
+                        max_lessons_per_day: number | null;
                         default_meeting_url: string | null;
                         version: number;
                     };
@@ -5186,6 +5349,9 @@ export interface operations {
             content: {
                 "application/json": {
                     default_meeting_url?: string | "" | (null);
+                    timezone?: string;
+                    buffer_minutes?: number;
+                    max_lessons_per_day?: number | null;
                     bio?: string;
                     headline?: string | "" | (null);
                     specialties?: string;
@@ -5246,6 +5412,8 @@ export interface operations {
                         avg_rating: number | null;
                         review_count: number;
                         timezone: string;
+                        buffer_minutes: number;
+                        max_lessons_per_day: number | null;
                         default_meeting_url: string | null;
                         version: number;
                     };
@@ -5354,6 +5522,8 @@ export interface operations {
                         avg_rating: number | null;
                         review_count: number;
                         timezone: string;
+                        buffer_minutes: number;
+                        max_lessons_per_day: number | null;
                         default_meeting_url: string | null;
                         version: number;
                     };
@@ -5557,6 +5727,8 @@ export interface operations {
                         avg_rating: number | null;
                         review_count: number;
                         timezone: string;
+                        buffer_minutes: number;
+                        max_lessons_per_day: number | null;
                         default_meeting_url: string | null;
                         version: number;
                     };
@@ -5643,6 +5815,8 @@ export interface operations {
                         avg_rating: number | null;
                         review_count: number;
                         timezone: string;
+                        buffer_minutes: number;
+                        max_lessons_per_day: number | null;
                         default_meeting_url: string | null;
                         version: number;
                     };
@@ -5759,6 +5933,8 @@ export interface operations {
                         avg_rating: number | null;
                         review_count: number;
                         timezone: string;
+                        buffer_minutes: number;
+                        max_lessons_per_day: number | null;
                         default_meeting_url: string | null;
                         version: number;
                     };
@@ -9641,12 +9817,208 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    SchedulingController_listRules: {
+        parameters: {
+            query?: {
+                teacher_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            weekday: number;
+                            local_start: string;
+                            local_end: string;
+                            timezone: string;
+                            active: boolean;
+                            /** Format: date */
+                            effective_from: string;
+                            /** Format: date */
+                            effective_until: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_createRule: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    teacher_id?: string;
+                    weekday: number;
+                    local_start: string;
+                    local_end: string;
+                    timezone?: string;
+                    /** Format: date */
+                    effective_from?: string;
+                    /** Format: date */
+                    effective_until?: string | null;
+                    /** @default 35 */
+                    materialize_days?: number;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        rule: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            teacher_id: string;
+                            weekday: number;
+                            local_start: string;
+                            local_end: string;
+                            timezone: string;
+                            active: boolean;
+                            /** Format: date */
+                            effective_from: string;
+                            /** Format: date */
+                            effective_until: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                        };
+                        materialized_count: number;
+                        skipped_count: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_materializeRules: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    teacher_id?: string;
+                    /** @default 35 */
+                    horizon_days?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created_count: number;
+                        skipped_count: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SchedulingController_deleteRule: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     SchedulingController_slots: {
         parameters: {
             query: {
                 teacher_id: string;
                 enrollment_id?: string;
                 lesson_id?: string;
+                duration_minutes?: number;
                 from: string;
                 to: string;
             };
@@ -9708,6 +10080,7 @@ export interface operations {
                         earliest_slot: string;
                         /** Format: date-time */
                         latest_slot: string;
+                        lesson_duration_minutes: number;
                         credits: {
                             available: number;
                             reserved: number;
@@ -9776,6 +10149,7 @@ export interface operations {
                             starts_at: string;
                             /** Format: date-time */
                             ends_at: string;
+                            duration_minutes: number;
                             /** @enum {string} */
                             status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                             /** @enum {string} */
@@ -9838,6 +10212,7 @@ export interface operations {
                     availability_id: string;
                     /** Format: date-time */
                     starts_at: string;
+                    duration_minutes?: number;
                 };
             };
         };
@@ -9862,6 +10237,7 @@ export interface operations {
                         starts_at: string;
                         /** Format: date-time */
                         ends_at: string;
+                        duration_minutes: number;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
@@ -9941,6 +10317,39 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    SchedulingController_exportStudentIcs: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Student iCalendar schedule export */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     SchedulingController_detail: {
         parameters: {
             query?: never;
@@ -9972,6 +10381,7 @@ export interface operations {
                         starts_at: string;
                         /** Format: date-time */
                         ends_at: string;
+                        duration_minutes: number;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
@@ -10100,6 +10510,7 @@ export interface operations {
                         starts_at: string;
                         /** Format: date-time */
                         ends_at: string;
+                        duration_minutes: number;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
@@ -10189,6 +10600,7 @@ export interface operations {
                         starts_at: string;
                         /** Format: date-time */
                         ends_at: string;
+                        duration_minutes: number;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
@@ -10276,6 +10688,7 @@ export interface operations {
                         starts_at: string;
                         /** Format: date-time */
                         ends_at: string;
+                        duration_minutes: number;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
@@ -10407,6 +10820,7 @@ export interface operations {
                         starts_at: string;
                         /** Format: date-time */
                         ends_at: string;
+                        duration_minutes: number;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
@@ -10587,6 +11001,7 @@ export interface operations {
                             starts_at: string;
                             /** Format: date-time */
                             ends_at: string;
+                            duration_minutes: number;
                             /** @enum {string} */
                             status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                             /** @enum {string} */
@@ -10619,6 +11034,445 @@ export interface operations {
                             reserved: number;
                             consumed: number;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SubstitutesController_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        requested_by_teacher_id: string;
+                        requested_by_teacher_name: string;
+                        /** Format: uuid */
+                        candidate_teacher_id: string | null;
+                        candidate_teacher_name: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "open" | "accepted_by_teacher" | "approved" | "rejected" | "cancelled";
+                        review_note: string | null;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        lesson_starts_at: string;
+                        /** Format: date-time */
+                        lesson_ends_at: string;
+                        duration_minutes: number;
+                        /** @enum {string} */
+                        lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** Format: uuid */
+                        student_id: string;
+                        student_display_name: string;
+                        course_title_snapshot: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SubstitutesController_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                status?: "open" | "accepted_by_teacher" | "approved" | "rejected" | "cancelled";
+                lesson_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            lesson_id: string;
+                            /** Format: uuid */
+                            requested_by_teacher_id: string;
+                            requested_by_teacher_name: string;
+                            /** Format: uuid */
+                            candidate_teacher_id: string | null;
+                            candidate_teacher_name: string | null;
+                            reason: string;
+                            /** @enum {string} */
+                            status: "open" | "accepted_by_teacher" | "approved" | "rejected" | "cancelled";
+                            review_note: string | null;
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            /** Format: date-time */
+                            reviewed_at: string | null;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: date-time */
+                            lesson_starts_at: string;
+                            /** Format: date-time */
+                            lesson_ends_at: string;
+                            duration_minutes: number;
+                            /** @enum {string} */
+                            lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                            /** Format: uuid */
+                            student_id: string;
+                            student_display_name: string;
+                            course_title_snapshot: string;
+                        }[];
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SubstitutesController_claim: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        requested_by_teacher_id: string;
+                        requested_by_teacher_name: string;
+                        /** Format: uuid */
+                        candidate_teacher_id: string | null;
+                        candidate_teacher_name: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "open" | "accepted_by_teacher" | "approved" | "rejected" | "cancelled";
+                        review_note: string | null;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        lesson_starts_at: string;
+                        /** Format: date-time */
+                        lesson_ends_at: string;
+                        duration_minutes: number;
+                        /** @enum {string} */
+                        lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** Format: uuid */
+                        student_id: string;
+                        student_display_name: string;
+                        course_title_snapshot: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SubstitutesController_cancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        requested_by_teacher_id: string;
+                        requested_by_teacher_name: string;
+                        /** Format: uuid */
+                        candidate_teacher_id: string | null;
+                        candidate_teacher_name: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "open" | "accepted_by_teacher" | "approved" | "rejected" | "cancelled";
+                        review_note: string | null;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        lesson_starts_at: string;
+                        /** Format: date-time */
+                        lesson_ends_at: string;
+                        duration_minutes: number;
+                        /** @enum {string} */
+                        lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** Format: uuid */
+                        student_id: string;
+                        student_display_name: string;
+                        course_title_snapshot: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SubstitutesController_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    candidate_teacher_id?: string;
+                    review_note?: string | "";
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        requested_by_teacher_id: string;
+                        requested_by_teacher_name: string;
+                        /** Format: uuid */
+                        candidate_teacher_id: string | null;
+                        candidate_teacher_name: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "open" | "accepted_by_teacher" | "approved" | "rejected" | "cancelled";
+                        review_note: string | null;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        lesson_starts_at: string;
+                        /** Format: date-time */
+                        lesson_ends_at: string;
+                        duration_minutes: number;
+                        /** @enum {string} */
+                        lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** Format: uuid */
+                        student_id: string;
+                        student_display_name: string;
+                        course_title_snapshot: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    SubstitutesController_reject: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    review_note?: string | "";
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        requested_by_teacher_id: string;
+                        requested_by_teacher_name: string;
+                        /** Format: uuid */
+                        candidate_teacher_id: string | null;
+                        candidate_teacher_name: string | null;
+                        reason: string;
+                        /** @enum {string} */
+                        status: "open" | "accepted_by_teacher" | "approved" | "rejected" | "cancelled";
+                        review_note: string | null;
+                        /** Format: uuid */
+                        approved_by: string | null;
+                        /** Format: date-time */
+                        reviewed_at: string | null;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        lesson_starts_at: string;
+                        /** Format: date-time */
+                        lesson_ends_at: string;
+                        duration_minutes: number;
+                        /** @enum {string} */
+                        lesson_status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
+                        /** Format: uuid */
+                        student_id: string;
+                        student_display_name: string;
+                        course_title_snapshot: string;
                     };
                 };
             };
@@ -10675,6 +11529,7 @@ export interface operations {
                         starts_at: string;
                         /** Format: date-time */
                         ends_at: string;
+                        duration_minutes: number;
                         /** @enum {string} */
                         status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                         /** @enum {string} */
@@ -11067,6 +11922,7 @@ export interface operations {
                             starts_at: string;
                             /** Format: date-time */
                             ends_at: string;
+                            duration_minutes: number;
                             /** @enum {string} */
                             status: "scheduled" | "completed" | "no_show" | "teacher_no_show" | "cancelled";
                             /** @enum {string} */

@@ -311,12 +311,37 @@ export class AcademicsService {
           ? { ...(row.pending_profile_json ?? {}), ...publicPatch }
           : null;
 
+        const hasMaxLessonsPerDay = Object.hasOwn(input, 'max_lessons_per_day');
+        const hasSchedulingUpdate =
+          input.timezone !== undefined || input.buffer_minutes !== undefined || hasMaxLessonsPerDay;
+
         const updated = await this.repo.updateTeacherProfile(tx, actor.id, {
           hasDefaultMeetingUrl,
           defaultMeetingUrl,
+          timezone: input.timezone,
+          bufferMinutes: input.buffer_minutes,
+          hasMaxLessonsPerDay,
+          maxLessonsPerDay: input.max_lessons_per_day,
           hasPendingUpdate,
           pendingProfile: mergedPending,
         });
+
+        if (hasSchedulingUpdate) {
+          await appendAudit(
+            tx,
+            actor,
+            'teacher_profile.scheduling_preferences_updated',
+            'teacher_profile',
+            actor.id,
+            {
+              previous_version: row.version,
+              version: updated.version,
+              timezone: updated.timezone,
+              buffer_minutes: updated.buffer_minutes,
+              max_lessons_per_day: updated.max_lessons_per_day,
+            },
+          );
+        }
 
         if (hasDefaultMeetingUrl) {
           await appendAudit(

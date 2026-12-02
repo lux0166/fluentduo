@@ -15,11 +15,11 @@ import { AvailabilityRepository } from './availability.repository';
 import type { Availability } from './availability.repository';
 import { canManageLesson, lessonFor } from './scheduling.public';
 import {
+  dayBoundsInTimezone,
   LESSON_MS,
   MAX_ADVANCE_MS,
   MAX_BATCH_HORIZON_MS,
   resolveSchedulingPolicyMs,
-  vietnamDayBounds,
 } from './scheduling.policy';
 import type {
   availabilityInput,
@@ -146,13 +146,27 @@ export class AvailabilityService {
     const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
     const [start, end] = this.range(input.from, input.to, 1, policy.maxAdvanceMs);
     let studentId = actor.roles.includes('student') ? actor.id : null;
+    let durationMinutes: number = input.duration_minutes ?? 60;
     if (input.lesson_id) {
       const lesson = await lessonFor(this.db, actor, input.lesson_id);
       if (!canManageLesson(actor, lesson) && studentId !== lesson.student_id)
         throw new AppError(404, 'NOT_FOUND');
       studentId = lesson.student_id;
+      durationMinutes = lesson.duration_minutes;
     } else if (input.enrollment_id) {
-      studentId = (await enrollmentFor(this.db, actor, input.enrollment_id, 'book')).student_id;
+      const enrollment = await enrollmentFor(this.db, actor, input.enrollment_id, 'book');
+      studentId = enrollment.student_id;
+      if (input.duration_minutes === undefined) {
+        const courseRow = (
+          await this.db.query<{ lesson_duration_minutes: number }>(
+            'SELECT lesson_duration_minutes FROM courses WHERE id=$1',
+            [enrollment.course_id],
+          )
+        ).rows[0];
+        if (courseRow?.lesson_duration_minutes) {
+          durationMinutes = courseRow.lesson_duration_minutes;
+        }
+      }
     }
     const now = this.clock.now();
     return this.repo.slots(
@@ -164,6 +178,7 @@ export class AvailabilityService {
       new Date(now.getTime() + policy.minAdvanceMs),
       new Date(now.getTime() + policy.maxAdvanceMs),
       input.lesson_id ?? null,
+      durationMinutes,
     );
   }
   private requireManageActor(actor: Actor) {
@@ -336,7 +351,8 @@ export class AvailabilityService {
       input,
       async (tx) => {
         await this.repo.lockActiveTeacher(tx, teacherId, true);
-        const { dayStartUtc, dayEndUtc } = vietnamDayBounds(input.date);
+        const teacherTz = await this.repo.teacherTimezone(tx, teacherId);
+        const { dayStartUtc, dayEndUtc } = dayBoundsInTimezone(input.date, teacherTz);
         const overlapping = await this.repo.lockOverlappingForDay(
           tx,
           teacherId,

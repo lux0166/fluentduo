@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
+import { formatLessonTimeInTimezone, isValidIanaTimezone } from '../scheduling/scheduling.policy';
 import type { Lesson } from '../scheduling/scheduling.public';
 import {
   enqueueEmailOutboxRow,
@@ -9,27 +10,35 @@ import {
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-const VN_LESSON_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
+
+export function formatLessonTimeForTimezone(startsAt: Date | string, ianaTz: string): string {
+  return formatLessonTimeInTimezone(startsAt, ianaTz);
+}
 
 export function formatVietnamLessonTime(startsAt: Date | string): string {
-  const date = startsAt instanceof Date ? startsAt : new Date(startsAt);
-  const parts = new Map(
-    VN_LESSON_TIME_FORMAT.formatToParts(date).map((part) => [part.type, part.value]),
-  );
-  const hour = parts.get('hour') ?? '00';
-  const minute = parts.get('minute') ?? '00';
-  const day = parts.get('day') ?? '01';
-  const month = parts.get('month') ?? '01';
-  const year = parts.get('year') ?? '1970';
-  return `${hour}:${minute} ${day}/${month}/${year} (GMT+7)`;
+  return formatLessonTimeInTimezone(startsAt, 'Asia/Ho_Chi_Minh');
+}
+
+export async function recipientTimezone(
+  tx: SqlClient,
+  userId: string,
+  roleHint?: 'student' | 'teacher',
+): Promise<string> {
+  const row = (
+    await tx.query<{ timezone: string | null }>(
+      roleHint === 'teacher'
+        ? `SELECT COALESCE(
+             (SELECT timezone FROM teacher_profiles WHERE user_id = $1),
+             (SELECT timezone FROM student_profiles WHERE user_id = $1)
+           ) AS timezone`
+        : `SELECT COALESCE(
+             (SELECT timezone FROM student_profiles WHERE user_id = $1),
+             (SELECT timezone FROM teacher_profiles WHERE user_id = $1)
+           ) AS timezone`,
+      [userId],
+    )
+  ).rows[0];
+  return row?.timezone && isValidIanaTimezone(row.timezone) ? row.timezone : 'Asia/Ho_Chi_Minh';
 }
 
 export async function scheduleLessonReminders(
@@ -38,11 +47,16 @@ export async function scheduleLessonReminders(
   now: Date,
 ): Promise<void> {
   const startsAtMs = new Date(lesson.starts_at).getTime();
-  const formattedTime = formatVietnamLessonTime(lesson.starts_at);
   const due60m = new Date(Math.max(now.getTime(), startsAtMs - HOUR_MS));
   const due24hMs = startsAtMs - DAY_MS;
   const schedule24h = due24hMs > now.getTime();
-  for (const userId of [lesson.student_id, lesson.teacher_id]) {
+  const recipients: ReadonlyArray<{ userId: string; role: 'student' | 'teacher' }> = [
+    { userId: lesson.student_id, role: 'student' },
+    { userId: lesson.teacher_id, role: 'teacher' },
+  ];
+  for (const { userId, role } of recipients) {
+    const tz = await recipientTimezone(tx, userId, role);
+    const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, tz);
     if (schedule24h) {
       await tx.query(
         `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(dedupe_key) DO NOTHING`,

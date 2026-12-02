@@ -18,6 +18,7 @@ import { AdminBroadcastsPage } from './admin/admin-broadcasts';
 import { AdminEmailOutboxPage } from './admin/admin-email-outbox';
 import { AdminPlatformSettingsPage } from './admin/admin-platform-settings';
 import { AdminDisputesPage } from './admin/admin-disputes';
+import { AdminSubstitutesPage } from './admin/admin-substitutes';
 import { AdminSupportPage } from './admin/admin-support';
 import { AdminForbiddenPage } from './admin/admin-forbidden';
 import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
@@ -158,6 +159,13 @@ export function AdminArea(props: AccountsProps) {
         element={guard(
           ['scheduling.view', 'scheduling.manage'],
           <AdminDisputesPage user={props.actor} />,
+        )}
+      />
+      <Route
+        path="lich-hoc/day-thay"
+        element={guard(
+          ['scheduling.view', 'scheduling.manage'],
+          <AdminSubstitutesPage user={props.actor} />,
         )}
       />
       <Route

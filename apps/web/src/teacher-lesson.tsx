@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import {
   collectPages,
+  listPath,
   readStudentProfile,
   request,
   safeHttpsUrl,
@@ -10,12 +11,12 @@ import {
   useAction,
   useLoad,
 } from './api';
-import type { Assignment, Enrollment, Lesson, Output, User } from './api';
+import type { Assignment, Enrollment, Input, Lesson, Output, User } from './api';
 import { skillNames } from './assessment-data';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
 import { googleCalendarLessonUrl } from './calendar-export';
-import { errorCode } from './copy';
-import { fullDay, timeLabel, timeRange } from './dates';
+import { errorCode, errorMessage } from './copy';
+import { fullDay, getUserTimezone, timeLabel, timeRange, timezoneDisplayLabel } from './dates';
 import { AssignForm } from './learning';
 import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
 import { TeacherDisputeAlert } from './lesson-dispute-modal';
@@ -29,14 +30,26 @@ import { TeachingContext } from './teaching-context';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
 import {
   Empty,
+  Field,
   Heading,
   keepFocusedControlVisible,
   LoadState,
+  Modal,
   Notice,
   TextLink,
   lessonStatus,
 } from './ui';
 import './lesson-workbench.css';
+
+type SubstituteRequestItem = Output<'/api/v1/substitute-requests'>['items'][number];
+
+const SUBSTITUTE_STATUS_LABELS: Record<SubstituteRequestItem['status'], string> = {
+  open: 'Đang chờ giáo viên khác nhận dạy thay',
+  accepted_by_teacher: 'Đã có giáo viên nhận — chờ Admin duyệt',
+  approved: 'Đã duyệt dạy thay',
+  rejected: 'Yêu cầu dạy thay bị từ chối',
+  cancelled: 'Yêu cầu dạy thay đã hủy',
+};
 
 export function TeacherLesson({ user }: { user: User }) {
   const id = useParams().id ?? '';
@@ -48,10 +61,13 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [meeting, setMeeting] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [subModalOpen, setSubModalOpen] = useState(false);
+  const [subReason, setSubReason] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
   const [createdAssignments, setCreatedAssignments] = useState<Assignment[]>([]);
   const [message, setMessage] = useState('');
   const refresh = useAction();
+  const subAction = useAction();
   function refreshLesson() {
     void refresh.run(async () => {
       const row = await request<Lesson>('/lessons/' + encodeURIComponent(id), {
@@ -112,6 +128,28 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
     },
     { retainOnReload: true },
   );
+  const substituteLoad = useLoad(
+    lesson && user.roles.includes('teacher') ? `lesson-substitutes:${lesson.id}` : '',
+    async (signal) => {
+      if (!lesson || !user.roles.includes('teacher')) return [] as SubstituteRequestItem[];
+      try {
+        const page = await request<Output<'/api/v1/substitute-requests'>>(
+          listPath('/substitute-requests', { lesson_id: lesson.id }),
+          { signal },
+        );
+        return page.items;
+      } catch {
+        return [] as SubstituteRequestItem[];
+      }
+    },
+    { retainOnReload: true },
+  );
+  const substituteRequests =
+    substituteLoad.result.state === 'ready' ? substituteLoad.result.data : [];
+  const activeSubstitute = substituteRequests.find(
+    (item) => item.status === 'open' || item.status === 'accepted_by_teacher',
+  );
+  const latestSubstitute = activeSubstitute ?? substituteRequests[0];
   const planGoals = goalsLoad.result.state === 'ready' ? goalsLoad.result.data : [];
   useEffect(() => {
     if (!lesson || lesson.status !== 'scheduled') return;
@@ -129,6 +167,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
       !meeting &&
       !completing &&
       !assigning &&
+      !subModalOpen &&
       !refresh.busy &&
       result.state === 'ready' &&
       returnFocus.current
@@ -140,7 +179,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
       if (target) keepFocusedControlVisible(target);
       returnFocus.current = undefined;
     }
-  }, [meeting, completing, assigning, refresh.busy, result.state]);
+  }, [meeting, completing, assigning, subModalOpen, refresh.busy, result.state]);
   if (result.state !== 'ready' || !lesson)
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -203,7 +242,9 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             <h2 id="lesson-time-title" tabIndex={-1}>
               {timeRange(lesson.starts_at, lesson.ends_at)}
             </h2>
-            <p>Giờ Việt Nam</p>
+            <p>
+              {timezoneDisplayLabel(getUserTimezone())} · {lesson.duration_minutes} phút
+            </p>
           </div>
           <div className="form-actions">
             {lesson.lesson_kind === 'diagnostic' && (
@@ -286,6 +327,22 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     {lesson.meeting_url ? 'Sửa liên kết học' : 'Thêm liên kết học'}
                   </button>
                 )}
+                {!activeSubstitute && Date.parse(lesson.starts_at) > now && (
+                  <button
+                    id="lesson-request-substitute"
+                    type="button"
+                    className="button secondary"
+                    disabled={refresh.busy || Boolean(refresh.error) || subAction.busy}
+                    onClick={() => {
+                      subAction.clearError();
+                      setMessage('');
+                      setSubReason('');
+                      setSubModalOpen(true);
+                    }}
+                  >
+                    Nhờ dạy thay
+                  </button>
+                )}
               </div>
             ) : (
               <p className="muted">
@@ -302,6 +359,52 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
         )}
       </section>
       {lesson.dispute && <TeacherDisputeAlert dispute={lesson.dispute} />}
+      {canTeach && latestSubstitute && (
+        <section className="panel section-gap" aria-label="Trạng thái nhờ dạy thay">
+          <div className="panel-heading">
+            <div>
+              <h2>Nhờ dạy thay</h2>
+              <p className="muted">
+                {SUBSTITUTE_STATUS_LABELS[latestSubstitute.status]}
+                {latestSubstitute.candidate_teacher_name
+                  ? ` · GV thay thế: ${latestSubstitute.candidate_teacher_name}`
+                  : ''}
+              </p>
+            </div>
+            {(latestSubstitute.status === 'open' ||
+              latestSubstitute.status === 'accepted_by_teacher') &&
+              latestSubstitute.requested_by_teacher_id === user.id && (
+                <button
+                  id="lesson-cancel-substitute"
+                  type="button"
+                  className="button secondary"
+                  disabled={subAction.busy}
+                  onClick={() => {
+                    setMessage('');
+                    void subAction.run(async () => {
+                      await subAction.send(
+                        '/substitute-requests/' +
+                          encodeURIComponent(latestSubstitute.id) +
+                          '/cancel',
+                        { method: 'POST', body: { version: latestSubstitute.version } },
+                        true,
+                      );
+                      setMessage('Đã hủy yêu cầu nhờ dạy thay.');
+                      substituteLoad.reload();
+                    });
+                  }}
+                >
+                  {subAction.busy ? 'Đang hủy…' : 'Hủy yêu cầu dạy thay'}
+                </button>
+              )}
+          </div>
+          <p>{latestSubstitute.reason}</p>
+          {latestSubstitute.review_note && (
+            <p className="muted">Ghi chú duyệt: {latestSubstitute.review_note}</p>
+          )}
+          {subAction.error && !subModalOpen && <Notice error>{subAction.error}</Notice>}
+        </section>
+      )}
       {canTeach && (
         <StaffLessonScheduleActions
           lesson={lesson}
@@ -499,6 +602,79 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             setCompleting(false);
           }}
         />
+      )}
+      {subModalOpen && (
+        <Modal
+          title="Nhờ giáo viên khác dạy thay"
+          close={() => {
+            returnFocus.current = 'lesson-request-substitute';
+            setSubModalOpen(false);
+          }}
+          busy={subAction.busy}
+        >
+          <p className="muted">
+            {fullDay(lesson.starts_at)} ({timeRange(lesson.starts_at, lesson.ends_at)}) ·{' '}
+            {result.data.student.display_name}
+          </p>
+          <form
+            className="form-grid"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!subReason.trim()) return;
+              void subAction.run(
+                async () => {
+                  const body: Input<'/api/v1/lessons/{id}/substitute-requests'> = {
+                    reason: subReason.trim(),
+                  };
+                  await subAction.send(
+                    '/lessons/' + encodeURIComponent(lesson.id) + '/substitute-requests',
+                    { method: 'POST', body },
+                    true,
+                  );
+                  returnFocus.current = 'lesson-time-title';
+                  setSubModalOpen(false);
+                  setSubReason('');
+                  setMessage('Đã gửi yêu cầu nhờ dạy thay cho các giáo viên khác.');
+                  substituteLoad.reload();
+                },
+                (error) => errorMessage(error),
+              );
+            }}
+          >
+            <Field id="substitute-reason" label="Lý do cần dạy thay">
+              <textarea
+                id="substitute-reason"
+                required
+                maxLength={1000}
+                rows={3}
+                placeholder="Ví dụ: Có lịch công tác đột xuất, nhờ thầy/cô hỗ trợ dạy thay buổi này."
+                value={subReason}
+                onChange={(event) => setSubReason(event.target.value)}
+              />
+            </Field>
+            {subAction.error && <Notice error>{subAction.error}</Notice>}
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={subAction.busy}
+                onClick={() => {
+                  returnFocus.current = 'lesson-request-substitute';
+                  setSubModalOpen(false);
+                }}
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                className="button primary"
+                disabled={subAction.busy || !subReason.trim()}
+              >
+                {subAction.busy ? 'Đang gửi…' : 'Gửi yêu cầu dạy thay'}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
     </>
   );

@@ -9,6 +9,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconCircleCheck,
+  IconDownload,
   IconExternalLink,
   IconList,
   IconMoon,
@@ -22,9 +23,20 @@ import {
   IconVideo,
   IconWallet,
 } from '@tabler/icons-react';
-import { safeHttpsUrl } from './api';
+import { safeHttpsUrl, useAction } from './api';
 import type { Credits, Enrollment, Lesson, useLoad } from './api';
-import { dateKey, fullDay, shiftDay, timeRange, weekStart } from './dates';
+import { downloadStudentScheduleIcs } from './calendar-export';
+import { errorMessage } from './copy';
+import {
+  dateKey,
+  fullDay,
+  getUserTimezone,
+  midnight,
+  shiftDay,
+  timeRange,
+  timezoneDisplayLabel,
+  weekStart,
+} from './dates';
 import {
   buildTimetableModel,
   formatStudyDuration,
@@ -61,7 +73,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Heading, LoadState, TextLink, lessonStatus } from './ui';
+import { Heading, LoadState, Notice, TextLink, lessonStatus } from './ui';
 
 export interface ScheduleWeekData {
   lessons: readonly Lesson[];
@@ -1006,7 +1018,10 @@ export function LearnerScheduleTimetable({
 }) {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [icsNotice, setIcsNotice] = useState('');
+  const icsAction = useAction();
   const isWide = useIsWideTimetable();
+  const viewerTimezone = getUserTimezone();
 
   const now = new Date();
   const todayIso = dateKey(now);
@@ -1040,10 +1055,32 @@ export function LearnerScheduleTimetable({
     <div className="flex flex-col gap-5">
       <Heading
         title="Lịch học"
-        hint="Thời khóa biểu tuần theo múi giờ Việt Nam (GMT+7). Chọn một buổi học để xem chi tiết, mở phòng học hoặc đổi lịch."
+        hint={`Thời khóa biểu tuần theo múi giờ ${timezoneDisplayLabel(viewerTimezone)}. Chọn một buổi học để xem chi tiết, mở phòng học hoặc đổi lịch.`}
         aside={
           <>
             <EnrollmentBookingStatusBadge enrollment={enrollment} />
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-full px-3.5 text-xs font-semibold"
+              disabled={icsAction.busy}
+              onClick={() => {
+                setIcsNotice('');
+                void icsAction.run(
+                  async () => {
+                    const filename = await downloadStudentScheduleIcs(
+                      midnight(shiftDay(start, -7)),
+                      midnight(shiftDay(start, 35)),
+                    );
+                    setIcsNotice(`Đã tải lịch học (${filename}).`);
+                  },
+                  (error) => errorMessage(error),
+                );
+              }}
+            >
+              <IconDownload data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+              <span>{icsAction.busy ? 'Đang tải…' : 'Tải lịch .ics'}</span>
+            </Button>
             {availableCredits !== undefined && (
               <Button
                 asChild
@@ -1075,6 +1112,9 @@ export function LearnerScheduleTimetable({
           </>
         }
       />
+
+      {icsNotice && <Notice>{icsNotice}</Notice>}
+      {icsAction.error && <Notice error>{icsAction.error}</Notice>}
 
       {booking.state === 'error' && (
         <LoadState message="Chưa kiểm tra được số buổi còn lại." retry={retryBooking} />
@@ -1265,7 +1305,7 @@ export function LearnerScheduleTimetable({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <span className="tabular-nums">Múi giờ Việt Nam (GMT+7)</span>
+            <span className="tabular-nums">{timezoneDisplayLabel(viewerTimezone)}</span>
             <Separator orientation="vertical" className="hidden h-3.5 sm:block" />
             <Link
               to={buildWithEnrollment('/student/lich-su-hoc', enrollment)}

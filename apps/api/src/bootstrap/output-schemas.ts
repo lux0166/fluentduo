@@ -150,6 +150,8 @@ export const teacherProfileOutput = z
     avg_rating: z.number().min(0).max(5).nullable(),
     review_count: count,
     timezone: z.string(),
+    buffer_minutes: z.number().int().min(0).max(30),
+    max_lessons_per_day: z.number().int().min(1).max(20).nullable(),
     default_meeting_url: z.string().nullable(),
     version,
   })
@@ -186,6 +188,8 @@ export const adminTeacherProfileOutput = z
     avg_rating: z.number().min(0).max(5).nullable(),
     review_count: count,
     timezone: z.string(),
+    buffer_minutes: z.number().int().min(0).max(30),
+    max_lessons_per_day: z.number().int().min(1).max(20).nullable(),
     default_meeting_url: z.string().nullable(),
     version,
   })
@@ -332,6 +336,7 @@ export const lessonOutput = z
     availability_id: id,
     starts_at: instant,
     ends_at: instant,
+    duration_minutes: z.number().int().positive(),
     status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show', 'cancelled']),
     lesson_kind: lessonKind,
     meeting_url: z.url().nullable(),

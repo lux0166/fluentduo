@@ -34,12 +34,12 @@ import type { seriesBookInput, seriesPreviewInput } from './scheduling.dto';
 import {
   buildWeeklySeriesDates,
   checkAvailabilitySlot,
+  dateTimePartsInTimezone,
   maxBookableSeriesItems,
-  LESSON_MS,
+  MINUTE_MS,
   resolveSchedulingPolicyMs,
   SERIES_MAX_WEEKS,
   validateWeeklySeriesItems,
-  vietnamDateTimeParts,
 } from './scheduling.policy';
 import type { Lesson } from './scheduling.public';
 
@@ -68,50 +68,61 @@ export class LessonSeriesService {
     const now = this.clock.now();
     const anchor = new Date(input.anchor_starts_at);
     const weeks = input.weeks ?? SERIES_MAX_WEEKS;
-    const dates = buildWeeklySeriesDates(anchor, weeks);
-    const firstStart = dates[0]?.startsAt ?? anchor;
-    const lastEnd = dates.at(-1)?.endsAt ?? anchor;
 
-    const { enrollment, credits, availRows, busyRows } = await this.db.transaction(async (tx) => {
-      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
-      const purchase = await firstPurchaseBooking(tx, enrollment.id);
-      checkFirstPurchaseBooking(
-        purchase,
-        enrollment,
-        input.teacher_id,
-        purchase?.mentor_required
-          ? await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id)
-          : null,
-        this.meetingLinks?.isAutoProvisionEnabled() ?? false,
-      );
-      if (enrollment.student_id === input.teacher_id)
-        throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-      if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
-        throw new AppError(409, 'INVALID_STATE');
+    const { enrollment, durationMinutes, teacherTimezone, credits, availRows, busyRows } =
+      await this.db.transaction(async (tx) => {
+        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
+        const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
+        const dates = buildWeeklySeriesDates(anchor, weeks, durationMinutes);
+        const firstStart = dates[0]?.startsAt ?? anchor;
+        const lastEnd = dates.at(-1)?.endsAt ?? anchor;
+        const purchase = await firstPurchaseBooking(tx, enrollment.id);
+        checkFirstPurchaseBooking(
+          purchase,
+          enrollment,
+          input.teacher_id,
+          purchase?.mentor_required
+            ? await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id)
+            : null,
+          this.meetingLinks?.isAutoProvisionEnabled() ?? false,
+        );
+        if (enrollment.student_id === input.teacher_id)
+          throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+          throw new AppError(409, 'INVALID_STATE');
 
-      const teacherProfile = (
-        await tx.query<{ user_id: string }>(
-          'SELECT user_id FROM teacher_profiles WHERE user_id=$1',
-          [input.teacher_id],
-        )
-      ).rows[0];
-      if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
-      if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
-        throw new AppError(409, 'TEACHER_UNAVAILABLE');
+        const teacherProfile = (
+          await tx.query<{ user_id: string; timezone: string }>(
+            'SELECT user_id, timezone FROM teacher_profiles WHERE user_id=$1',
+            [input.teacher_id],
+          )
+        ).rows[0];
+        if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
+        if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
+          throw new AppError(409, 'TEACHER_UNAVAILABLE');
 
-      const credits = await creditBalance(tx, enrollment.id);
-      const availRows = await tx.query<{ id: string; starts_at: Date; ends_at: Date }>(
-        'SELECT id,starts_at,ends_at FROM teacher_availabilities WHERE teacher_id=$1 AND ends_at>$2 AND starts_at<$3 ORDER BY starts_at,id',
-        [input.teacher_id, firstStart, lastEnd],
-      );
-      const busyRows = await tx.query<{ starts_at: Date; ends_at: Date }>(
-        `SELECT starts_at,ends_at FROM lesson_details WHERE status<>'cancelled' AND (teacher_id=$1 OR student_id=$2) AND ends_at>$3 AND starts_at<$4`,
-        [input.teacher_id, enrollment.student_id, firstStart, lastEnd],
-      );
-      return { enrollment, credits, availRows, busyRows };
-    });
+        const credits = await creditBalance(tx, enrollment.id);
+        const availRows = await tx.query<{ id: string; starts_at: Date; ends_at: Date }>(
+          'SELECT id,starts_at,ends_at FROM teacher_availabilities WHERE teacher_id=$1 AND ends_at>$2 AND starts_at<$3 ORDER BY starts_at,id',
+          [input.teacher_id, firstStart, lastEnd],
+        );
+        const busyRows = await tx.query<{ starts_at: Date; ends_at: Date }>(
+          `SELECT starts_at,ends_at FROM lesson_details WHERE status<>'cancelled' AND (teacher_id=$1 OR student_id=$2) AND ends_at>$3 AND starts_at<$4`,
+          [input.teacher_id, enrollment.student_id, firstStart, lastEnd],
+        );
+        return {
+          enrollment,
+          durationMinutes,
+          teacherTimezone: teacherProfile.timezone || 'Asia/Ho_Chi_Minh',
+          credits,
+          availRows,
+          busyRows,
+        };
+      });
 
+    const dates = buildWeeklySeriesDates(anchor, weeks, durationMinutes);
+    const durationMs = durationMinutes * MINUTE_MS;
     const slots = dates.map(({ weekIndex, startsAt, endsAt }) => {
       const delta = startsAt.getTime() - now.getTime();
       if (delta < policy.minAdvanceMs || delta > policy.maxAdvanceMs) {
@@ -130,7 +141,7 @@ export class LessonSeriesService {
         return (
           startsAt >= wStart &&
           endsAt <= wEnd &&
-          (startsAt.getTime() - wStart.getTime()) % LESSON_MS === 0
+          (startsAt.getTime() - wStart.getTime()) % durationMs === 0
         );
       });
       if (!matchingAvail) {
@@ -166,7 +177,7 @@ export class LessonSeriesService {
       };
     });
 
-    const { weekday, localTime } = vietnamDateTimeParts(anchor);
+    const { weekday, localTime } = dateTimePartsInTimezone(anchor, teacherTimezone);
     return {
       enrollment_id: enrollment.id,
       teacher_id: input.teacher_id,
@@ -235,20 +246,28 @@ export class LessonSeriesService {
           availMap.set(availId, await this.availabilities.lock(tx, availId));
         }
 
+        const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
+        const teacherTz = await this.availabilities.teacherTimezone(tx, input.teacher_id);
         for (const item of sortedItems) {
           const avail = required(availMap.get(item.availability_id));
           if (avail.teacher_id !== input.teacher_id)
             throw new AppError(422, 'OUTSIDE_AVAILABILITY');
           const start = new Date(item.starts_at),
-            end = new Date(start.getTime() + LESSON_MS);
-          checkAvailabilitySlot(start, end, new Date(avail.starts_at), new Date(avail.ends_at));
+            end = new Date(start.getTime() + durationMinutes * MINUTE_MS);
+          checkAvailabilitySlot(
+            start,
+            end,
+            new Date(avail.starts_at),
+            new Date(avail.ends_at),
+            durationMinutes,
+          );
         }
 
         const balance = await creditBalance(tx, enrollment.id);
         if (sortedItems.length > maxBookableSeriesItems(balance.available, input.weeks_requested))
           throw new AppError(409, 'INSUFFICIENT_CREDITS');
 
-        const { weekday, localTime } = vietnamDateTimeParts(anchor);
+        const { weekday, localTime } = dateTimePartsInTimezone(anchor, teacherTz);
         const seriesId = randomUUID();
         const seriesRow = required(
           (
@@ -283,13 +302,23 @@ export class LessonSeriesService {
           const itemMeetingUrl = this.meetingLinks
             ? this.meetingLinks.resolveInTransactionUrl(defaultMeetingUrl)
             : defaultMeetingUrl;
+          const itemStart = new Date(item.starts_at);
+          const itemEnd = new Date(itemStart.getTime() + durationMinutes * MINUTE_MS);
+          await this.lessons.checkTeacherBufferAndDailyCap(
+            tx,
+            input.teacher_id,
+            itemStart,
+            itemEnd,
+            null,
+          );
           const created = await this.lessons.create(
             tx,
             enrollment.id,
             item.availability_id,
-            new Date(item.starts_at),
+            itemStart,
             'regular',
             itemMeetingUrl,
+            durationMinutes,
           );
           await reserveCredit(tx, actor, enrollment.id, created.id);
           await tx.query(

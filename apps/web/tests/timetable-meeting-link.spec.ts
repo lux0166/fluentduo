@@ -82,6 +82,7 @@ test('student, admin, and teacher timetables expose direct Google Meet links wit
     availability_id: '00000000-0000-4000-8000-000000000707',
     starts_at: monday.toISOString(),
     ends_at: endsAt.toISOString(),
+    duration_minutes: 60,
     status: 'scheduled',
     lesson_kind: 'regular',
     meeting_url: meetUrl,

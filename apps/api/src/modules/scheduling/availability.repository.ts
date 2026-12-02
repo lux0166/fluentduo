@@ -6,6 +6,7 @@ import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
+import { isValidIanaTimezone } from './scheduling.policy';
 
 export interface Availability {
   id: string;
@@ -120,6 +121,7 @@ export class AvailabilityRepository {
     earliest: Date,
     latest: Date,
     reschedulingLessonId: string | null,
+    durationMinutes = 60,
   ) {
     return (
       await sql.query<{
@@ -128,10 +130,77 @@ export class AvailabilityRepository {
         starts_at: Date;
         ends_at: Date;
       }>(
-        `SELECT a.id AS availability_id,a.teacher_id,s AS starts_at,s+INTERVAL '60 minutes' AS ends_at FROM teacher_availabilities a CROSS JOIN LATERAL generate_series(a.starts_at,a.ends_at-INTERVAL '60 minutes',INTERVAL '60 minutes') s WHERE a.teacher_id=$1 AND ($6::uuid IS NULL OR a.teacher_id<>$6) AND a.ends_at>$2 AND a.starts_at<$3 AND s >= $2 AND s+INTERVAL '60 minutes'<=$3 AND s>=$4 AND s<=$5 AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=a.teacher_id AND u.status='active' AND r.role='teacher') AND NOT EXISTS(SELECT 1 FROM lesson_details l WHERE l.status<>'cancelled' AND (l.teacher_id=$1 OR (l.student_id=$6 AND l.id IS DISTINCT FROM $7::uuid)) AND tstzrange(l.starts_at,l.ends_at,'[)') && tstzrange(s,s+INTERVAL '60 minutes','[)')) ORDER BY s,a.id LIMIT 1000`,
-        [teacherId, from, to, earliest, latest, studentId, reschedulingLessonId],
+        `SELECT a.id AS availability_id,
+                a.teacher_id,
+                s AS starts_at,
+                s + ($8::int * INTERVAL '1 minute') AS ends_at
+         FROM teacher_availabilities a
+         JOIN teacher_profiles tp ON tp.user_id = a.teacher_id
+         JOIN users u ON u.id = a.teacher_id
+         CROSS JOIN LATERAL generate_series(
+           a.starts_at,
+           a.ends_at - ($8::int * INTERVAL '1 minute'),
+           ($8::int * INTERVAL '1 minute')
+         ) s
+         WHERE a.teacher_id = $1
+           AND ($6::uuid IS NULL OR a.teacher_id <> $6)
+           AND a.ends_at > $2
+           AND a.starts_at < $3
+           AND s >= $2
+           AND s + ($8::int * INTERVAL '1 minute') <= $3
+           AND s >= $4
+           AND s <= $5
+           AND u.status = 'active'
+           AND EXISTS (
+             SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher'
+           )
+           AND NOT EXISTS (
+             SELECT 1
+             FROM lesson_details l
+             WHERE l.status <> 'cancelled'
+               AND (
+                 (
+                   l.teacher_id = $1
+                   AND tstzrange(
+                     l.starts_at - (tp.buffer_minutes * INTERVAL '1 minute'),
+                     l.ends_at + (tp.buffer_minutes * INTERVAL '1 minute'),
+                     '[)'
+                   ) && tstzrange(s, s + ($8::int * INTERVAL '1 minute'), '[)')
+                 )
+                 OR (
+                   $6::uuid IS NOT NULL
+                   AND l.student_id = $6
+                   AND l.id IS DISTINCT FROM $7::uuid
+                   AND tstzrange(l.starts_at, l.ends_at, '[)')
+                       && tstzrange(s, s + ($8::int * INTERVAL '1 minute'), '[)')
+                 )
+               )
+           )
+           AND (
+             tp.max_lessons_per_day IS NULL
+             OR (
+               SELECT COUNT(*)::int
+               FROM lesson_details l
+               WHERE l.teacher_id = $1
+                 AND l.status <> 'cancelled'
+                 AND l.id IS DISTINCT FROM $7::uuid
+                 AND (l.starts_at AT TIME ZONE tp.timezone)::date = (s AT TIME ZONE tp.timezone)::date
+             ) < tp.max_lessons_per_day
+           )
+         ORDER BY s, a.id
+         LIMIT 1000`,
+        [teacherId, from, to, earliest, latest, studentId, reschedulingLessonId, durationMinutes],
       )
     ).rows;
+  }
+  async teacherTimezone(sql: SqlClient, teacherId: string): Promise<string> {
+    const tz = (
+      await sql.query<{ timezone: string }>(
+        'SELECT timezone FROM teacher_profiles WHERE user_id=$1',
+        [teacherId],
+      )
+    ).rows[0]?.timezone;
+    return tz && isValidIanaTimezone(tz) ? tz : 'Asia/Ho_Chi_Minh';
   }
   async lockActiveTeacher(sql: SqlClient, teacherId: string, lock = false): Promise<void> {
     const teacher = await sql.query(

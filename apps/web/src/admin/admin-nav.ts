@@ -149,6 +149,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         requiredPermissions: ['scheduling.view', 'scheduling.manage'],
       },
       {
+        id: 'lesson-substitutes',
+        to: '/admin/lich-hoc/day-thay',
+        label: 'Dạy thay buổi học',
+        shortLabel: 'Dạy thay',
+        group: 'operations',
+        matchPrefixes: ['/admin/lich-hoc/day-thay'],
+        keywords: ['day thay', 'substitute', 'nho day'],
+        requiredPermissions: ['scheduling.view', 'scheduling.manage'],
+      },
+      {
         id: 'availability',
         to: '/admin/gio-ranh',
         label: 'Giờ rảnh GV',
@@ -314,7 +324,9 @@ export function isNavItemActive(item: AdminNavItem, pathname: string, search = '
     return true;
   }
   if (
-    (item.id === 'schedule' && normalized.startsWith('/admin/lich-hoc/khieu-nai')) ||
+    (item.id === 'schedule' &&
+      (normalized.startsWith('/admin/lich-hoc/khieu-nai') ||
+        normalized.startsWith('/admin/lich-hoc/day-thay'))) ||
     (item.id === 'payments' && normalized.startsWith('/admin/thanh-toan/cong-giang-vien'))
   ) {
     return false;
@@ -405,6 +417,13 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
     return {
       groupLabel: 'Vận hành',
       pageLabel: 'Khiếu nại buổi học',
+      groupHref: '/admin/lich-hoc',
+    };
+  }
+  if (normalized === '/admin/lich-hoc/day-thay') {
+    return {
+      groupLabel: 'Vận hành',
+      pageLabel: 'Dạy thay buổi học',
       groupHref: '/admin/lich-hoc',
     };
   }

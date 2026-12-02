@@ -13,8 +13,8 @@ import { AppError } from '../../shared/errors/app-error';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { firstPurchaseBooking } from '../academics/first-purchase.policy';
 import type { LessonDisputeSummaryRow } from './disputes.service';
-import { formatTeacherScheduleIcs } from './ics.formatter';
-import type { IcsLessonEvent } from './ics.formatter';
+import { formatStudentScheduleIcs, formatTeacherScheduleIcs } from './ics.formatter';
+import type { IcsLessonEvent, IcsStudentLessonEvent } from './ics.formatter';
 import { LessonRepository } from './lesson.repository';
 import { canManageLesson, LESSON_COLUMNS, lessonFor } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
@@ -274,6 +274,47 @@ export class LessonQueryService {
       return {
         filename: `fluentduo-schedule-${start.toISOString().slice(0, 10)}.ics`,
         body: formatTeacherScheduleIcs(rows, this.clock.now()),
+      };
+    });
+  }
+  async exportStudentIcs(actor: Actor, input: z.infer<typeof teacherIcsQuery>) {
+    requireRole(actor, 'student');
+    const start = new Date(input.from);
+    const end = new Date(input.to);
+    if (end <= start || end.getTime() - start.getTime() > 90 * 24 * HOUR_MS) {
+      throw new AppError(422, 'INVALID_TIME_RANGE');
+    }
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const permission = await tx.query(
+        `SELECT u.id FROM users u JOIN user_roles r ON r.user_id=u.id
+         WHERE u.id=$1 AND u.status='active' AND NOT u.must_change_password AND r.role='student'`,
+        [actor.id],
+      );
+      if (!permission.rows.length) throw new AppError(403, 'FORBIDDEN');
+      const rows = (
+        await tx.query<IcsStudentLessonEvent>(
+          `SELECT l.id, l.starts_at, l.ends_at, t.display_name AS teacher_name,
+                  e.course_title_snapshot AS course_title, l.lesson_kind, l.status,
+                  NULLIF(l.meeting_url, '') AS meeting_url
+           FROM lesson_details l
+           JOIN enrollments e ON e.id = l.enrollment_id
+           JOIN users t ON t.id = l.teacher_id
+           WHERE l.student_id = $1
+             AND l.status NOT IN ('cancelled', 'teacher_no_show')
+             AND l.ends_at > $2
+             AND l.starts_at < $3
+           ORDER BY l.starts_at ASC, l.id ASC
+           LIMIT $4`,
+          [actor.id, start, end, MAX_ICS_EXPORT_LESSONS + 1],
+        )
+      ).rows;
+      if (rows.length > MAX_ICS_EXPORT_LESSONS) {
+        throw new AppError(422, 'INVALID_TIME_RANGE');
+      }
+      return {
+        filename: `fluentduo-student-schedule-${start.toISOString().slice(0, 10)}.ics`,
+        body: formatStudentScheduleIcs(rows, this.clock.now()),
       };
     });
   }

@@ -18,6 +18,7 @@ function makeLesson(overrides: Partial<Lesson> & { id: string }): Lesson {
     availability_id: 'avail-1',
     starts_at: '2026-10-20T12:00:00.000Z',
     ends_at: '2026-10-20T13:00:00.000Z',
+    duration_minutes: 60,
     status: 'completed',
     lesson_kind: 'regular',
     meeting_url: null,

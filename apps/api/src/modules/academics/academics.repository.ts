@@ -114,6 +114,8 @@ export interface TeacherProfile {
   avg_rating: number | null;
   review_count: number;
   timezone: string;
+  buffer_minutes: number;
+  max_lessons_per_day: number | null;
   default_meeting_url: string | null;
   version: number;
 }
@@ -549,6 +551,7 @@ export class AcademicsRepository {
            cefr_target=CASE WHEN $6 THEN $7 ELSE cefr_target END,
            target_deadline=CASE WHEN $8 THEN $9::date ELSE target_deadline END,
            preferred_skills=COALESCE($10,preferred_skills),
+           timezone=COALESCE($11,timezone),
            version=version+1
        WHERE user_id=$1`,
       [
@@ -562,6 +565,7 @@ export class AcademicsRepository {
         Object.hasOwn(input, 'target_deadline'),
         input.target_deadline ?? null,
         input.preferred_skills ?? null,
+        input.timezone ?? null,
       ],
     );
     await appendAudit(tx, actor, 'student.profile_updated', 'student', studentId);
@@ -577,7 +581,7 @@ export class AcademicsRepository {
                   p.languages,p.intro_video_url,p.certifications,p.avatar_r2_key,
                   p.is_listed_publicly,p.pending_profile_json,p.profile_review_status,
                   p.profile_review_note,p.avg_rating,p.review_count,
-                  p.timezone,p.default_meeting_url,p.version
+                  p.timezone,p.buffer_minutes,p.max_lessons_per_day,p.default_meeting_url,p.version
            FROM teacher_profiles p
            JOIN users u ON u.id=p.user_id
            WHERE p.user_id=$1
@@ -596,6 +600,10 @@ export class AcademicsRepository {
     input: {
       hasDefaultMeetingUrl: boolean;
       defaultMeetingUrl: string | null;
+      timezone?: string | undefined;
+      bufferMinutes?: number | undefined;
+      hasMaxLessonsPerDay?: boolean | undefined;
+      maxLessonsPerDay?: number | null | undefined;
       hasPendingUpdate: boolean;
       pendingProfile: PendingTeacherProfile | null;
     },
@@ -603,15 +611,22 @@ export class AcademicsRepository {
     await tx.query(
       `UPDATE teacher_profiles
        SET default_meeting_url = CASE WHEN $2 THEN $3 ELSE default_meeting_url END,
-           pending_profile_json = CASE WHEN $4 THEN $5::jsonb ELSE pending_profile_json END,
-           profile_review_status = CASE WHEN $4 THEN 'pending_review' ELSE profile_review_status END,
-           profile_review_note = CASE WHEN $4 THEN NULL ELSE profile_review_note END,
+           timezone = COALESCE($4, timezone),
+           buffer_minutes = COALESCE($5, buffer_minutes),
+           max_lessons_per_day = CASE WHEN $6 THEN $7::integer ELSE max_lessons_per_day END,
+           pending_profile_json = CASE WHEN $8 THEN $9::jsonb ELSE pending_profile_json END,
+           profile_review_status = CASE WHEN $8 THEN 'pending_review' ELSE profile_review_status END,
+           profile_review_note = CASE WHEN $8 THEN NULL ELSE profile_review_note END,
            version = version + 1
        WHERE user_id = $1`,
       [
         teacherId,
         input.hasDefaultMeetingUrl,
         input.defaultMeetingUrl,
+        input.timezone ?? null,
+        input.bufferMinutes ?? null,
+        Boolean(input.hasMaxLessonsPerDay),
+        input.maxLessonsPerDay ?? null,
         input.hasPendingUpdate,
         input.pendingProfile ? JSON.stringify(input.pendingProfile) : null,
       ],
@@ -730,7 +745,7 @@ export class AcademicsRepository {
                   p.languages,p.intro_video_url,p.certifications,p.avatar_r2_key,
                   p.is_listed_publicly,p.pending_profile_json,p.profile_review_status,
                   p.profile_review_note,p.avg_rating,p.review_count,
-                  p.timezone,p.default_meeting_url,p.version
+                  p.timezone,p.buffer_minutes,p.max_lessons_per_day,p.default_meeting_url,p.version
            FROM teacher_profiles p
            JOIN users u ON u.id=p.user_id
            WHERE p.user_id=$1

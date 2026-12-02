@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
 import type { Actor, Role } from '../../shared/authorization/actor';
-import { required } from '../../shared/errors/app-error';
+import { AppError, required } from '../../shared/errors/app-error';
 import type { LessonKind } from '../academics/academics.public';
 import { LESSON_COLUMNS } from './scheduling.public';
 import type { Lesson } from './scheduling.public';
@@ -18,6 +18,73 @@ export class LessonRepository {
   }
   find(tx: SqlClient, id: string): Promise<Lesson> {
     return this.projection(tx, id);
+  }
+  async courseDurationForEnrollment(sql: SqlClient, enrollmentId: string): Promise<number> {
+    const row = (
+      await sql.query<{ lesson_duration_minutes: number }>(
+        `SELECT c.lesson_duration_minutes
+         FROM enrollments e
+         JOIN courses c ON c.id = e.course_id
+         WHERE e.id = $1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    return row?.lesson_duration_minutes ?? 60;
+  }
+  async checkTeacherBufferAndDailyCap(
+    tx: SqlClient,
+    teacherId: string,
+    start: Date,
+    end: Date,
+    excludeLessonId: string | null = null,
+  ): Promise<void> {
+    const profile = (
+      await tx.query<{
+        buffer_minutes: number;
+        max_lessons_per_day: number | null;
+        timezone: string;
+      }>(
+        'SELECT buffer_minutes, max_lessons_per_day, timezone FROM teacher_profiles WHERE user_id=$1 FOR SHARE',
+        [teacherId],
+      )
+    ).rows[0];
+    if (!profile) return;
+
+    if (profile.buffer_minutes > 0) {
+      const bufferConflict = await tx.query(
+        `SELECT 1 FROM lesson_details l
+         WHERE l.status <> 'cancelled'
+           AND l.teacher_id = $1
+           AND l.id IS DISTINCT FROM $5::uuid
+           AND tstzrange(
+             l.starts_at - ($4::int * INTERVAL '1 minute'),
+             l.ends_at + ($4::int * INTERVAL '1 minute'),
+             '[)'
+           ) && tstzrange($2::timestamptz, $3::timestamptz, '[)')
+         LIMIT 1`,
+        [teacherId, start, end, profile.buffer_minutes, excludeLessonId],
+      );
+      if (bufferConflict.rowCount) {
+        throw new AppError(409, 'SLOT_CONFLICT');
+      }
+    }
+
+    if (profile.max_lessons_per_day !== null) {
+      const dayCountRow = (
+        await tx.query<{ lesson_count: number }>(
+          `SELECT COUNT(*)::int AS lesson_count
+           FROM lesson_details l
+           WHERE l.status <> 'cancelled'
+             AND l.teacher_id = $1
+             AND l.id IS DISTINCT FROM $4::uuid
+             AND (l.starts_at AT TIME ZONE $3)::date = ($2::timestamptz AT TIME ZONE $3)::date`,
+          [teacherId, start, profile.timezone, excludeLessonId],
+        )
+      ).rows[0];
+      if ((dayCountRow?.lesson_count ?? 0) >= profile.max_lessons_per_day) {
+        throw new AppError(409, 'DAILY_LESSON_LIMIT_REACHED');
+      }
+    }
   }
   async teacherDefaultMeetingUrl(tx: SqlClient, teacherId: string): Promise<string | null> {
     return (
@@ -36,11 +103,12 @@ export class LessonRepository {
     start: Date,
     lessonKind: LessonKind = 'regular',
     meetingUrl: string | null = null,
+    durationMinutes = 60,
   ): Promise<Lesson> {
     const id = randomUUID();
     await tx.query(
-      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,lesson_kind,meeting_url) VALUES($1,$2,$3,$4,$5,$6)',
-      [id, enrollmentId, availabilityId, start, lessonKind, meetingUrl],
+      'INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,lesson_kind,meeting_url,duration_minutes) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [id, enrollmentId, availabilityId, start, lessonKind, meetingUrl, durationMinutes],
     );
     return this.projection(tx, id);
   }

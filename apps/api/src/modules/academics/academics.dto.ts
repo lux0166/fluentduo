@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { httpsPublicUrl, id, pageInput, text, version } from '../../bootstrap/input';
+import { isValidIanaTimezone } from '../scheduling/scheduling.policy';
 import { ONBOARDING_POLICIES } from './onboarding.policy';
+
+export const ianaTimezoneInput = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine(isValidIanaTimezone, { message: 'INVALID_TIMEZONE' });
 
 export const COURSE_CEFR_LEVELS = ['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
 export const LESSON_DURATION_MINUTES = [25, 30, 45, 50, 60, 90] as const;
@@ -196,6 +204,7 @@ export const studentPatch = z
       .max(5)
       .transform((skills) => [...new Set(skills)])
       .optional(),
+    timezone: ianaTimezoneInput.optional(),
     version,
   })
   .strict()
@@ -206,7 +215,8 @@ export const studentPatch = z
       v.weekly_study_goal_days !== undefined ||
       v.cefr_target !== undefined ||
       v.target_deadline !== undefined ||
-      v.preferred_skills !== undefined,
+      v.preferred_skills !== undefined ||
+      v.timezone !== undefined,
   );
 export const teacherProfilePatch = z
   .object({
@@ -215,6 +225,9 @@ export const teacherProfilePatch = z
       .transform((value) => (value === '' ? null : value))
       .nullable()
       .optional(),
+    timezone: ianaTimezoneInput.optional(),
+    buffer_minutes: z.number().int().min(0).max(30).optional(),
+    max_lessons_per_day: z.number().int().min(1).max(20).nullable().optional(),
     bio: z.string().trim().max(2000).optional(),
     headline: z
       .union([z.string().trim().max(200), z.literal('')])
@@ -238,6 +251,9 @@ export const teacherProfilePatch = z
   .refine(
     (v) =>
       v.default_meeting_url !== undefined ||
+      v.timezone !== undefined ||
+      v.buffer_minutes !== undefined ||
+      v.max_lessons_per_day !== undefined ||
       v.bio !== undefined ||
       v.headline !== undefined ||
       v.specialties !== undefined ||

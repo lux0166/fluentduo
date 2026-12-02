@@ -10,7 +10,9 @@ import { enqueueEmailOutboxRow } from '../notifications/infrastructure/email-out
 import {
   deliverAdminNotification,
   deliverNotification,
+  formatLessonTimeForTimezone,
   formatVietnamLessonTime,
+  recipientTimezone,
 } from '../notifications/notifications.public';
 
 const OVERDUE_POLL_INTERVAL_MS = 15 * 60 * 1000;
@@ -135,7 +137,8 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
         );
         if (claimed.rowCount !== 1) continue;
 
-        const lessonTime = formatVietnamLessonTime(row.starts_at);
+        const teacherTz = await recipientTimezone(tx, row.teacher_id, 'teacher');
+        const lessonTime = formatLessonTimeForTimezone(row.starts_at, teacherTz);
         const title = 'Nhắc nhở chốt điểm danh buổi học quá hạn';
         const body = `Buổi học lúc ${lessonTime} với học viên ${row.student_name} đã kết thúc hơn 2 giờ nhưng chưa được chốt trạng thái.`;
         const dedupeKey = `lesson:${row.id}:overdue_reminder:${row.teacher_id}`;

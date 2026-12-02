@@ -12,6 +12,7 @@ import {
 import { Link, useSearchParams } from 'react-router';
 import {
   collectPages,
+  listPath,
   mapConcurrent,
   readStudentProfile,
   request,
@@ -28,10 +29,13 @@ import {
   VIETNAM_TIMEZONE,
   dateKey,
   fullDay,
+  getUserTimezone,
   midnight,
   shiftDay,
   shortDay,
   timeLabel,
+  timeRange,
+  timezoneDisplayLabel,
   weekStart,
 } from './dates';
 import { CompletionForm } from './lesson-completion';
@@ -98,6 +102,7 @@ export function TeachingSchedule({ user }: { user: User }) {
   const bulkAction = useAction();
   const [bulkMissingDefaultUrl, setBulkMissingDefaultUrl] = useState(false);
   const icsAction = useAction();
+  const subAction = useAction();
   const [notice, setNotice] = useState('');
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -200,6 +205,25 @@ export function TeachingSchedule({ user }: { user: User }) {
     { retainOnReload: true },
   );
   const monthSummary = summaryLoad.result.state === 'ready' ? summaryLoad.result.data : null;
+
+  type OpenSubstituteItem = Output<'/api/v1/substitute-requests'>['items'][number];
+  const substitutesLoad = useLoad(
+    'teacher-schedule:open-substitutes:' + user.id,
+    async (signal) => {
+      try {
+        const page = await request<Output<'/api/v1/substitute-requests'>>(
+          listPath('/substitute-requests', { status: 'open', limit: '20' }),
+          { signal },
+        );
+        return page.items.filter((item) => item.requested_by_teacher_id !== user.id);
+      } catch {
+        return [] as OpenSubstituteItem[];
+      }
+    },
+    { retainOnReload: true },
+  );
+  const openSubstitutes =
+    substitutesLoad.result.state === 'ready' ? substitutesLoad.result.data : [];
 
   const scheduleData = result.state === 'ready' ? result.data : undefined;
 
@@ -601,7 +625,10 @@ export function TeachingSchedule({ user }: { user: User }) {
 
   return (
     <div className="teacher-schedule-page">
-      <Heading title="Lịch dạy" description={subtitle} />
+      <Heading
+        title="Lịch dạy"
+        description={`${subtitle} · ${timezoneDisplayLabel(getUserTimezone())}`}
+      />
 
       {notice && <Notice>{notice}</Notice>}
       {bulkMissingDefaultUrl && (
@@ -614,6 +641,69 @@ export function TeachingSchedule({ user }: { user: User }) {
       )}
       {bulkAction.error && <Notice error>{bulkAction.error}</Notice>}
       {icsAction.error && <Notice error>{icsAction.error}</Notice>}
+      {subAction.error && <Notice error>{subAction.error}</Notice>}
+
+      {openSubstitutes.length > 0 && (
+        <section className="panel section-gap" aria-label="Buổi học đang cần giáo viên dạy thay">
+          <div className="panel-heading">
+            <div>
+              <h2>Buổi học cần dạy thay ({openSubstitutes.length})</h2>
+              <p className="muted">
+                Nhận dạy thay sẽ chuyển yêu cầu sang bước chờ Admin xác nhận phân công.
+              </p>
+            </div>
+          </div>
+          {openSubstitutes.map((item) => (
+            <article key={item.id} className="availability-row">
+              <dl>
+                <div>
+                  <dt>Học viên &amp; Khóa học</dt>
+                  <dd>
+                    {item.student_display_name} · {item.course_title_snapshot}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Thời gian</dt>
+                  <dd>
+                    {fullDay(item.lesson_starts_at)} (
+                    {timeRange(item.lesson_starts_at, item.lesson_ends_at)})
+                  </dd>
+                </div>
+                <div>
+                  <dt>Giáo viên nhờ</dt>
+                  <dd>
+                    {item.requested_by_teacher_name} — {item.reason}
+                  </dd>
+                </div>
+              </dl>
+              <div className="availability-actions">
+                <button
+                  id={`claim-substitute-${item.id}`}
+                  type="button"
+                  className="button primary"
+                  disabled={subAction.busy}
+                  onClick={() => {
+                    setNotice('');
+                    void subAction.run(async () => {
+                      await subAction.send(
+                        '/substitute-requests/' + encodeURIComponent(item.id) + '/claim',
+                        { method: 'POST', body: { version: item.version } },
+                        true,
+                      );
+                      setNotice(
+                        `Đã nhận dạy thay buổi ${fullDay(item.lesson_starts_at)} (${timeRange(item.lesson_starts_at, item.lesson_ends_at)}). Đang chờ Admin duyệt.`,
+                      );
+                      substitutesLoad.reload();
+                    });
+                  }}
+                >
+                  {subAction.busy ? 'Đang gửi…' : 'Nhận dạy thay'}
+                </button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
 
       {isReady && availabilitiesError && (
         <div className="load-state">

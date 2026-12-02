@@ -384,7 +384,7 @@ export class LessonStateService {
           version: number;
         }>(
           `SELECT l.id, l.enrollment_id, e.student_id, l.status,
-                  l.starts_at + INTERVAL '60 minutes' AS ends_at,
+                  l.starts_at + (l.duration_minutes * INTERVAL '1 minute') AS ends_at,
                   l.meeting_url, l.version
            FROM lessons l
            JOIN enrollments e ON e.id = l.enrollment_id

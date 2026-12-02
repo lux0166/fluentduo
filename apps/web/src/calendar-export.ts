@@ -9,6 +9,15 @@ export function downloadTeacherScheduleIcs(fromIso: string, toIso: string): Prom
   );
 }
 
+export function downloadStudentScheduleIcs(fromIso: string, toIso: string): Promise<string> {
+  const query = new URLSearchParams({ from: fromIso, to: toIso });
+  return downloadTextFile(
+    '/student/schedule.ics?' + query,
+    'text/calendar',
+    `fluentduo-student-schedule-${fromIso.slice(0, 10)}.ics`,
+  );
+}
+
 function googleCalendarUtc(iso: string): string {
   return new Date(iso)
     .toISOString()

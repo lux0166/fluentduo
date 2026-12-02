@@ -4,7 +4,12 @@ import { IconKey, IconPlus, IconUser, IconX } from '@tabler/icons-react';
 import { request, requestFormData, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Input, Output, User } from './api';
 import { errorCode, errorMessage, roles } from './copy';
-import { VIETNAM_TIMEZONE } from './dates';
+import {
+  VIETNAM_TIMEZONE,
+  listSupportedTimezones,
+  setUserTimezone,
+  timezoneDisplayLabel,
+} from './dates';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './components/ui/card';
@@ -18,9 +23,12 @@ type CertificationItem = NonNullable<TeacherProfile['certifications']>[number];
 
 export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teacher' }) {
   const hasTeacherProfile = user.roles.includes('teacher');
-  const profile = useLoad('staff-profile:' + user.id + ':' + hasTeacherProfile, async (signal) =>
-    hasTeacherProfile ? request<TeacherProfile>('/teachers/me/profile', { signal }) : undefined,
-  );
+  const profile = useLoad('staff-profile:' + user.id + ':' + hasTeacherProfile, async (signal) => {
+    if (!hasTeacherProfile) return undefined;
+    const row = await request<TeacherProfile>('/teachers/me/profile', { signal });
+    setUserTimezone(row.timezone);
+    return row;
+  });
   const payoutAccountLoad = useLoad(
     'staff-payout-account:' + user.id + ':' + hasTeacherProfile,
     async (signal) =>
@@ -79,7 +87,9 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
             {teacher && (
               <div className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-[180px_1fr]">
                 <dt className="text-muted-foreground">Múi giờ hồ sơ giáo viên</dt>
-                <dd className="font-medium text-foreground tabular-nums">{teacher.timezone}</dd>
+                <dd className="font-medium text-foreground tabular-nums">
+                  {timezoneDisplayLabel(teacher.timezone)}
+                </dd>
               </div>
             )}
             {teacher?.bio && (
@@ -111,6 +121,35 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
       <div className="mt-5 max-w-2xl">
         <NotificationPreferencesCard key={`${user.id}:email-prefs`} userId={user.id} />
       </div>
+
+      {hasTeacherProfile && (
+        <section className="panel section-gap" aria-label="Múi giờ và quy tắc nhận lịch">
+          <div className="panel-heading">
+            <div>
+              <h2>Múi giờ &amp; Quy tắc nhận lịch</h2>
+              <p className="muted">
+                Áp dụng ngay cho lịch dạy, thông báo và tính toán khung giờ trống cho học viên.
+              </p>
+            </div>
+          </div>
+          {profile.result.state !== 'ready' ? (
+            <LoadState
+              {...(profile.result.state === 'error' && {
+                message: profile.result.message,
+                retry: profile.reload,
+              })}
+            />
+          ) : (
+            teacher && (
+              <TeacherSchedulingPreferencesForm
+                key={teacher.user_id + ':prefs:' + teacher.version}
+                initial={teacher}
+                onSaved={() => profile.reload()}
+              />
+            )
+          )}
+        </section>
+      )}
 
       {hasTeacherProfile && (
         <section className="panel section-gap" aria-label="Hồ sơ giảng viên công khai">
@@ -821,5 +860,107 @@ function PublicTeacherProfileForm({
         </div>
       </form>
     </div>
+  );
+}
+
+function TeacherSchedulingPreferencesForm({
+  initial,
+  onSaved,
+}: {
+  initial: TeacherProfile;
+  onSaved: () => void;
+}) {
+  const [timezone, setTimezone] = useState(initial.timezone);
+  const [bufferMinutes, setBufferMinutes] = useState(String(initial.buffer_minutes ?? 0));
+  const [maxPerDay, setMaxPerDay] = useState(
+    initial.max_lessons_per_day !== null && initial.max_lessons_per_day !== undefined
+      ? String(initial.max_lessons_per_day)
+      : '',
+  );
+  const [notice, setNotice] = useState('');
+  const action = useAction();
+
+  return (
+    <form
+      className="grid gap-3 max-w-xl"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setNotice('');
+        const parsedBuffer = Number(bufferMinutes);
+        const parsedMax = maxPerDay.trim() === '' ? null : Number(maxPerDay);
+        void action.run(
+          async () => {
+            const body: Input<'/api/v1/teachers/me/profile', 'patch'> = {
+              timezone,
+              buffer_minutes: parsedBuffer,
+              max_lessons_per_day: parsedMax,
+              version: initial.version,
+            };
+            const updated = await request<TeacherProfile>('/teachers/me/profile', {
+              method: 'PATCH',
+              body,
+            });
+            setUserTimezone(updated.timezone);
+            setNotice('Đã cập nhật múi giờ và quy tắc nhận lịch.');
+            onSaved();
+          },
+          (error) => errorMessage(error),
+        );
+      }}
+    >
+      <Field id="teacher-pref-timezone" label="Múi giờ giảng dạy (IANA)">
+        <select
+          id="teacher-pref-timezone"
+          value={timezone}
+          disabled={action.busy}
+          onChange={(e) => setTimezone(e.target.value)}
+        >
+          {listSupportedTimezones().map((tz) => (
+            <option key={tz} value={tz}>
+              {timezoneDisplayLabel(tz)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field id="teacher-pref-buffer" label="Thời gian nghỉ đệm giữa buổi">
+          <select
+            id="teacher-pref-buffer"
+            value={bufferMinutes}
+            disabled={action.busy}
+            onChange={(e) => setBufferMinutes(e.target.value)}
+          >
+            {[0, 5, 10, 15, 20, 30].map((mins) => (
+              <option key={mins} value={String(mins)}>
+                {mins === 0 ? 'Không cần nghỉ đệm (0 phút)' : `${mins} phút`}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="teacher-pref-max-day" label="Giới hạn buổi / ngày">
+          <select
+            id="teacher-pref-max-day"
+            value={maxPerDay}
+            disabled={action.busy}
+            onChange={(e) => setMaxPerDay(e.target.value)}
+          >
+            <option value="">Không giới hạn</option>
+            {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={String(n)}>
+                Tối đa {n} buổi/ngày
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {notice && <Notice>{notice}</Notice>}
+      {action.error && <Notice error>{action.error}</Notice>}
+      <div className="form-actions">
+        <button type="submit" className="button primary" disabled={action.busy}>
+          {action.busy ? 'Đang lưu…' : 'Lưu múi giờ & quy tắc'}
+        </button>
+      </div>
+    </form>
   );
 }

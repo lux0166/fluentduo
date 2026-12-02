@@ -35,7 +35,7 @@ import {
   checkAvailabilitySlot,
   checkBookingTime,
   checkRescheduleAllowed,
-  LESSON_MS,
+  MINUTE_MS,
 } from './scheduling.policy';
 import { canManageLesson, lessonFor } from './scheduling.public';
 
@@ -121,14 +121,23 @@ export class RescheduleService {
         if (!(await this.lessons.activeUserWithRole(tx, targetAvailability.teacher_id, 'teacher')))
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
 
+        const durationMinutes = oldLesson.duration_minutes;
         const newStart = new Date(input.starts_at),
-          newEnd = new Date(newStart.getTime() + LESSON_MS);
+          newEnd = new Date(newStart.getTime() + durationMinutes * MINUTE_MS);
         checkBookingTime(newStart, now, policyConfig);
         checkAvailabilitySlot(
           newStart,
           newEnd,
           new Date(targetAvailability.starts_at),
           new Date(targetAvailability.ends_at),
+          durationMinutes,
+        );
+        await this.lessons.checkTeacherBufferAndDailyCap(
+          tx,
+          targetAvailability.teacher_id,
+          newStart,
+          newEnd,
+          oldLesson.id,
         );
         if (
           oldLesson.lesson_kind === 'diagnostic' &&
@@ -178,6 +187,7 @@ export class RescheduleService {
           newStart,
           oldLesson.lesson_kind,
           meetingUrl,
+          durationMinutes,
         );
         const credits = await reserveCredit(tx, actor, enrollment.id, created.id);
 

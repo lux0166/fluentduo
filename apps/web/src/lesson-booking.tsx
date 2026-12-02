@@ -5,7 +5,18 @@ import { ApiError, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Slot } from './api';
 import { WeekDayGrid } from './booking-calendar';
 import { copy, errorCode, errorMessage } from './copy';
-import { dateKey, fullDay, midnight, shiftDay, timeLabel, timeRange, weekStart } from './dates';
+import {
+  dateKey,
+  fullDay,
+  getUserTimezone,
+  midnight,
+  shiftDay,
+  timeLabel,
+  timeRange,
+  timeRangeInTimezone,
+  timezoneDisplayLabel,
+  weekStart,
+} from './dates';
 import { invalidateTeachersCache, loadTeachers } from './enrollments';
 import {
   Balance,
@@ -99,6 +110,8 @@ export function LessonBooking({
   }
 
   const options = bookingOptions.result.state === 'ready' ? bookingOptions.result.data : undefined;
+  const viewerTimezone = getUserTimezone();
+  const lessonDurationMinutes = options?.lesson_duration_minutes ?? 60;
   const mentorOnly = diagnostic || options?.first_paid_lesson_mentor_only === true;
   useEffect(() => {
     if (mentorOnly && params.get('giao-vien') && params.get('giao-vien') !== enrollment.mentor_id) {
@@ -359,9 +372,19 @@ export function LessonBooking({
               <p className="text-xs text-muted-foreground">
                 {selectedTeacher.bio && <span>{selectedTeacher.bio} </span>}
                 {selectedTeacher.timezone && (
-                  <span>Múi giờ của giáo viên {selectedTeacher.timezone}.</span>
+                  <span>
+                    Múi giờ của giáo viên: {timezoneDisplayLabel(selectedTeacher.timezone)}.
+                  </span>
                 )}
               </p>
+            )}
+            {options && (
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="secondary">Thời lượng: {lessonDurationMinutes} phút/buổi</Badge>
+                <Badge variant="outline">
+                  Giờ hiển thị: {timezoneDisplayLabel(viewerTimezone)}
+                </Badge>
+              </div>
             )}
             <p className="text-xs text-muted-foreground">
               {enrollment.onboarding_status === 'awaiting_diagnostic'
@@ -399,8 +422,8 @@ export function LessonBooking({
                     Chọn ngày học
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {selectedTeacher?.display_name ?? 'Chọn giáo viên để xem giờ trống'} · Giờ Việt
-                    Nam
+                    {selectedTeacher?.display_name ?? 'Chọn giáo viên để xem giờ trống'} ·{' '}
+                    {timezoneDisplayLabel(viewerTimezone)} · {lessonDurationMinutes} phút/buổi
                   </p>
                 </div>
                 <WeekControls
@@ -463,7 +486,7 @@ export function LessonBooking({
                           key={time.availability_id + time.starts_at}
                           type="button"
                           variant="outline"
-                          className="tabular-nums"
+                          className="h-auto flex-col py-2 tabular-nums"
                           disabled={action.busy}
                           onClick={() => {
                             action.clearError();
@@ -471,7 +494,19 @@ export function LessonBooking({
                             else setSlot(time);
                           }}
                         >
-                          {timeLabel(time.starts_at)}
+                          <span>{timeRange(time.starts_at, time.ends_at)}</span>
+                          {selectedTeacher?.timezone &&
+                            selectedTeacher.timezone !== viewerTimezone && (
+                              <span className="text-[11px] font-normal text-muted-foreground">
+                                GV:{' '}
+                                {timeLabel(time.starts_at) &&
+                                  timeRangeInTimezone(
+                                    time.starts_at,
+                                    time.ends_at,
+                                    selectedTeacher.timezone,
+                                  )}
+                              </span>
+                            )}
                         </Button>
                       ))}
                   </div>
@@ -501,8 +536,15 @@ export function LessonBooking({
                 : (selectedTeacher?.display_name ?? '')}
             </p>
             <p className="tabular-nums text-muted-foreground">
-              {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (giờ Việt Nam)
+              {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (
+              {timezoneDisplayLabel(viewerTimezone)}) · {lessonDurationMinutes} phút
             </p>
+            {selectedTeacher?.timezone && selectedTeacher.timezone !== viewerTimezone && (
+              <p className="text-xs tabular-nums text-muted-foreground">
+                Giờ giáo viên ({timezoneDisplayLabel(selectedTeacher.timezone)}):{' '}
+                {timeRangeInTimezone(slot.starts_at, slot.ends_at, selectedTeacher.timezone)}
+              </p>
+            )}
           </div>
           {options?.lesson_kind === 'diagnostic' && (
             <p className="mt-3 text-xs font-medium text-foreground">
@@ -589,7 +631,11 @@ export function LessonBooking({
               ? teachers.result.data.find((row) => row.id === seriesPreview.teacher_id)
                   ?.display_name
               : ''}
-            {' · '}Khung giờ {seriesPreview.local_time} hàng tuần (giờ Việt Nam)
+            {' · '}Khung giờ {seriesPreview.local_time} hàng tuần (
+            {selectedTeacher?.timezone
+              ? timezoneDisplayLabel(selectedTeacher.timezone)
+              : timezoneDisplayLabel(viewerTimezone)}
+            ) · {lessonDurationMinutes} phút/buổi
           </p>
           <p className="mt-1 text-xs tabular-nums text-muted-foreground">
             Buổi còn lại: {seriesPreview.credits_available} · Đã chọn: {selectedSeriesItems.length}{' '}

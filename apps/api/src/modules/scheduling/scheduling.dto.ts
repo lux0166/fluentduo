@@ -11,6 +11,8 @@ import {
   DISPUTE_REASON_CODES,
   DISPUTE_RESOLUTION_NOTE_MAX_LENGTH,
   DISPUTE_STATUSES,
+  isValidIanaTimezone,
+  isValidLessonDuration,
   LESSON_REASON_MAX_LENGTH,
   MAX_BATCH_HORIZON_MS,
   MAX_BATCH_SLOTS,
@@ -20,11 +22,32 @@ import {
 
 export { MAX_BATCH_SLOTS, MAX_BATCH_HORIZON_MS };
 
+export const SUBSTITUTE_REQUEST_STATUSES = [
+  'open',
+  'accepted_by_teacher',
+  'approved',
+  'rejected',
+  'cancelled',
+] as const;
+
+const lessonDurationInput = z.coerce
+  .number()
+  .int()
+  .refine(isValidLessonDuration, { message: 'INVALID_LESSON_DURATION' });
+
+const ianaTimezoneInput = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine(isValidIanaTimezone, { message: 'INVALID_TIMEZONE' });
+
 export const bookingOptionsQuery = z.object({ teacher_id: id }).strict();
 export const bookingOptionsOutput = z
   .object({
     earliest_slot: instant,
     latest_slot: instant,
+    lesson_duration_minutes: z.number().int().positive(),
     credits: creditsOutput,
     lesson_kind: z.enum(['regular', 'diagnostic']).nullable(),
     first_paid_lesson_mentor_only: z.boolean().optional(),
@@ -87,6 +110,7 @@ export const slotQuery = z
     teacher_id: id,
     enrollment_id: id.optional(),
     lesson_id: id.optional(),
+    duration_minutes: lessonDurationInput.optional(),
     from: instant,
     to: instant,
   })
@@ -100,7 +124,12 @@ export const availabilityQuery = pageInput
   })
   .strict();
 export const bookingInput = z
-  .object({ enrollment_id: id, availability_id: id, starts_at: instant })
+  .object({
+    enrollment_id: id,
+    availability_id: id,
+    starts_at: instant,
+    duration_minutes: lessonDurationInput.optional(),
+  })
   .strict();
 export const cancellationInput = z
   .object({
@@ -192,5 +221,141 @@ export const resolveDisputeInput = z
     resolution_note: text(DISPUTE_RESOLUTION_NOTE_MAX_LENGTH),
     target_lesson_status: z.enum(['teacher_no_show', 'cancelled']).default('teacher_no_show'),
     version: version.optional(),
+  })
+  .strict();
+
+export const availabilityRuleQuery = z
+  .object({
+    teacher_id: id.optional(),
+  })
+  .strict();
+
+const localClockTime = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+
+export const availabilityRuleInput = z
+  .object({
+    teacher_id: id.optional(),
+    weekday: z.number().int().min(0).max(6),
+    local_start: localClockTime,
+    local_end: localClockTime,
+    timezone: ianaTimezoneInput.optional(),
+    effective_from: z.iso.date().optional(),
+    effective_until: z.iso.date().nullable().optional(),
+    materialize_days: z.number().int().min(1).max(56).default(35),
+  })
+  .strict();
+
+export const materializeRulesInput = z
+  .object({
+    teacher_id: id.optional(),
+    horizon_days: z.number().int().min(1).max(56).default(35),
+  })
+  .strict();
+
+export const availabilityRuleOutput = z
+  .object({
+    id,
+    teacher_id: id,
+    weekday: z.number().int().min(0).max(6),
+    local_start: localClockTime,
+    local_end: localClockTime,
+    timezone: z.string(),
+    active: z.boolean(),
+    effective_from: z.iso.date(),
+    effective_until: z.iso.date().nullable(),
+    created_at: instant,
+    updated_at: instant,
+  })
+  .strict();
+
+export const availabilityRuleListOutput = z
+  .object({
+    items: z.array(availabilityRuleOutput),
+  })
+  .strict();
+
+export const availabilityRuleCreateOutput = z
+  .object({
+    rule: availabilityRuleOutput,
+    materialized_count: z.number().int().nonnegative(),
+    skipped_count: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const materializeRulesOutput = z
+  .object({
+    created_count: z.number().int().nonnegative(),
+    skipped_count: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const createSubstituteRequestInput = z
+  .object({
+    reason: text(LESSON_REASON_MAX_LENGTH),
+  })
+  .strict();
+
+export const substituteRequestListQuery = pageInput
+  .extend({
+    status: z.enum(SUBSTITUTE_REQUEST_STATUSES).optional(),
+    lesson_id: id.optional(),
+  })
+  .strict();
+
+export const claimSubstituteRequestInput = z
+  .object({
+    version: version.optional(),
+  })
+  .strict();
+
+export const cancelSubstituteRequestInput = z
+  .object({
+    version: version.optional(),
+  })
+  .strict();
+
+export const approveSubstituteRequestInput = z
+  .object({
+    candidate_teacher_id: id.optional(),
+    review_note: z
+      .union([z.string().trim().max(1000), z.literal('')])
+      .transform((value) => (value === '' ? undefined : value))
+      .optional(),
+    version: version.optional(),
+  })
+  .strict();
+
+export const rejectSubstituteRequestInput = z
+  .object({
+    review_note: z
+      .union([z.string().trim().max(1000), z.literal('')])
+      .transform((value) => (value === '' ? undefined : value))
+      .optional(),
+    version: version.optional(),
+  })
+  .strict();
+
+export const substituteRequestOutput = z
+  .object({
+    id,
+    lesson_id: id,
+    requested_by_teacher_id: id,
+    requested_by_teacher_name: z.string(),
+    candidate_teacher_id: id.nullable(),
+    candidate_teacher_name: z.string().nullable(),
+    reason: z.string(),
+    status: z.enum(SUBSTITUTE_REQUEST_STATUSES),
+    review_note: z.string().nullable(),
+    approved_by: id.nullable(),
+    reviewed_at: instant.nullable(),
+    version,
+    created_at: instant,
+    lesson_starts_at: instant,
+    lesson_ends_at: instant,
+    duration_minutes: z.number().int().positive(),
+    lesson_status: z.enum(['scheduled', 'completed', 'no_show', 'teacher_no_show', 'cancelled']),
+    student_id: id,
+    student_display_name: z.string(),
+    course_title_snapshot: z.string(),
   })
   .strict();

@@ -26,6 +26,8 @@ import { appendAudit } from '../audit/audit.public';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
 import {
   deliverNotificationAndEmail,
+  formatLessonTimeForTimezone,
+  recipientTimezone,
   scheduleLessonReminders,
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
@@ -36,7 +38,7 @@ import {
   bookingWindow,
   checkAvailabilitySlot,
   checkBookingTime,
-  LESSON_MS,
+  MINUTE_MS,
   SERIES_MIN_WEEKS,
   weeklyBookingOptions,
 } from './scheduling.policy';
@@ -57,13 +59,18 @@ export class BookingService {
     private readonly platformSettings?: PlatformSettingsService,
   ) {}
   async options(actor: Actor, enrollmentId: string, teacherId: string) {
-    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
+    if (
+      !isAdminWithPermission(actor, 'scheduling.manage') &&
+      !actor.roles.includes('student') &&
+      !actor.roles.includes('teacher')
+    ) {
       throw new AppError(403, 'FORBIDDEN');
     }
     const policyConfig = await this.platformSettings?.getSchedulingPolicy();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'book');
+      const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
       const credits = await creditBalance(tx, enrollment.id);
       const purchase = await firstPurchaseBooking(tx, enrollment.id);
       const window = bookingWindow(this.clock.now(), policyConfig);
@@ -101,6 +108,7 @@ export class BookingService {
       return {
         earliest_slot: window.earliest.toISOString(),
         latest_slot: window.latest.toISOString(),
+        lesson_duration_minutes: durationMinutes,
         credits,
         lesson_kind: lessonKind,
         ...(purchase && {
@@ -119,7 +127,11 @@ export class BookingService {
     });
   }
   async book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
-    if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('student')) {
+    if (
+      !isAdminWithPermission(actor, 'scheduling.manage') &&
+      !actor.roles.includes('student') &&
+      !actor.roles.includes('teacher')
+    ) {
       throw new AppError(403, 'FORBIDDEN');
     }
     const postCommit: {
@@ -148,15 +160,27 @@ export class BookingService {
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
         if (!(await this.lessons.activeUserWithRole(tx, availability.teacher_id, 'teacher')))
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
+        const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
+        if (input.duration_minutes !== undefined && input.duration_minutes !== durationMinutes) {
+          throw new AppError(422, 'INVALID_LESSON_DURATION');
+        }
         const now = this.clock.now(),
           start = new Date(input.starts_at),
-          end = new Date(start.getTime() + LESSON_MS);
+          end = new Date(start.getTime() + durationMinutes * MINUTE_MS);
         checkBookingTime(start, now, policyConfig);
         checkAvailabilitySlot(
           start,
           end,
           new Date(availability.starts_at),
           new Date(availability.ends_at),
+          durationMinutes,
+        );
+        await this.lessons.checkTeacherBufferAndDailyCap(
+          tx,
+          availability.teacher_id,
+          start,
+          end,
+          null,
         );
         const lessonKind = checkOnboardingBooking({
           onboardingStatus: enrollment.onboarding_status,
@@ -184,16 +208,19 @@ export class BookingService {
           start,
           lessonKind,
           initialMeetingUrl,
+          durationMinutes,
         );
         const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
         await scheduleLessonReminders(tx, lesson, now);
         if (actor.id !== lesson.teacher_id) {
+          const teacherTz = await recipientTimezone(tx, lesson.teacher_id, 'teacher');
+          const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, teacherTz);
           await deliverNotificationAndEmail(tx, {
             userId: lesson.teacher_id,
             lessonId: lesson.id,
             dedupeKey: `lesson:${lesson.id}:booked:${lesson.teacher_id}`,
             title: 'Buổi học mới đã được đặt',
-            body: 'Bạn có một buổi học mới vừa được đặt trong lịch dạy.',
+            body: `Bạn có một buổi học mới vừa được đặt trong lịch dạy lúc ${formattedTime}.`,
             templateKey: 'lesson.booked',
             category: 'booking',
             payload: { starts_at: lesson.starts_at },
@@ -201,12 +228,14 @@ export class BookingService {
           });
         }
         if (actor.id !== lesson.student_id) {
+          const studentTz = await recipientTimezone(tx, lesson.student_id, 'student');
+          const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, studentTz);
           await deliverNotificationAndEmail(tx, {
             userId: lesson.student_id,
             lessonId: lesson.id,
             dedupeKey: `lesson:${lesson.id}:booked:${lesson.student_id}`,
             title: 'Buổi học mới đã được đặt',
-            body: 'Một buổi học mới vừa được đặt vào lịch học của bạn.',
+            body: `Một buổi học mới vừa được đặt vào lịch học của bạn lúc ${formattedTime}.`,
             templateKey: 'lesson.booked',
             category: 'booking',
             payload: { starts_at: lesson.starts_at },
@@ -243,7 +272,8 @@ export class BookingService {
       async (tx) => {
         if (
           !isAdminWithPermission(actor, 'scheduling.manage') &&
-          !actor.roles.includes('student')
+          !actor.roles.includes('student') &&
+          !actor.roles.includes('teacher')
         ) {
           throw new AppError(403, 'FORBIDDEN');
         }

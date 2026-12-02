@@ -17,9 +17,9 @@ import {
   isPermissionSubset,
 } from '../src/admin/admin-permissions';
 
-test('admin navigation defines all 5 domain groups and 18 core routes without duplicates', () => {
+test('admin navigation defines all 5 domain groups and 19 core routes without duplicates', () => {
   assert.equal(ADMIN_NAV_GROUPS.length, 5);
-  assert.equal(ADMIN_NAV_ITEMS.length, 18);
+  assert.equal(ADMIN_NAV_ITEMS.length, 19);
   const paths = ADMIN_NAV_ITEMS.map((item) => item.to);
   assert.equal(new Set(paths).size, paths.length);
   assert.equal(ADMIN_MOBILE_DOCK.length, 5);
@@ -41,6 +41,7 @@ test('isNavItemActive uses exact matching for /admin and supports /admin?ho-so= 
 
   assert.equal(isNavItemActive(schedule, '/admin/lich-hoc'), true);
   assert.equal(isNavItemActive(schedule, '/admin/lich-hoc/khieu-nai'), false);
+  assert.equal(isNavItemActive(schedule, '/admin/lich-hoc/day-thay'), false);
   assert.equal(isNavItemActive(schedule, '/admin/buoi-hoc/lesson-123'), true);
   assert.equal(isNavItemActive(quality, '/admin/hoc-vu/giao-vien/teacher-1'), true);
   assert.equal(isNavItemActive(aiJobs, '/admin/tac-vu-ai/cau-hinh'), true);
@@ -136,7 +137,7 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
 
 test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fail-closed', () => {
   const superAdmin = { permissions: [...ADMIN_PERMISSIONS] };
-  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 18);
+  assert.equal(filterAdminNavGroups(superAdmin).flatMap((g) => g.items).length, 19);
   assert.equal(firstAllowedAdminPath(superAdmin), '/admin');
 
   const financeAdmin = {
@@ -169,7 +170,7 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
 
   const legacyMockUser = { roles: ['admin'] };
   assert.equal(hasAnyAdminPermission(legacyMockUser, ['dashboard.view']), true);
-  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 18);
+  assert.equal(filterAdminNavGroups(legacyMockUser).flatMap((g) => g.items).length, 19);
 
   const settingsOnlyAdmin = { permissions: ['settings.manage'] };
   assert.equal(firstAllowedAdminPath(settingsOnlyAdmin), '/admin/cai-dat');

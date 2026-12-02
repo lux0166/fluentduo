@@ -263,6 +263,11 @@ const errors: Record<string, string> = {
   R2_UPLOAD_FAILED: 'Tải tệp lên Cloudflare R2 thất bại. Vui lòng thử lại.',
   R2_DOWNLOAD_FAILED: 'Không thể tải tệp từ Cloudflare R2. Vui lòng thử lại.',
   R2_REQUEST_ERROR: 'Lỗi kết nối đến dịch vụ lưu trữ Cloudflare R2.',
+  INVALID_LESSON_DURATION: 'Thời lượng buổi học không khớp với cấu hình của khóa học.',
+  INVALID_TIMEZONE: 'Múi giờ IANA không hợp lệ.',
+  DAILY_LESSON_LIMIT_REACHED: 'Giáo viên đã đạt giới hạn số buổi học trong ngày.',
+  SUBSTITUTE_REQUEST_EXISTS: 'Buổi học này đã có yêu cầu nhờ dạy thay đang xử lý.',
+  SELF_SUBSTITUTE_NOT_ALLOWED: 'Bạn không thể tự nhận yêu cầu dạy thay của chính mình.',
 };
 
 export function errorCode(error: unknown) {

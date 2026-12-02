@@ -2,7 +2,7 @@ import type { SqlClient } from '../../shared/database/database';
 import { AppError } from '../../shared/errors/app-error';
 import type { Enrollment } from './academics.public';
 import type { AvailabilityRepository } from '../scheduling/availability.repository';
-import { bookingWindow, LESSON_MS } from '../scheduling/scheduling.policy';
+import { bookingWindow, MINUTE_MS } from '../scheduling/scheduling.policy';
 
 export async function firstPurchaseBooking(sql: SqlClient, enrollmentId: string) {
   const result = await sql.query<{ mentor_required: boolean; paid: boolean }>(
@@ -59,6 +59,7 @@ export async function requireFirstPurchaseSlots(
   studentId: string,
   teacherId: string,
   now: Date,
+  durationMinutes = 60,
 ) {
   const { earliest, latest } = bookingWindow(now);
   const slots = await availability.slots(
@@ -66,10 +67,11 @@ export async function requireFirstPurchaseSlots(
     studentId,
     teacherId,
     earliest,
-    new Date(latest.getTime() + LESSON_MS),
+    new Date(latest.getTime() + durationMinutes * MINUTE_MS),
     earliest,
     latest,
     null,
+    durationMinutes,
   );
   if (!slots.length) throw new AppError(409, 'ENROLLMENT_NO_TEACHER_SLOTS');
 }
