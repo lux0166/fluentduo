@@ -7,6 +7,8 @@ import { Database } from './shared/database/database';
 import { PostgresThrottleStore, ThrottleStore } from './shared/authorization/throttle-store';
 import { Pagination } from './shared/database/pagination';
 import { Idempotency } from './shared/idempotency/idempotency';
+import { RealtimeBusService } from './shared/realtime/realtime-bus.service';
+import { RealtimeController } from './shared/realtime/realtime.controller';
 import { R2StorageService } from './shared/storage/r2-storage.service';
 import { SessionGuard } from './modules/identity/identity.public';
 import { HealthController } from './bootstrap/health.controller';
@@ -112,11 +114,13 @@ export class AppModule {
         DashboardController,
         PlatformSettingsController,
         BroadcastsController,
+        RealtimeController,
       ],
       providers: [
         { provide: AppConfig, useValue: config },
         { provide: Clock, useValue: clock },
         Database,
+        RealtimeBusService,
         { provide: ThrottleStore, useClass: PostgresThrottleStore },
         Pagination,
         Idempotency,

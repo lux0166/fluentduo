@@ -4,6 +4,7 @@ import { NavLink } from 'react-router';
 import { request, useLoad } from '@/api';
 import type { Output } from '@/api';
 import { cn } from '@/lib/utils';
+import { useRealtimeStream } from '@/realtime';
 
 const refreshListeners = new Set<() => void>();
 
@@ -30,6 +31,16 @@ export function useUnreadNotificationsCount(
     if (overrideCount === undefined && userId) notifications.reload();
   });
 
+  const { connected: sseConnected } = useRealtimeStream(
+    {
+      'notification.created': refreshUnread,
+      'chat.message': refreshUnread,
+      'ticket.updated': refreshUnread,
+      'payment_order.updated': refreshUnread,
+    },
+    { enabled: overrideCount === undefined && Boolean(userId), userId },
+  );
+
   useEffect(() => {
     if (overrideCount !== undefined || !userId) return;
     const onVisibility = () => {
@@ -37,6 +48,11 @@ export function useUnreadNotificationsCount(
     };
     const onExternalChange = () => refreshUnread();
     refreshListeners.add(onExternalChange);
+    if (sseConnected) {
+      return () => {
+        refreshListeners.delete(onExternalChange);
+      };
+    }
     document.addEventListener('visibilitychange', onVisibility);
     const interval = window.setInterval(onVisibility, 60_000);
     return () => {
@@ -44,7 +60,7 @@ export function useUnreadNotificationsCount(
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(interval);
     };
-  }, [overrideCount, userId]);
+  }, [overrideCount, userId, sseConnected]);
 
   return (
     overrideCount ??

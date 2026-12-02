@@ -1,10 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { deliverNotificationAndEmail } from '../notifications/notifications.public';
 import { ChatRepository } from './chat.repository';
 import type { chatMessageCreateInput, chatMessagesQuery, chatThreadQuery } from './messaging.dto';
@@ -22,6 +23,7 @@ export class ChatService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(ChatRepository) private readonly repo: ChatRepository,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
 
   async listThreads(actor: Actor, input: z.infer<typeof chatThreadQuery>) {
@@ -45,7 +47,16 @@ export class ChatService {
   ) {
     requireRole(actor, 'student', 'teacher');
     const scope = `POST /chat/threads/${threadId}/messages`;
-    return this.idem.execute(
+    const postCommit: {
+      event: {
+        recipientId: string;
+        threadId: string;
+        messageId: string;
+        senderId: string;
+        createdAt: string;
+      } | null;
+    } = { event: null };
+    const result = await this.idem.execute(
       actor,
       scope,
       idempotencyKey,
@@ -75,6 +86,13 @@ export class ChatService {
             preview: previewText(input.body),
           },
         });
+        postCommit.event = {
+          recipientId,
+          threadId: thread.id,
+          messageId: message.id,
+          senderId: actor.id,
+          createdAt: message.created_at,
+        };
         return { status: 201, body: message };
       },
       async (tx) => {
@@ -82,6 +100,15 @@ export class ChatService {
         await this.repo.requireAuthorizedThread(tx, actor, threadId, false);
       },
     );
+    if (postCommit.event && this.realtime) {
+      await this.realtime.publishAfterCommit(postCommit.event.recipientId, 'chat.message', {
+        thread_id: postCommit.event.threadId,
+        message_id: postCommit.event.messageId,
+        sender_id: postCommit.event.senderId,
+        created_at: postCommit.event.createdAt,
+      });
+    }
+    return result;
   }
 
   async markRead(actor: Actor, threadId: string): Promise<{ updated_count: number }> {

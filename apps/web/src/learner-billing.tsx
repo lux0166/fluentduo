@@ -26,6 +26,7 @@ import type { Enrollment, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay } from './dates';
 import { Empty, Field, LoadState, Modal, Notice, PageControls } from './ui';
+import { useRealtimeStream } from './realtime';
 import { billingErrorMessage, formatVnd, gatewayProviderLabel } from './billing-types';
 import type {
   CreditLotsResponse,
@@ -265,8 +266,36 @@ export function LearnerBillingConsole({
     if (order.status === 'paid') onBillingChanged();
   });
 
+  const { connected: sseConnected } = useRealtimeStream(
+    {
+      'payment_order.updated': (payload) => {
+        const eventOrderId = typeof payload.order_id === 'string' ? payload.order_id : undefined;
+        const targetId = eventOrderId ?? pendingId;
+        if (targetId && (targetId === pendingId || payload.enrollment_id === enrollment.id)) {
+          void request<PaymentOrder>('/payment-orders/' + encodeURIComponent(targetId), {
+            signal: timeoutSignal(),
+          })
+            .then((order) => {
+              if (order.status !== 'pending') {
+                applyOrderStatus(order);
+              } else {
+                ordersLoad.reload();
+              }
+            })
+            .catch(() => {
+              ordersLoad.reload();
+            });
+          return;
+        }
+        ordersLoad.reload();
+        if (payload.status === 'paid') onBillingChanged();
+      },
+    },
+    { userId: enrollment.student_id },
+  );
+
   useEffect(() => {
-    if (!pendingId) return;
+    if (!pendingId || sseConnected) return;
     const controller = new AbortController();
     let timer: number;
     let delay = ORDER_POLL_MS;
@@ -298,7 +327,7 @@ export function LearnerBillingConsole({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [pendingId]);
+  }, [pendingId, sseConnected]);
 
   function handleValidateVoucher() {
     const code = voucherInput.trim().toUpperCase();

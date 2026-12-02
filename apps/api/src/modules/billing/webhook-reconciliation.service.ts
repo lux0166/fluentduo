@@ -15,6 +15,7 @@ import {
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
 import { deliverNotificationAndEmail } from '../notifications/notifications.public';
@@ -94,6 +95,9 @@ export class WebhookReconciliationService {
     @Optional()
     @Inject(GatewayAdapterRegistry)
     private readonly gateways?: GatewayAdapterRegistry,
+    @Optional()
+    @Inject(RealtimeBusService)
+    private readonly realtime?: RealtimeBusService,
   ) {}
 
   authenticateWebhook(
@@ -218,30 +222,44 @@ export class WebhookReconciliationService {
   }
 
   async reconcileEvent(eventId: string, skipLocked = true): Promise<WebhookEventRow> {
-    let matchedEmail: {
-      paymentId: string;
-      enrollmentId: string;
-      amountVnd: number;
-      creditUnits: number;
-      reference: string;
-    } | null = null;
-    const row = await this.db.transaction((tx) =>
-      this.reconcileEventInTx(tx, eventId, skipLocked, (matched) => {
-        matchedEmail = matched;
-      }),
-    );
-    if (matchedEmail && isTransactionalEmailEnabled(this.config)) {
-      const payment = matchedEmail as {
+    const postCommit: {
+      matched: {
         paymentId: string;
         enrollmentId: string;
+        orderId: string;
+        orderCode: string;
+        studentId: string | null;
         amountVnd: number;
         creditUnits: number;
         reference: string;
-      };
-      await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
-        ...payment,
-        confirmationSourceLabel: 'Đối soát chuyển khoản tự động',
-      });
+      } | null;
+    } = { matched: null };
+    const row = await this.db.transaction((tx) =>
+      this.reconcileEventInTx(tx, eventId, skipLocked, (matched) => {
+        postCommit.matched = matched;
+      }),
+    );
+    if (postCommit.matched) {
+      const payment = postCommit.matched;
+      if (this.realtime && payment.studentId) {
+        await this.realtime.publishAfterCommit(payment.studentId, 'payment_order.updated', {
+          order_id: payment.orderId,
+          order_code: payment.orderCode,
+          enrollment_id: payment.enrollmentId,
+          payment_id: payment.paymentId,
+          status: 'paid',
+        });
+      }
+      if (isTransactionalEmailEnabled(this.config)) {
+        await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+          paymentId: payment.paymentId,
+          enrollmentId: payment.enrollmentId,
+          amountVnd: payment.amountVnd,
+          creditUnits: payment.creditUnits,
+          reference: payment.reference,
+          confirmationSourceLabel: 'Đối soát chuyển khoản tự động',
+        });
+      }
     }
     return row;
   }
@@ -253,6 +271,9 @@ export class WebhookReconciliationService {
     onMatched?: (payment: {
       paymentId: string;
       enrollmentId: string;
+      orderId: string;
+      orderCode: string;
+      studentId: string | null;
       amountVnd: number;
       creditUnits: number;
       reference: string;
@@ -356,10 +377,19 @@ export class WebhookReconciliationService {
       status: 'confirmed',
       version: 1,
     });
-    await this.notifyConfirmedPayment(tx, order.enrollment_id, paymentId, order.credit_units, now);
+    const studentId = await this.notifyConfirmedPayment(
+      tx,
+      order.enrollment_id,
+      paymentId,
+      order.credit_units,
+      now,
+    );
     onMatched?.({
       paymentId,
       enrollmentId: order.enrollment_id,
+      orderId: order.id,
+      orderCode,
+      studentId,
       amountVnd: order.amount_vnd,
       creditUnits: order.credit_units,
       reference,
@@ -402,13 +432,17 @@ export class WebhookReconciliationService {
     key: unknown,
   ) {
     requirePermission(actor, 'billing.manage');
-    let resolvedEmail: {
-      paymentId: string;
-      enrollmentId: string;
-      amountVnd: number;
-      creditUnits: number;
-      reference: string;
-    } | null = null;
+    const postCommit: {
+      resolved: {
+        paymentId: string;
+        enrollmentId: string;
+        orderId: string;
+        studentId: string | null;
+        amountVnd: number;
+        creditUnits: number;
+        reference: string;
+      } | null;
+    } = { resolved: null };
     const result = await this.idem.execute(
       actor,
       `POST /billing/webhook-events/${eventId}/resolutions`,
@@ -498,16 +532,18 @@ export class WebhookReconciliationService {
           reason: input.reason,
           version: 1,
         });
-        await this.notifyConfirmedPayment(
+        const studentId = await this.notifyConfirmedPayment(
           tx,
           order.enrollment_id,
           paymentId,
           order.credit_units,
           now,
         );
-        resolvedEmail = {
+        postCommit.resolved = {
           paymentId,
           enrollmentId: order.enrollment_id,
+          orderId: order.id,
+          studentId,
           amountVnd: order.amount_vnd,
           creditUnits: order.credit_units,
           reference,
@@ -516,18 +552,26 @@ export class WebhookReconciliationService {
       },
       () => requirePermission(actor, 'billing.manage'),
     );
-    if (resolvedEmail && isTransactionalEmailEnabled(this.config)) {
-      const payment = resolvedEmail as {
-        paymentId: string;
-        enrollmentId: string;
-        amountVnd: number;
-        creditUnits: number;
-        reference: string;
-      };
-      await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
-        ...payment,
-        confirmationSourceLabel: 'Đối soát chuyển khoản bởi quản trị viên',
-      });
+    if (postCommit.resolved) {
+      const payment = postCommit.resolved;
+      if (this.realtime && payment.studentId) {
+        await this.realtime.publishAfterCommit(payment.studentId, 'payment_order.updated', {
+          order_id: payment.orderId,
+          enrollment_id: payment.enrollmentId,
+          payment_id: payment.paymentId,
+          status: 'paid',
+        });
+      }
+      if (isTransactionalEmailEnabled(this.config)) {
+        await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+          paymentId: payment.paymentId,
+          enrollmentId: payment.enrollmentId,
+          amountVnd: payment.amountVnd,
+          creditUnits: payment.creditUnits,
+          reference: payment.reference,
+          confirmationSourceLabel: 'Đối soát chuyển khoản bởi quản trị viên',
+        });
+      }
     }
     return result;
   }
@@ -538,13 +582,13 @@ export class WebhookReconciliationService {
     paymentId: string,
     creditUnits: number,
     now: Date,
-  ): Promise<void> {
+  ): Promise<string | null> {
     const enrollment = (
       await tx.query<{ student_id: string }>('SELECT student_id FROM enrollments WHERE id=$1', [
         enrollmentId,
       ])
     ).rows[0];
-    if (!enrollment) return;
+    if (!enrollment) return null;
     await deliverNotificationAndEmail(tx, {
       userId: enrollment.student_id,
       dedupeKey: `payment:${paymentId}:confirmed:${enrollment.student_id}`,
@@ -555,6 +599,7 @@ export class WebhookReconciliationService {
       payload: { payment_id: paymentId, credit_units: creditUnits },
       now,
     });
+    return enrollment.student_id;
   }
 
   verifyLegacyLot(

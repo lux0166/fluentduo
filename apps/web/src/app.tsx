@@ -13,6 +13,7 @@ import { cn } from './lib/utils';
 import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
 import { notifyUnreadNotificationsChanged } from './components/shell/notification-bell-link';
+import { useRealtimeStream } from './realtime';
 import { AccountMenu, Brand, Empty, LoadState, Notice } from './ui';
 import { PublicStatus } from './public-page';
 import { firstConversationAssessmentPath, firstConversationPath } from './first-conversation-data';
@@ -198,8 +199,21 @@ function Workspace({
   const refreshUnread = useEffectEvent(() => {
     if (isAdminWorkspace) notifications.reload();
   });
+  const handleRealtimeSignal = useEffectEvent(() => {
+    notifyUnreadNotificationsChanged();
+    if (isAdminWorkspace) notifications.reload();
+  });
+  const { connected: sseConnected } = useRealtimeStream(
+    {
+      'notification.created': handleRealtimeSignal,
+      'chat.message': handleRealtimeSignal,
+      'ticket.updated': handleRealtimeSignal,
+      'payment_order.updated': handleRealtimeSignal,
+    },
+    { enabled: Boolean(role), userId: user.id },
+  );
   useEffect(() => {
-    if (!isAdminWorkspace) return;
+    if (!isAdminWorkspace || sseConnected) return;
     const refresh = () => {
       if (!document.hidden) refreshUnread();
     };
@@ -209,7 +223,7 @@ function Workspace({
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(interval);
     };
-  }, [isAdminWorkspace]);
+  }, [isAdminWorkspace, sseConnected]);
   useEffect(() => {
     document.title = role ? roles[role] + ' · FluentDuo' : 'FluentDuo';
   }, [role]);

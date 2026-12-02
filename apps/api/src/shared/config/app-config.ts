@@ -300,6 +300,9 @@ const envSchema = z
       .max(50 * 1024 * 1024)
       .default(10 * 1024 * 1024),
     R2_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
+    VAPID_PUBLIC_KEY: emptyToUndefined(z.string().trim().min(16).max(512).optional()),
+    VAPID_PRIVATE_KEY: emptyToUndefined(z.string().trim().min(16).max(512).optional()),
+    VAPID_SUBJECT: emptyToUndefined(z.string().trim().min(3).max(255).optional()),
   })
   .superRefine((data, ctx) => {
     if (data.SIGNUP_EMAIL_TRANSPORT === 'resend') {

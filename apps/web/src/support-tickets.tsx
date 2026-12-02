@@ -12,6 +12,7 @@ import { Input as TextInput } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { Textarea } from './components/ui/textarea';
 import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
+import { useRealtimeStream } from './realtime';
 
 export type SupportTicketPage = Output<'/api/v1/support-tickets'>;
 export type SupportTicketSummary = SupportTicketPage['items'][number];
@@ -125,6 +126,18 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
   );
 
   const detail = detailLoad.result.state === 'ready' ? detailLoad.result.data : null;
+
+  useRealtimeStream(
+    {
+      'ticket.updated': (payload) => {
+        ticketsLoad.reload();
+        if (!selectedId || payload.ticket_id === selectedId) {
+          detailLoad.reload();
+        }
+      },
+    },
+    { userId: user.id },
+  );
 
   function handleCreateTicket(event: React.FormEvent) {
     event.preventDefault();

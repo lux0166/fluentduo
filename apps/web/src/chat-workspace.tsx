@@ -12,6 +12,7 @@ import type { Output, User } from './api';
 import { errorMessage } from './copy';
 import { calendarDate, timeLabel } from './dates';
 import { cn } from './lib/utils';
+import { useRealtimeStream } from './realtime';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
@@ -149,8 +150,21 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
     void markSelectedRead(selectedThread.id);
   }, [selectedThread, combinedMessages, user.id, markSelectedRead]);
 
-  // 10s polling placeholder until Sprint 7 SSE stream
+  const { connected: sseConnected } = useRealtimeStream(
+    {
+      'chat.message': (payload) => {
+        reloadThreads();
+        if (!selectedId || payload.thread_id === selectedId) {
+          reloadMessages();
+        }
+      },
+    },
+    { userId: user.id },
+  );
+
+  // 10s polling fallback only when SSE stream is disconnected
   useEffect(() => {
+    if (sseConnected) return;
     const timer = window.setInterval(() => {
       reloadThreads();
       if (selectedId) {
@@ -158,7 +172,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
       }
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [selectedId, reloadThreads, reloadMessages]);
+  }, [sseConnected, selectedId, reloadThreads, reloadMessages]);
 
   const filteredThreads = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -343,7 +357,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
                     </p>
                   </div>
                   <Badge variant="outline" className="shrink-0 text-xs">
-                    Cập nhật mỗi 10s
+                    {sseConnected ? 'Trực tuyến (SSE)' : 'Cập nhật mỗi 10s'}
                   </Badge>
                 </CardHeader>
 

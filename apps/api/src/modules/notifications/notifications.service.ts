@@ -6,6 +6,7 @@ import { Database } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { Clock } from '../../shared/clock/clock';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { appendAudit } from '../audit/audit.public';
 import { EmailOutboxRepository } from './infrastructure/email-outbox.repository';
 import { NotificationsRepository } from './infrastructure/notifications.repository';
@@ -28,6 +29,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     @Optional()
     @Inject(EmailOutboxRepository)
     private readonly outboxRepo: EmailOutboxRepository = new EmailOutboxRepository(),
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
   onModuleInit(): void {
     this.timer = setInterval(() => {
@@ -129,6 +131,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const emailEnv =
       this.config && this.config.env.SIGNUP_EMAIL_TRANSPORT !== 'disabled' ? this.config.env : null;
     const outboundEmails: NotificationEmailMessage[] = [];
+    const deliveredEvents: Array<{
+      id: string;
+      user_id: string;
+      lesson_id: string | null;
+      title: string;
+    }> = [];
     const summary = await this.db.transaction(async (tx) => {
       const now = this.clock.now();
       const vnToday = new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
@@ -179,6 +187,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         } else {
           await this.repo.deliver(tx, claimed.id, now);
           delivered++;
+          deliveredEvents.push({
+            id: claimed.id,
+            user_id: claimed.user_id,
+            lesson_id: claimed.lesson_id,
+            title: claimed.title,
+          });
           if (emailEnv && claimed.dedupe_key.includes(':reminder:')) {
             deliveredReminders.push({
               id: claimed.id,
@@ -209,6 +223,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       }
       return { delivered, cancelled };
     });
+    if (this.realtime && deliveredEvents.length > 0) {
+      for (const item of deliveredEvents) {
+        await this.realtime.publishAfterCommit(item.user_id, 'notification.created', {
+          notification_id: item.id,
+          lesson_id: item.lesson_id,
+          title: item.title,
+        });
+      }
+    }
     if (emailEnv && outboundEmails.length > 0) {
       for (const message of outboundEmails) {
         await deliverNotificationEmail(emailEnv, message);

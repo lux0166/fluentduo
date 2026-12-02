@@ -121,4 +121,5 @@ export const expectedPublicTables = [
   'user_roles',
   'users',
   'voucher_redemptions',
+  'web_push_subscriptions',
 ].sort();

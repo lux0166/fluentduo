@@ -27,6 +27,7 @@ import {
   type SupportTicketStatus,
 } from '../support-tickets';
 import { Empty, Heading, LoadState, Notice } from '../ui';
+import { useRealtimeStream } from '../realtime';
 import { hasAdminPermission } from './admin-permissions';
 import { AdminSelect } from './admin-select';
 import { Alert, AlertDescription } from './ui/alert';
@@ -108,6 +109,18 @@ export function AdminSupportPage({ user }: { user: User }) {
   );
 
   const detail = detailLoad.result.state === 'ready' ? detailLoad.result.data : null;
+
+  useRealtimeStream(
+    {
+      'ticket.updated': (payload) => {
+        queueLoad.reload();
+        if (!selectedId || payload.ticket_id === selectedId) {
+          detailLoad.reload();
+        }
+      },
+    },
+    { userId: user.id },
+  );
 
   useEffect(() => {
     if (!detail) return;

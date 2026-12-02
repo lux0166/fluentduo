@@ -694,6 +694,19 @@ export const notificationPreferencesOutput = z
     updated_at: instant.nullable(),
   })
   .strict();
+export const pushSubscriptionOutput = z
+  .object({
+    id,
+    endpoint: z.string(),
+    created_at: instant,
+  })
+  .strict();
+export const pushSubscriptionListOutput = z
+  .object({
+    vapid_public_key: z.string().nullable(),
+    items: z.array(pushSubscriptionOutput),
+  })
+  .strict();
 export const emailOutboxOutput = z
   .object({
     id,

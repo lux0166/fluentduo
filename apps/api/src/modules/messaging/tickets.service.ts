@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import {
@@ -12,6 +12,7 @@ import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { appendAudit } from '../audit/audit.public';
 import {
   deliverNotification,
@@ -48,6 +49,7 @@ export class TicketsService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(TicketsRepository) private readonly repo: TicketsRepository,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
 
   async create(
@@ -62,7 +64,10 @@ export class TicketsService {
         ? 'student'
         : 'teacher';
 
-    return this.idem.execute(
+    const postCommit: {
+      event: { targets: string[]; ticketId: string; ticketCode: string } | null;
+    } = { event: null };
+    const result = await this.idem.execute(
       actor,
       'POST /support-tickets',
       idempotencyKey,
@@ -117,10 +122,22 @@ export class TicketsService {
         const summary = required(await this.repo.findTicketSummary(tx, ticketId, false));
         const messages = await this.repo.listMessages(tx, ticketId, false);
         const detail: SupportTicketDetailRow = { ...summary, messages };
+        postCommit.event = { targets: adminIds, ticketId, ticketCode };
         return { status: 201, body: detail };
       },
       () => requireRole(actor, 'student', 'teacher'),
     );
+    if (postCommit.event && this.realtime) {
+      for (const userId of new Set(postCommit.event.targets)) {
+        await this.realtime.publishAfterCommit(userId, 'ticket.updated', {
+          ticket_id: postCommit.event.ticketId,
+          ticket_code: postCommit.event.ticketCode,
+          status: 'open',
+          action: 'created',
+        });
+      }
+    }
+    return result;
   }
 
   async list(actor: Actor, input: z.infer<typeof supportTicketQuery>) {
@@ -172,7 +189,17 @@ export class TicketsService {
       throw new AppError(403, 'FORBIDDEN');
     }
 
-    return this.db.transaction(async (tx) => {
+    const postCommit: {
+      event: {
+        targets: string[];
+        ticketId: string;
+        ticketCode: string;
+        status: string;
+        messageId: string;
+      } | null;
+    } = { event: null };
+
+    const message = await this.db.transaction(async (tx) => {
       const ticket = required(
         await this.repo.findTicketSummary(tx, ticketId, canManageSupport, true),
       );
@@ -189,7 +216,7 @@ export class TicketsService {
       }
 
       const now = this.clock.now();
-      const message = await this.repo.insertMessage(tx, {
+      const inserted = await this.repo.insertMessage(tx, {
         ticketId: ticket.id,
         authorId: actor.id,
         isInternalNote: input.is_internal_note,
@@ -197,12 +224,14 @@ export class TicketsService {
         now,
       });
 
+      const notifyTargets: string[] = [];
       if (!input.is_internal_note) {
         if (actor.id !== ticket.requester_id) {
+          notifyTargets.push(ticket.requester_id);
           await deliverNotificationAndEmail(tx, {
             userId: ticket.requester_id,
             lessonId: ticket.lesson_id,
-            dedupeKey: `support_ticket:${ticket.id}:reply:${message.id}:${ticket.requester_id}`,
+            dedupeKey: `support_ticket:${ticket.id}:reply:${inserted.id}:${ticket.requester_id}`,
             title: `Phản hồi hỗ trợ (${ticket.ticket_code})`,
             body: `${actor.display_name} đã phản hồi yêu cầu "${ticket.subject}".`,
             now,
@@ -219,20 +248,43 @@ export class TicketsService {
             ? [ticket.assigned_to]
             : await this.repo.listSupportAdminIds(tx);
           for (const adminId of targets) {
+            notifyTargets.push(adminId);
             await deliverNotification(tx, {
               userId: adminId,
               lessonId: ticket.lesson_id,
-              dedupeKey: `support_ticket:${ticket.id}:user_reply:${message.id}:${adminId}`,
+              dedupeKey: `support_ticket:${ticket.id}:user_reply:${inserted.id}:${adminId}`,
               title: `Cập nhật từ người dùng (${ticket.ticket_code})`,
               body: `${actor.display_name} đã phản hồi trong "${ticket.subject}".`,
               now,
             });
           }
         }
+      } else if (ticket.assigned_to && ticket.assigned_to !== actor.id) {
+        notifyTargets.push(ticket.assigned_to);
       }
 
-      return message;
+      postCommit.event = {
+        targets: notifyTargets,
+        ticketId: ticket.id,
+        ticketCode: ticket.ticket_code,
+        status: ticket.status,
+        messageId: inserted.id,
+      };
+      return inserted;
     });
+
+    if (postCommit.event && this.realtime) {
+      for (const userId of new Set(postCommit.event.targets)) {
+        await this.realtime.publishAfterCommit(userId, 'ticket.updated', {
+          ticket_id: postCommit.event.ticketId,
+          ticket_code: postCommit.event.ticketCode,
+          status: postCommit.event.status,
+          message_id: postCommit.event.messageId,
+          action: 'message',
+        });
+      }
+    }
+    return message;
   }
 
   async patch(
@@ -241,7 +293,16 @@ export class TicketsService {
     input: z.infer<typeof patchSupportTicketInput>,
   ): Promise<SupportTicketDetailRow> {
     requirePermission(actor, 'support.manage');
-    return this.db.transaction(async (tx) => {
+    const postCommit: {
+      event: {
+        targets: string[];
+        ticketId: string;
+        ticketCode: string;
+        status: string;
+        version: number;
+      } | null;
+    } = { event: null };
+    const detail = await this.db.transaction(async (tx) => {
       const existing = required(await this.repo.findTicketSummary(tx, ticketId, true, true));
       checkVersion(existing.version, input.version);
 
@@ -279,8 +340,36 @@ export class TicketsService {
         });
       }
 
+      const targets: string[] = [];
+      if (updated.requester_id !== actor.id) {
+        targets.push(updated.requester_id);
+      }
+      if (updated.assigned_to && updated.assigned_to !== actor.id) {
+        targets.push(updated.assigned_to);
+      }
+      postCommit.event = {
+        targets,
+        ticketId,
+        ticketCode: updated.ticket_code,
+        status: updated.status,
+        version: updated.version,
+      };
+
       const messages = await this.repo.listMessages(tx, ticketId, true);
       return { ...updated, messages };
     });
+
+    if (postCommit.event && this.realtime) {
+      for (const userId of new Set(postCommit.event.targets)) {
+        await this.realtime.publishAfterCommit(userId, 'ticket.updated', {
+          ticket_id: postCommit.event.ticketId,
+          ticket_code: postCommit.event.ticketCode,
+          status: postCommit.event.status,
+          version: postCommit.event.version,
+          action: 'updated',
+        });
+      }
+    }
+    return detail;
   }
 }

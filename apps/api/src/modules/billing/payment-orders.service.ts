@@ -13,6 +13,7 @@ import {
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { enrollmentFor } from '../academics/academics.public';
 import { checkFirstPurchaseOrder, firstPurchaseBooking } from '../academics/first-purchase.policy';
 import { appendAudit } from '../audit/audit.public';
@@ -106,6 +107,9 @@ export class PaymentOrdersService {
     @Optional()
     @Inject(GatewayAdapterRegistry)
     private readonly gateways: GatewayAdapterRegistry = new GatewayAdapterRegistry(),
+    @Optional()
+    @Inject(RealtimeBusService)
+    private readonly realtime?: RealtimeBusService,
   ) {}
 
   private isSandboxCheckoutEnabled(): boolean {
@@ -458,13 +462,18 @@ export class PaymentOrdersService {
     if (!canManage && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    let freshCheckoutEmail: {
-      paymentId: string;
-      enrollmentId: string;
-      amountVnd: number;
-      creditUnits: number;
-      reference: string;
-    } | null = null;
+    const postCommit: {
+      checkout: {
+        studentId: string;
+        orderId: string;
+        orderCode: string;
+        enrollmentId: string;
+        paymentId: string;
+        amountVnd: number;
+        creditUnits: number;
+        reference: string;
+      } | null;
+    } = { checkout: null };
     return this.idem
       .execute(
         actor,
@@ -532,7 +541,10 @@ export class PaymentOrdersService {
             mode: evaluated.outcome,
           });
           if (receipt.status === 'matched' && receipt.payment_id) {
-            freshCheckoutEmail = {
+            postCommit.checkout = {
+              studentId: enrollment.student_id,
+              orderId: order.id,
+              orderCode: order.order_code,
               paymentId: receipt.payment_id,
               enrollmentId: order.enrollment_id,
               amountVnd: order.amount_vnd,
@@ -569,18 +581,27 @@ export class PaymentOrdersService {
         },
       )
       .then(async (result) => {
-        if (freshCheckoutEmail && isTransactionalEmailEnabled(this.config)) {
-          const payment = freshCheckoutEmail as {
-            paymentId: string;
-            enrollmentId: string;
-            amountVnd: number;
-            creditUnits: number;
-            reference: string;
-          };
-          await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
-            ...payment,
-            confirmationSourceLabel: 'Thanh toán thẻ Sandbox',
-          });
+        if (postCommit.checkout) {
+          const payment = postCommit.checkout;
+          if (this.realtime) {
+            await this.realtime.publishAfterCommit(payment.studentId, 'payment_order.updated', {
+              order_id: payment.orderId,
+              order_code: payment.orderCode,
+              enrollment_id: payment.enrollmentId,
+              payment_id: payment.paymentId,
+              status: 'paid',
+            });
+          }
+          if (isTransactionalEmailEnabled(this.config)) {
+            await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+              paymentId: payment.paymentId,
+              enrollmentId: payment.enrollmentId,
+              amountVnd: payment.amountVnd,
+              creditUnits: payment.creditUnits,
+              reference: payment.reference,
+              confirmationSourceLabel: 'Thanh toán thẻ Sandbox',
+            });
+          }
         }
         return result;
       });
