@@ -731,7 +731,14 @@ test('Billing, payment orders, webhooks, credit lots, and refunds enforce deep D
   );
   const createdRefund = await harness.refunds.create(
     student,
-    { enrollment_id: cleanEnrollmentId, units: 1, reason: 'Schedule change' },
+    {
+      enrollment_id: cleanEnrollmentId,
+      units: 1,
+      reason: 'Schedule change',
+      bank_name: 'Vietcombank',
+      bank_account_number: '0123456789',
+      bank_account_holder: 'NGUYEN VAN TEST',
+    },
     randomUUID(),
   );
   assert.equal(createdRefund.status, 201);

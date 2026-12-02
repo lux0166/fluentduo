@@ -488,7 +488,7 @@ test('unread badge reconciles after an uncertain read and links admins to the le
     'href',
     '/admin/buoi-hoc/' + message.lesson_id,
   );
-  await page.getByRole('button', { name: 'Đánh dấu đã đọc' }).click();
+  await page.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
   await expect(page.getByText(/Chưa xác nhận được trạng thái đã đọc/)).toBeVisible();
   await expect(bell).toHaveAccessibleDescription('1 thông báo chưa đọc');
   await page.getByRole('button', { name: 'Kiểm tra trạng thái' }).click();

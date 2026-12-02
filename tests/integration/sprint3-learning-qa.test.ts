@@ -628,6 +628,10 @@ test('F3.3: scheduleLessonReminders creates rich VN-time 24h + 60m reminders, ca
     );
 
     // Advance clock to 24h before f.lessonId -> deliver 24h reminders + write local email files
+    await ctx.fixtures.query(
+      "DELETE FROM notifications WHERE status = 'pending' AND (lesson_id IS NULL OR (lesson_id <> $1 AND lesson_id <> $2))",
+      [f.lessonId, shortLessonId],
+    );
     ctx.clock.instant = new Date('2026-11-14T08:00:00Z');
     const batch = await localNotifications.deliverDue();
     assert.ok(batch.delivered >= 2, `Expected >=2 delivered 24h reminders, got ${batch.delivered}`);
