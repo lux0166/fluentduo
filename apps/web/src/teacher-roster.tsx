@@ -67,6 +67,13 @@ function fallbackRosterItem(
   };
 }
 
+/** Format free lesson credits separately from booked lessons so booked units are not shown as unallocated. */
+export function formatRosterRemainingUnits(availableUnits: number, bookedUnits: number): string {
+  return bookedUnits > 0
+    ? `Còn ${availableUnits} buổi · ${bookedUnits} đã đặt`
+    : `Còn ${availableUnits} buổi`;
+}
+
 function riskDotLevel(item: TeacherRosterItem): 'high' | 'watch' | null {
   if (item.risk_flags.length === 0) return null;
   if (
@@ -300,7 +307,6 @@ export function TeacherRoster({ user }: { user: User }) {
                   item.onboarding_status === 'awaiting_diagnostic' ||
                   item.onboarding_status === 'awaiting_plan';
                 const dotLevel = riskDotLevel(item);
-                const remainingUnits = item.available_lesson_units + item.booked_lesson_units;
                 return (
                   <article className="list-row teacher-roster-row" key={item.enrollment_id}>
                     <span className="teacher-roster-avatar-wrap">
@@ -335,7 +341,10 @@ export function TeacherRoster({ user }: { user: User }) {
                               'pill ' + (item.risk_flags.includes('low_credits') ? 'pending' : '')
                             }
                           >
-                            Còn {remainingUnits} buổi
+                            {formatRosterRemainingUnits(
+                              item.available_lesson_units,
+                              item.booked_lesson_units,
+                            )}
                           </span>
                         )}
                         {item.risk_flags.includes('unbooked_over_7d') && (

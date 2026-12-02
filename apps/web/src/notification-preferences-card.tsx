@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { IconBellRinging, IconMailCog } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
-import type { Input, Output } from './api';
+import type { Input, Output, Role } from './api';
 import { errorCode, errorMessage } from './copy';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
@@ -50,11 +50,13 @@ type PreferenceFieldKey =
   | 'email_learning_enabled'
   | 'email_marketing_enabled';
 
-const PREFERENCE_OPTIONS: ReadonlyArray<{
+export interface NotificationPreferenceOption {
   key: PreferenceFieldKey;
   label: string;
   description: string;
-}> = [
+}
+
+const STUDENT_PREFERENCE_OPTIONS: ReadonlyArray<NotificationPreferenceOption> = [
   {
     key: 'email_booking_enabled',
     label: 'Lịch học & Nhắc buổi học',
@@ -77,7 +79,67 @@ const PREFERENCE_OPTIONS: ReadonlyArray<{
   },
 ];
 
-export function NotificationPreferencesCard({ userId }: { userId: string }) {
+const TEACHER_PREFERENCE_OPTIONS: ReadonlyArray<NotificationPreferenceOption> = [
+  {
+    key: 'email_booking_enabled',
+    label: 'Lịch dạy & Nhắc buổi dạy',
+    description: 'Nhận email khi có lịch dạy mới, đổi lịch hoặc hủy buổi dạy.',
+  },
+  {
+    key: 'email_billing_enabled',
+    label: 'Thu nhập & Chi trả',
+    description: 'Nhận email thông báo đối soát thu nhập và xác nhận chi trả giảng dạy.',
+  },
+  {
+    key: 'email_learning_enabled',
+    label: 'Bài tập & Chấm bài',
+    description: 'Nhận email khi học viên nộp bài tập hoặc có cập nhật chấm bài.',
+  },
+  {
+    key: 'email_marketing_enabled',
+    label: 'Tin tức & Cập nhật hệ thống',
+    description: 'Nhận thông tin cập nhật nền tảng và thông báo dành cho giáo viên từ FluentDuo.',
+  },
+];
+
+const ADMIN_PREFERENCE_OPTIONS: ReadonlyArray<NotificationPreferenceOption> = [
+  {
+    key: 'email_booking_enabled',
+    label: 'Lịch học & Nhắc buổi học',
+    description: 'Nhận email thông báo khi có thay đổi lịch học hoặc sự cố buổi học.',
+  },
+  {
+    key: 'email_billing_enabled',
+    label: 'Thanh toán & Chi trả',
+    description: 'Nhận email thông báo giao dịch học phí, hoàn tiền và đối soát chi trả.',
+  },
+  {
+    key: 'email_learning_enabled',
+    label: 'Học tập & Chấm bài',
+    description: 'Nhận email cập nhật tiến độ học tập và hoạt động chấm bài.',
+  },
+  {
+    key: 'email_marketing_enabled',
+    label: 'Tin tức & Cập nhật hệ thống',
+    description: 'Nhận thông tin cập nhật nền tảng và thông báo vận hành từ FluentDuo.',
+  },
+];
+
+export function notificationPreferenceOptions(
+  role: Role = 'student',
+): ReadonlyArray<NotificationPreferenceOption> {
+  if (role === 'teacher') return TEACHER_PREFERENCE_OPTIONS;
+  if (role === 'admin') return ADMIN_PREFERENCE_OPTIONS;
+  return STUDENT_PREFERENCE_OPTIONS;
+}
+
+export function NotificationPreferencesCard({
+  userId,
+  role = 'student',
+}: {
+  userId: string;
+  role?: Role;
+}) {
   const path = '/notifications/preferences';
   const { result, reload } = useLoad(`notification-preferences:${userId}`, (signal) =>
     request<NotificationPreferences>(path, { signal }),
@@ -104,6 +166,7 @@ export function NotificationPreferencesCard({ userId }: { userId: string }) {
           <NotificationPreferencesForm
             key={`${result.data.user_id}:${result.data.version}`}
             initial={result.data}
+            role={role}
             conflictNotice={conflictNotice}
             onClearConflict={() => setConflictNotice('')}
             onConflict={(message) => {
@@ -121,15 +184,18 @@ export function NotificationPreferencesCard({ userId }: { userId: string }) {
 
 function NotificationPreferencesForm({
   initial,
+  role,
   conflictNotice,
   onClearConflict,
   onConflict,
 }: {
   initial: NotificationPreferences;
+  role: Role;
   conflictNotice: string;
   onClearConflict: () => void;
   onConflict: (message: string) => void;
 }) {
+  const options = notificationPreferenceOptions(role);
   const [draft, setDraft] = useState({
     email_booking_enabled: initial.email_booking_enabled,
     email_billing_enabled: initial.email_billing_enabled,
@@ -177,7 +243,7 @@ function NotificationPreferencesForm({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col divide-y divide-border rounded-xl border border-border">
-        {PREFERENCE_OPTIONS.map((item) => {
+        {options.map((item) => {
           const checked = draft[item.key];
           const inputId = `pref-${item.key}`;
           return (

@@ -202,7 +202,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
                 </Field>
               </div>
               {rubricMeta?.review_status === 'pending_specialist_review' && (
-                <Notice>
+                <Notice variant="warning">
                   Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính
                   thức.
                 </Notice>

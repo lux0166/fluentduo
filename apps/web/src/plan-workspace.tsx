@@ -38,17 +38,21 @@ export function TeacherPlans({
   const [message, setMessage] = useState('');
   const returnFocus = useRef(false);
   const action = useAction();
-  const { result, reload } = useLoad(enrollment.id + ':plans', async (signal) => {
-    const [plans, assessments] = await Promise.all([
-      collectPages<Plan>('/enrollments/' + enrollment.id + '/learning-plans', {}, signal),
-      loadAssessments(enrollment.id, signal),
-    ]);
-    return {
-      plans,
-      assessment:
-        latestAssessment(assessments) ?? assessments.find((row) => row.status === 'draft'),
-    };
-  });
+  const { result, reload } = useLoad(
+    enrollment.id + ':plans',
+    async (signal) => {
+      const [plans, assessments] = await Promise.all([
+        collectPages<Plan>('/enrollments/' + enrollment.id + '/learning-plans', {}, signal),
+        loadAssessments(enrollment.id, signal),
+      ]);
+      return {
+        plans,
+        assessment:
+          latestAssessment(assessments) ?? assessments.find((row) => row.status === 'draft'),
+      };
+    },
+    { retainOnReload: true },
+  );
   useEffect(() => {
     if (returnFocus.current && result.state === 'ready' && !editing) {
       const heading = document.getElementById('plan-section-title');

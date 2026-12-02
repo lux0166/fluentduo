@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { request, timeoutSignal, useAction, useLoad } from './api';
+import { registerSessionCacheClearer, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Output } from './api';
 import { errorCode } from './copy';
 import { EvidenceContent, EvidenceForm } from './goal-evidence';
@@ -11,7 +11,129 @@ import { Card, CardContent } from '@/components/ui/card';
 type Links = Output<'/api/v1/lessons/{id}/learning-goals'>;
 type Goal = Links['available_items'][number];
 const linkPath = (kind: 'lesson' | 'assignment', id: string) =>
-  (kind === 'lesson' ? '/lessons/' : '/assignments/') + id + '/learning-goals';
+  (kind === 'lesson' ? '/lessons/' : '/assignments/') + encodeURIComponent(id) + '/learning-goals';
+
+const GOALS_CACHE_TTL_MS = 60_000;
+const MAX_GOALS_CACHE = 200;
+const lessonGoalsCache = new Map<string, { value: Links; expiresAt: number }>();
+const lessonGoalsInFlight = new Map<
+  string,
+  {
+    promise: Promise<Links>;
+    controller: AbortController;
+    callers: number;
+  }
+>();
+const lessonGoalsKeyGenerations = new Map<string, number>();
+let lessonGoalsGlobalGeneration = 0;
+
+function cacheLessonGoals(lessonId: string, value: Links) {
+  lessonGoalsCache.delete(lessonId);
+  lessonGoalsCache.set(lessonId, { value, expiresAt: Date.now() + GOALS_CACHE_TTL_MS });
+  if (lessonGoalsCache.size > MAX_GOALS_CACHE) {
+    const oldest = lessonGoalsCache.keys().next().value;
+    if (oldest) lessonGoalsCache.delete(oldest);
+  }
+}
+
+/** Clear cached/in-flight learning-goal links for one lesson or across the entire session. */
+export function invalidateLessonLearningGoals(lessonId?: string) {
+  if (lessonId === undefined) {
+    lessonGoalsGlobalGeneration += 1;
+    lessonGoalsKeyGenerations.clear();
+    lessonGoalsCache.clear();
+    for (const entry of lessonGoalsInFlight.values()) entry.controller.abort();
+    lessonGoalsInFlight.clear();
+    return;
+  }
+  lessonGoalsKeyGenerations.set(lessonId, (lessonGoalsKeyGenerations.get(lessonId) ?? 0) + 1);
+  lessonGoalsCache.delete(lessonId);
+  const entry = lessonGoalsInFlight.get(lessonId);
+  if (entry) {
+    entry.controller.abort();
+    lessonGoalsInFlight.delete(lessonId);
+  }
+}
+
+registerSessionCacheClearer(() => invalidateLessonLearningGoals());
+
+/** Deduplicate and briefly cache GET /lessons/{id}/learning-goals across lesson subpanels. */
+export function fetchLessonLearningGoals(
+  lessonId: string,
+  signal?: AbortSignal,
+  options?: { force?: boolean },
+): Promise<Links> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  if (!options?.force) {
+    const cached = lessonGoalsCache.get(lessonId);
+    if (cached && cached.expiresAt > Date.now()) {
+      lessonGoalsCache.delete(lessonId);
+      lessonGoalsCache.set(lessonId, cached);
+      return Promise.resolve(cached.value);
+    }
+  } else {
+    invalidateLessonLearningGoals(lessonId);
+  }
+
+  let entry = lessonGoalsInFlight.get(lessonId);
+  if (!entry) {
+    const globalGen = lessonGoalsGlobalGeneration;
+    const keyGen = lessonGoalsKeyGenerations.get(lessonId) ?? 0;
+    const controller = new AbortController();
+    const created = {
+      controller,
+      callers: 0,
+      promise: Promise.resolve(undefined as unknown as Links),
+    };
+    created.promise = request<Links>(linkPath('lesson', lessonId), { signal: controller.signal })
+      .then((value) => {
+        if (
+          lessonGoalsGlobalGeneration === globalGen &&
+          (lessonGoalsKeyGenerations.get(lessonId) ?? 0) === keyGen
+        ) {
+          cacheLessonGoals(lessonId, value);
+        }
+        return value;
+      })
+      .finally(() => {
+        if (lessonGoalsInFlight.get(lessonId) === created) lessonGoalsInFlight.delete(lessonId);
+      });
+    entry = created;
+    lessonGoalsInFlight.set(lessonId, entry);
+  }
+
+  entry.callers += 1;
+  const activeEntry = entry;
+  if (!signal) return activeEntry.promise;
+  return new Promise<Links>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.callers = Math.max(0, activeEntry.callers - 1);
+      if (activeEntry.callers === 0) {
+        activeEntry.controller.abort();
+        if (lessonGoalsInFlight.get(lessonId) === activeEntry) lessonGoalsInFlight.delete(lessonId);
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    activeEntry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
 
 export function ActivityGoals({
   kind,
@@ -34,7 +156,7 @@ export function ActivityGoals({
   const [writingBusy, setWritingBusy] = useState(false);
   const path = linkPath(kind, id);
   const { result, reload } = useLoad(kind + id + ':' + revision, (signal) =>
-    request<Links>(path, { signal }),
+    kind === 'lesson' ? fetchLessonLearningGoals(id, signal) : request<Links>(path, { signal }),
   );
   useEffect(() => {
     if (!editing && !recording && result.state === 'ready' && returnFocus.current) {
@@ -113,10 +235,13 @@ export function ActivityGoals({
             )}
             {editing && (
               <GoalPicker
+                kind={kind}
+                id={id}
                 path={path}
                 initial={result.data}
                 close={close}
                 saved={(confirmation) => {
+                  if (kind === 'lesson') invalidateLessonLearningGoals(id);
                   setMessage(confirmation);
                   close();
                   onChanged?.();
@@ -131,10 +256,14 @@ export function ActivityGoals({
                   itemId={recording.id}
                   sources={[result.data.source]}
                   refresh={async () => {
-                    const latest = await request<Links>(path, { signal: timeoutSignal() });
+                    const latest =
+                      kind === 'lesson'
+                        ? await fetchLessonLearningGoals(id, timeoutSignal(), { force: true })
+                        : await request<Links>(path, { signal: timeoutSignal() });
                     return latest.source ? [latest.source] : [];
                   }}
                   saved={() => {
+                    if (kind === 'lesson') invalidateLessonLearningGoals(id);
                     setMessage('Đã ghi bằng chứng học tập.');
                     close();
                   }}
@@ -150,11 +279,15 @@ export function ActivityGoals({
 }
 
 function GoalPicker({
+  kind,
+  id: targetId,
   path,
   initial,
   close,
   saved,
 }: {
+  kind: 'lesson' | 'assignment';
+  id: string;
   path: string;
   initial: Links;
   close: () => void;
@@ -185,7 +318,11 @@ function GoalPicker({
     selected.length === latest.items.length &&
     latest.items.every((item) => selected.includes(item.id));
   async function compare() {
-    setLatest(await request<Links>(path, { signal: timeoutSignal() }));
+    setLatest(
+      kind === 'lesson'
+        ? await fetchLessonLearningGoals(targetId, timeoutSignal(), { force: true })
+        : await request<Links>(path, { signal: timeoutSignal() }),
+    );
   }
   return (
     <Modal title="Chọn mục tiêu học tập" close={close} busy={action.busy}>

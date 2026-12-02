@@ -10,6 +10,7 @@ import {
   computeAssessmentOverallSummaryClient,
   formatCriterionScore,
   formatScaleSubtitle,
+  localizeRubricCriterionTitle,
   resolveRubricMetadata,
   taskDisplayLabel,
 } from './rubric-catalog';
@@ -93,7 +94,7 @@ export function AssessmentResult({
   const body = (
     <>
       {rubric.review_status === 'pending_specialist_review' && (
-        <Notice>
+        <Notice variant="warning">
           Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính thức.
         </Notice>
       )}
@@ -183,7 +184,9 @@ export function AssessmentResult({
                     {items.map((item) => (
                       <TableRow key={item.criterion_id}>
                         <TableCell>
-                          <div className="font-medium text-foreground">{item.title}</div>
+                          <div className="font-medium text-foreground">
+                            {localizeRubricCriterionTitle(item.criterion_code, item.title)}
+                          </div>
                           {item.rationale && (
                             <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground">
                               {item.rationale}

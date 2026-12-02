@@ -12,20 +12,25 @@ import {
 import type { FocusEvent, InputHTMLAttributes, ReactNode } from 'react';
 import {
   IconAlertCircle,
+  IconAlertTriangle,
   IconArrowLeft,
   IconArrowRight,
+  IconBan,
   IconBooks,
   IconCalendar,
+  IconCalendarEvent,
   IconCalendarTime,
   IconChartBar,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconCircleCheck,
   IconClipboardText,
   IconEye,
   IconEyeOff,
   IconFileCheck,
   IconHome,
+  IconInfoCircle,
   IconLayoutList,
   IconMap2,
   IconSparkles,
@@ -40,6 +45,7 @@ import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
 import { MotionSettings } from './motion-settings';
 import { Alert } from './components/ui/alert';
+import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
 import { Skeleton } from './components/ui/skeleton';
@@ -212,18 +218,46 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
   );
 }
 
-export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
+export type NoticeVariant = 'success' | 'warning' | 'info' | 'error';
+
+export function resolveNoticeVariant({
+  error,
+  variant,
+}: {
+  error?: boolean | undefined;
+  variant?: NoticeVariant | undefined;
+}): NoticeVariant {
+  if (error) return 'error';
+  return variant ?? 'success';
+}
+
+export function Notice({
+  error,
+  variant,
+  children,
+}: {
+  error?: boolean | undefined;
+  variant?: NoticeVariant | undefined;
+  children: ReactNode;
+}) {
+  const resolved = resolveNoticeVariant({ error, variant });
+  const alertVariant = resolved === 'error' ? 'destructive' : resolved;
+  const Icon =
+    resolved === 'error'
+      ? IconAlertCircle
+      : resolved === 'warning'
+        ? IconAlertTriangle
+        : resolved === 'info'
+          ? IconInfoCircle
+          : IconCheck;
+
   return (
     <Alert
-      variant={error ? 'destructive' : 'success'}
-      role={error ? 'alert' : 'status'}
-      className={cn('my-3', error ? 'notice-error' : 'notice-success')}
+      variant={alertVariant}
+      role={resolved === 'error' ? 'alert' : 'status'}
+      className={cn('my-3', `notice-${resolved}`)}
     >
-      {error ? (
-        <IconAlertCircle size={18} stroke={1.75} aria-hidden="true" />
-      ) : (
-        <IconCheck size={18} stroke={1.75} aria-hidden="true" />
-      )}
+      <Icon size={18} stroke={1.75} aria-hidden="true" />
       <div className="min-w-0 flex-1">{children}</div>
     </Alert>
   );
@@ -578,13 +612,46 @@ import { LessonStatusBadge, lessonStatus } from './status-badges';
 
 export { LessonStatusBadge, lessonStatus };
 
+export type LessonRowStatusTone = 'info' | 'warning' | 'success' | 'destructive' | 'secondary';
+
+export interface LessonRowStatusOverride {
+  label: string;
+  tone: LessonRowStatusTone;
+}
+
+function LessonRowOverrideBadge({ status }: { status: LessonRowStatusOverride }) {
+  const Icon =
+    status.tone === 'warning' || status.tone === 'destructive'
+      ? IconAlertTriangle
+      : status.tone === 'success'
+        ? IconCircleCheck
+        : status.tone === 'secondary'
+          ? IconBan
+          : IconCalendarEvent;
+  return (
+    <Badge
+      variant={status.tone}
+      className={cn(
+        'pill',
+        (status.tone === 'info' || status.tone === 'success') && 'positive',
+        status.tone === 'warning' && 'pending',
+      )}
+      icon={<Icon size={13} stroke={2} aria-hidden="true" />}
+    >
+      {status.label}
+    </Badge>
+  );
+}
+
 export function LessonRow({
   lesson,
   name,
+  statusOverride,
   children,
 }: {
   lesson: Lesson;
   name: string;
+  statusOverride?: LessonRowStatusOverride | undefined;
   children?: ReactNode;
 }) {
   return (
@@ -606,7 +673,11 @@ export function LessonRow({
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <LessonStatusBadge status={lesson.status} />
+        {statusOverride ? (
+          <LessonRowOverrideBadge status={statusOverride} />
+        ) : (
+          <LessonStatusBadge status={lesson.status} />
+        )}
         {children}
       </div>
     </div>

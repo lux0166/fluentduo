@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { fetchLessonLearningGoals } from './activity-goals';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode } from './copy';
@@ -19,7 +20,6 @@ import './lesson-workbench.css';
 
 export type LessonAgenda = Output<'/api/v1/lessons/{id}/agenda'>;
 type AgendaBody = Input<'/api/v1/lessons/{id}/agenda', 'put'>;
-type GoalLinks = Output<'/api/v1/lessons/{id}/learning-goals'>;
 
 export async function getLessonAgenda(id: string, signal?: AbortSignal) {
   return request<LessonAgenda>('/lessons/' + id + '/agenda', { ...(signal && { signal }) });
@@ -430,7 +430,7 @@ export function PreCompletionGoalPrompt({
 }) {
   const { result } = useLoad(lessonId + ':goal-prompt:' + revision, async (signal) => {
     try {
-      return await request<GoalLinks>('/lessons/' + lessonId + '/learning-goals', { signal });
+      return await fetchLessonLearningGoals(lessonId, signal);
     } catch {
       return null;
     }

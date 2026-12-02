@@ -356,6 +356,94 @@ export function taskDisplayLabel(taskCode: string): string {
   return TASK_LABELS[taskCode] ?? taskCode;
 }
 
+const GENERAL_COMM_CRITERION_LOCALIZATION: Record<string, { title: string; description: string }> =
+  {
+    main_idea_comprehension: {
+      title: 'Hiểu ý chính & ngữ cảnh',
+      description:
+        'Nhận diện chủ đề trọng tâm, tình huống và mục đích người nói trong giao tiếp hằng ngày và công việc.',
+    },
+    detail_accuracy: {
+      title: 'Nắm bắt chi tiết cụ thể',
+      description:
+        'Ghi nhận chính xác thông tin quan trọng, con số, lịch trình và yêu cầu hành động trực tiếp.',
+    },
+    pragmatic_inference: {
+      title: 'Suy luận ý định & sắc thái',
+      description: 'Diễn giải thái độ người nói, mức độ lịch sự và hàm ý trong ngữ cảnh giao tiếp.',
+    },
+    discourse_tracking: {
+      title: 'Theo dõi mạch nói & lượt lời',
+      description:
+        'Theo kịp tốc độ nói tự nhiên, phần làm rõ ý và chuyển tiếp giữa các lượt trao đổi.',
+    },
+    communicative_fluency: {
+      title: 'Độ trôi chảy & mạch lạc',
+      description:
+        'Duy trì nhịp nói tự nhiên, kết nối ý logic và phản hồi không bị ngắt quãng gây gián đoạn.',
+    },
+    lexical_appropriacy: {
+      title: 'Vốn từ & tính phù hợp',
+      description: 'Sử dụng từ vựng giao tiếp hằng ngày và công việc phù hợp cùng cụm từ tự nhiên.',
+    },
+    grammatical_control: {
+      title: 'Kiểm soát & đa dạng ngữ pháp',
+      description: 'Kiểm soát cấu trúc câu và thì động từ đủ chính xác để truyền đạt ý rõ ràng.',
+    },
+    pronunciation_intelligibility: {
+      title: 'Phát âm & độ dễ hiểu',
+      description: 'Phát âm rõ ràng các âm, trọng âm từ và ngữ điệu giúp người nghe dễ tiếp nhận.',
+    },
+    gist_structure: {
+      title: 'Hiểu ý tổng quát & bố cục',
+      description: 'Nắm được mục đích chung của văn bản và cách các đoạn tổ chức thông tin.',
+    },
+    detail_extraction: {
+      title: 'Tìm thông tin & chi tiết chính',
+      description:
+        'Xác định hiệu quả các yêu cầu trực tiếp, điều kiện ràng buộc và dữ kiện hỗ trợ.',
+    },
+    inference_purpose: {
+      title: 'Suy luận & mục đích tác giả',
+      description: 'Suy ra hàm ý, sắc thái và hệ quả logic của văn bản từ ngữ cảnh.',
+    },
+    contextual_vocabulary: {
+      title: 'Từ vựng theo ngữ cảnh',
+      description:
+        'Xác định nghĩa của thành ngữ hoặc thuật ngữ công việc dựa vào ngữ cảnh xung quanh.',
+    },
+    task_fulfillment: {
+      title: 'Đáp ứng yêu cầu & rõ ý',
+      description: 'Giải quyết đầy đủ các ý của đề bài với lý do hoặc ví dụ minh họa phù hợp.',
+    },
+    organization_cohesion: {
+      title: 'Bố cục & tính liên kết',
+      description: 'Tổ chức đoạn văn mạch lạc với phương tiện liên kết và quy chiếu rõ ràng.',
+    },
+    vocabulary_register: {
+      title: 'Từ vựng & văn phong phù hợp',
+      description: 'Chọn lọc từ ngữ chính xác và văn phong phù hợp với đối tượng người đọc.',
+    },
+    grammar_mechanics: {
+      title: 'Độ chính xác ngữ pháp & chính tả',
+      description: 'Viết câu đa dạng, đúng ngữ pháp, dấu câu và chính tả chuẩn xác.',
+    },
+  };
+
+export function localizeRubricCriterionTitle(
+  criterionCode: string,
+  fallbackTitle = criterionCode,
+): string {
+  return GENERAL_COMM_CRITERION_LOCALIZATION[criterionCode]?.title ?? fallbackTitle;
+}
+
+export function localizeRubricCriterionDescription(
+  criterionCode: string,
+  fallbackDescription = '',
+): string {
+  return GENERAL_COMM_CRITERION_LOCALIZATION[criterionCode]?.description ?? fallbackDescription;
+}
+
 export function attainmentRequirementLabel(level: RequiredAttainment): string {
   return level === 'independent' ? 'Tự thực hiện' : 'Thực hiện khi có hỗ trợ';
 }

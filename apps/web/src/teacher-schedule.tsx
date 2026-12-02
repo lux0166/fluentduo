@@ -66,7 +66,44 @@ import type { ScheduleStatusFilter, ScheduleUrlState } from './teacher-schedule-
 import { LessonDetailPopover } from './teacher-schedule-popover';
 import { ScheduleTrackCanvas } from './teacher-schedule-track';
 import { useTeacherWorkspace } from './teacher-shell';
-import { Empty, Field, Heading, LessonRow, LoadState, Modal, Notice, TextLink } from './ui';
+import {
+  Empty,
+  Field,
+  Heading,
+  LessonRow,
+  lessonStatus,
+  LoadState,
+  Modal,
+  Notice,
+  TextLink,
+} from './ui';
+import type { LessonRowStatusOverride } from './ui';
+
+export function resolveScheduleRowStatus(
+  lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at' | 'meeting_url'>,
+  nowMs: number,
+): LessonRowStatusOverride {
+  if (lesson.status === 'scheduled') {
+    const timeline = classifyLessonStatus(lesson, nowMs);
+    if (timeline === 'needs_attention') {
+      return { label: timelineStatusLabels.needs_attention, tone: 'warning' };
+    }
+    if (timeline === 'in_progress') {
+      return { label: timelineStatusLabels.in_progress, tone: 'info' };
+    }
+    return { label: timelineStatusLabels.scheduled, tone: 'info' };
+  }
+  if (lesson.status === 'completed') {
+    return { label: lessonStatus.completed, tone: 'success' };
+  }
+  if (lesson.status === 'no_show') {
+    return { label: lessonStatus.no_show, tone: 'warning' };
+  }
+  if (lesson.status === 'teacher_no_show') {
+    return { label: lessonStatus.teacher_no_show, tone: 'destructive' };
+  }
+  return { label: lessonStatus.cancelled, tone: 'secondary' };
+}
 
 const shortWeekdayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
 const fullWeekdayFormatter = new Intl.DateTimeFormat('vi-VN', {
@@ -1146,6 +1183,9 @@ export function TeachingSchedule({ user }: { user: User }) {
               key={lesson.id}
               lesson={lesson}
               name={names.get(lesson.student_id) ?? 'Buổi học 1–1'}
+              statusOverride={
+                lesson.status === 'scheduled' ? resolveScheduleRowStatus(lesson, nowMs) : undefined
+              }
             >
               <div className="lesson-row-actions">
                 <TextLink to={'/teacher/buoi-hoc/' + lesson.id}>Xem buổi học</TextLink>

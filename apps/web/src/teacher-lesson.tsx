@@ -26,7 +26,11 @@ import { LessonNotes, preserveLessonFlags } from './lesson-notes';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { LessonVocabPushPanel } from './lesson-vocab-push';
 import { LessonRecordingPlayer } from './lesson-recording-player';
-import { ActivityGoals } from './activity-goals';
+import {
+  ActivityGoals,
+  fetchLessonLearningGoals,
+  invalidateLessonLearningGoals,
+} from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
 import {
@@ -118,10 +122,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
     async (signal) => {
       if (!lesson) return [];
       try {
-        const res = await request<Output<'/api/v1/lessons/{id}/learning-goals'>>(
-          `/lessons/${lesson.id}/learning-goals`,
-          { signal },
-        );
+        const res = await fetchLessonLearningGoals(lesson.id, signal);
         return res.available_items;
       } catch {
         return [];
@@ -599,11 +600,13 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           hasNotes={notesSaved || lesson.has_notes}
           close={() => {
             returnFocus.current = 'lesson-complete';
+            invalidateLessonLearningGoals(lesson.id);
             setCompleting(false);
             refreshLesson();
           }}
           saved={(row) => {
             returnFocus.current = 'lesson-complete';
+            invalidateLessonLearningGoals(lesson.id);
             setNotesSaved(true);
             setUpdated(preserveLessonFlags(lesson, row, { has_notes: true }));
             setMessage('Đã xác nhận buổi học. Số buổi đã được cập nhật.');

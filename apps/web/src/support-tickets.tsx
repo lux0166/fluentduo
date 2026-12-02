@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconClock, IconLifebuoy, IconPlus, IconRefresh, IconSend } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, User } from './api';
@@ -67,6 +67,14 @@ export const TICKET_PRIORITY_VARIANT: Record<
   urgent: 'destructive',
 };
 
+/** Only trigger an explicit detail reload after ticket creation when the selected ID stayed unchanged. */
+export function shouldReloadTicketDetailAfterCreate(
+  previousSelectedId: string,
+  createdId: string,
+): boolean {
+  return Boolean(createdId) && previousSelectedId === createdId;
+}
+
 export function SupportTicketsPage({ user, role }: { user: User; role: 'student' | 'teacher' }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -82,6 +90,7 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
 
   const listAction = useAction();
   const createAction = useAction();
+  const pendingCreatedIdRef = useRef('');
 
   const listPath = statusFilter
     ? `/support-tickets?limit=50&status=${encodeURIComponent(statusFilter)}`
@@ -105,6 +114,15 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
   );
 
   useEffect(() => {
+    if (pendingCreatedIdRef.current && selectedId === pendingCreatedIdRef.current) {
+      if (tickets.some((t) => t.id === selectedId)) {
+        pendingCreatedIdRef.current = '';
+      } else if (ticketsLoad.refreshing) {
+        return;
+      } else {
+        pendingCreatedIdRef.current = '';
+      }
+    }
     if (tickets.length === 0) {
       setSelectedId('');
       return;
@@ -112,7 +130,7 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
     if (!selectedId || !tickets.some((t) => t.id === selectedId)) {
       setSelectedId(tickets[0]?.id ?? '');
     }
-  }, [tickets, selectedId]);
+  }, [tickets, selectedId, ticketsLoad.refreshing]);
 
   const detailLoad = useLoad(
     selectedId ? `support-ticket-detail:${selectedId}` : 'support-ticket-detail:none',
@@ -158,6 +176,8 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
           { method: 'POST', body: payload },
           true,
         );
+        const previousSelectedId = selectedId;
+        pendingCreatedIdRef.current = created.id;
         setCreating(false);
         setSubject('');
         setBody('');
@@ -165,7 +185,9 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
         setSelectedId(created.id);
         setFeedback(`Đã tạo yêu cầu hỗ trợ ${created.ticket_code}.`);
         ticketsLoad.reload();
-        detailLoad.reload();
+        if (shouldReloadTicketDetailAfterCreate(previousSelectedId, created.id)) {
+          detailLoad.reload();
+        }
       },
       (err) => errorMessage(err),
     );
