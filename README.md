@@ -10,6 +10,15 @@
 |  2  | Trần Nguyễn Quốc Vinh | 2380602569 |
 |  3  | Đặng Thái Phong       | 2380611676 |
 
+## Tài khoản kiểm thử
+
+Đăng nhập trực tiếp tại [https://www.fluentduo.tech/dang-nhap](https://www.fluentduo.tech/dang-nhap):
+
+| Vai trò               | Email                         | Mật khẩu           | Ghi chú                                                      |
+| --------------------- | ----------------------------- | ------------------ | ------------------------------------------------------------ |
+| Giáo viên (`teacher`) | `teacher.test@fluentduo.tech` | `TeacherTest@2026` | Có sẵn hồ sơ giáo viên, lịch rảnh và học viên mẫu            |
+| Học viên (`student`)  | `student.test@fluentduo.tech` | `StudentTest@2026` | Đã ghi danh khóa mẫu với 8 buổi học khả dụng và lộ trình học |
+
 ---
 
 ## Giới thiệu đề tài
