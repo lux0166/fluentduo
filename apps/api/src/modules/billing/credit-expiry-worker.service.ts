@@ -33,17 +33,18 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
     private readonly config?: AppConfig,
   ) {}
 
-  async onModuleInit(): Promise<void> {
-    if (this.config?.env.NODE_ENV === 'test') {
+  onModuleInit(): void {
+    if (
+      this.destroyed ||
+      this.config?.env.NODE_ENV === 'test' ||
+      this.config?.env.BILLING_WORKER_INTERVAL_MS === 0
+    ) {
       return;
     }
-    await this.runTickSafely();
-    if (!this.destroyed) {
-      this.timer = setInterval(() => {
-        void this.runTickSafely();
-      }, EXPIRY_SWEEP_INTERVAL_MS);
-      this.timer.unref();
-    }
+    this.timer = setInterval(() => {
+      void this.runTickSafely();
+    }, EXPIRY_SWEEP_INTERVAL_MS);
+    this.timer.unref();
   }
 
   onModuleDestroy(): void {

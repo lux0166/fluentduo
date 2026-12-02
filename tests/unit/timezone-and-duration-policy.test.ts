@@ -100,7 +100,10 @@ test('duration policy supports 25, 30, 45, 50, 60, 90 minutes and validates slot
     const secondSeries = series[1];
     assert.ok(firstSeries && secondSeries);
     assert.equal(firstSeries.endsAt.getTime() - firstSeries.startsAt.getTime(), duration * 60_000);
-    assert.equal(secondSeries.endsAt.getTime() - secondSeries.startsAt.getTime(), duration * 60_000);
+    assert.equal(
+      secondSeries.endsAt.getTime() - secondSeries.startsAt.getTime(),
+      duration * 60_000,
+    );
   }
 
   // Misaligned 45m slot (offset 30m from windowStart) fails
