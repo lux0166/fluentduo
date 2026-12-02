@@ -152,10 +152,12 @@ test('student, admin, and teacher timetables expose direct Google Meet links wit
   // Mobile 390px preserves >=44px touch target for direct Google Meet link
   await timetable.getByRole('radio', { name: 'Thời khóa biểu', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobileMeetLink = timetable.locator(`a[href="${meetUrl}"]`).first();
+  const mobileMeetLink = timetable.locator(`a[href="${meetUrl}"]:visible`).first();
   await expect(mobileMeetLink).toBeVisible();
-  const mobileBox = await mobileMeetLink.boundingBox();
-  expect(mobileBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await expect(async () => {
+    const mobileBox = await mobileMeetLink.boundingBox();
+    expect(mobileBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }).toPass();
 
   // 2. Admin schedule shows direct Google Meet link in table row
   currentUser = adminUser;
