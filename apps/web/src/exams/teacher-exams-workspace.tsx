@@ -1,7 +1,23 @@
-import { useMemo, useState } from 'react';
-import { IconCheck, IconFilePlus, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
-import { request, useAction, useLoad } from '../api';
+import { useId, useMemo, useRef, useState } from 'react';
+import {
+  IconCheck,
+  IconDownload,
+  IconExternalLink,
+  IconFilePlus,
+  IconPaperclip,
+  IconPlus,
+  IconSend,
+  IconTrash,
+  IconUpload,
+} from '@tabler/icons-react';
+import { request, requestFormData, useAction, useLoad } from '../api';
 import type { Output, User } from '../api';
+import {
+  ACCEPTED_ATTACHMENT_TYPES,
+  StagedFilePicker,
+  formatFileSize,
+} from '../assignment-attachments';
+import { errorMessage } from '../copy';
 import { fullDay } from '../dates';
 import { resolveStudentName } from '../teacher-schedule-data';
 import { useTeacherWorkspace } from '../teacher-shell';
@@ -39,6 +55,7 @@ import {
   resolveExamTrackLabel,
   resolveQuestionTypeLabel,
   validateTeacherExamForm,
+  type ExamAttachment,
   type ExamAttemptRunnerData,
   type ExamQuestionType,
   type ExamSkill,
@@ -49,6 +66,12 @@ import {
 type TeacherPapersResponse = Output<'/api/v1/exams/teacher/papers'>;
 type TeacherAttemptsResponse = Output<'/api/v1/exams/teacher/attempts'>;
 type CefrOption = 'A2' | 'B1' | 'B2' | 'C1';
+
+async function uploadExamAttachmentFile(paperId: string, file: File): Promise<ExamAttachment> {
+  const formData = new FormData();
+  formData.append('file', file, file.name);
+  return requestFormData<ExamAttachment>(`/exams/teacher/papers/${paperId}/attachments`, formData);
+}
 
 export function TeacherExamsWorkspace({ user }: { user: User }) {
   const workspace = useTeacherWorkspace();
@@ -75,7 +98,18 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
   const [questions, setQuestions] = useState<TeacherDraftQuestion[]>(() => [
     createEmptyTeacherQuestion('mcq'),
   ]);
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
   const [formError, setFormError] = useState('');
+
+  // Attachments Dialog state
+  const [attachmentsPaper, setAttachmentsPaper] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  const [attachmentsItems, setAttachmentsItems] = useState<ExamAttachment[]>([]);
+  const [attachmentsBusy, setAttachmentsBusy] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const newTabHintId = useId();
 
   // Assign Dialog state
   const [assignPaperId, setAssignPaperId] = useState<string | null>(null);
@@ -118,7 +152,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
     }
     setFormError('');
     void action.run(async () => {
-      await action.send('/exams/teacher/papers', {
+      const created = await action.send<{ id: string }>('/exams/teacher/papers', {
         method: 'POST',
         body: {
           title: title.trim(),
@@ -142,13 +176,66 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
           })),
         },
       });
+      for (const file of stagedFiles) {
+        await uploadExamAttachmentFile(created.id, file);
+      }
       setCreateOpen(false);
       setTitle('');
       setSummary('');
       setQuestions([createEmptyTeacherQuestion('mcq')]);
+      setStagedFiles([]);
       setNoticeText('Đã lưu và xuất bản đề kiểm tra mới.');
       papersLoad.reload();
     });
+  }
+
+  async function openAttachmentsDialog(paperId: string, paperTitle: string) {
+    setAttachmentsPaper({ id: paperId, title: paperTitle });
+    setAttachmentError('');
+    setAttachmentsBusy(true);
+    try {
+      const list = await request<{ items: ExamAttachment[] }>(
+        `/exams/papers/${paperId}/attachments`,
+      );
+      setAttachmentsItems(list.items);
+    } catch (err) {
+      setAttachmentError(errorMessage(err));
+      setAttachmentsItems([]);
+    } finally {
+      setAttachmentsBusy(false);
+    }
+  }
+
+  async function handleUploadAttachment(file: File) {
+    if (!attachmentsPaper) return;
+    setAttachmentError('');
+    setAttachmentsBusy(true);
+    try {
+      const uploaded = await uploadExamAttachmentFile(attachmentsPaper.id, file);
+      setAttachmentsItems((prev) => [...prev, uploaded]);
+      papersLoad.reload();
+    } catch (err) {
+      setAttachmentError(errorMessage(err));
+    } finally {
+      setAttachmentsBusy(false);
+    }
+  }
+
+  async function handleDeleteAttachment(attachmentId: string) {
+    if (!attachmentsPaper) return;
+    setAttachmentError('');
+    setAttachmentsBusy(true);
+    try {
+      await request(`/exams/teacher/papers/${attachmentsPaper.id}/attachments/${attachmentId}`, {
+        method: 'DELETE',
+      });
+      setAttachmentsItems((prev) => prev.filter((item) => item.id !== attachmentId));
+      papersLoad.reload();
+    } catch (err) {
+      setAttachmentError(errorMessage(err));
+    } finally {
+      setAttachmentsBusy(false);
+    }
   }
 
   function handleAssignPaper() {
@@ -290,8 +377,11 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                     <span>{paper.question_count} câu hỏi</span>
                     <span>· {paper.duration_minutes} phút</span>
                     <span>· Tổng {paper.total_points} điểm</span>
+                    {paper.attachment_count > 0 && (
+                      <span>· {paper.attachment_count} tài liệu R2</span>
+                    )}
                   </CardContent>
-                  <CardFooter className="border-t border-border/60 pt-4">
+                  <CardFooter className="flex flex-wrap gap-2 border-t border-border/60 pt-4">
                     <Button
                       type="button"
                       size="sm"
@@ -303,6 +393,15 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                     >
                       <IconSend data-icon="inline-start" aria-hidden="true" />
                       Giao đề cho học viên
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void openAttachmentsDialog(paper.id, paper.title)}
+                    >
+                      <IconPaperclip data-icon="inline-start" aria-hidden="true" />
+                      Tài liệu ({paper.attachment_count})
                     </Button>
                   </CardFooter>
                 </Card>
@@ -468,6 +567,13 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                 </ToggleGroup>
               </Field>
             </div>
+
+            <StagedFilePicker
+              files={stagedFiles}
+              onChange={setStagedFiles}
+              disabled={action.busy}
+              label="Tài liệu đề thi trên Cloudflare R2 (PDF, audio Listening MP3/WAV, ảnh, tối đa 10MB)"
+            />
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <strong className="text-sm text-foreground">
@@ -793,6 +899,114 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
             <Button type="button" disabled={action.busy} onClick={handleSubmitManualGrades}>
               <IconCheck data-icon="inline-start" aria-hidden="true" />
               Chốt điểm
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Attachments Dialog */}
+      <Dialog
+        open={Boolean(attachmentsPaper)}
+        onOpenChange={(open) => !open && setAttachmentsPaper(null)}
+      >
+        <DialogContent
+          workspaceShell="teacher"
+          className={cn('max-h-[85dvh] sm:max-w-xl', BEAUTIFUL_SHADOW_LG)}
+        >
+          <DialogHeader>
+            <DialogTitle>Tài liệu đề thi · Cloudflare R2</DialogTitle>
+            <DialogDescription>{attachmentsPaper?.title ?? ''}</DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-3">
+            <span id={newTabHintId} className="sr-only">
+              Mở trong thẻ mới
+            </span>
+            {attachmentError && <Notice error>{attachmentError}</Notice>}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                PDF, ảnh biểu đồ/đọc hiểu hoặc file audio (MP3, WAV, M4A, OGG, WebM).
+              </span>
+              <div>
+                <input
+                  ref={attachmentInputRef}
+                  type="file"
+                  accept={ACCEPTED_ATTACHMENT_TYPES}
+                  className="sr-only"
+                  disabled={attachmentsBusy}
+                  onChange={(event) => {
+                    const selected = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (selected) void handleUploadAttachment(selected);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={attachmentsBusy || attachmentsItems.length >= 10}
+                  onClick={() => attachmentInputRef.current?.click()}
+                >
+                  <IconUpload data-icon="inline-start" aria-hidden="true" />
+                  {attachmentsBusy ? 'Đang tải…' : 'Tải lên R2'}
+                </Button>
+              </div>
+            </div>
+
+            {attachmentsItems.length === 0 ? (
+              <Empty>Chưa có tài liệu đính kèm nào cho đề thi này.</Empty>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {attachmentsItems.map((att) => (
+                  <div
+                    key={att.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <strong className="truncate text-foreground">{att.file_name}</strong>
+                      <span className="text-muted-foreground tabular-nums">
+                        {att.mime_type} · {formatFileSize(att.size_bytes)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button asChild variant="outline" size="sm">
+                        <a
+                          href={att.content_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-describedby={newTabHintId}
+                        >
+                          <IconExternalLink data-icon="inline-start" aria-hidden="true" />
+                          Xem
+                        </a>
+                      </Button>
+                      <Button asChild variant="outline" size="sm">
+                        <a href={att.download_url} download={att.file_name}>
+                          <IconDownload data-icon="inline-start" aria-hidden="true" />
+                          Tải
+                        </a>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={attachmentsBusy}
+                        aria-label={`Xóa tệp ${att.file_name}`}
+                        onClick={() => void handleDeleteAttachment(att.id)}
+                      >
+                        <IconTrash data-icon="inline-start" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setAttachmentsPaper(null)}>
+              Đóng
             </Button>
           </DialogFooter>
         </DialogContent>

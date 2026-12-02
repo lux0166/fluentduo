@@ -30,11 +30,29 @@ export interface ExamPaperRow {
   author_id: string | null;
   author_name: string | null;
   enrollment_id: string | null;
+  content_r2_key: string | null;
+  content_sha256: string | null;
+  attachment_count: number;
   total_points: number;
   question_count: number;
   created_at: Date;
   updated_at: Date;
   version: number;
+}
+
+export interface ExamAttachmentRow {
+  id: string;
+  paper_id: string;
+  question_id: string | null;
+  uploaded_by: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  r2_key: string;
+  created_at: Date;
+  deleted_at: Date | null;
+  deleted_by: string | null;
 }
 
 export interface ExamAssignmentRow {
@@ -66,6 +84,10 @@ export interface ExamAttemptRow {
   question_ids: string[];
   answers: Record<string, string>;
   grading_details: Record<string, QuestionGradingDetail>;
+  answers_r2_key: string | null;
+  answers_sha256: string | null;
+  grading_r2_key: string | null;
+  grading_sha256: string | null;
   auto_score: number;
   manual_score: number | null;
   total_score: number;
@@ -97,6 +119,9 @@ const PAPER_SELECT = `SELECT
   p.author_id,
   u.display_name AS author_name,
   p.enrollment_id,
+  p.content_r2_key,
+  p.content_sha256,
+  COALESCE((SELECT COUNT(*)::int FROM exam_attachments ea WHERE ea.paper_id = p.id AND ea.deleted_at IS NULL), 0) AS attachment_count,
   p.total_points,
   COALESCE((SELECT COUNT(*)::int FROM exam_questions q WHERE q.paper_id = p.id), 0) AS question_count,
   p.created_at,
@@ -123,6 +148,10 @@ const ATTEMPT_SELECT = `SELECT
   a.question_ids,
   a.answers,
   a.grading_details,
+  a.answers_r2_key,
+  a.answers_sha256,
+  a.grading_r2_key,
+  a.grading_sha256,
   a.auto_score::float8 AS auto_score,
   a.manual_score::float8 AS manual_score,
   a.total_score::float8 AS total_score,
@@ -159,7 +188,9 @@ export class ExamsRepository {
         `SELECT
            p.id, p.source_type, p.status, p.visibility, p.title, p.summary,
            p.exam_track, p.cefr_level, p.focus_skills, p.duration_minutes, p.pass_percent, p.is_timed,
-           p.author_id, u.display_name AS author_name, p.enrollment_id, p.total_points,
+           p.author_id, u.display_name AS author_name, p.enrollment_id, p.content_r2_key, p.content_sha256,
+           COALESCE((SELECT COUNT(*)::int FROM exam_attachments ea2 WHERE ea2.paper_id = p.id AND ea2.deleted_at IS NULL), 0) AS attachment_count,
+           p.total_points,
            COALESCE((SELECT COUNT(*)::int FROM exam_questions q WHERE q.paper_id = p.id), 0) AS question_count,
            p.created_at, p.updated_at, p.version,
            ea.id AS assign_id,
@@ -194,6 +225,9 @@ export class ExamsRepository {
         author_id: row.author_id,
         author_name: row.author_name,
         enrollment_id: row.enrollment_id,
+        content_r2_key: row.content_r2_key,
+        content_sha256: row.content_sha256,
+        attachment_count: row.attachment_count,
         total_points: row.total_points,
         question_count: row.question_count,
         created_at: row.created_at,
@@ -286,6 +320,7 @@ export class ExamsRepository {
   async insertPaperWithQuestions(
     sql: SqlClient,
     input: {
+      id?: string;
       source_type: ExamSourceType;
       status: ExamStatus;
       visibility: ExamVisibility;
@@ -300,7 +335,11 @@ export class ExamsRepository {
       author_id: string | null;
       enrollment_id: string | null;
       ai_metadata: Record<string, unknown> | null;
+      content_r2_key?: string | null;
+      content_sha256?: string | null;
+      total_points?: number;
       questions: ReadonlyArray<{
+        id?: string;
         skill: Skill;
         question_type: ExamQuestionType;
         passage: string | null;
@@ -312,14 +351,14 @@ export class ExamsRepository {
       }>;
     },
   ): Promise<ExamPaperRow> {
-    const paperId = randomUUID();
-    const totalPoints = input.questions.reduce((acc, q) => acc + q.points, 0);
+    const paperId = input.id ?? randomUUID();
+    const totalPoints = input.total_points ?? input.questions.reduce((acc, q) => acc + q.points, 0);
     await sql.query(
       `INSERT INTO exam_papers (
          id, source_type, status, visibility, title, summary, exam_track, cefr_level,
          focus_skills, duration_minutes, pass_percent, is_timed, author_id, enrollment_id,
-         ai_metadata, total_points
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+         ai_metadata, content_r2_key, content_sha256, total_points
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
       [
         paperId,
         input.source_type,
@@ -336,6 +375,8 @@ export class ExamsRepository {
         input.author_id,
         input.enrollment_id,
         input.ai_metadata ? JSON.stringify(input.ai_metadata) : null,
+        input.content_r2_key ?? null,
+        input.content_sha256 ?? null,
         totalPoints,
       ],
     );
@@ -347,7 +388,7 @@ export class ExamsRepository {
            options, correct_answer, explanation, points
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)`,
         [
-          randomUUID(),
+          q.id ?? randomUUID(),
           paperId,
           i + 1,
           q.skill,
@@ -382,7 +423,10 @@ export class ExamsRepository {
       visibility?: ExamVisibility | undefined;
       status?: ExamStatus | undefined;
       total_points?: number | undefined;
+      content_r2_key?: string | null | undefined;
+      content_sha256?: string | null | undefined;
       questions?: ReadonlyArray<{
+        id?: string;
         skill: Skill;
         question_type: ExamQuestionType;
         passage: string | null;
@@ -403,7 +447,7 @@ export class ExamsRepository {
              options, correct_answer, explanation, points
            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)`,
           [
-            randomUUID(),
+            q.id ?? randomUUID(),
             paperId,
             i + 1,
             q.skill,
@@ -432,6 +476,8 @@ export class ExamsRepository {
            visibility = COALESCE($10, visibility),
            status = COALESCE($11, status),
            total_points = COALESCE($12, total_points),
+           content_r2_key = CASE WHEN $13::boolean THEN $14 ELSE content_r2_key END,
+           content_sha256 = CASE WHEN $13::boolean THEN $15 ELSE content_sha256 END,
            updated_at = CURRENT_TIMESTAMP,
            version = version + 1
        WHERE id = $1`,
@@ -448,6 +494,9 @@ export class ExamsRepository {
         patch.visibility ?? null,
         patch.status ?? null,
         patch.total_points ?? null,
+        patch.content_r2_key !== undefined,
+        patch.content_r2_key ?? null,
+        patch.content_sha256 ?? null,
       ],
     );
     return this.findPaper(sql, paperId);
@@ -607,14 +656,34 @@ export class ExamsRepository {
     attemptId: string,
     answers: Record<string, string>,
     gradingDetails?: Record<string, QuestionGradingDetail>,
+    storageMeta?: {
+      answers_r2_key?: string | null;
+      answers_sha256?: string | null;
+      grading_r2_key?: string | null;
+      grading_sha256?: string | null;
+    },
   ): Promise<ExamAttemptRow | null> {
     await sql.query(
       `UPDATE exam_attempts
        SET answers = $2::jsonb,
            grading_details = COALESCE($3::jsonb, grading_details),
+           answers_r2_key = CASE WHEN $4::boolean THEN $5 ELSE answers_r2_key END,
+           answers_sha256 = CASE WHEN $4::boolean THEN $6 ELSE answers_sha256 END,
+           grading_r2_key = CASE WHEN $7::boolean THEN $8 ELSE grading_r2_key END,
+           grading_sha256 = CASE WHEN $7::boolean THEN $9 ELSE grading_sha256 END,
            version = version + 1
        WHERE id = $1`,
-      [attemptId, JSON.stringify(answers), gradingDetails ? JSON.stringify(gradingDetails) : null],
+      [
+        attemptId,
+        JSON.stringify(answers),
+        gradingDetails ? JSON.stringify(gradingDetails) : null,
+        storageMeta?.answers_r2_key !== undefined,
+        storageMeta?.answers_r2_key ?? null,
+        storageMeta?.answers_sha256 ?? null,
+        storageMeta?.grading_r2_key !== undefined,
+        storageMeta?.grading_r2_key ?? null,
+        storageMeta?.grading_sha256 ?? null,
+      ],
     );
     return this.findAttempt(sql, attemptId);
   }
@@ -634,6 +703,10 @@ export class ExamsRepository {
       needs_teacher_review: boolean;
       submitted_at: Date;
       teacher_feedback?: string;
+      answers_r2_key?: string | null;
+      answers_sha256?: string | null;
+      grading_r2_key?: string | null;
+      grading_sha256?: string | null;
     },
   ): Promise<ExamAttemptRow | null> {
     await sql.query(
@@ -649,6 +722,10 @@ export class ExamsRepository {
            needs_teacher_review = $10,
            submitted_at = $11,
            teacher_feedback = COALESCE($12, teacher_feedback),
+           answers_r2_key = COALESCE($13, answers_r2_key),
+           answers_sha256 = COALESCE($14, answers_sha256),
+           grading_r2_key = COALESCE($15, grading_r2_key),
+           grading_sha256 = COALESCE($16, grading_sha256),
            version = version + 1
        WHERE id = $1`,
       [
@@ -664,6 +741,10 @@ export class ExamsRepository {
         payload.needs_teacher_review,
         payload.submitted_at,
         payload.teacher_feedback ?? null,
+        payload.answers_r2_key ?? null,
+        payload.answers_sha256 ?? null,
+        payload.grading_r2_key ?? null,
+        payload.grading_sha256 ?? null,
       ],
     );
     return this.findAttempt(sql, attemptId);
@@ -682,6 +763,8 @@ export class ExamsRepository {
       teacher_feedback: string;
       reviewed_by: string;
       reviewed_at: Date;
+      grading_r2_key?: string | null;
+      grading_sha256?: string | null;
     },
   ): Promise<ExamAttemptRow | null> {
     await sql.query(
@@ -696,6 +779,8 @@ export class ExamsRepository {
            teacher_feedback = $8,
            reviewed_by = $9,
            reviewed_at = $10,
+           grading_r2_key = COALESCE($11, grading_r2_key),
+           grading_sha256 = COALESCE($12, grading_sha256),
            version = version + 1
        WHERE id = $1`,
       [
@@ -709,8 +794,115 @@ export class ExamsRepository {
         payload.teacher_feedback,
         payload.reviewed_by,
         payload.reviewed_at,
+        payload.grading_r2_key ?? null,
+        payload.grading_sha256 ?? null,
       ],
     );
     return this.findAttempt(sql, attemptId);
+  }
+
+  async questionExistsInPaper(
+    sql: SqlClient,
+    paperId: string,
+    questionId: string,
+  ): Promise<boolean> {
+    const row = (
+      await sql.query<{ id: string }>(
+        'SELECT id FROM exam_questions WHERE id = $1 AND paper_id = $2 LIMIT 1',
+        [questionId, paperId],
+      )
+    ).rows[0];
+    return Boolean(row);
+  }
+
+  async listAttachmentsForPaper(sql: SqlClient, paperId: string): Promise<ExamAttachmentRow[]> {
+    return (
+      await sql.query<ExamAttachmentRow>(
+        `SELECT id, paper_id, question_id, uploaded_by, file_name, mime_type,
+                size_bytes, sha256, r2_key, created_at, deleted_at, deleted_by
+         FROM exam_attachments
+         WHERE paper_id = $1 AND deleted_at IS NULL
+         ORDER BY created_at ASC, id ASC`,
+        [paperId],
+      )
+    ).rows;
+  }
+
+  async countActiveAttachmentsForPaper(sql: SqlClient, paperId: string): Promise<number> {
+    const row = (
+      await sql.query<{ cnt: number }>(
+        'SELECT COUNT(*)::int AS cnt FROM exam_attachments WHERE paper_id = $1 AND deleted_at IS NULL',
+        [paperId],
+      )
+    ).rows[0];
+    return row?.cnt ?? 0;
+  }
+
+  async findAttachmentById(
+    sql: SqlClient,
+    attachmentId: string,
+  ): Promise<ExamAttachmentRow | null> {
+    const row = (
+      await sql.query<ExamAttachmentRow>(
+        `SELECT id, paper_id, question_id, uploaded_by, file_name, mime_type,
+                size_bytes, sha256, r2_key, created_at, deleted_at, deleted_by
+         FROM exam_attachments
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [attachmentId],
+      )
+    ).rows[0];
+    return row ?? null;
+  }
+
+  async insertAttachment(
+    sql: SqlClient,
+    input: {
+      id: string;
+      paper_id: string;
+      question_id: string | null;
+      uploaded_by: string;
+      file_name: string;
+      mime_type: string;
+      size_bytes: number;
+      sha256: string;
+      r2_key: string;
+    },
+  ): Promise<ExamAttachmentRow> {
+    const row = (
+      await sql.query<ExamAttachmentRow>(
+        `INSERT INTO exam_attachments (
+           id, paper_id, question_id, uploaded_by, file_name, mime_type, size_bytes, sha256, r2_key
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         RETURNING id, paper_id, question_id, uploaded_by, file_name, mime_type,
+                   size_bytes, sha256, r2_key, created_at, deleted_at, deleted_by`,
+        [
+          input.id,
+          input.paper_id,
+          input.question_id,
+          input.uploaded_by,
+          input.file_name,
+          input.mime_type,
+          input.size_bytes,
+          input.sha256,
+          input.r2_key,
+        ],
+      )
+    ).rows[0];
+    if (!row) throw new Error('Failed to insert exam attachment');
+    return row;
+  }
+
+  async softDeleteAttachment(
+    sql: SqlClient,
+    attachmentId: string,
+    deletedBy: string,
+  ): Promise<boolean> {
+    const res = await sql.query(
+      `UPDATE exam_attachments
+       SET deleted_at = CURRENT_TIMESTAMP, deleted_by = $2
+       WHERE id = $1 AND deleted_at IS NULL`,
+      [attachmentId, deletedBy],
+    );
+    return (res.rowCount ?? 0) > 0;
   }
 }

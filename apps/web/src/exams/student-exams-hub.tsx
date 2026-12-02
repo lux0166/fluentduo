@@ -5,6 +5,7 @@ import {
   IconCheck,
   IconClock,
   IconFileCheck,
+  IconPaperclip,
   IconPlayerPlay,
   IconRefresh,
   IconSparkles,
@@ -85,6 +86,12 @@ function PaperCard({
             <IconClock data-icon="inline-start" aria-hidden="true" />
             {paper.duration_minutes} phút · {paper.question_count} câu
           </Badge>
+          {paper.attachment_count > 0 && (
+            <Badge variant="outline">
+              <IconPaperclip data-icon="inline-start" aria-hidden="true" />
+              {paper.attachment_count} tài liệu
+            </Badge>
+          )}
           {paper.best_percent !== null && (
             <Badge variant={paper.best_percent >= paper.pass_percent ? 'default' : 'secondary'}>
               Cao nhất {paper.best_percent}%

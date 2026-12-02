@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AI_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../src/api';
 import {
+  classifyExamAttachmentKind,
   computeAttemptProgress,
   formatCountdownSeconds,
   getRemainingSeconds,
@@ -143,4 +144,17 @@ test('resolveExamTrackLabel formats Vietnamese track labels cleanly', () => {
 test('AI_REQUEST_TIMEOUT_MS gives live LLM exam generation and grading ample time above REQUEST_TIMEOUT_MS', () => {
   assert.ok(AI_REQUEST_TIMEOUT_MS >= 60_000);
   assert.ok(AI_REQUEST_TIMEOUT_MS > REQUEST_TIMEOUT_MS);
+});
+
+test('classifyExamAttachmentKind categorizes audio, images, PDFs, and generic files cleanly', () => {
+  assert.equal(classifyExamAttachmentKind('audio/mpeg; charset=binary'), 'audio');
+  assert.equal(classifyExamAttachmentKind('audio/wav'), 'audio');
+  assert.equal(classifyExamAttachmentKind('image/png'), 'image');
+  assert.equal(classifyExamAttachmentKind('application/pdf'), 'pdf');
+  assert.equal(
+    classifyExamAttachmentKind(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ),
+    'file',
+  );
 });

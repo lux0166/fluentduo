@@ -1,16 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   IconArrowLeft,
   IconArrowRight,
   IconCheck,
   IconClock,
+  IconDownload,
+  IconExternalLink,
   IconFlag,
+  IconPaperclip,
   IconRefresh,
   IconSend,
   IconX,
 } from '@tabler/icons-react';
 import { AI_REQUEST_TIMEOUT_MS, request, useAction, useLoad } from '../api';
+import { formatFileSize } from '../assignment-attachments';
 import { LoadState, Notice } from '../ui';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -35,15 +39,86 @@ import {
   BEAUTIFUL_SHADOW_LG,
   BEAUTIFUL_SHADOW_MD,
   BEAUTIFUL_SHADOW_SM,
+  classifyExamAttachmentKind,
   computeAttemptProgress,
   formatCountdownSeconds,
   getRemainingSeconds,
   resolveExamSkillLabel,
   resolveQuestionStatus,
   resolveQuestionTypeLabel,
+  type ExamAttachment,
   type ExamAttemptRunnerData,
   type ExamQuestion,
 } from './exams-utils';
+
+function ExamAttachmentsPanel({ attachments }: { attachments: readonly ExamAttachment[] }) {
+  const newTabHintId = useId();
+  if (attachments.length === 0) return null;
+  return (
+    <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_SM)}>
+      <span id={newTabHintId} className="sr-only">
+        Mở trong thẻ mới
+      </span>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <IconPaperclip size={16} aria-hidden="true" className="text-muted-foreground" />
+          <span>Tài liệu đính kèm ({attachments.length})</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {attachments.map((att) => {
+          const kind = classifyExamAttachmentKind(att.mime_type);
+          return (
+            <div
+              key={att.id}
+              className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-muted/25 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="truncate text-sm font-medium text-foreground">
+                    {att.file_name}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {formatFileSize(att.size_bytes)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button asChild variant="outline" size="sm">
+                    <a
+                      href={att.content_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-describedby={newTabHintId}
+                    >
+                      <IconExternalLink data-icon="inline-start" aria-hidden="true" />
+                      Mở xem
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href={att.download_url} download={att.file_name}>
+                      <IconDownload data-icon="inline-start" aria-hidden="true" />
+                      Tải xuống
+                    </a>
+                  </Button>
+                </div>
+              </div>
+              {kind === 'audio' && (
+                <audio controls preload="metadata" src={att.content_url} className="w-full" />
+              )}
+              {kind === 'image' && (
+                <img
+                  src={att.content_url}
+                  alt={att.file_name}
+                  className="max-h-80 w-auto rounded-lg border border-border object-contain"
+                />
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
 
 export function ExamRunner() {
   const { attemptId } = useParams();
@@ -131,7 +206,7 @@ export function ExamRunner() {
     );
   }
 
-  const { attempt, paper, questions } = runnerData;
+  const { attempt, paper, questions, attachments = [] } = runnerData;
   const activeQuestion: ExamQuestion | undefined = questions[currentIndex];
   const progress = computeAttemptProgress(
     questions.map((q) => q.id),
@@ -202,6 +277,7 @@ export function ExamRunner() {
               }
             : item,
         ),
+        attachments,
       });
     });
   }
@@ -303,6 +379,8 @@ export function ExamRunner() {
             <AlertDescription>{attempt.teacher_feedback}</AlertDescription>
           </Alert>
         )}
+
+        <ExamAttachmentsPanel attachments={attachments} />
 
         <div className="flex flex-col gap-4">
           {questions.map((q, idx) => {
@@ -422,6 +500,8 @@ export function ExamRunner() {
       </div>
 
       {errorBanner && <Notice error>{errorBanner}</Notice>}
+
+      <ExamAttachmentsPanel attachments={attachments} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_240px]">
         {activeQuestion && (

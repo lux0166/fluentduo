@@ -4,6 +4,7 @@ export type ExamHubResponse = Output<'/api/v1/exams/student-hub'>;
 export type ExamPaperSummary = ExamHubResponse['assigned_exams'][number];
 export type ExamPaperDetail = Output<'/api/v1/exams/papers/{id}'>;
 export type ExamQuestion = ExamPaperDetail['questions'][number];
+export type ExamAttachment = ExamPaperDetail['attachments'][number];
 export type ExamAttempt = Output<'/api/v1/exams/attempts/{id}'>['attempt'];
 export type ExamAttemptRunnerData = Output<'/api/v1/exams/attempts/{id}'>;
 export type ExamTrack = ExamPaperSummary['exam_track'];
@@ -65,6 +66,14 @@ export function resolveExamSkillLabel(skill: ExamSkill): string {
 
 export function resolveQuestionTypeLabel(type: ExamQuestionType): string {
   return TYPE_LABELS[type];
+}
+
+export function classifyExamAttachmentKind(mimeType: string): 'audio' | 'image' | 'pdf' | 'file' {
+  const clean = mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (clean.startsWith('audio/')) return 'audio';
+  if (clean.startsWith('image/')) return 'image';
+  if (clean === 'application/pdf') return 'pdf';
+  return 'file';
 }
 
 export function getRemainingSeconds(expiresAt: string | null, nowMs: number): number | null {
