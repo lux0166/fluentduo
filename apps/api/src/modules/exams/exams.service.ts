@@ -24,7 +24,6 @@ import { deliverNotification } from '../notifications/notifications.public';
 import { ExamContentStore } from './exam-content.store';
 import type {
   assignExamPaperInput,
-  checkPracticeQuestionInput,
   createTeacherPaperInput,
   generateAiExamInput,
   saveAttemptAnswersInput,
@@ -41,7 +40,6 @@ import {
   buildFixtureEssayGrade,
   computePercentScore,
   gradeAttemptObjective,
-  gradeObjectiveQuestion,
   maskQuestionForStudent,
   roundScore,
   validateAiExamDraft,
@@ -232,7 +230,7 @@ function toAttemptDto(row: ExamAttemptRow) {
     status: row.status,
     question_ids: row.question_ids,
     answers: row.answers ?? {},
-    grading_details: row.grading_details ?? {},
+    grading_details: row.submitted_at ? (row.grading_details ?? {}) : {},
     auto_score: Number(row.auto_score),
     manual_score: row.manual_score === null ? null : Number(row.manual_score),
     total_score: Number(row.total_score),
@@ -854,7 +852,7 @@ export class ExamsService {
       }
       const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
       const attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
-      return { attempt, paper, isTeacherOrAdmin, inlineQuestions, attachments };
+      return { attempt, paper, inlineQuestions, attachments };
     });
 
     const attempt = await this.contentStore.hydrateAttempt(raw.attempt);
@@ -864,14 +862,7 @@ export class ExamsService {
     );
     const idSet = new Set(attempt.question_ids);
     const questions = idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
-    const attemptFinished =
-      attempt.status === 'submitted' || attempt.status === 'graded' || attempt.status === 'expired';
-    const masked = questions.map((q) => {
-      const checkedInPractice =
-        attempt.attempt_mode !== 'exam' && Boolean(attempt.grading_details?.[q.id]);
-      const reveal = raw.isTeacherOrAdmin || attemptFinished || checkedInPractice;
-      return maskQuestionForStudent(q, reveal);
-    });
+    const masked = questions.map((q) => maskQuestionForStudent(q, attempt.submitted_at !== null));
     const canDelete = canManagePaperAttachments(actor, raw.paper);
 
     return {
@@ -944,12 +935,8 @@ export class ExamsService {
     });
   }
 
-  async checkPracticeQuestion(
-    actor: Actor,
-    attemptId: string,
-    input: z.infer<typeof checkPracticeQuestionInput>,
-  ) {
-    const raw = await this.db.transaction(async (tx) => {
+  async checkPracticeQuestion(actor: Actor, attemptId: string): Promise<never> {
+    return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const attempt = required(await this.repo.findAttempt(tx, attemptId));
       await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
@@ -957,88 +944,8 @@ export class ExamsService {
         throw new AppError(403, 'FORBIDDEN');
       }
       if (attempt.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
-      if (attempt.attempt_mode === 'exam') {
-        throw new AppError(409, 'EXAM_MODE_HIDES_SOLUTIONS');
-      }
-      const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
-      const inlineQuestions = await this.repo.listPaperQuestions(tx, attempt.paper_id);
-      return { attempt, paper, inlineQuestions };
+      throw new AppError(409, 'EXAM_MODE_HIDES_SOLUTIONS');
     });
-
-    const hydrated = await this.contentStore.hydrateAttempt(raw.attempt);
-    const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
-      raw.inlineQuestions,
-      raw.paper.content_r2_key,
-    );
-    const question = allQuestions.find(
-      (q) => q.id === input.question_id && hydrated.question_ids.includes(q.id),
-    );
-    if (!question) throw new AppError(404, 'NOT_FOUND');
-
-    const detail = gradeObjectiveQuestion(question, input.answer);
-    const nextAnswers = { ...(hydrated.answers ?? {}), [question.id]: input.answer };
-    const nextDetails: Record<string, QuestionGradingDetail> = {
-      ...(hydrated.grading_details ?? {}),
-      [question.id]: detail,
-    };
-
-    const storedAnswers = await this.contentStore.writeAttemptAnswers(
-      raw.paper.id,
-      hydrated.id,
-      nextAnswers,
-    );
-    let storedGrading;
-    try {
-      storedGrading = await this.contentStore.writeAttemptGrading(
-        raw.paper.id,
-        hydrated.id,
-        nextDetails,
-        hydrated.teacher_feedback ?? '',
-      );
-    } catch (error) {
-      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
-      throw error;
-    }
-
-    try {
-      await this.db.transaction(async (tx) => {
-        const locked = required(await this.repo.findAttempt(tx, attemptId, true));
-        checkVersion(locked.version, hydrated.version);
-        if (locked.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
-        await this.repo.updateAttemptDraftAnswers(
-          tx,
-          locked.id,
-          storedAnswers.inlineAnswers,
-          storedGrading.inlineGrading,
-          {
-            answers_r2_key: storedAnswers.r2Key,
-            answers_sha256: storedAnswers.sha256,
-            grading_r2_key: storedGrading.r2Key,
-            grading_sha256: storedGrading.sha256,
-          },
-        );
-      });
-    } catch (error) {
-      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
-      await this.contentStore.deleteBestEffort(storedGrading.r2Key);
-      throw error;
-    }
-
-    if (raw.attempt.answers_r2_key && raw.attempt.answers_r2_key !== storedAnswers.r2Key) {
-      await this.contentStore.deleteBestEffort(raw.attempt.answers_r2_key);
-    }
-    if (raw.attempt.grading_r2_key && raw.attempt.grading_r2_key !== storedGrading.r2Key) {
-      await this.contentStore.deleteBestEffort(raw.attempt.grading_r2_key);
-    }
-
-    return {
-      question_id: question.id,
-      is_correct: Boolean(detail.is_correct),
-      awarded_points: detail.awarded_points,
-      max_points: detail.max_points,
-      correct_answer: question.correct_answer,
-      explanation: question.explanation,
-    };
   }
 
   async submitAttempt(

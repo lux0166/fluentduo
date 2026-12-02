@@ -309,17 +309,6 @@ export const examAttemptRunnerOutputSchema = z
   })
   .strict();
 
-export const checkPracticeQuestionOutputSchema = z
-  .object({
-    question_id: id,
-    is_correct: z.boolean(),
-    awarded_points: z.number().min(0),
-    max_points: z.number().min(0),
-    correct_answer: z.string().nullable(),
-    explanation: z.string(),
-  })
-  .strict();
-
 export const examAssignmentRecordOutputSchema = z
   .object({
     id,

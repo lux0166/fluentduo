@@ -25,7 +25,7 @@ export interface StoredAttemptGradingResult {
   sha256: string | null;
 }
 
-interface SerializedPaperPayload {
+export interface SerializedPaperPayload {
   version: 1;
   questions: Array<{
     id: string;
@@ -39,6 +39,17 @@ interface SerializedPaperPayload {
     explanation: string;
     points: number;
   }>;
+}
+
+export function toR2QuestionIndex(question: ExamQuestionRecord): ExamQuestionRecord {
+  return {
+    ...question,
+    passage: null,
+    prompt: '[R2]',
+    options: [],
+    correct_answer: null,
+    explanation: '',
+  };
 }
 
 interface SerializedGradingPayload {
@@ -110,14 +121,7 @@ export class ExamContentStore {
     return {
       r2Key: stored.key,
       sha256: stored.sha256,
-      inlineQuestions: withIds.map((q) => ({
-        ...q,
-        passage: null,
-        prompt: '[R2]',
-        options: [],
-        correct_answer: null,
-        explanation: '',
-      })),
+      inlineQuestions: withIds.map(toR2QuestionIndex),
       fullQuestions: withIds,
     };
   }

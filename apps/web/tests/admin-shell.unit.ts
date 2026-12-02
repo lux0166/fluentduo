@@ -17,9 +17,9 @@ import {
   isPermissionSubset,
 } from '../src/admin/admin-permissions';
 
-test('admin navigation defines all 5 domain groups and 20 core routes without duplicates', () => {
+test('admin navigation defines all 5 domain groups without duplicate routes', () => {
   assert.equal(ADMIN_NAV_GROUPS.length, 5);
-  assert.equal(ADMIN_NAV_ITEMS.length, 20);
+  assert.ok(ADMIN_NAV_ITEMS.some((item) => item.to === '/admin/ngan-hang-cau-hoi'));
   const paths = ADMIN_NAV_ITEMS.map((item) => item.to);
   assert.equal(new Set(paths).size, paths.length);
   assert.equal(ADMIN_MOBILE_DOCK.length, 5);

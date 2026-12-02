@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import {
   Body,
   Controller,
@@ -23,17 +22,15 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Request, Response } from 'express';
+import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
-import { AppError } from '../../shared/errors/app-error';
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
-import type { UploadedFileInput } from '../learning/application/attachments.service';
+import { parseExamFile } from './exam-upload';
 import {
   assignExamPaperInput,
   checkPracticeQuestionInput,
-  checkPracticeQuestionOutputSchema,
   createTeacherPaperInput,
   examAssignmentRecordOutputSchema,
   examAttachmentContentQuery,
@@ -56,87 +53,6 @@ import {
   updateTeacherPaperInput,
 } from './exams.dto';
 import { ExamsService } from './exams.service';
-
-interface MulterOptions {
-  storage?: unknown;
-  limits?: {
-    fileSize?: number;
-    files?: number;
-    fields?: number;
-    fieldSize?: number;
-  };
-}
-
-interface MulterInstance {
-  single(
-    fieldName: string,
-  ): (req: Request, res: Response, callback: (error?: unknown) => void) => void;
-}
-
-interface MulterFactory {
-  (options?: MulterOptions): MulterInstance;
-  memoryStorage(): unknown;
-}
-
-const localRequire = createRequire(__filename);
-const multer = localRequire('multer') as MulterFactory;
-
-async function parseMultipartExamAttachment(
-  req: Request,
-  res: Response,
-  maxBytes: number,
-): Promise<UploadedFileInput> {
-  const contentType = (req.headers['content-type'] ?? '').toLowerCase();
-  if (!contentType.includes('multipart/form-data')) {
-    throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE');
-  }
-
-  const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: {
-      fileSize: maxBytes,
-      files: 1,
-      fields: 4,
-      fieldSize: 32 * 1024,
-    },
-  }).single('file');
-
-  await new Promise<void>((resolve, reject) => {
-    upload(req, res, (err: unknown) => {
-      if (!err) {
-        resolve();
-        return;
-      }
-      if (
-        typeof err === 'object' &&
-        err !== null &&
-        Reflect.get(err, 'code') === 'LIMIT_FILE_SIZE'
-      ) {
-        reject(new AppError(413, 'ATTACHMENT_TOO_LARGE'));
-        return;
-      }
-      reject(new AppError(400, 'VALIDATION_FAILED'));
-    });
-  });
-
-  const file = Reflect.get(req, 'file') as
-    | {
-        originalname?: string;
-        mimetype?: string;
-        buffer?: Buffer;
-      }
-    | undefined;
-
-  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.byteLength === 0) {
-    throw new AppError(400, 'VALIDATION_FAILED');
-  }
-
-  return {
-    originalName: file.originalname || 'attachment',
-    reportedMimeType: file.mimetype,
-    buffer: file.buffer,
-  };
-}
 
 @ApiTags('Exams')
 @ApiCookieAuth()
@@ -253,7 +169,7 @@ export class ExamsController {
     const paperId = parse(id, rawId);
     const parsedQuery = parse(examAttachmentUploadQuery, query);
     await this.exams.assertCanManagePaperAttachments(actor, paperId);
-    const file = await parseMultipartExamAttachment(
+    const file = await parseExamFile(
       req,
       response,
       this.storage?.maxUploadBytes ?? 10 * 1024 * 1024,
@@ -346,13 +262,17 @@ export class ExamsController {
 
   @Post('attempts/:id/check-question')
   @ApiInput(checkPracticeQuestionInput)
-  @ApiOutput(checkPracticeQuestionOutputSchema)
+  @ApiResponse({
+    status: 409,
+    description: 'Solutions are available after submission',
+    content: {
+      'application/problem+json': { schema: { $ref: '#/components/schemas/Problem' } },
+    },
+  })
   checkQuestion(@Req() req: AuthRequest, @Param('id') rawId: string, @Body() body: unknown) {
-    return this.exams.checkPracticeQuestion(
-      actorFrom(req),
-      parse(id, rawId),
-      parse(checkPracticeQuestionInput, body),
-    );
+    const attemptId = parse(id, rawId);
+    parse(checkPracticeQuestionInput, body);
+    return this.exams.checkPracticeQuestion(actorFrom(req), attemptId);
   }
 
   @Post('attempts/:id/submit')
