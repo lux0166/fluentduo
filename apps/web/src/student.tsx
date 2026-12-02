@@ -117,6 +117,12 @@ const ChatWorkspace = lazy(() =>
 const SupportTicketsPage = lazy(() =>
   import('./support-tickets').then((m) => ({ default: m.SupportTicketsPage })),
 );
+const StudentExamsHub = lazy(() =>
+  import('./exams/student-exams-hub').then((m) => ({ default: m.StudentExamsHub })),
+);
+const ExamRunner = lazy(() =>
+  import('./exams/exam-runner').then((m) => ({ default: m.ExamRunner })),
+);
 
 function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
   return collectPages<Lesson>(
@@ -1180,6 +1186,22 @@ export function StudentArea({ user }: { user: User }) {
         />
         <Route path="tin-nhan" element={<ChatWorkspace user={user} role="student" />} />
         <Route path="ho-tro" element={<SupportTicketsPage user={user} role="student" />} />
+        <Route
+          path="de-thi"
+          element={
+            <EnrollmentArea
+              scope="student:exams"
+              heading={{
+                title: 'Thi & Luyện đề',
+                description: 'Làm bài kiểm tra giảng viên giao, đề AI bấm giờ và kho luyện đề.',
+              }}
+              resetParamsOnEnrollmentChange={['tab']}
+            >
+              {(enrollment) => <StudentExamsHub key={enrollment.id} enrollment={enrollment} />}
+            </EnrollmentArea>
+          }
+        />
+        <Route path="de-thi/lam-bai/:attemptId" element={<ExamRunner />} />
         <Route
           path="*"
           element={

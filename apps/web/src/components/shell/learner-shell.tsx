@@ -5,6 +5,7 @@ import {
   IconCards,
   IconChartBar,
   IconClipboardText,
+  IconFileCheck,
   IconHome,
   IconLifebuoy,
   IconMap2,
@@ -37,6 +38,7 @@ const learnerDesktopNavigation = [
   ['/student/lich-hoc', 'Lịch học', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
   ['/student/bai-tap', 'Bài tập', IconClipboardText],
+  ['/student/de-thi', 'Thi & Luyện đề', IconFileCheck],
   ['/student/nang-luc', 'Năng lực', IconChartBar],
   ['/student/on-tap', 'Ôn tập', IconCards],
   ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
@@ -46,6 +48,7 @@ const learnerMobileNavigation = [
   ['/student', 'Hôm nay', IconHome],
   ['/student/lich-hoc', 'Lịch học', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
+  ['/student/de-thi', 'Luyện đề', IconFileCheck],
   ['/student/nang-luc', 'Năng lực', IconChartBar],
   ['/student/on-tap', 'Ôn tập', IconCards],
   ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
@@ -56,6 +59,8 @@ const QUICK_DESTINATIONS = [
   { label: 'Lộ trình cá nhân hóa', tag: 'Lộ trình', to: '/student/lo-trinh' },
   { label: 'Bảng học Kanban', tag: 'Kanban', to: '/student/bang-hoc' },
   { label: 'Bài tập 4 kỹ năng', tag: 'Bài tập', to: '/student/bai-tap' },
+  { label: 'Thi kiểm tra & Kho luyện đề', tag: 'Đề thi', to: '/student/de-thi' },
+  { label: 'Kho luyện đề IELTS / TOEIC', tag: 'Ôn đề', to: '/student/de-thi?tab=bank' },
   { label: 'Năng lực & Bản đồ tri thức', tag: 'Knowledge Graph', to: '/student/nang-luc' },
   { label: 'Lịch học 1-1', tag: 'Lịch học', to: '/student/lich-hoc' },
   { label: 'Ôn tập thẻ FSRS', tag: 'Ôn tập', to: '/student/on-tap' },
@@ -102,6 +107,32 @@ function appendEnrollmentQuery(target: string, enrollmentId: string | null): str
 function buildFolderTabs(pathname: string, searchParams: URLSearchParams): FolderTabItem[] {
   const enrollmentId = searchParams.get('ho-so');
   const link = (path: string) => appendEnrollmentQuery(path, enrollmentId);
+
+  if (pathname.startsWith('/student/de-thi')) {
+    const activeExamTab = searchParams.get('tab') ?? 'assigned';
+    return [
+      {
+        label: 'Giảng viên giao',
+        to: link('/student/de-thi?tab=assigned'),
+        active: pathname === '/student/de-thi' && activeExamTab === 'assigned',
+      },
+      {
+        label: 'AI ra đề',
+        to: link('/student/de-thi?tab=ai'),
+        active: pathname === '/student/de-thi' && activeExamTab === 'ai',
+      },
+      {
+        label: 'Kho luyện đề',
+        to: link('/student/de-thi?tab=bank'),
+        active: pathname === '/student/de-thi' && activeExamTab === 'bank',
+      },
+      {
+        label: 'Lịch sử điểm',
+        to: link('/student/de-thi?tab=history'),
+        active: pathname === '/student/de-thi' && activeExamTab === 'history',
+      },
+    ];
+  }
 
   if (pathname.startsWith('/student/tu-luyen')) {
     const rawSkill = searchParams.get('ky-nang');

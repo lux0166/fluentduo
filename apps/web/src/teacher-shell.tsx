@@ -333,6 +333,7 @@ export function TeacherShell({
       { label: 'Hôm nay', sub: 'Việc cần xử lý trong ngày', to: '/teacher/hom-nay' },
       { label: 'Học viên', sub: 'Danh sách & hồ sơ học viên', to: '/teacher/hoc-vien' },
       { label: 'Bài tập', sub: 'Hộp thư bài tập cần chấm', to: '/teacher/bai-tap' },
+      { label: 'Đề kiểm tra', sub: 'Soạn đề, giao bài & chấm tự luận', to: '/teacher/de-thi' },
       { label: 'Đánh giá năng lực', sub: 'Chấm điểm 4 kỹ năng', to: '/teacher/danh-gia' },
       { label: 'Giờ rảnh', sub: 'Quản lý khung giờ nhận dạy', to: '/teacher/gio-ranh' },
       { label: 'Trợ lý AI', sub: 'Tác vụ & gợi ý AI đã tạo', to: '/teacher/tac-vu-ai' },
