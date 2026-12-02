@@ -322,9 +322,6 @@ const envSchema = z
     VAPID_PRIVATE_KEY: emptyToUndefined(z.string().trim().min(16).max(512).optional()),
     VAPID_SUBJECT: emptyToUndefined(z.string().trim().min(3).max(255).optional()),
     GOOGLE_OAUTH_MODE: z.enum(['fixture', 'live', 'disabled']).default('fixture'),
-    GOOGLE_OAUTH_CLIENT_ID: emptyToUndefined(z.string().trim().min(1).max(256).optional()),
-    GOOGLE_OAUTH_CLIENT_SECRET: emptyToUndefined(z.string().trim().min(1).max(512).optional()),
-    GOOGLE_OAUTH_REDIRECT_URI: emptyToUndefined(z.url().optional()),
     AUTH_REQUIRE_ADMIN_MFA: booleanEnv('false'),
   })
   .superRefine((data, ctx) => {
