@@ -37,6 +37,7 @@ import { EnrollmentRequestsController } from './modules/academics/enrollment-req
 import { EnrollmentRequestsService } from './modules/academics/enrollment-requests.service';
 import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
 import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
+import { EXAMS_CONTROLLERS, EXAMS_PROVIDERS } from './modules/exams/exams.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
 import { SubstitutesController } from './modules/scheduling/substitutes.controller';
 import { SubstitutesService } from './modules/scheduling/substitutes.service';
@@ -98,6 +99,7 @@ export class AppModule {
         DisputesController,
         ...LEARNING_CONTROLLERS,
         ...AI_CONTROLLERS,
+        ...EXAMS_CONTROLLERS,
         ...NOTIFICATIONS_CONTROLLERS,
         ...MESSAGING_CONTROLLERS,
         AuditController,
@@ -152,6 +154,7 @@ export class AppModule {
         OverdueLessonEscalationService,
         ...LEARNING_PROVIDERS,
         ...AI_PROVIDERS,
+        ...EXAMS_PROVIDERS,
         ...NOTIFICATIONS_PROVIDERS,
         ...MESSAGING_PROVIDERS,
         AuditService,

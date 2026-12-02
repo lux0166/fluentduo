@@ -694,7 +694,7 @@ for (const [role, routePath, heading] of [
       // Role-specific navigation & 44px touch targets
       if (role === 'student') {
         const links = page.locator('nav.nav-dock a');
-        await expect(links).toHaveCount(width >= 768 ? 7 : 6);
+        await expect(links).toHaveCount(width >= 768 ? 8 : 7);
         for (const link of await links.all()) {
           const box = await link.boundingBox();
           expect(box && box.width >= 44 && box.height >= 44).toBe(true);
@@ -5109,7 +5109,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
   const railLinks = page.locator('.learner-fleet-rail nav.nav-dock a');
-  await expect(railLinks).toHaveCount(7);
+  await expect(railLinks).toHaveCount(8);
   for (const link of await railLinks.all()) {
     const box = await link.boundingBox();
     expect(box && box.width >= 44 && box.height >= 44).toBe(true);
@@ -5132,7 +5132,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await expect(page).toHaveURL(/\/student\/bang-hoc/);
   await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
 
-  await railLinks.nth(4).click();
+  await railLinks.nth(5).click();
   await expect(page).toHaveURL(/\/student\/nang-luc/);
   await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
   await page.goto('/student');

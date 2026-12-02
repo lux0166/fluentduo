@@ -29,6 +29,7 @@ import { TeacherLessonHistory } from './teacher-lesson-history';
 import { ChatWorkspace } from './chat-workspace';
 import { SupportTicketsPage } from './support-tickets';
 import { TeacherPayslips } from './teacher-payslips';
+import { TeacherExamsWorkspace } from './exams/teacher-exams-workspace';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
@@ -195,6 +196,7 @@ export function TeacherArea({ user }: { user: User }) {
       <Route index element={<TeachingSchedule user={user} />} />
       <Route path="hom-nay" element={<TeacherToday user={user} />} />
       <Route path="bai-tap" element={<TeacherAssignments user={user} />} />
+      <Route path="de-thi" element={<TeacherExamsWorkspace user={user} />} />
       <Route path="bai-tap/cham-lien-tiep" element={<TeacherGradingQueue user={user} />} />
       <Route path="tac-vu-ai" element={<TeacherAiJobs user={user} />} />
       <Route path="lich-su-buoi-hoc" element={<TeacherLessonHistory user={user} />} />
