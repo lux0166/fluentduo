@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { activateSignup, login, secret } from './personalized-flow';
+import { activateSignup, fillCustomStudyPreferences, login, secret } from './personalized-flow';
 
 async function register(
   page: Page,
@@ -14,10 +14,7 @@ async function register(
   await page.getByLabel('Họ và tên *', { exact: true }).fill(name);
   await page.getByLabel('Email liên hệ *', { exact: true }).fill(email);
   await secret(page, 'Mật khẩu *', password);
-  await page.getByLabel('Bạn muốn cải thiện điều gì? *', { exact: true }).fill(motivation);
-  await page
-    .getByLabel('Thời gian có thể học *', { exact: true })
-    .fill('Ngày thường, sau giờ làm.');
+  await fillCustomStudyPreferences(page, motivation, 'Ngày thường, sau giờ làm.');
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Đã nhận đăng ký của bạn' })).toBeVisible();

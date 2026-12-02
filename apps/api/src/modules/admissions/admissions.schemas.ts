@@ -64,6 +64,7 @@ export const decisionInput = z.union([
     .strict(),
 ]);
 export const receiptOutput = z.object({ receipt_code: id, status: admissionStatus }).strict();
+export const signupEmailInput = z.object({ email: emailInput }).strict();
 export const verifyEmailInput = z
   .object({
     token: z

@@ -76,6 +76,9 @@ test('a student activates their own account with the emailed link and their chos
     password: chosenPassword,
   };
   const headers = { ...(await token()), 'idempotency-key': randomUUID() };
+  const lookup = '/admissions/email-check';
+  assert.equal((await send(lookup, {}, { email })).status, 403);
+  assert.equal((await send(lookup, await token(), { email })).status, 204);
   const submitted = await send('/admissions', headers, application);
   assert.equal(submitted.status, 201);
   const receipt = (await submitted.json()) as { receipt_code: string; status: string };
@@ -122,9 +125,14 @@ test('a student activates their own account with the emailed link and their chos
   );
   const mail = JSON.parse(
     await readFile(join(mailbox, receipt.receipt_code + '.json'), 'utf8'),
-  ) as { to: string; link: string };
+  ) as { to: string; link: string; html: string; text: string };
   assert.equal(mail.to, email);
   assert.ok(!JSON.stringify(mail).includes(chosenPassword));
+  assert.ok(mail.html.includes(`href="${mail.link}"`));
+  assert.match(mail.html, />Xác minh email<\/a>/);
+  assert.ok(!mail.html.includes(`>${mail.link}<`));
+  assert.match(mail.html, /có hiệu lực trong 1 giờ/);
+  assert.ok(mail.text.includes(mail.link));
   const link = new URL(mail.link);
   assert.equal(link.origin, origin);
   assert.equal(link.pathname, '/xac-minh-email');
@@ -188,6 +196,19 @@ test('a student activates their own account with the emailed link and their chos
     ((await firstConversation.json()) as { offer_pending?: boolean }).offer_pending,
     true,
   );
+  const check = await send(lookup, await token(), { email: email.toUpperCase() });
+  assert.equal(check.status, 409);
+  assert.equal(check.headers.get('cache-control'), 'no-store');
+  assert.equal(((await check.json()) as { code: string }).code, 'EMAIL_EXISTS');
+  const duplicate = await send(
+    '/admissions',
+    { ...(await token()), 'idempotency-key': randomUUID() },
+    { ...application, email: email.toUpperCase() },
+  );
+  assert.equal(duplicate.status, 409);
+  assert.equal(((await duplicate.json()) as { code: string }).code, 'EMAIL_EXISTS');
+  const admissions = await sql.query('SELECT id FROM admission_requests WHERE email=$1', [email]);
+  assert.deepEqual(admissions.rows, [{ id: receipt.receipt_code }]);
 });
 async function clearTestThrottles() {
   await sql?.query(

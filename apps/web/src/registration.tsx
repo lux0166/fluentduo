@@ -7,7 +7,7 @@ import {
   IconClipboardCheck,
   IconSchool,
 } from '@tabler/icons-react';
-import { useAction } from './api';
+import { request, useAction } from './api';
 import type { Input, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { serverFields, validEmail, validPassword } from './setup-forms';
@@ -18,6 +18,23 @@ import './registration.css';
 type Kind = 'student' | 'tutor';
 type Receipt = Output<'/api/v1/admissions', 'post', 201>;
 const PASSWORD_ERROR = 'Nhập mật khẩu từ 12 đến 128 ký tự.';
+const EMAIL_TAKEN = 'Email này đã có tài khoản. Hãy đăng nhập hoặc dùng email khác.';
+const OTHER_CHOICE = 'other';
+const studyGoals = [
+  'Giao tiếp hằng ngày',
+  'Tiếng Anh cho công việc và phỏng vấn',
+  'Luyện phát âm và phản xạ nói',
+  'Cải thiện nghe và hiểu',
+  'Tiếng Anh cho du lịch',
+  'Chuẩn bị cho kỳ thi',
+];
+const studyTimes = [
+  'Sáng ngày trong tuần (07:00–12:00)',
+  'Chiều ngày trong tuần (12:00–18:00)',
+  'Tối ngày trong tuần (18:00–22:00)',
+  'Cuối tuần',
+  'Linh hoạt theo lịch giáo viên',
+];
 const fieldMessages: Record<string, string> = {
   display_name: 'Nhập họ và tên từ 1 đến 120 ký tự.',
   email: 'Nhập email đúng định dạng, tối đa 254 ký tự.',
@@ -29,16 +46,78 @@ const fieldMessages: Record<string, string> = {
   profile_url: 'Dùng đường dẫn HTTPS đầy đủ đến hồ sơ hoặc tài liệu của bạn.',
 };
 
+function StudentRegistrationChoice({
+  name,
+  label,
+  placeholder,
+  options,
+  otherLabel,
+  maxLength,
+  help,
+  error,
+  clearError,
+}: {
+  name: 'motivation' | 'availability';
+  label: string;
+  placeholder: string;
+  options: readonly string[];
+  otherLabel: string;
+  maxLength: number;
+  help?: string;
+  error: string | undefined;
+  clearError: () => void;
+}) {
+  const [choice, setChoice] = useState('');
+  const custom = choice === OTHER_CHOICE;
+  return (
+    <>
+      <Field id={name} label={label} help={help} error={custom ? undefined : error}>
+        <select
+          id={name}
+          name={name}
+          value={choice}
+          onChange={(event) => {
+            setChoice(event.currentTarget.value);
+            clearError();
+          }}
+          required
+        >
+          <option value="" disabled>
+            {placeholder}
+          </option>
+          {options.map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+          <option value={OTHER_CHOICE}>Khác (tự nhập)</option>
+        </select>
+      </Field>
+      {custom && (
+        <Field id={name + '_other'} label={otherLabel} error={error}>
+          <input
+            id={name + '_other'}
+            name={name + '_other'}
+            onChange={clearError}
+            maxLength={maxLength}
+            required
+          />
+        </Field>
+      )}
+    </>
+  );
+}
+
 export function Registration({ kind }: { kind: Kind }) {
   const tutor = kind === 'tutor';
   const action = useAction();
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [takenEmail, setTakenEmail] = useState('');
   const [receipt, setReceipt] = useState<Receipt>();
   const [copyStatus, setCopyStatus] = useState('');
   const success = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const fieldToFocus = useRef('');
   const registrationKey = useRef<string | undefined>(undefined);
+  const emailCheck = useRef<AbortController | undefined>(undefined);
   const title = tutor ? 'Đăng ký dạy tiếng Anh tại FluentDuo' : 'Bạn cần tiếng Anh cho việc gì?';
   useEffect(() => {
     document.title = (tutor ? 'Trở thành giáo viên' : 'Đăng ký học viên') + ' · FluentDuo';
@@ -47,9 +126,14 @@ export function Registration({ kind }: { kind: Kind }) {
   useEffect(() => {
     if (receipt) success.current?.focus();
   }, [receipt]);
+  useEffect(() => () => emailCheck.current?.abort(), [tutor]);
   useEffect(() => {
     if (action.busy || !fieldToFocus.current) return;
-    formRef.current?.querySelector<HTMLElement>('#' + fieldToFocus.current)?.focus();
+    const field = '#' + fieldToFocus.current;
+    (
+      formRef.current?.querySelector<HTMLElement>(field + '_other') ??
+      formRef.current?.querySelector<HTMLElement>(field)
+    )?.focus();
     fieldToFocus.current = '';
   }, [action.busy]);
 
@@ -59,6 +143,22 @@ export function Registration({ kind }: { kind: Kind }) {
       name,
       onChange: () => setErrors((previous) => ({ ...previous, [name]: '' })),
     };
+  }
+
+  function checkEmail(value: string) {
+    const email = value.trim().toLowerCase();
+    if (tutor || !validEmail(email) || email === takenEmail) return;
+    emailCheck.current?.abort();
+    const check = new AbortController();
+    emailCheck.current = check;
+    const body: Input<'/api/v1/admissions/email-check'> = { email };
+    void request<void>('/admissions/email-check', {
+      method: 'POST',
+      body,
+      signal: check.signal,
+    }).catch((caught) => {
+      if (!check.signal.aborted && errorCode(caught) === 'EMAIL_EXISTS') setTakenEmail(email);
+    });
   }
 
   return (
@@ -147,6 +247,12 @@ export function Registration({ kind }: { kind: Kind }) {
                 const form = event.currentTarget;
                 const values = new FormData(form);
                 const value = (name: string) => String(values.get(name) ?? '').trim();
+                const isChoice = (name: string) =>
+                  !tutor && (name === 'motivation' || name === 'availability');
+                const answer = (name: string) =>
+                  isChoice(name) && value(name) === OTHER_CHOICE
+                    ? value(name + '_other')
+                    : value(name);
                 const password = String(values.get('password') ?? '');
                 const found: Record<string, string> = {};
                 for (const [name, label] of [
@@ -156,10 +262,15 @@ export function Registration({ kind }: { kind: Kind }) {
                   ['availability', tutor ? 'thời gian có thể dạy' : 'thời gian có thể học'],
                   ...(tutor ? [['specialties', 'chuyên môn']] : []),
                 ]) {
-                  if (name && !value(name)) found[name] = 'Hãy nhập ' + label + '.';
+                  if (name && !answer(name)) {
+                    const select = isChoice(name) && !value(name);
+                    found[name] = (select ? 'Hãy chọn ' : 'Hãy nhập ') + label + '.';
+                  }
                 }
                 if (value('email') && !validEmail(value('email')))
                   found.email = 'Nhập email đúng định dạng, ví dụ ten@example.com.';
+                if (!tutor && takenEmail && value('email').toLowerCase() === takenEmail)
+                  found.email = EMAIL_TAKEN;
                 if (!tutor && !validPassword(password)) found.password = PASSWORD_ERROR;
                 if (
                   tutor &&
@@ -184,14 +295,18 @@ export function Registration({ kind }: { kind: Kind }) {
                   found.consent = 'Hãy xác nhận đồng ý lưu thông tin và liên hệ về hồ sơ.';
                 setErrors(found);
                 if (Object.keys(found).length) {
-                  form.querySelector<HTMLElement>('#' + Object.keys(found)[0])?.focus();
+                  const field = '#' + Object.keys(found)[0];
+                  (
+                    form.querySelector<HTMLElement>(field + '_other') ??
+                    form.querySelector<HTMLElement>(field)
+                  )?.focus();
                   return;
                 }
                 const base = {
                   display_name: value('display_name'),
                   email: value('email').toLowerCase(),
-                  motivation: value('motivation'),
-                  availability: value('availability'),
+                  motivation: answer('motivation'),
+                  availability: answer('availability'),
                   consent: true as const,
                 };
                 const body: Input<'/api/v1/admissions'> = tutor
@@ -217,6 +332,11 @@ export function Registration({ kind }: { kind: Kind }) {
                     }
                   },
                   (caught) => {
+                    if (!tutor && errorCode(caught) === 'EMAIL_EXISTS') {
+                      fieldToFocus.current = 'email';
+                      setTakenEmail(base.email);
+                      return '';
+                    }
                     if (!tutor && errorCode(caught) === 'ADMISSION_ALREADY_PENDING') {
                       return 'Đăng ký cho email này đang chờ. Hãy kiểm tra hộp thư hoặc gửi lại email xác minh.';
                     }
@@ -249,10 +369,18 @@ export function Registration({ kind }: { kind: Kind }) {
                         ? 'FluentDuo dùng email này để trao đổi về hồ sơ.'
                         : 'FluentDuo gửi liên kết xác minh đến email này.'
                     }
-                    error={errors.email ?? ''}
+                    error={errors.email || (!tutor && takenEmail ? EMAIL_TAKEN : '')}
                   >
                     <input
                       {...input('email')}
+                      onChange={() => {
+                        input('email').onChange();
+                        if (!tutor) {
+                          emailCheck.current?.abort();
+                          setTakenEmail('');
+                        }
+                      }}
+                      onBlur={(event) => checkEmail(event.currentTarget.value)}
                       type="email"
                       autoComplete="email"
                       maxLength={254}
@@ -302,30 +430,50 @@ export function Registration({ kind }: { kind: Kind }) {
                       </Field>
                     </div>
                   )}
-                  <Field
-                    id="motivation"
-                    label={
-                      tutor
-                        ? 'Cách bạn dạy và theo dõi học viên *'
-                        : 'Bạn muốn cải thiện điều gì? *'
-                    }
-                    help={
-                      tutor
-                        ? 'Ghi cách bạn chuẩn bị bài, giao bài tập và nhận xét bài làm.'
-                        : 'Ví dụ: trình bày ý kiến trong cuộc họp hoặc giao tiếp hằng ngày.'
-                    }
-                    error={errors.motivation ?? ''}
-                  >
-                    <textarea {...input('motivation')} rows={4} maxLength={2000} required />
-                  </Field>
-                  <Field
-                    id="availability"
-                    label={tutor ? 'Thời gian có thể dạy *' : 'Thời gian có thể học *'}
-                    help="Ví dụ: thứ Ba và thứ Năm, 19:00–20:00 (giờ Việt Nam)."
-                    error={errors.availability ?? ''}
-                  >
-                    <textarea {...input('availability')} rows={2} maxLength={500} required />
-                  </Field>
+                  {tutor ? (
+                    <>
+                      <Field
+                        id="motivation"
+                        label="Cách bạn dạy và theo dõi học viên *"
+                        help="Ghi cách bạn chuẩn bị bài, giao bài tập và nhận xét bài làm."
+                        error={errors.motivation}
+                      >
+                        <textarea {...input('motivation')} rows={4} maxLength={2000} required />
+                      </Field>
+                      <Field
+                        id="availability"
+                        label="Thời gian có thể dạy *"
+                        help="Ví dụ: thứ Ba và thứ Năm, 19:00–20:00 (giờ Việt Nam)."
+                        error={errors.availability}
+                      >
+                        <textarea {...input('availability')} rows={2} maxLength={500} required />
+                      </Field>
+                    </>
+                  ) : (
+                    <>
+                      <StudentRegistrationChoice
+                        name="motivation"
+                        label="Bạn muốn cải thiện điều gì? *"
+                        placeholder="Chọn mục tiêu học"
+                        options={studyGoals}
+                        otherLabel="Mục tiêu học của bạn *"
+                        maxLength={2000}
+                        error={errors.motivation}
+                        clearError={input('motivation').onChange}
+                      />
+                      <StudentRegistrationChoice
+                        name="availability"
+                        label="Thời gian có thể học *"
+                        placeholder="Chọn thời gian có thể học"
+                        options={studyTimes}
+                        otherLabel="Khung giờ bạn có thể học *"
+                        maxLength={500}
+                        help="Giờ Việt Nam (UTC+7)."
+                        error={errors.availability}
+                        clearError={input('availability').onChange}
+                      />
+                    </>
+                  )}
                   {tutor && (
                     <Field
                       id="profile_url"

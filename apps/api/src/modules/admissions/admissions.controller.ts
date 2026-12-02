@@ -39,6 +39,7 @@ import {
   decisionInput,
   receiptOutput,
   resendEmailInput,
+  signupEmailInput,
   verifyEmailInput,
   verifyEmailOutput,
 } from './admissions.schemas';
@@ -48,6 +49,7 @@ import {
 @Controller('admissions')
 export class AdmissionsController {
   private readonly submissions: Throttle;
+  private readonly emailChecks: Throttle;
   private readonly authFailures: Throttle;
   private readonly verificationRequests: Throttle;
   private readonly verificationAttempts: Throttle;
@@ -60,6 +62,7 @@ export class AdmissionsController {
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
   ) {
     this.submissions = new Throttle(store, 10, 60 * 60 * 1000);
+    this.emailChecks = new Throttle(store, 12, 15 * 60 * 1000);
     this.authFailures = new Throttle(store, AUTH_FAILURE_LIMIT, AUTH_FAILURE_WINDOW_MS);
     this.verificationRequests = new Throttle(store, 30, 15 * 60 * 1000);
     this.verificationAttempts = new Throttle(store, 10, 15 * 60 * 1000);
@@ -83,6 +86,23 @@ export class AdmissionsController {
       parse(admissionInput, body),
       parse(id, request.get('idempotency-key')),
     );
+  }
+
+  @PublicRoute()
+  @ApiOperation({ security: [] })
+  @Post('email-check')
+  @HttpCode(204)
+  @ApiInput(signupEmailInput)
+  @ApiNoContentResponse()
+  async checkEmail(
+    @Req() request: AuthRequest,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { now, ip } = await this.verifyPublicMutation(request, response);
+    await this.emailChecks.hit(`admissions:email-check:ip:${ip}`, now);
+    const { email } = parse(signupEmailInput, body);
+    await this.admissions.assertEmailAvailable(email);
   }
 
   private async verifyPublicMutation(request: AuthRequest, response: Response) {

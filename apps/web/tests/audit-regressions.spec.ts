@@ -594,13 +594,15 @@ for (const [path, submit] of [
     await page.locator('#display_name').fill('Fixture Applicant');
     const email = page.locator('#email');
     await email.fill('fixture@example.invalid');
-    await page.locator('#motivation').fill('Use English at work');
-    await page.locator('#availability').fill('Tuesday evening');
     if (path === '/tro-thanh-giao-vien') {
+      await page.locator('#motivation').fill('Use English at work');
+      await page.locator('#availability').fill('Tuesday evening');
       await page.locator('#specialties').fill('Business English');
       await page.locator('#experience_years').fill('3');
     } else {
       await page.locator('#password').fill(crypto.randomUUID());
+      await page.locator('#motivation').selectOption('Giao tiếp hằng ngày');
+      await page.locator('#availability').selectOption('Cuối tuần');
     }
     await page.locator('#consent').check();
     await page.getByRole('button', { name: submit, exact: true }).click();
