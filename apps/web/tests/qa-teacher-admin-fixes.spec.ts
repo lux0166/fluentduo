@@ -46,6 +46,19 @@ const teacherUser: User = {
   created_at: '2026-10-01T00:00:00Z',
 };
 
+const studentUser: User = {
+  id: studentId,
+  display_name: 'Nguyễn Minh Anh',
+  email: 'student-qa@example.invalid',
+  roles: ['student'],
+  permissions: [],
+  admin_roles: [],
+  status: 'active',
+  must_change_password: false,
+  version: 1,
+  created_at: '2026-10-01T00:00:00Z',
+};
+
 const sampleEnrollment: Enrollment = {
   id: enrollmentId,
   student_id: studentId,
@@ -801,6 +814,89 @@ for (const viewport of VIEWPORTS) {
       ).toBe(true);
       expect(bookingEventSent).toBe(true);
       expect(lessonsFetchCount).toBeGreaterThanOrEqual(2);
+    });
+
+    test('Student without enrollment sees /student/khoa-hoc CTA and desktop rail link and can open catalog', async ({
+      page,
+    }) => {
+      await page.route('**/api/v1/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+
+        if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+        if (path === '/api/v1/auth/csrf')
+          return route.fulfill({ json: { csrf_token: 'test-csrf' } });
+        if (path === '/api/v1/notifications') {
+          return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+        }
+        if (path === '/api/v1/enrollments') {
+          return route.fulfill({ json: { items: [], next_cursor: null } });
+        }
+        if (path === '/api/v1/student/first-conversation') {
+          return route.fulfill({ json: { available: false } });
+        }
+        if (path === '/api/v1/student/enrollment-request') {
+          return route.fulfill({ json: { course_id: null, request: null } });
+        }
+        if (path === '/api/v1/student/catalog') {
+          return route.fulfill({
+            json: {
+              trial_used: false,
+              items: [
+                {
+                  id: courseId,
+                  code: 'FD-TRIAL-01',
+                  title: 'Tiếng Anh giao tiếp 1-1',
+                  package_units: 1,
+                  price_vnd: 0,
+                  onboarding_policy: 'flexible',
+                  active: true,
+                  version: 1,
+                  created_at: '2026-12-01T00:00:00Z',
+                  is_trial_eligible: true,
+                  already_enrolled: false,
+                  active_enrollment_id: null,
+                },
+              ],
+            },
+          });
+        }
+        return route.fulfill({ json: { items: [], next_cursor: null } });
+      });
+
+      await page.route('**/api/v1/realtime/stream', async (route) => {
+        return route.fulfill({
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+          },
+          body: ': connected\n\n',
+        });
+      });
+
+      await page.goto('/student');
+      await expect(
+        page.getByText(
+          'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.',
+          { exact: true },
+        ),
+      ).toBeVisible();
+
+      const ctaLink = page.getByRole('link', { name: 'Khám phá & đăng ký khóa học', exact: true });
+      await expect(ctaLink).toBeVisible();
+      await expect(ctaLink).toHaveAttribute('href', '/student/khoa-hoc');
+
+      const railLink = page
+        .locator('nav[aria-label="Điều hướng chính"]')
+        .getByRole('link', { name: 'Khóa học', exact: true });
+      await expect(railLink).toBeVisible();
+      await expect(railLink).toHaveAttribute('href', '/student/khoa-hoc');
+
+      await ctaLink.click();
+      await expect(page).toHaveURL(/\/student\/khoa-hoc$/);
+      await expect(
+        page.getByRole('heading', { name: 'Khóa học & Học thử 1-1', exact: true }),
+      ).toBeVisible();
     });
   });
 }
