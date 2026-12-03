@@ -28,6 +28,7 @@ const consentInFlight = new Map<
     callers: number;
   }
 >();
+const consentActiveControllers = new Set<AbortController>();
 const consentKeyGenerations = new Map<string, number>();
 let consentGlobalGeneration = 0;
 
@@ -46,7 +47,8 @@ export function invalidateEnrollmentAiConsent(enrollmentId?: string) {
     consentGlobalGeneration += 1;
     consentKeyGenerations.clear();
     consentCache.clear();
-    for (const entry of consentInFlight.values()) entry.controller.abort();
+    for (const controller of consentActiveControllers) controller.abort();
+    consentActiveControllers.clear();
     consentInFlight.clear();
     return;
   }
@@ -82,6 +84,7 @@ export function fetchEnrollmentAiConsent(
     const globalGen = consentGlobalGeneration;
     const keyGen = consentKeyGenerations.get(enrollmentId) ?? 0;
     const controller = new AbortController();
+    consentActiveControllers.add(controller);
     const created = {
       controller,
       callers: 0,
@@ -98,6 +101,7 @@ export function fetchEnrollmentAiConsent(
         return value;
       })
       .finally(() => {
+        consentActiveControllers.delete(controller);
         if (consentInFlight.get(enrollmentId) === created) consentInFlight.delete(enrollmentId);
       });
     entry = created;

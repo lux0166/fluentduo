@@ -24,6 +24,7 @@ const lessonGoalsInFlight = new Map<
     callers: number;
   }
 >();
+const lessonGoalsActiveControllers = new Set<AbortController>();
 const lessonGoalsKeyGenerations = new Map<string, number>();
 let lessonGoalsGlobalGeneration = 0;
 
@@ -42,7 +43,8 @@ export function invalidateLessonLearningGoals(lessonId?: string) {
     lessonGoalsGlobalGeneration += 1;
     lessonGoalsKeyGenerations.clear();
     lessonGoalsCache.clear();
-    for (const entry of lessonGoalsInFlight.values()) entry.controller.abort();
+    for (const controller of lessonGoalsActiveControllers) controller.abort();
+    lessonGoalsActiveControllers.clear();
     lessonGoalsInFlight.clear();
     return;
   }
@@ -78,6 +80,7 @@ export function fetchLessonLearningGoals(
     const globalGen = lessonGoalsGlobalGeneration;
     const keyGen = lessonGoalsKeyGenerations.get(lessonId) ?? 0;
     const controller = new AbortController();
+    lessonGoalsActiveControllers.add(controller);
     const created = {
       controller,
       callers: 0,
@@ -94,6 +97,7 @@ export function fetchLessonLearningGoals(
         return value;
       })
       .finally(() => {
+        lessonGoalsActiveControllers.delete(controller);
         if (lessonGoalsInFlight.get(lessonId) === created) lessonGoalsInFlight.delete(lessonId);
       });
     entry = created;

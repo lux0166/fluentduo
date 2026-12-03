@@ -337,6 +337,16 @@ test('PR-46: per-key invalidation does not abort active in-flight subscribers wh
     assert.equal(consentFirst.version, 1);
     assert.equal(consentSecond.version, 2);
 
+    // Per-key invalidation followed by session clear must still abort the detached in-flight request.
+    clearSessionToken();
+    const detachedGoals = fetchLessonLearningGoals('lesson-inflight', new AbortController().signal);
+    const detachedConsent = fetchEnrollmentAiConsent('enr-inflight', new AbortController().signal);
+    invalidateLessonLearningGoals('lesson-inflight');
+    invalidateEnrollmentAiConsent('enr-inflight');
+    clearSessionToken();
+    await assert.rejects(detachedGoals, { name: 'AbortError' });
+    await assert.rejects(detachedConsent, { name: 'AbortError' });
+
     // Session-wide clear still aborts in-flight calls.
     clearSessionToken();
     const abortedGoals = fetchLessonLearningGoals('lesson-inflight', new AbortController().signal);
@@ -374,12 +384,22 @@ test('PR-46: reconcilePlansWithRecent keeps newly saved or upgraded plan visible
   assert.deepEqual(reconcilePlansWithRecent([newerOnServer], upgraded, 'enr-1'), [newerOnServer]);
   // Ignore recent plans from another enrollment.
   assert.deepEqual(reconcilePlansWithRecent([existing], newlyCreated, 'enr-other'), [existing]);
+
+  // Publishing a draft replaces its status immediately and retires previously published sibling plans.
+  const prevPublished = { id: 'plan-old', enrollment_id: 'enr-1', version: 2, status: 'published' };
+  const newlyPublished = { id: 'plan-1', enrollment_id: 'enr-1', version: 2, status: 'published' };
+  assert.deepEqual(reconcilePlansWithRecent([existing, prevPublished], newlyPublished, 'enr-1'), [
+    newlyPublished,
+    { ...prevPublished, status: 'retired' },
+  ]);
 });
 
 test('PR-46: plan publish and teacher lesson status actions invalidate lesson learning goals', () => {
   const webSrc = path.resolve(import.meta.dirname, '..', 'src');
   const planWorkspaceSrc = readFileSync(path.join(webSrc, 'plan-workspace.tsx'), 'utf8');
   assert.match(planWorkspaceSrc, /invalidateLessonLearningGoals\(\)/);
+  assert.match(planWorkspaceSrc, /const published = await action\.send<Plan>/);
+  assert.match(planWorkspaceSrc, /setRecentPlan\(published\)/);
 
   const teacherLessonSrc = readFileSync(path.join(webSrc, 'teacher-lesson.tsx'), 'utf8');
   assert.match(

@@ -17,19 +17,27 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/native-select';
 
-/** Merge a freshly saved/created plan into retained reload results until the server list catches up. */
+/** Merge a freshly saved/created/published plan into retained reload results until the server list catches up. */
 export function reconcilePlansWithRecent<
-  T extends { id: string; enrollment_id: string; version: number },
+  T extends { id: string; enrollment_id: string; version: number; status?: string },
 >(plans: ReadonlyArray<T>, recent: T | undefined, enrollmentId: string): T[] {
   if (!recent || recent.enrollment_id !== enrollmentId) {
     return [...plans];
   }
   const existing = plans.find((row) => row.id === recent.id);
+  const retirePrevious = (rows: ReadonlyArray<T>) =>
+    recent.status === 'published'
+      ? rows.map((row) =>
+          row.id !== recent.id && row.status === 'published'
+            ? ({ ...row, status: 'retired' } as T)
+            : row,
+        )
+      : [...rows];
   if (!existing) {
-    return [recent, ...plans];
+    return [recent, ...retirePrevious(plans)];
   }
   if (recent.version > existing.version) {
-    return plans.map((row) => (row.id === recent.id ? recent : row));
+    return retirePrevious(plans).map((row) => (row.id === recent.id ? recent : row));
   }
   return [...plans];
 }
@@ -346,13 +354,14 @@ export function TeacherPlans({
               onClick={() =>
                 void action.run(
                   async () => {
-                    await action.send(
+                    const published = await action.send<Plan>(
                       '/learning-plans/' + publishing.id + '/publications',
                       { method: 'POST', body: { version: publishing.version } },
                       true,
                     );
                     invalidateLessonLearningGoals();
-                    setRecentPlan(undefined);
+                    setRecentPlan(published);
+                    choose(published.id);
                     setPublishing(undefined);
                     returnFocus.current = true;
                     setMessage(copy.planPublished);
