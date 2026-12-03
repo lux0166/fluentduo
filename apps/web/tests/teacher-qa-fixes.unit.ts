@@ -407,3 +407,90 @@ test('PR-46: plan publish and teacher lesson status actions invalidate lesson le
     /<StaffLessonScheduleActions[\s\S]*?onChanged=\{\(next\)\s*=>\s*\{[\s\S]*?invalidateLessonLearningGoals\(lesson\.id\)/,
   );
 });
+
+test('PR-46: global AI settings invalidation clears all AI consent caches without aborting mounted requests', async (t) => {
+  clearSessionToken();
+  const { fetchEnrollmentAiConsent, invalidateEnrollmentAiConsent } =
+    aiConsentModule as unknown as {
+      fetchEnrollmentAiConsent: (
+        enrollmentId: string,
+        signal?: AbortSignal,
+      ) => Promise<{ allowed: boolean; version: number }>;
+      invalidateEnrollmentAiConsent: (
+        enrollmentId?: string,
+        options?: { abortInFlight?: boolean },
+      ) => void;
+    };
+
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (input === '/api/v1/enrollments/enr-global/ai-consent') {
+      calls += 1;
+      const version = calls;
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(
+            new Response(
+              JSON.stringify({
+                allowed: true,
+                explicitly_set: true,
+                ai_enabled: true,
+                can_update: true,
+                updated_at: null,
+                version,
+              }),
+              { status: 200 },
+            ),
+          );
+        }, 20);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
+    }
+    return new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 });
+  });
+
+  try {
+    // Clearing global AI consent cache with abortInFlight: false clears cached entries and
+    // lets an in-flight subscriber resolve, while forcing a subsequent call to fetch fresh data.
+    const firstInFlight = fetchEnrollmentAiConsent('enr-global', new AbortController().signal);
+    invalidateEnrollmentAiConsent(undefined, { abortInFlight: false });
+    const [firstResult, secondResult] = await Promise.all([
+      firstInFlight,
+      fetchEnrollmentAiConsent('enr-global', new AbortController().signal),
+    ]);
+    assert.equal(firstResult.version, 1);
+    assert.equal(secondResult.version, 2);
+    assert.equal(calls, 2);
+
+    // Warm cache cleared even if global invalidate ran while idle, forcing a fresh network read.
+    const cachedThird = await fetchEnrollmentAiConsent('enr-global', new AbortController().signal);
+    assert.equal(cachedThird.version, 2);
+    invalidateEnrollmentAiConsent(undefined, { abortInFlight: false });
+    const fourth = await fetchEnrollmentAiConsent('enr-global', new AbortController().signal);
+    assert.equal(fourth.version, 3);
+    assert.equal(calls, 3);
+
+    // Detached in-flight fetch from abortInFlight: false is still aborted by full session reset.
+    clearSessionToken();
+    const pending = fetchEnrollmentAiConsent('enr-global', new AbortController().signal);
+    invalidateEnrollmentAiConsent(undefined, { abortInFlight: false });
+    clearSessionToken();
+    await assert.rejects(pending, { name: 'AbortError' });
+  } finally {
+    clearSessionToken();
+  }
+
+  const webSrc = path.resolve(import.meta.dirname, '..', 'src');
+  const aiSettingsSrc = readFileSync(path.join(webSrc, 'admin', 'admin-ai-settings.tsx'), 'utf8');
+  assert.match(
+    aiSettingsSrc,
+    /function applyServerSettings\([\s\S]*?invalidateEnrollmentAiConsent\(undefined,\s*\{\s*abortInFlight:\s*false\s*\}\)/,
+  );
+});

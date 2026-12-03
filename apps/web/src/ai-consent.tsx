@@ -17,7 +17,7 @@ function consentPath(enrollmentId: string) {
   return '/enrollments/' + encodeURIComponent(enrollmentId) + '/ai-consent';
 }
 
-const AI_CONSENT_CACHE_TTL_MS = 60_000;
+const AI_CONSENT_CACHE_TTL_MS = 2_000;
 const MAX_AI_CONSENT_CACHE = 200;
 const consentCache = new Map<string, { value: Consent; expiresAt: number }>();
 const consentInFlight = new Map<
@@ -41,15 +41,20 @@ function cacheEnrollmentAiConsent(enrollmentId: string, value: Consent) {
   }
 }
 
-/** Clear cached/in-flight AI consent state for one enrollment or across the session. */
-export function invalidateEnrollmentAiConsent(enrollmentId?: string) {
+/** Clear cached/in-flight AI consent state for one enrollment or across all enrollments. */
+export function invalidateEnrollmentAiConsent(
+  enrollmentId?: string,
+  options?: { abortInFlight?: boolean },
+) {
   if (enrollmentId === undefined) {
     consentGlobalGeneration += 1;
     consentKeyGenerations.clear();
     consentCache.clear();
-    for (const controller of consentActiveControllers) controller.abort();
-    consentActiveControllers.clear();
     consentInFlight.clear();
+    if (options?.abortInFlight !== false) {
+      for (const controller of consentActiveControllers) controller.abort();
+      consentActiveControllers.clear();
+    }
     return;
   }
   consentKeyGenerations.set(enrollmentId, (consentKeyGenerations.get(enrollmentId) ?? 0) + 1);
