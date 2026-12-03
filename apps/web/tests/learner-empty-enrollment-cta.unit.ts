@@ -25,6 +25,8 @@ test('learner desktop rail includes /student/khoa-hoc while keeping mobile dock 
   const desktopMatch = src.match(/const learnerDesktopNavigation = \[([\s\S]*?)\] as const;/);
   assert.ok(desktopMatch, 'Expected learnerDesktopNavigation definition');
   assert.match(desktopMatch[1] ?? '', /\['\/student\/khoa-hoc',\s*'Khóa học',\s*IconBook2\]/);
+  const desktopEntries = (desktopMatch[1] ?? '').match(/\['\/student[^']*'/g) ?? [];
+  assert.equal(desktopEntries.length, 9);
 
   const mobileMatch = src.match(/const learnerMobileNavigation = \[([\s\S]*?)\] as const;/);
   assert.ok(mobileMatch, 'Expected learnerMobileNavigation definition');

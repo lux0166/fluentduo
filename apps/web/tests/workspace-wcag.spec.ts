@@ -694,7 +694,7 @@ for (const [role, routePath, heading] of [
       // Role-specific navigation & 44px touch targets
       if (role === 'student') {
         const links = page.locator('nav.nav-dock a');
-        await expect(links).toHaveCount(width >= 768 ? 8 : 7);
+        await expect(links).toHaveCount(width >= 768 ? 9 : 7);
         for (const link of await links.all()) {
           const box = await link.boundingBox();
           expect(box && box.width >= 44 && box.height >= 44).toBe(true);
