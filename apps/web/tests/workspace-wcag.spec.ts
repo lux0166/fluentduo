@@ -5109,7 +5109,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
   const railLinks = page.locator('.learner-fleet-rail nav.nav-dock a');
-  await expect(railLinks).toHaveCount(8);
+  await expect(railLinks).toHaveCount(9);
   for (const link of await railLinks.all()) {
     const box = await link.boundingBox();
     expect(box && box.width >= 44 && box.height >= 44).toBe(true);
