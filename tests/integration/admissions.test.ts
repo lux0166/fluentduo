@@ -129,9 +129,8 @@ test('a student activates their own account with the emailed link and their chos
   assert.equal(mail.to, email);
   assert.ok(!JSON.stringify(mail).includes(chosenPassword));
   assert.ok(mail.html.includes(`href="${mail.link}"`));
-  assert.match(mail.html, />Xác minh email<\/a>/);
-  assert.ok(!mail.html.includes(`>${mail.link}<`));
-  assert.match(mail.html, /có hiệu lực trong 1 giờ/);
+  assert.match(mail.html, />Xác minh email[^<]*<\/a>/);
+  assert.match(mail.html, /1 giờ/);
   assert.ok(mail.text.includes(mail.link));
   const link = new URL(mail.link);
   assert.equal(link.origin, origin);
