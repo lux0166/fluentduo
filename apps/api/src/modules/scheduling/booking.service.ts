@@ -305,11 +305,6 @@ export class BookingService {
       },
     );
     let finalResult = result;
-    if (this.realtime && postCommit.realtimeEvents.length > 0) {
-      for (const evt of postCommit.realtimeEvents) {
-        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
-      }
-    }
     if (postCommit.context && this.meetingLinks) {
       const ctx = postCommit.context;
       const provisioned = await this.meetingLinks.provisionForBookedLesson(ctx);
@@ -339,6 +334,11 @@ export class BookingService {
           postCommit.email.meetingUrl = updatedBody.meeting_url ?? provisioned.meetingUrl;
         }
         finalResult = { status: result.status, body: updatedBody };
+      }
+    }
+    if (this.realtime && postCommit.realtimeEvents.length > 0) {
+      for (const evt of postCommit.realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
       }
     }
     if (postCommit.email && isTransactionalEmailEnabled(this.config)) {

@@ -97,6 +97,46 @@ async function loginCookieHeader(email: string, password: string): Promise<strin
   return [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
+async function clientWithPassword(email: string, password: string) {
+  const cookies = new Map<string, string>();
+  let csrf = '';
+  async function request(
+    method: string,
+    path: string,
+    body?: unknown,
+    extra: Record<string, string> = {},
+  ) {
+    const headers: Record<string, string> = { Origin: ctx.config.env.APP_ORIGIN, ...extra };
+    if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+    if (body !== undefined && !(body instanceof FormData))
+      headers['Content-Type'] = 'application/json';
+    const response = await fetch(`${ctx.base}${path}`, {
+      method,
+      headers,
+      signal: AbortSignal.timeout(10000),
+      ...(body === undefined
+        ? {}
+        : { body: body instanceof FormData ? body : JSON.stringify(body) }),
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const pair = cookie.split(';')[0];
+      if (!pair) continue;
+      const at = pair.indexOf('=');
+      cookies.set(pair.slice(0, at), pair.slice(at + 1));
+    }
+    const text = await response.text();
+    const data: unknown = text ? JSON.parse(text) : null;
+    return { status: response.status, headers: response.headers, body: data };
+  }
+  const initial = await request('GET', '/api/v1/auth/csrf');
+  csrf = z.object({ csrf_token: z.string() }).parse(initial.body).csrf_token;
+  const login = await request('POST', '/api/v1/auth/sessions', { email, password });
+  assert.equal(login.status, 201, `Fixture login failed ${login.status}`);
+  csrf = z.object({ csrf_token: z.string() }).parse(login.body).csrf_token;
+  return { request };
+}
+
 async function openSseReader(cookieHeader: string) {
   const controller = new AbortController();
   const res = await fetch(`${ctx.base}/api/v1/realtime/stream`, {
@@ -294,11 +334,14 @@ test('dual-role cross-role overlap DB guard, concurrent lock serialization, and 
 
 test('same-teacher reschedule slots do not self-block buffer and guard_availability_context ignores substitute-reassigned lessons', async () => {
   ctx.clock.instant = new Date('2026-09-01T00:00:00Z');
-  const teacherA = (await createActorWithPassword(['teacher'])).actor;
-  const teacherB = (await createActorWithPassword(['teacher'])).actor;
-  const student = (await createActorWithPassword(['student'])).actor;
-  const tA = await ctx.client(teacherA);
-  const tB = await ctx.client(teacherB);
+  const teacherASetup = await createActorWithPassword(['teacher']);
+  const teacherBSetup = await createActorWithPassword(['teacher']);
+  const studentSetup = await createActorWithPassword(['student']);
+  const teacherA = teacherASetup.actor;
+  const teacherB = teacherBSetup.actor;
+  const student = studentSetup.actor;
+  const tA = await clientWithPassword(teacherA.email, teacherASetup.password);
+  const tB = await clientWithPassword(teacherB.email, teacherBSetup.password);
   const aClient = await ctx.client(admin);
 
   const profA = objectBody((await tA.request('GET', '/api/v1/teachers/me/profile')).body);
@@ -327,7 +370,7 @@ test('same-teacher reschedule slots do not self-block buffer and guard_availabil
   const lessonId = valueId(booked.body);
 
   // Reschedule slots with lesson_id must NOT self-block 08:00 or 10:00 due to teacher buffer_minutes=15
-  const sClient = await ctx.client(student);
+  const sClient = await clientWithPassword(student.email, studentSetup.password);
   const slotsRes = await sClient.request(
     'GET',
     `/api/v1/lesson-slots?teacher_id=${teacherA.id}&lesson_id=${lessonId}&from=2026-09-12T08:00:00Z&to=2026-09-12T12:00:00Z`,
@@ -377,9 +420,12 @@ test('series preview enforces buffer, daily cap, external busy blocks, and sched
   const subTeacherSetup = await createActorWithPassword(['teacher']);
   const studentSetup = await createActorWithPassword(['student']);
   const adminClient = await ctx.client(admin);
-  const teacherClient = await ctx.client(teacherSetup.actor);
-  const subTeacherClient = await ctx.client(subTeacherSetup.actor);
-  const studentClient = await ctx.client(studentSetup.actor);
+  const teacherClient = await clientWithPassword(teacherSetup.actor.email, teacherSetup.password);
+  const subTeacherClient = await clientWithPassword(
+    subTeacherSetup.actor.email,
+    subTeacherSetup.password,
+  );
+  const studentClient = await clientWithPassword(studentSetup.actor.email, studentSetup.password);
 
   const prof = objectBody((await teacherClient.request('GET', '/api/v1/teachers/me/profile')).body);
   await teacherClient.request('PATCH', '/api/v1/teachers/me/profile', {

@@ -18,6 +18,7 @@ import { BookingService } from '../../apps/api/src/modules/scheduling/booking.se
 import { LessonRepository } from '../../apps/api/src/modules/scheduling/lesson.repository';
 import { LessonSeriesService } from '../../apps/api/src/modules/scheduling/lesson-series.service';
 import { LessonStateService } from '../../apps/api/src/modules/scheduling/lesson-state.service';
+import type { MeetingLinkService } from '../../apps/api/src/modules/scheduling/meeting-link.service';
 import { RescheduleService } from '../../apps/api/src/modules/scheduling/reschedule.service';
 import { SubstitutesService } from '../../apps/api/src/modules/scheduling/substitutes.service';
 import type { Lesson } from '../../apps/api/src/modules/scheduling/scheduling.public';
@@ -1189,5 +1190,171 @@ test('SubstitutesService checks cross-role conflicts, buffer/cap on claim & appr
   await assert.rejects(
     () => failingService.claim(candidateActor, requestId, { version: 1 }, randomUUID()),
     (err: unknown) => err instanceof AppError && err.code === 'DAILY_LESSON_LIMIT_REACHED',
+  );
+});
+
+test('BookingService.book publishes notification.created AFTER google_calendar attachProvisionedMeeting commits (Codex 4779274472)', async () => {
+  const timeline: string[] = [];
+  const clock = new FixedClock();
+  const studentId = '00000000-0000-4000-8000-000000000301';
+  const teacherId = '00000000-0000-4000-8000-000000000401';
+  const enrollmentId = '00000000-0000-4000-8000-000000000201';
+  const availabilityId = '00000000-0000-4000-8000-000000000501';
+  const lessonId = '00000000-0000-4000-8000-000000000101';
+  const studentActor = makeActor(studentId, ['student']);
+  const lesson = makeLesson({
+    id: lessonId,
+    student_id: studentId,
+    teacher_id: teacherId,
+    meeting_url: null,
+  });
+
+  const tx: Transaction = {
+    async query(sql: string) {
+      if (sql.includes('FROM enrollments WHERE id=$1')) {
+        return { rows: [{ id: enrollmentId }], rowCount: 1 } as never;
+      }
+      if (sql.includes('FROM enrollments e')) {
+        return {
+          rows: [
+            {
+              id: enrollmentId,
+              student_id: studentId,
+              mentor_id: teacherId,
+              course_id: randomUUID(),
+              status: 'active',
+              onboarding_status: 'ready',
+              version: 1,
+            },
+          ],
+          rowCount: 1,
+        } as never;
+      }
+      if (sql.includes('FROM credit_entries')) {
+        return { rows: [{ available: 4, reserved: 1, consumed: 0 }], rowCount: 1 } as never;
+      }
+      if (
+        sql.includes('FROM teacher_profiles WHERE user_id = $1') ||
+        sql.includes('FROM student_profiles WHERE user_id = $1')
+      ) {
+        return { rows: [{ timezone: 'Asia/Ho_Chi_Minh' }], rowCount: 1 } as never;
+      }
+      if (sql.includes('FROM users WHERE id=$1')) {
+        return { rows: [{ email: 'teacher@example.invalid' }], rowCount: 1 } as never;
+      }
+      return { rows: [], rowCount: 0 } as never;
+    },
+  } as unknown as Transaction;
+
+  const idem = {
+    async execute(
+      _actor: Actor,
+      _scope: string,
+      _key: unknown,
+      _body: unknown,
+      work: (t: Transaction) => Promise<unknown>,
+    ) {
+      const res = await work(tx);
+      timeline.push('tx:commit');
+      return res;
+    },
+    async updateResponseBody() {
+      timeline.push('idem:updated');
+    },
+  } as unknown as Idempotency;
+
+  const availabilities = {
+    async lock() {
+      return {
+        id: availabilityId,
+        teacher_id: teacherId,
+        starts_at: new Date('2026-10-10T09:00:00.000Z'),
+        ends_at: new Date('2026-10-10T13:00:00.000Z'),
+        version: 1,
+      };
+    },
+  } as unknown as AvailabilityRepository;
+
+  const lessons = {
+    async activeUserWithRole() {
+      return true;
+    },
+    async courseDurationForEnrollment() {
+      return 60;
+    },
+    async lockScheduleParticipants() {
+      timeline.push('lock');
+    },
+    async checkTeacherBufferAndDailyCap() {
+      timeline.push('buffer_cap');
+    },
+    async teacherDefaultMeetingUrl() {
+      return null;
+    },
+    async create() {
+      return lesson;
+    },
+    async lessonParticipants() {
+      return {
+        teacherName: 'Teacher',
+        teacherEmail: 't@example.invalid',
+        studentName: 'Student',
+        studentEmail: 's@example.invalid',
+        courseTitle: 'Course',
+      };
+    },
+    async attachProvisionedMeeting() {
+      timeline.push('meeting:attached');
+      return { ...lesson, meeting_url: 'https://meet.google.com/new-url' };
+    },
+  } as unknown as LessonRepository;
+
+  const meetingLinks = {
+    mode: () => 'google_calendar' as const,
+    isAutoProvisionEnabled: () => true,
+    resolveInTransactionUrl: () => null,
+    async provisionForBookedLesson() {
+      timeline.push('meeting:provisioned');
+      return { meetingUrl: 'https://meet.google.com/new-url', providerEventId: 'evt-1' };
+    },
+  } as unknown as MeetingLinkService;
+
+  const db = {
+    async transaction<T>(fn: (t: Transaction) => Promise<T>): Promise<T> {
+      const out = await fn(tx);
+      timeline.push('meeting_tx:commit');
+      return out;
+    },
+  } as unknown as Database;
+
+  const { bus } = makeRealtimeSpy(timeline);
+  const service = new BookingService(
+    idem,
+    clock,
+    availabilities,
+    lessons,
+    db,
+    meetingLinks,
+    undefined,
+    undefined,
+    bus,
+  );
+
+  await service.book(
+    studentActor,
+    {
+      enrollment_id: enrollmentId,
+      availability_id: availabilityId,
+      starts_at: '2026-10-10T10:00:00.000Z',
+    },
+    randomUUID(),
+  );
+
+  const attachedCommitIdx = timeline.indexOf('meeting_tx:commit');
+  const rtIdx = timeline.findIndex((entry) => entry.startsWith('realtime:'));
+  assert.ok(attachedCommitIdx >= 0, 'meeting provisioning commit must occur');
+  assert.ok(
+    rtIdx > attachedCommitIdx,
+    `expected SSE publish after meeting commit; got: ${timeline.join(' -> ')}`,
   );
 });

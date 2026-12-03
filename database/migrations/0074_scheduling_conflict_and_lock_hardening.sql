@@ -1,6 +1,6 @@
 -- Scheduling conflict and advisory lock hardening:
 -- 1) Unified sorted user:<id> advisory locks across both DB triggers and application repositories.
--- 2) Cross-role (student <-> teacher) schedule overlap guards and self-matching guard for all lessons.
+-- 2) Cross-role (student <-> teacher) schedule overlap guards and substitute self-matching guard.
 -- 3) Ignore substitute-reassigned lessons when shrinking availability windows.
 
 CREATE OR REPLACE FUNCTION guard_lesson_schedule() RETURNS TRIGGER
@@ -28,7 +28,7 @@ BEGIN
     SELECT teacher_id, starts_at, ends_at INTO STRICT avail_teacher, window_start, window_end
         FROM teacher_availabilities WHERE id = NEW.availability_id FOR SHARE;
     teacher := COALESCE(NEW.substitute_teacher_id, avail_teacher);
-    IF teacher = student THEN
+    IF NEW.substitute_teacher_id IS NOT NULL AND NEW.substitute_teacher_id = student THEN
         RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'Lesson student and teacher cannot match';
     END IF;
     IF NEW.substitute_teacher_id IS NULL THEN

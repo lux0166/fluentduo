@@ -341,11 +341,6 @@ export class RescheduleService {
         await lockEnrollmentWithoutRoleCheck(tx, ref.enrollment_id);
       },
     );
-    if (this.realtime && postCommit.realtimeEvents.length > 0) {
-      for (const evt of postCommit.realtimeEvents) {
-        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
-      }
-    }
     if (postCommit.oldProviderEventId && this.meetingLinks) {
       await this.meetingLinks.deleteProviderEvent(
         postCommit.oldProviderEventId,
@@ -375,6 +370,11 @@ export class RescheduleService {
           postCommit.email.meetingUrl = updatedBody.meeting_url ?? provisioned.meetingUrl;
         }
         finalResult = { status: result.status, body: updatedBody };
+      }
+    }
+    if (this.realtime && postCommit.realtimeEvents.length > 0) {
+      for (const evt of postCommit.realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
       }
     }
     if (postCommit.email && isTransactionalEmailEnabled(this.config)) {

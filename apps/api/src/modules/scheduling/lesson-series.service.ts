@@ -532,11 +532,6 @@ export class LessonSeriesService {
       },
     );
     let finalResult = result;
-    if (this.realtime && realtimeEvents.length > 0) {
-      for (const evt of realtimeEvents) {
-        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
-      }
-    }
     if (freshContexts.length > 0 && this.meetingLinks) {
       const updates: Array<{
         lessonId: string;
@@ -599,6 +594,11 @@ export class LessonSeriesService {
           }));
         }
         finalResult = { status: result.status, body: updatedBody };
+      }
+    }
+    if (this.realtime && realtimeEvents.length > 0) {
+      for (const evt of realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
       }
     }
     if (postCommitEmail && isTransactionalEmailEnabled(this.config)) {
