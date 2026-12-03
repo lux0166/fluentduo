@@ -94,7 +94,24 @@ function makeLesson(overrides: Partial<Lesson> = {}): Lesson {
   };
 }
 
-test('LessonRepository.lockScheduleParticipants deduplicates, filters empty ids, sorts, and acquires user:<id> locks', async () => {
+function assertBefore(
+  timeline: readonly string[],
+  earlierIdx: number,
+  laterIdx: number,
+  label: string,
+): void {
+  assert.ok(
+    earlierIdx >= 0,
+    `${label}: expected earlier event in timeline [${timeline.join(' -> ')}]`,
+  );
+  assert.ok(laterIdx >= 0, `${label}: expected later event in timeline [${timeline.join(' -> ')}]`);
+  assert.ok(
+    earlierIdx < laterIdx,
+    `${label}: expected index ${earlierIdx} < ${laterIdx} in [${timeline.join(' -> ')}]`,
+  );
+}
+
+test('LessonRepository.lockScheduleParticipants deduplicates (case-insensitive), filters empty ids, sorts, and acquires user:<lower> locks', async () => {
   const repo = new LessonRepository();
   const lockedKeys: string[] = [];
   const tx: SqlClient = {
@@ -109,12 +126,12 @@ test('LessonRepository.lockScheduleParticipants deduplicates, filters empty ids,
   };
 
   await repo.lockScheduleParticipants(tx, [
-    '00000000-0000-4000-8000-00000000000c',
+    '00000000-0000-4000-8000-00000000000C',
     '',
-    '00000000-0000-4000-8000-00000000000a',
+    ' 00000000-0000-4000-8000-00000000000A ',
     '00000000-0000-4000-8000-00000000000c',
     '   ',
-    '00000000-0000-4000-8000-00000000000b',
+    '00000000-0000-4000-8000-00000000000B',
   ]);
 
   assert.deepEqual(lockedKeys, [
@@ -471,8 +488,18 @@ test('RescheduleService.reschedule locks all 3 participants before buffer/cap ch
 
   const lockEntry = timeline.find((entry) => entry.startsWith('lock:'));
   assert.equal(lockEntry, `lock:${[studentId, oldTeacherId, newTeacherId].sort().join(',')}`);
-  assert.ok(timeline.indexOf(lockEntry ?? '') < timeline.indexOf('buffer_cap_check'));
-  assert.ok(timeline.indexOf('tx:commit') < timeline.findIndex((e) => e.startsWith('realtime:')));
+  assertBefore(
+    timeline,
+    timeline.indexOf(lockEntry ?? ''),
+    timeline.indexOf('buffer_cap_check'),
+    'reschedule lock before buffer/cap',
+  );
+  assertBefore(
+    timeline,
+    timeline.indexOf('tx:commit'),
+    timeline.findIndex((e) => e.startsWith('realtime:')),
+    'reschedule commit before realtime',
+  );
   assert.deepEqual(events, [
     {
       userId: oldTeacherId,
@@ -694,7 +721,7 @@ test('LessonSeriesService.preview checks buffer_minutes, max_lessons_per_day, ex
   assert.equal(previewCrossRole.slots[3]?.conflict_reason, 'SLOT_CONFLICT');
 });
 
-test('LessonSeriesService.book locks participants before loop, enqueues email outbox via deliverNotificationAndEmail, and emits notification.created after commit', async () => {
+test('LessonSeriesService.book locks participants before loop, records in-app notifications without email_outbox duplicate, and emits notification.created after commit', async () => {
   const timeline: string[] = [];
   const clock = new FixedClock();
   const studentId = '00000000-0000-4000-8000-000000000301';
@@ -708,7 +735,8 @@ test('LessonSeriesService.book locks participants before loop, enqueues email ou
     '00000000-0000-4000-8000-000000000102',
   ];
   let createIdx = 0;
-  let enqueuedTemplateKey = '';
+  let emailOutboxInsertCount = 0;
+  const insertedNotificationKeys: string[] = [];
 
   const tx: Transaction = {
     async query(sql: string, params?: unknown[]) {
@@ -764,8 +792,15 @@ test('LessonSeriesService.book locks participants before loop, enqueues email ou
       if (sql.includes('FROM users WHERE id=$1')) {
         return { rows: [{ email: 'teacher@example.invalid' }], rowCount: 1 } as never;
       }
+      if (sql.includes('FROM notification_preferences')) {
+        return { rows: [], rowCount: 0 } as never;
+      }
+      if (sql.includes('INSERT INTO notifications') && params?.[3]) {
+        insertedNotificationKeys.push(String(params[3]));
+        return { rows: [], rowCount: 1 } as never;
+      }
       if (sql.includes('INSERT INTO email_outbox')) {
-        enqueuedTemplateKey = String(params?.[3] ?? '');
+        emailOutboxInsertCount += 1;
         return { rows: [], rowCount: 1 } as never;
       }
       return { rows: [], rowCount: 0 } as never;
@@ -867,12 +902,24 @@ test('LessonSeriesService.book locks participants before loop, enqueues email ou
   );
 
   const seriesId = (res.body as { id: string }).id;
-  assert.ok(
-    timeline.indexOf(`lock:${[studentId, teacherId].sort().join(',')}`) <
-      timeline.indexOf('buffer_cap_check'),
+  assertBefore(
+    timeline,
+    timeline.indexOf(`lock:${[studentId, teacherId].sort().join(',')}`),
+    timeline.indexOf('buffer_cap_check'),
+    'series lock before buffer/cap',
   );
-  assert.equal(enqueuedTemplateKey, 'lesson_series.booked');
-  assert.ok(timeline.indexOf('tx:commit') < timeline.findIndex((e) => e.startsWith('realtime:')));
+  assert.ok(insertedNotificationKeys.includes(`series:${seriesId}:booked:${teacherId}`));
+  assert.equal(
+    emailOutboxInsertCount,
+    0,
+    'series book must use dispatchLessonScheduledEmails alone instead of duplicating via email_outbox',
+  );
+  assertBefore(
+    timeline,
+    timeline.indexOf('tx:commit'),
+    timeline.findIndex((e) => e.startsWith('realtime:')),
+    'series commit before realtime',
+  );
   assert.deepEqual(events, [
     {
       userId: teacherId,
@@ -967,7 +1014,12 @@ test('LessonStateService.cancel emits notification.created after commit to non-a
     randomUUID(),
   );
 
-  assert.ok(timeline.indexOf('tx:commit') < timeline.findIndex((e) => e.startsWith('realtime:')));
+  assertBefore(
+    timeline,
+    timeline.indexOf('tx:commit'),
+    timeline.findIndex((e) => e.startsWith('realtime:')),
+    'cancel commit before realtime',
+  );
   assert.deepEqual(events, [
     {
       userId: teacherId,
@@ -1108,13 +1160,20 @@ test('SubstitutesService checks cross-role conflicts, buffer/cap on claim & appr
   } as unknown as LessonRepository;
 
   const { bus, events } = makeRealtimeSpy(timeline);
+  const availTeacherId = '00000000-0000-4000-8000-000000000409';
   const service = new SubstitutesService(
     {} as Database,
     clock,
     {} as Pagination,
     {
       async lock() {
-        return {};
+        return {
+          id: lesson.availability_id,
+          teacher_id: availTeacherId,
+          starts_at: lesson.starts_at,
+          ends_at: lesson.ends_at,
+          version: 1,
+        };
       },
     } as unknown as AvailabilityRepository,
     lessons,
@@ -1131,16 +1190,28 @@ test('SubstitutesService checks cross-role conflicts, buffer/cap on claim & appr
   assert.equal(events[0]?.eventName, 'notification.created');
   assert.equal(events[0]?.payload.kind, 'substitute.claimed');
 
-  // 2) approve
+  // 2) approve (must lock student, availability.teacher_id, requested_by_teacher_id, and candidateId)
   timeline.length = 0;
   events.length = 0;
   reqStatus = 'accepted_by_teacher';
   await service.approve(adminActor, requestId, { version: 1 }, randomUUID());
   const lockEntry = timeline.find((entry) => entry.startsWith('lock:'));
-  assert.equal(lockEntry, `lock:${[studentId, reqTeacherId, candidateId].sort().join(',')}`);
-  assert.ok(timeline.includes('buffer_cap_check'));
-  assert.ok(timeline.indexOf(lockEntry ?? '') < timeline.indexOf('buffer_cap_check'));
-  assert.ok(timeline.indexOf('tx:commit') < timeline.findIndex((e) => e.startsWith('realtime:')));
+  assert.equal(
+    lockEntry,
+    `lock:${[studentId, availTeacherId, reqTeacherId, candidateId].sort().join(',')}`,
+  );
+  assertBefore(
+    timeline,
+    timeline.indexOf(lockEntry ?? ''),
+    timeline.indexOf('buffer_cap_check'),
+    'substitute approve lock before buffer/cap',
+  );
+  assertBefore(
+    timeline,
+    timeline.indexOf('tx:commit'),
+    timeline.findIndex((e) => e.startsWith('realtime:')),
+    'substitute approve commit before realtime',
+  );
   assert.deepEqual(
     events.map((e) => ({ userId: e.userId, eventName: e.eventName, kind: e.payload.kind })),
     [
@@ -1160,7 +1231,12 @@ test('SubstitutesService checks cross-role conflicts, buffer/cap on claim & appr
     { version: 1, review_note: 'No coverage' },
     randomUUID(),
   );
-  assert.ok(timeline.indexOf('tx:commit') < timeline.findIndex((e) => e.startsWith('realtime:')));
+  assertBefore(
+    timeline,
+    timeline.indexOf('tx:commit'),
+    timeline.findIndex((e) => e.startsWith('realtime:')),
+    'substitute reject commit before realtime',
+  );
   assert.deepEqual(
     events.map((e) => ({ userId: e.userId, eventName: e.eventName, kind: e.payload.kind })),
     [{ userId: reqTeacherId, eventName: 'notification.created', kind: 'substitute.rejected' }],

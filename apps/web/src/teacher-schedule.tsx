@@ -42,7 +42,7 @@ import { CompletionForm } from './lesson-completion';
 import { MeetingForm } from './lesson-meeting';
 import { RescheduleModal } from './lesson-reschedule';
 import { ReassessmentReminder } from './reassessment';
-import { useRealtimeStream } from './realtime';
+import { nextReconnectRefreshState, useRealtimeStream } from './realtime';
 import { formatSummaryHours } from './teacher-monthly-summary';
 import {
   availabilitiesForDays,
@@ -283,10 +283,24 @@ export function TeachingSchedule({ user }: { user: User }) {
     }
   });
 
-  useRealtimeStream(
+  const { connected: sseConnected } = useRealtimeStream(
     { 'notification.created': handleRealtimeNotification },
     { enabled: Boolean(user.id), userId: user.id },
   );
+
+  const reconnectStateRef = useRef({ hadConnected: sseConnected, disconnected: false });
+  useEffect(() => {
+    if (!user.id) {
+      reconnectStateRef.current = { hadConnected: false, disconnected: false };
+      return;
+    }
+    const next = nextReconnectRefreshState(reconnectStateRef.current, sseConnected);
+    reconnectStateRef.current = {
+      hadConnected: next.hadConnected,
+      disconnected: next.disconnected,
+    };
+    if (next.shouldRefresh) refreshScheduleData();
+  }, [user.id, sseConnected]);
 
   useEffect(() => {
     if (!user.id) return;

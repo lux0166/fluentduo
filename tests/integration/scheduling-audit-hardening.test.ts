@@ -597,13 +597,23 @@ test('series preview enforces buffer, daily cap, external busy blocks, and sched
         e.data.series_id === seriesId,
     );
     assert.equal(seriesEvt.data.kind, 'lesson_series.booked');
-    const outboxRow = (
-      await ctx.db.query<{ template_key: string }>(
-        `SELECT template_key FROM email_outbox WHERE dedupe_key = $1`,
+    const notifRow = (
+      await ctx.db.query<{ id: string }>(`SELECT id FROM notifications WHERE dedupe_key = $1`, [
+        `series:${seriesId}:booked:${teacherSetup.actor.id}`,
+      ])
+    ).rows[0];
+    assert.ok(notifRow?.id, 'Expected in-app notification row for teacher series booking');
+    const outboxCount = (
+      await ctx.db.query<{ n: number }>(
+        `SELECT COUNT(*)::int AS n FROM email_outbox WHERE dedupe_key = $1`,
         [`email:series:${seriesId}:booked:${teacherSetup.actor.id}`],
       )
-    ).rows[0];
-    assert.equal(outboxRow?.template_key, 'lesson_series.booked');
+    ).rows[0]?.n;
+    assert.equal(
+      outboxCount,
+      0,
+      'Series booking must not enqueue duplicate email_outbox alongside dispatchLessonScheduledEmails',
+    );
 
     // 5. Substitute claim -> requested teacher receives substitute.claimed; approve -> student, old teacher, sub teacher receive substitute.approved
     const seriesLessonId = (seriesRes.body as { lessons: Array<{ id: string }> }).lessons[0]

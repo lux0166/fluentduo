@@ -32,7 +32,9 @@ export class LessonRepository {
     return row?.lesson_duration_minutes ?? 60;
   }
   async lockScheduleParticipants(tx: SqlClient, userIds: readonly string[]): Promise<void> {
-    const lockKeys = [...new Set(userIds.map((id) => id.trim()).filter((id) => id.length > 0))]
+    const lockKeys = [
+      ...new Set(userIds.map((id) => id.trim().toLowerCase()).filter((id) => id.length > 0)),
+    ]
       .map((id) => `user:${id}`)
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     for (const key of lockKeys) {

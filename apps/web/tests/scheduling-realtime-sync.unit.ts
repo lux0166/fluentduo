@@ -21,6 +21,7 @@ registerHooks({
 });
 
 const teacherScheduleModule = await import('../src/teacher-schedule');
+const realtimeModule = await import('../src/realtime');
 
 test('isScheduleRefreshPayload matches lesson_id and lesson*/substitute* kinds and ignores unrelated payloads', () => {
   const isScheduleRefreshPayload = (
@@ -97,4 +98,73 @@ test('teacher-schedule, learner-schedule, and notification-bell-link subscribe t
     'sseConnected must not short-circuit before registering visibilitychange',
   );
   assert.match(bellEffect, /sseConnected[\s\S]*setInterval|!sseConnected[\s\S]*setInterval/);
+
+  // CodeRabbit 4779305036 & 4779305043: retryBooking() and reconnect refresh recovery
+  assert.match(learnerSrc, /refreshSchedule\s*=\s*useEffectEvent\([\s\S]*retryBooking\(\)/);
+  assert.match(teacherSrc, /\{\s*connected:\s*sseConnected\s*\}\s*=\s*useRealtimeStream\(/);
+  assert.match(teacherSrc, /nextReconnectRefreshState\(/);
+  assert.match(learnerSrc, /\{\s*connected:\s*sseConnected\s*\}\s*=\s*useRealtimeStream\(/);
+  assert.match(learnerSrc, /nextReconnectRefreshState\(/);
+});
+
+test('nextReconnectRefreshState triggers refresh only after an established SSE connection drops and reconnects', () => {
+  const nextReconnectRefreshState = (
+    realtimeModule as unknown as {
+      nextReconnectRefreshState: (
+        state: { hadConnected: boolean; disconnected: boolean },
+        connected: boolean,
+      ) => { hadConnected: boolean; disconnected: boolean; shouldRefresh: boolean };
+    }
+  ).nextReconnectRefreshState;
+
+  assert.equal(typeof nextReconnectRefreshState, 'function');
+
+  // Initial connection: false -> true does not trigger redundant reload
+  const initialConnect = nextReconnectRefreshState(
+    { hadConnected: false, disconnected: false },
+    true,
+  );
+  assert.deepEqual(initialConnect, {
+    hadConnected: true,
+    disconnected: false,
+    shouldRefresh: false,
+  });
+
+  // Steady true -> true: no reload
+  assert.deepEqual(nextReconnectRefreshState(initialConnect, true), {
+    hadConnected: true,
+    disconnected: false,
+    shouldRefresh: false,
+  });
+
+  // Drop while connected: marks disconnected, no reload yet
+  const dropped = nextReconnectRefreshState(initialConnect, false);
+  assert.deepEqual(dropped, {
+    hadConnected: true,
+    disconnected: true,
+    shouldRefresh: false,
+  });
+
+  // Repeated false while still disconnected: remains disconnected
+  const stillDropped = nextReconnectRefreshState(dropped, false);
+  assert.deepEqual(stillDropped, {
+    hadConnected: true,
+    disconnected: true,
+    shouldRefresh: false,
+  });
+
+  // Reconnect after drop: triggers refresh once and resets disconnected
+  const recovered = nextReconnectRefreshState(stillDropped, true);
+  assert.deepEqual(recovered, {
+    hadConnected: true,
+    disconnected: false,
+    shouldRefresh: true,
+  });
+
+  // Subsequent steady true after recovery: does not refresh again
+  assert.deepEqual(nextReconnectRefreshState(recovered, true), {
+    hadConnected: true,
+    disconnected: false,
+    shouldRefresh: false,
+  });
 });

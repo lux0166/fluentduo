@@ -500,7 +500,7 @@ export class SubstitutesService {
 
         const ref = await this.lessons.reference(tx, actor, req.lesson_id, 'manage');
         await tx.query('SELECT id FROM enrollments WHERE id = $1 FOR UPDATE', [ref.enrollment_id]);
-        await this.availabilities.lock(tx, ref.availability_id);
+        const availability = await this.availabilities.lock(tx, ref.availability_id);
         const lesson = await lessonFor(tx, actor, req.lesson_id, 'manage', true);
 
         if (lesson.status !== 'scheduled') {
@@ -511,6 +511,7 @@ export class SubstitutesService {
         }
         await this.lessons.lockScheduleParticipants(tx, [
           lesson.student_id,
+          availability.teacher_id,
           req.requested_by_teacher_id,
           candidateId,
         ]);

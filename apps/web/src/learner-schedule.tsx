@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconArrowRight,
@@ -74,7 +74,7 @@ import {
 } from '@/components/ui/table';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Heading, LoadState, Notice, TextLink, lessonStatus } from './ui';
-import { useRealtimeStream } from './realtime';
+import { nextReconnectRefreshState, useRealtimeStream } from './realtime';
 import { isScheduleRefreshPayload } from './teacher-schedule';
 
 export interface ScheduleWeekData {
@@ -1069,6 +1069,7 @@ export function LearnerScheduleTimetable({
 
   const refreshSchedule = useEffectEvent(() => {
     reload();
+    retryBooking();
   });
 
   const handleRealtimeNotification = useEffectEvent((payload: Record<string, unknown>) => {
@@ -1077,10 +1078,24 @@ export function LearnerScheduleTimetable({
     }
   });
 
-  useRealtimeStream(
+  const { connected: sseConnected } = useRealtimeStream(
     { 'notification.created': handleRealtimeNotification },
     { enabled: Boolean(enrollment.student_id), userId: enrollment.student_id },
   );
+
+  const reconnectStateRef = useRef({ hadConnected: sseConnected, disconnected: false });
+  useEffect(() => {
+    if (!enrollment.student_id) {
+      reconnectStateRef.current = { hadConnected: false, disconnected: false };
+      return;
+    }
+    const next = nextReconnectRefreshState(reconnectStateRef.current, sseConnected);
+    reconnectStateRef.current = {
+      hadConnected: next.hadConnected,
+      disconnected: next.disconnected,
+    };
+    if (next.shouldRefresh) refreshSchedule();
+  }, [enrollment.student_id, sseConnected]);
 
   useEffect(() => {
     if (!enrollment.student_id) return;

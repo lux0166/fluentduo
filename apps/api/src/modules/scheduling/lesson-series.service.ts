@@ -23,7 +23,7 @@ import { appendAudit } from '../audit/audit.public';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { creditBalance, reserveCredit } from '../billing/billing.public';
 import {
-  deliverNotificationAndEmail,
+  deliverNotification,
   scheduleLessonReminders,
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
@@ -428,19 +428,12 @@ export class LessonSeriesService {
         }
         const credits = await creditBalance(tx, enrollment.id);
         if (actor.id !== input.teacher_id) {
-          await deliverNotificationAndEmail(tx, {
+          await deliverNotification(tx, {
             userId: input.teacher_id,
             lessonId: lessons[0]?.id ?? null,
             dedupeKey: `series:${seriesId}:booked:${input.teacher_id}`,
             title: 'Chuỗi buổi học hàng tuần mới',
             body: `Bạn có chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt.`,
-            templateKey: 'lesson_series.booked',
-            category: 'booking',
-            payload: {
-              series_id: seriesId,
-              lesson_count: lessons.length,
-              starts_at: lessons[0]?.starts_at,
-            },
             now,
           });
           realtimeEvents.push({
@@ -453,19 +446,12 @@ export class LessonSeriesService {
           });
         }
         if (actor.id !== enrollment.student_id) {
-          await deliverNotificationAndEmail(tx, {
+          await deliverNotification(tx, {
             userId: enrollment.student_id,
             lessonId: lessons[0]?.id ?? null,
             dedupeKey: `series:${seriesId}:booked:${enrollment.student_id}`,
             title: 'Chuỗi buổi học hàng tuần mới',
             body: `Chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt cho lịch học của bạn.`,
-            templateKey: 'lesson_series.booked',
-            category: 'booking',
-            payload: {
-              series_id: seriesId,
-              lesson_count: lessons.length,
-              starts_at: lessons[0]?.starts_at,
-            },
             now,
           });
           realtimeEvents.push({
