@@ -14,6 +14,7 @@ import type { LessonEmailParticipants } from '../../shared/email/transactional-e
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { settleCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
@@ -51,6 +52,7 @@ export class LessonStateService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
   private async lock(
     tx: Transaction,
@@ -83,10 +85,12 @@ export class LessonStateService {
         reason: string;
         policy: 'refundable' | 'late';
       } | null;
+      realtimeEvents: Array<{ userId: string; payload: Record<string, unknown> }>;
     } = {
       cancelledProviderEventId: null,
       cancelledTeacherId: null,
       email: null,
+      realtimeEvents: [],
     };
     const result = await this.idem.execute(
       actor,
@@ -126,6 +130,14 @@ export class LessonStateService {
             payload: { starts_at: row.starts_at },
             now,
           });
+          postCommit.realtimeEvents.push({
+            userId: row.teacher_id,
+            payload: {
+              lesson_id: row.id,
+              kind: 'lesson.cancelled',
+              starts_at: row.starts_at,
+            },
+          });
         }
         if (actor.id !== row.student_id) {
           await deliverNotificationAndEmail(tx, {
@@ -138,6 +150,14 @@ export class LessonStateService {
             category: 'booking',
             payload: { starts_at: row.starts_at },
             now,
+          });
+          postCommit.realtimeEvents.push({
+            userId: row.student_id,
+            payload: {
+              lesson_id: row.id,
+              kind: 'lesson.cancelled',
+              starts_at: row.starts_at,
+            },
           });
         }
         await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', id, {
@@ -169,6 +189,11 @@ export class LessonStateService {
         await this.lock(tx, actor, id);
       },
     );
+    if (this.realtime && postCommit.realtimeEvents.length > 0) {
+      for (const evt of postCommit.realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
+      }
+    }
     if (postCommit.cancelledProviderEventId && this.meetingLinks) {
       await this.meetingLinks.deleteProviderEvent(
         postCommit.cancelledProviderEventId,

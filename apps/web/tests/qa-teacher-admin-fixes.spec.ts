@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import type { Enrollment, User } from '../src/api';
+import type { Enrollment, Lesson, User } from '../src/api';
 import { ADMIN_PERMISSION_GROUPS, ADMIN_PERMISSIONS } from '../src/admin/admin-permissions';
+import { dateKey, midnight } from '../src/dates';
 
 const adminId = '00000000-0000-4000-8000-000000000901';
 const teacherId = '00000000-0000-4000-8000-000000000902';
@@ -677,6 +678,129 @@ for (const viewport of VIEWPORTS) {
       });
       expect(warningStyles.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
       expect(warningStyles.backgroundColor).not.toBe('rgb(255, 255, 255)');
+    });
+
+    test('Teacher /teacher refreshes schedule live via SSE notification.created without page reload', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+
+      const today = dateKey();
+      const bookedStart = new Date(Date.parse(midnight(today)) + 14 * 3_600_000).toISOString();
+      const bookedEnd = new Date(Date.parse(midnight(today)) + 15 * 3_600_000).toISOString();
+
+      let currentLessons: Lesson[] = [];
+      let pushBookingEvent = false;
+      let bookingEventSent = false;
+      let lessonsFetchCount = 0;
+      let navigationCount = 0;
+
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) navigationCount += 1;
+      });
+
+      await installTeacherMocks(page);
+
+      await page.route('**/api/v1/lessons*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === '/api/v1/lessons') {
+          lessonsFetchCount += 1;
+          return route.fulfill({ json: { items: currentLessons, next_cursor: null } });
+        }
+        return route.fallback();
+      });
+
+      await page.route('**/api/v1/teacher/teaching-summary*', async (route) => {
+        const url = new URL(route.request().url());
+        return route.fulfill({
+          json: {
+            month: url.searchParams.get('month') ?? today.slice(0, 7),
+            timezone: 'Asia/Ho_Chi_Minh',
+            completed_lessons: 0,
+            taught_hours: 0,
+            upcoming_scheduled_lessons: currentLessons.length,
+            upcoming_booked_hours: currentLessons.length,
+            overdue_unconfirmed_lessons: 0,
+            no_show_lessons: 0,
+            cancelled_lessons: 0,
+            completed_missing_notes: 0,
+          },
+        });
+      });
+
+      await page.route('**/api/v1/realtime/stream', async (route) => {
+        if (pushBookingEvent && !bookingEventSent) {
+          bookingEventSent = true;
+          return route.fulfill({
+            status: 200,
+            headers: {
+              'Content-Type': 'text/event-stream',
+              'Cache-Control': 'no-cache',
+            },
+            body: `event: notification.created\ndata: ${JSON.stringify({
+              lesson_id: lessonId1,
+              kind: 'lesson.booked',
+            })}\n\n`,
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+          },
+          body: ': connected\n\n',
+        });
+      });
+
+      await page.goto('/teacher');
+      await expect(page.getByRole('heading', { name: 'Lịch dạy' })).toBeVisible();
+      await expect(page.getByText(/Hiện có 0 khung giờ rảnh trong tuần/)).toBeVisible();
+      await expect(page.getByRole('button', { name: /Nguyễn Minh Anh/ })).toHaveCount(0);
+
+      const navsBefore = navigationCount;
+      await page.evaluate(() => {
+        (window as unknown as { __stayAlive?: boolean }).__stayAlive = true;
+      });
+
+      currentLessons = [
+        {
+          id: lessonId1,
+          enrollment_id: enrollmentId,
+          student_id: studentId,
+          teacher_id: teacherId,
+          availability_id: '00000000-0000-4000-8000-000000000961',
+          starts_at: bookedStart,
+          ends_at: bookedEnd,
+          duration_minutes: 60,
+          status: 'scheduled',
+          lesson_kind: 'regular',
+          meeting_url: 'https://meet.google.com/abc-defg-hij',
+          cancellation_policy: null,
+          cancellation_reason: null,
+          cancelled_at: null,
+          ended_at: null,
+          rescheduled_from_id: null,
+          reschedule_count: 0,
+          series_id: null,
+          has_notes: false,
+          course_title_snapshot: 'Giao tiếp 1-1',
+          version: 1,
+          created_at: '2026-12-01T08:00:00Z',
+        },
+      ];
+      pushBookingEvent = true;
+
+      await expect(page.getByRole('button', { name: /Nguyễn Minh Anh/ })).toBeVisible({
+        timeout: 10_000,
+      });
+      expect(navigationCount).toBe(navsBefore);
+      expect(
+        await page.evaluate(() => (window as unknown as { __stayAlive?: boolean }).__stayAlive),
+      ).toBe(true);
+      expect(bookingEventSent).toBe(true);
+      expect(lessonsFetchCount).toBeGreaterThanOrEqual(2);
     });
   });
 }

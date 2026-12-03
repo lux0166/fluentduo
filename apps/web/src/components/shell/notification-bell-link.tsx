@@ -48,17 +48,12 @@ export function useUnreadNotificationsCount(
     };
     const onExternalChange = () => refreshUnread();
     refreshListeners.add(onExternalChange);
-    if (sseConnected) {
-      return () => {
-        refreshListeners.delete(onExternalChange);
-      };
-    }
     document.addEventListener('visibilitychange', onVisibility);
-    const interval = window.setInterval(onVisibility, 60_000);
+    const interval = sseConnected ? undefined : window.setInterval(onVisibility, 60_000);
     return () => {
       refreshListeners.delete(onExternalChange);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.clearInterval(interval);
+      if (interval !== undefined) window.clearInterval(interval);
     };
   }, [overrideCount, userId, sseConnected]);
 

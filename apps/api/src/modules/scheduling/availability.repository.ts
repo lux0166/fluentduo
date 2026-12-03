@@ -161,6 +161,7 @@ export class AvailabilityRepository {
                AND (
                  (
                    l.teacher_id = $1
+                   AND l.id IS DISTINCT FROM $7::uuid
                    AND tstzrange(
                      l.starts_at - (tp.buffer_minutes * INTERVAL '1 minute'),
                      l.ends_at + (tp.buffer_minutes * INTERVAL '1 minute'),
@@ -168,8 +169,14 @@ export class AvailabilityRepository {
                    ) && tstzrange(s, s + ($8::int * INTERVAL '1 minute'), '[)')
                  )
                  OR (
+                   l.student_id = $1
+                   AND l.id IS DISTINCT FROM $7::uuid
+                   AND tstzrange(l.starts_at, l.ends_at, '[)')
+                       && tstzrange(s, s + ($8::int * INTERVAL '1 minute'), '[)')
+                 )
+                 OR (
                    $6::uuid IS NOT NULL
-                   AND l.student_id = $6
+                   AND (l.student_id = $6 OR l.teacher_id = $6)
                    AND l.id IS DISTINCT FROM $7::uuid
                    AND tstzrange(l.starts_at, l.ends_at, '[)')
                        && tstzrange(s, s + ($8::int * INTERVAL '1 minute'), '[)')

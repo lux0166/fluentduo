@@ -12,6 +12,7 @@ import {
 import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { lockEnrollmentWithoutRoleCheck } from '../academics/academics.public';
 import {
   checkFirstPurchaseBooking,
@@ -52,6 +53,7 @@ export class RescheduleService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
 
   async reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
@@ -73,11 +75,13 @@ export class RescheduleService {
         meetingUrl: string | null;
         participants: LessonEmailParticipants;
       } | null;
+      realtimeEvents: Array<{ userId: string; payload: Record<string, unknown> }>;
     } = {
       oldProviderEventId: null,
       oldTeacherId: null,
       context: null,
       email: null,
+      realtimeEvents: [],
     };
     const scope = `POST /lessons/${id}/reschedules`;
     const result = await this.idem.execute(
@@ -134,6 +138,11 @@ export class RescheduleService {
           new Date(targetAvailability.ends_at),
           durationMinutes,
         );
+        await this.lessons.lockScheduleParticipants(tx, [
+          enrollment.student_id,
+          oldLesson.teacher_id,
+          targetAvailability.teacher_id,
+        ]);
         await this.lessons.checkTeacherBufferAndDailyCap(
           tx,
           targetAvailability.teacher_id,
@@ -233,6 +242,14 @@ export class RescheduleService {
             payload: { starts_at: oldLesson.starts_at },
             now,
           });
+          postCommit.realtimeEvents.push({
+            userId: oldLesson.teacher_id,
+            payload: {
+              lesson_id: oldLesson.id,
+              kind: 'lesson.cancelled',
+              starts_at: oldLesson.starts_at,
+            },
+          });
         }
         if (actor.id !== newLesson.teacher_id) {
           await deliverNotificationAndEmail(tx, {
@@ -246,6 +263,14 @@ export class RescheduleService {
             payload: { starts_at: newLesson.starts_at },
             now,
           });
+          postCommit.realtimeEvents.push({
+            userId: newLesson.teacher_id,
+            payload: {
+              lesson_id: newLesson.id,
+              kind: 'lesson.rescheduled',
+              starts_at: newLesson.starts_at,
+            },
+          });
         }
         if (actor.id !== newLesson.student_id) {
           await deliverNotificationAndEmail(tx, {
@@ -258,6 +283,14 @@ export class RescheduleService {
             category: 'booking',
             payload: { starts_at: newLesson.starts_at },
             now,
+          });
+          postCommit.realtimeEvents.push({
+            userId: newLesson.student_id,
+            payload: {
+              lesson_id: newLesson.id,
+              kind: 'lesson.rescheduled',
+              starts_at: newLesson.starts_at,
+            },
           });
         }
         await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', oldLesson.id, {
@@ -308,6 +341,11 @@ export class RescheduleService {
         await lockEnrollmentWithoutRoleCheck(tx, ref.enrollment_id);
       },
     );
+    if (this.realtime && postCommit.realtimeEvents.length > 0) {
+      for (const evt of postCommit.realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
+      }
+    }
     if (postCommit.oldProviderEventId && this.meetingLinks) {
       await this.meetingLinks.deleteProviderEvent(
         postCommit.oldProviderEventId,

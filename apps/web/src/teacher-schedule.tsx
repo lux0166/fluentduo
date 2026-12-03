@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   IconAlertCircle,
   IconCalendar,
@@ -42,6 +42,7 @@ import { CompletionForm } from './lesson-completion';
 import { MeetingForm } from './lesson-meeting';
 import { RescheduleModal } from './lesson-reschedule';
 import { ReassessmentReminder } from './reassessment';
+import { useRealtimeStream } from './realtime';
 import { formatSummaryHours } from './teacher-monthly-summary';
 import {
   availabilitiesForDays,
@@ -78,6 +79,14 @@ import {
   TextLink,
 } from './ui';
 import type { LessonRowStatusOverride } from './ui';
+
+export function isScheduleRefreshPayload(payload: Record<string, unknown>): boolean {
+  if (typeof payload.lesson_id === 'string' && payload.lesson_id.trim().length > 0) return true;
+  return (
+    typeof payload.kind === 'string' &&
+    (payload.kind.startsWith('lesson') || payload.kind.startsWith('substitute'))
+  );
+}
 
 export function resolveScheduleRowStatus(
   lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at' | 'meeting_url'>,
@@ -261,6 +270,34 @@ export function TeachingSchedule({ user }: { user: User }) {
   );
   const openSubstitutes =
     substitutesLoad.result.state === 'ready' ? substitutesLoad.result.data : [];
+
+  const refreshScheduleData = useEffectEvent(() => {
+    reload();
+    summaryLoad.reload();
+    substitutesLoad.reload();
+  });
+
+  const handleRealtimeNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isScheduleRefreshPayload(payload)) {
+      refreshScheduleData();
+    }
+  });
+
+  useRealtimeStream(
+    { 'notification.created': handleRealtimeNotification },
+    { enabled: Boolean(user.id), userId: user.id },
+  );
+
+  useEffect(() => {
+    if (!user.id) return;
+    const onVisibility = () => {
+      if (!document.hidden) refreshScheduleData();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user.id]);
 
   const scheduleData = result.state === 'ready' ? result.data : undefined;
 
