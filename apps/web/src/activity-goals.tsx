@@ -13,7 +13,7 @@ type Goal = Links['available_items'][number];
 const linkPath = (kind: 'lesson' | 'assignment', id: string) =>
   (kind === 'lesson' ? '/lessons/' : '/assignments/') + encodeURIComponent(id) + '/learning-goals';
 
-const GOALS_CACHE_TTL_MS = 60_000;
+const GOALS_CACHE_TTL_MS = 2_000;
 const MAX_GOALS_CACHE = 200;
 const lessonGoalsCache = new Map<string, { value: Links; expiresAt: number }>();
 const lessonGoalsInFlight = new Map<
@@ -48,11 +48,9 @@ export function invalidateLessonLearningGoals(lessonId?: string) {
   }
   lessonGoalsKeyGenerations.set(lessonId, (lessonGoalsKeyGenerations.get(lessonId) ?? 0) + 1);
   lessonGoalsCache.delete(lessonId);
-  const entry = lessonGoalsInFlight.get(lessonId);
-  if (entry) {
-    entry.controller.abort();
-    lessonGoalsInFlight.delete(lessonId);
-  }
+  // Drop in-flight tracking without aborting so mounted subscribers resolve safely;
+  // generation counters prevent stale responses from repopulating the cache.
+  lessonGoalsInFlight.delete(lessonId);
 }
 
 registerSessionCacheClearer(() => invalidateLessonLearningGoals());

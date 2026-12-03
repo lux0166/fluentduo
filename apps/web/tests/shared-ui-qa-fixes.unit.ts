@@ -31,7 +31,8 @@ registerHooks({
 
 const { BUILT_IN_FEEDBACK_SNIPPETS } = await import('../src/feedback-snippets-presets');
 const { notificationPreferenceOptions } = await import('../src/notification-preferences-card');
-const { localizeRubricCriterionTitle } = await import('../src/rubric-catalog');
+const { localizeRubricCriterionDescription, localizeRubricCriterionTitle } =
+  await import('../src/rubric-catalog');
 const { classifyLessonStatus } = await import('../src/teacher-schedule-data');
 const { LessonRow, Notice, resolveNoticeVariant } = await import('../src/ui');
 const { resolveScheduleRowStatus } = await import('../src/teacher-schedule');
@@ -284,5 +285,60 @@ test('BUG-19c: PublicStatus renders role="status" <p> instead of <h1> while load
     readyHtml,
     /<h1[^>]*>Không tìm thấy trang<\/h1>/,
     'Non-loading PublicStatus should still render <h1>',
+  );
+});
+
+test('PR-46: rubric criterion localization preserves custom text and non-general-comm rubrics', () => {
+  assert.equal(
+    localizeRubricCriterionTitle(
+      'main_idea_comprehension',
+      'Main Idea & Context Comprehension',
+      'general-comm-v1',
+    ),
+    'Hiểu ý chính & ngữ cảnh',
+  );
+  assert.equal(
+    localizeRubricCriterionDescription(
+      'main_idea_comprehension',
+      'Identifies central topic, situation, and speaker goals in everyday and workplace exchanges.',
+      'general-comm-v1',
+    ),
+    'Nhận diện chủ đề trọng tâm, tình huống và mục đích người nói trong giao tiếp hằng ngày và công việc.',
+  );
+
+  // Admin-customized title/description on general-comm-v1 must not be overwritten.
+  assert.equal(
+    localizeRubricCriterionTitle(
+      'main_idea_comprehension',
+      'Custom Executive Listening Title',
+      'general-comm-v1',
+    ),
+    'Custom Executive Listening Title',
+  );
+  assert.equal(
+    localizeRubricCriterionDescription(
+      'main_idea_comprehension',
+      'Custom description edited by admin',
+      'general-comm-v1',
+    ),
+    'Custom description edited by admin',
+  );
+
+  // Other rubrics that happen to share criterion_code must keep their own text.
+  assert.equal(
+    localizeRubricCriterionTitle(
+      'main_idea_comprehension',
+      'Main Idea & Context Comprehension',
+      'corporate-comm-v2',
+    ),
+    'Main Idea & Context Comprehension',
+  );
+  assert.equal(
+    localizeRubricCriterionDescription(
+      'main_idea_comprehension',
+      'Identifies central topic, situation, and speaker goals in everyday and workplace exchanges.',
+      'corporate-comm-v2',
+    ),
+    'Identifies central topic, situation, and speaker goals in everyday and workplace exchanges.',
   );
 });

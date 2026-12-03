@@ -580,10 +580,12 @@ export function AssessmentEditor({
                       const criterionTitle = localizeRubricCriterionTitle(
                         criterion.criterion_code,
                         criterion.title,
+                        rubricVersion,
                       );
                       const criterionDescription = localizeRubricCriterionDescription(
                         criterion.criterion_code,
                         criterion.description,
+                        rubricVersion,
                       );
                       return (
                         <div className="rubric-criterion-row" key={criterion.id}>

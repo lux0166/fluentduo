@@ -11,7 +11,11 @@ import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
 import { AdminAudit } from './admin-audit';
-import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
+import {
+  AdminAcademics,
+  AdminAssignmentDetail,
+  AdminSectionAcademicSubnav,
+} from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
 import { AdminBroadcastsPage } from './admin/admin-broadcasts';
@@ -198,7 +202,7 @@ export function AdminArea(props: AccountsProps) {
               description: 'Lịch sử lộ trình, đánh giá và bài tập.',
             }}
             beforeToolbar={(enrollment) => (
-              <AdminAcademicSubnav enrollmentId={enrollment?.id ?? null} />
+              <AdminSectionAcademicSubnav enrollmentId={enrollment?.id ?? null} />
             )}
           >
             {(enrollment) => <LearningHistory enrollment={enrollment} role="admin" hideLinks />}
@@ -216,7 +220,7 @@ export function AdminArea(props: AccountsProps) {
               description: 'Kết quả đánh giá và thay đổi theo giai đoạn.',
             }}
             beforeToolbar={(enrollment) => (
-              <AdminAcademicSubnav enrollmentId={enrollment?.id ?? null} />
+              <AdminSectionAcademicSubnav enrollmentId={enrollment?.id ?? null} />
             )}
           >
             {(enrollment) => <LearningProgress enrollment={enrollment} role="admin" hideLinks />}

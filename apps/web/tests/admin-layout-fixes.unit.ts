@@ -254,3 +254,10 @@ test('BUG-20: admin-roles uses md:grid-cols-[minmax(240px,290px)_minmax(0,1fr)] 
   assert.doesNotMatch(rolesSrc, /\blg:grid-cols-12\b/);
   assert.match(rolesSrc, /md:grid-cols-\[minmax\(240px,290px\)_minmax\(0,1fr\)\]/);
 });
+
+test('PR-46: admin-email-outbox provides native title tooltips on truncated and clamped cells', () => {
+  const outboxSrc = readFileSync(webSrcPath('admin', 'admin-email-outbox.tsx'), 'utf8');
+  assert.match(outboxSrc, /title=\{item\.to_email\}/);
+  assert.match(outboxSrc, /title=\{item\.template_key\}/);
+  assert.match(outboxSrc, /title=\{item\.subject\}/);
+});

@@ -52,11 +52,9 @@ export function invalidateEnrollmentAiConsent(enrollmentId?: string) {
   }
   consentKeyGenerations.set(enrollmentId, (consentKeyGenerations.get(enrollmentId) ?? 0) + 1);
   consentCache.delete(enrollmentId);
-  const entry = consentInFlight.get(enrollmentId);
-  if (entry) {
-    entry.controller.abort();
-    consentInFlight.delete(enrollmentId);
-  }
+  // Drop in-flight tracking without aborting so mounted subscribers resolve safely;
+  // generation counters prevent stale responses from repopulating the cache.
+  consentInFlight.delete(enrollmentId);
 }
 
 registerSessionCacheClearer(() => invalidateEnrollmentAiConsent());

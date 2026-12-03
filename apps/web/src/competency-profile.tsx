@@ -185,7 +185,11 @@ export function AssessmentResult({
                       <TableRow key={item.criterion_id}>
                         <TableCell>
                           <div className="font-medium text-foreground">
-                            {localizeRubricCriterionTitle(item.criterion_code, item.title)}
+                            {localizeRubricCriterionTitle(
+                              item.criterion_code,
+                              item.title,
+                              rubric.version,
+                            )}
                           </div>
                           {item.rationale && (
                             <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground">

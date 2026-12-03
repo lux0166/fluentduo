@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { createElement } from 'react';
@@ -24,7 +26,8 @@ import {
 import { buildPendingQueueBreakdown } from '../src/admin/dashboard-kpi-strip';
 import type { DashboardData } from '../src/admin/dashboard-utils';
 
-const { buildAcademicSubnavHref, AdminAcademicSubnav } = await import('../src/admin-academics');
+const { buildAcademicSubnavHref, AdminAcademicSubnav, resolveSubnavEnrollmentId } =
+  await import('../src/admin-academics');
 
 function makeQueueData(overrides: Partial<DashboardData> = {}): DashboardData {
   return {
@@ -173,4 +176,23 @@ test('BUG-14: buildAcademicSubnavHref and AdminAcademicSubnav preserve active en
   assert.match(html, new RegExp(`/admin/lich-su\\?ho-so=${enrollmentId}`));
   assert.match(html, /href="\/admin\/thang-danh-gia"/);
   assert.doesNotMatch(html, /thang-danh-gia\?ho-so=/);
+});
+
+test('PR-46: resolveSubnavEnrollmentId falls back to ?ho-so= query param when enrollment is null and admin routes use it', () => {
+  assert.equal(typeof resolveSubnavEnrollmentId, 'function');
+  const fromQuery = 'd608953c-2222-4222-8222-222222222222';
+  const fromResolved = 'd608953c-3333-4333-8333-333333333333';
+
+  assert.equal(resolveSubnavEnrollmentId(fromResolved, fromQuery), fromResolved);
+  assert.equal(resolveSubnavEnrollmentId(null, fromQuery), fromQuery);
+  assert.equal(resolveSubnavEnrollmentId(undefined, ` ${fromQuery} `), fromQuery);
+  assert.equal(resolveSubnavEnrollmentId(null, '   '), null);
+  assert.equal(resolveSubnavEnrollmentId(null, null), null);
+
+  const adminSrc = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'src', 'admin.tsx'),
+    'utf8',
+  );
+  assert.match(adminSrc, /path="lich-su"[\s\S]*?AdminSectionAcademicSubnav/);
+  assert.match(adminSrc, /path="tien-bo"[\s\S]*?AdminSectionAcademicSubnav/);
 });

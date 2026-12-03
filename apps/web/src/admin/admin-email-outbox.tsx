@@ -179,19 +179,27 @@ export function AdminEmailOutboxPage() {
                       <TableRow key={item.id}>
                         <TableCell className="max-w-[220px] px-3 py-2.5 pl-4 whitespace-normal">
                           <div className="flex min-w-0 flex-col gap-0.5">
-                            <span className="truncate font-mono text-xs text-foreground">
+                            <span
+                              title={item.to_email}
+                              className="truncate font-mono text-xs text-foreground"
+                            >
                               {item.to_email}
                             </span>
-                            <span className="truncate font-mono text-[11px] text-muted-foreground 2xl:hidden">
+                            <span
+                              title={item.template_key}
+                              className="truncate font-mono text-[11px] text-muted-foreground 2xl:hidden"
+                            >
                               {item.template_key}
                             </span>
                           </div>
                         </TableCell>
                         <TableCell className="hidden px-3 py-2.5 font-mono text-xs 2xl:table-cell">
-                          {item.template_key}
+                          <span title={item.template_key}>{item.template_key}</span>
                         </TableCell>
                         <TableCell className="max-w-[220px] px-3 py-2.5 text-sm whitespace-normal">
-                          <span className="line-clamp-2">{item.subject}</span>
+                          <span title={item.subject} className="line-clamp-2">
+                            {item.subject}
+                          </span>
                         </TableCell>
                         <TableCell className="px-3 py-2.5 whitespace-normal">
                           <div className="flex flex-col items-start gap-1">

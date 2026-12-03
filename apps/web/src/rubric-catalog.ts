@@ -430,17 +430,105 @@ const GENERAL_COMM_CRITERION_LOCALIZATION: Record<string, { title: string; descr
     },
   };
 
+const GENERAL_COMM_SEED_TEXT: Record<string, { title: string; description: string }> = {
+  main_idea_comprehension: {
+    title: 'Main Idea & Context Comprehension',
+    description:
+      'Identifies central topic, situation, and speaker goals in everyday and workplace exchanges.',
+  },
+  detail_accuracy: {
+    title: 'Specific Detail Accuracy',
+    description: 'Captures key facts, numbers, schedules, and explicit action items accurately.',
+  },
+  pragmatic_inference: {
+    title: 'Intent, Tone & Pragmatic Inference',
+    description: 'Interprets speaker attitude, politeness level, and implied meaning.',
+  },
+  discourse_tracking: {
+    title: 'Connected Speech & Turn Tracking',
+    description: 'Follows natural speech pace, clarifications, and transitions across turns.',
+  },
+  communicative_fluency: {
+    title: 'Communicative Fluency & Coherence',
+    description:
+      'Maintains flow, connects ideas logically, and responds without disruptive hesitation.',
+  },
+  lexical_appropriacy: {
+    title: 'Lexical Range & Appropriacy',
+    description: 'Uses relevant everyday and workplace vocabulary with natural collocations.',
+  },
+  grammatical_control: {
+    title: 'Grammatical Range & Control',
+    description:
+      'Controls sentence structures and tense choices accurately enough for clear meaning.',
+  },
+  pronunciation_intelligibility: {
+    title: 'Pronunciation & Intelligibility',
+    description: 'Articulates sounds, word stress, and intonation clearly for listeners.',
+  },
+  gist_structure: {
+    title: 'Gist & Text Structure Understanding',
+    description: 'Grasps overall purpose and how sections or paragraphs organize information.',
+  },
+  detail_extraction: {
+    title: 'Key Information & Detail Extraction',
+    description: 'Locates explicit requirements, constraints, and supporting facts efficiently.',
+  },
+  inference_purpose: {
+    title: 'Inference & Writer Purpose',
+    description: 'Infers implicit intent, tone, and logical consequences from context.',
+  },
+  contextual_vocabulary: {
+    title: 'Vocabulary in Context',
+    description: 'Determines meaning of idiomatic or workplace terms using surrounding clues.',
+  },
+  task_fulfillment: {
+    title: 'Message Clarity & Task Fulfillment',
+    description:
+      'Addresses all prompt points clearly with appropriate supporting reasons or examples.',
+  },
+  organization_cohesion: {
+    title: 'Organization & Cohesion',
+    description: 'Structures paragraphs logically using clear linking devices and referencing.',
+  },
+  vocabulary_register: {
+    title: 'Vocabulary & Register Appropriacy',
+    description: 'Selects precise vocabulary and tone suited to the target audience.',
+  },
+  grammar_mechanics: {
+    title: 'Grammar Accuracy & Mechanics',
+    description:
+      'Produces varied, accurate sentence structures with clean punctuation and spelling.',
+  },
+};
+
 export function localizeRubricCriterionTitle(
   criterionCode: string,
   fallbackTitle = criterionCode,
+  rubricVersion?: string,
 ): string {
+  if (rubricVersion !== undefined && rubricVersion !== 'general-comm-v1') {
+    return fallbackTitle;
+  }
+  const seedTitle = GENERAL_COMM_SEED_TEXT[criterionCode]?.title;
+  if (fallbackTitle !== criterionCode && fallbackTitle !== seedTitle) {
+    return fallbackTitle;
+  }
   return GENERAL_COMM_CRITERION_LOCALIZATION[criterionCode]?.title ?? fallbackTitle;
 }
 
 export function localizeRubricCriterionDescription(
   criterionCode: string,
   fallbackDescription = '',
+  rubricVersion?: string,
 ): string {
+  if (rubricVersion !== undefined && rubricVersion !== 'general-comm-v1') {
+    return fallbackDescription;
+  }
+  const seedDescription = GENERAL_COMM_SEED_TEXT[criterionCode]?.description;
+  if (fallbackDescription !== '' && fallbackDescription !== seedDescription) {
+    return fallbackDescription;
+  }
   return GENERAL_COMM_CRITERION_LOCALIZATION[criterionCode]?.description ?? fallbackDescription;
 }
 

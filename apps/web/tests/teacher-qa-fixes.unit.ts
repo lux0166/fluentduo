@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { clearSessionToken } from '../src/api';
 import { teacherBreadcrumb } from '../src/teacher-schedule-data';
 
 registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) {
+      const target = new URL('../src/' + specifier.slice(2), import.meta.url).href;
+      return nextResolve(target, context);
+    }
+    return nextResolve(specifier, context);
+  },
   load(url, context, nextLoad) {
     if (url.endsWith('.css')) {
       return { format: 'module', shortCircuit: true, source: '' };
@@ -17,6 +26,7 @@ const teacherRosterModule = await import('../src/teacher-roster');
 const activityGoalsModule = await import('../src/activity-goals');
 const aiConsentModule = await import('../src/ai-consent');
 const supportTicketsModule = await import('../src/support-tickets');
+const planWorkspaceModule = await import('../src/plan-workspace');
 
 test('BUG-04: teacherBreadcrumb returns sectionHref matching each section while keeping section/page intact', () => {
   const hocVien = teacherBreadcrumb('/teacher/hoc-vien') as {
@@ -222,4 +232,158 @@ test('BUG-12: shouldReloadTicketDetailAfterCreate avoids duplicate detail reload
   assert.equal(shouldReloadTicketDetailAfterCreate('ticket-1', 'ticket-2'), false);
   assert.equal(shouldReloadTicketDetailAfterCreate('', 'ticket-2'), false);
   assert.equal(shouldReloadTicketDetailAfterCreate('ticket-1', 'ticket-1'), true);
+});
+
+test('PR-46: per-key invalidation does not abort active in-flight subscribers while session reset still aborts', async (t) => {
+  clearSessionToken();
+  const { fetchLessonLearningGoals, invalidateLessonLearningGoals } =
+    activityGoalsModule as unknown as {
+      fetchLessonLearningGoals: (
+        lessonId: string,
+        signal?: AbortSignal,
+      ) => Promise<{ version: number; available_items: Array<{ id: string }> }>;
+      invalidateLessonLearningGoals: (lessonId?: string) => void;
+    };
+  const { fetchEnrollmentAiConsent, invalidateEnrollmentAiConsent } =
+    aiConsentModule as unknown as {
+      fetchEnrollmentAiConsent: (
+        enrollmentId: string,
+        signal?: AbortSignal,
+      ) => Promise<{ allowed: boolean; version: number }>;
+      invalidateEnrollmentAiConsent: (enrollmentId?: string) => void;
+    };
+
+  let goalCalls = 0;
+  let consentCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (input === '/api/v1/lessons/lesson-inflight/learning-goals') {
+      goalCalls += 1;
+      const version = goalCalls;
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(
+            new Response(
+              JSON.stringify({
+                version,
+                can_edit: true,
+                source: null,
+                items: [],
+                available_items: [],
+              }),
+              { status: 200 },
+            ),
+          );
+        }, 20);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
+    }
+    if (input === '/api/v1/enrollments/enr-inflight/ai-consent') {
+      consentCalls += 1;
+      const version = consentCalls;
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(
+            new Response(
+              JSON.stringify({
+                allowed: true,
+                explicitly_set: true,
+                ai_enabled: true,
+                can_update: true,
+                updated_at: null,
+                version,
+              }),
+              { status: 200 },
+            ),
+          );
+        }, 20);
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
+    }
+    return new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 });
+  });
+
+  try {
+    const pendingGoals = fetchLessonLearningGoals('lesson-inflight', new AbortController().signal);
+    invalidateLessonLearningGoals('lesson-inflight');
+    const [goalsFirst, goalsSecond] = await Promise.all([
+      pendingGoals,
+      fetchLessonLearningGoals('lesson-inflight', new AbortController().signal),
+    ]);
+    assert.equal(goalCalls, 2);
+    assert.equal(goalsFirst.version, 1);
+    assert.equal(goalsSecond.version, 2);
+
+    const pendingConsent = fetchEnrollmentAiConsent('enr-inflight', new AbortController().signal);
+    invalidateEnrollmentAiConsent('enr-inflight');
+    const [consentFirst, consentSecond] = await Promise.all([
+      pendingConsent,
+      fetchEnrollmentAiConsent('enr-inflight', new AbortController().signal),
+    ]);
+    assert.equal(consentCalls, 2);
+    assert.equal(consentFirst.version, 1);
+    assert.equal(consentSecond.version, 2);
+
+    // Session-wide clear still aborts in-flight calls.
+    clearSessionToken();
+    const abortedGoals = fetchLessonLearningGoals('lesson-inflight', new AbortController().signal);
+    const abortedConsent = fetchEnrollmentAiConsent('enr-inflight', new AbortController().signal);
+    clearSessionToken();
+    await assert.rejects(abortedGoals, { name: 'AbortError' });
+    await assert.rejects(abortedConsent, { name: 'AbortError' });
+  } finally {
+    clearSessionToken();
+  }
+});
+
+test('PR-46: reconcilePlansWithRecent keeps newly saved or upgraded plan visible during reload', () => {
+  const reconcilePlansWithRecent = (
+    planWorkspaceModule as unknown as {
+      reconcilePlansWithRecent: (
+        plans: Array<{ id: string; enrollment_id: string; version: number; status: string }>,
+        recent: { id: string; enrollment_id: string; version: number; status: string } | undefined,
+        enrollmentId: string,
+      ) => Array<{ id: string; enrollment_id: string; version: number; status: string }>;
+    }
+  ).reconcilePlansWithRecent;
+
+  assert.equal(typeof reconcilePlansWithRecent, 'function');
+  const existing = { id: 'plan-1', enrollment_id: 'enr-1', version: 1, status: 'draft' };
+  const newlyCreated = { id: 'plan-2', enrollment_id: 'enr-1', version: 1, status: 'draft' };
+  assert.deepEqual(reconcilePlansWithRecent([existing], newlyCreated, 'enr-1'), [
+    newlyCreated,
+    existing,
+  ]);
+  const upgraded = { id: 'plan-1', enrollment_id: 'enr-1', version: 2, status: 'draft' };
+  assert.deepEqual(reconcilePlansWithRecent([existing], upgraded, 'enr-1'), [upgraded]);
+  // Do not downgrade when reload already returned a newer version.
+  const newerOnServer = { id: 'plan-1', enrollment_id: 'enr-1', version: 3, status: 'published' };
+  assert.deepEqual(reconcilePlansWithRecent([newerOnServer], upgraded, 'enr-1'), [newerOnServer]);
+  // Ignore recent plans from another enrollment.
+  assert.deepEqual(reconcilePlansWithRecent([existing], newlyCreated, 'enr-other'), [existing]);
+});
+
+test('PR-46: plan publish and teacher lesson status actions invalidate lesson learning goals', () => {
+  const webSrc = path.resolve(import.meta.dirname, '..', 'src');
+  const planWorkspaceSrc = readFileSync(path.join(webSrc, 'plan-workspace.tsx'), 'utf8');
+  assert.match(planWorkspaceSrc, /invalidateLessonLearningGoals\(\)/);
+
+  const teacherLessonSrc = readFileSync(path.join(webSrc, 'teacher-lesson.tsx'), 'utf8');
+  assert.match(
+    teacherLessonSrc,
+    /<StaffLessonScheduleActions[\s\S]*?onChanged=\{\(next\)\s*=>\s*\{[\s\S]*?invalidateLessonLearningGoals\(lesson\.id\)/,
+  );
 });

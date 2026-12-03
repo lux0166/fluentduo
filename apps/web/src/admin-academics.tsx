@@ -80,6 +80,27 @@ const title: Record<View, string> = {
 
 const noopPermissions = () => undefined;
 
+/** Resolve subnav enrollment ID, falling back to `?ho-so=` before the selector finishes loading. */
+export function resolveSubnavEnrollmentId(
+  resolvedId?: string | null,
+  queryParam?: string | null,
+): string | null {
+  const direct = resolvedId?.trim();
+  if (direct) return direct;
+  const fromQuery = queryParam?.trim();
+  return fromQuery ? fromQuery : null;
+}
+
+/** Subnav variant that preserves `?ho-so=` from the URL until the resolved enrollment arrives. */
+export function AdminSectionAcademicSubnav({ enrollmentId }: { enrollmentId?: string | null }) {
+  const [params] = useSearchParams();
+  return (
+    <AdminAcademicSubnav
+      enrollmentId={resolveSubnavEnrollmentId(enrollmentId, params.get('ho-so'))}
+    />
+  );
+}
+
 /** Builds an Admin Academic subnav URL, preserving `?ho-so=<id>` when present. */
 export function buildAcademicSubnavHref(basePath: string, enrollmentId?: string | null): string {
   const normalized = enrollmentId?.trim();

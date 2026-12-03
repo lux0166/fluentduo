@@ -420,7 +420,10 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           role="teacher"
           actorId={user.id}
           disabled={refresh.busy || Boolean(refresh.error)}
-          onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
+          onChanged={(next) => {
+            invalidateLessonLearningGoals(lesson.id);
+            setUpdated(preserveLessonFlags(lesson, next));
+          }}
           refresh={refreshLesson}
         />
       )}
