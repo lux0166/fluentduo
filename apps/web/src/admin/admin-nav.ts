@@ -144,6 +144,15 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['lo trinh', 'bai tap', 'thang danh gia', 'rubric', 'hoc vu'],
         requiredPermissions: ['academics.view', 'academics.manage'],
       },
+      {
+        id: 'practice-bank',
+        to: '/admin/ngan-hang-cau-hoi',
+        label: 'Ngân hàng câu hỏi',
+        shortLabel: 'Ngân hàng đề',
+        group: 'academics',
+        keywords: ['ngan hang cau hoi', 'nhap de', 'de thi', 'kho luyen de', 'json'],
+        requiredPermissions: ['academics.manage'],
+      },
     ],
   },
   {

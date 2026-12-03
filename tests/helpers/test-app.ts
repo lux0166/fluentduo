@@ -84,12 +84,15 @@ export async function testApp(databaseEnv = process.env, envOverrides: NodeJS.Pr
       const headers: Record<string, string> = { Origin: config.env.APP_ORIGIN, ...extra };
       if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
       if (csrf) headers['X-CSRF-Token'] = csrf;
-      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      if (body !== undefined && !(body instanceof FormData))
+        headers['Content-Type'] = 'application/json';
       const response = await fetch(`${baseUrl}${path}`, {
         method,
         headers,
         signal: AbortSignal.timeout(10000),
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(body === undefined
+          ? {}
+          : { body: body instanceof FormData ? body : JSON.stringify(body) }),
       });
       for (const cookie of response.headers.getSetCookie()) {
         const pair = cookie.split(';')[0];

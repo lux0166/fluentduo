@@ -24,6 +24,7 @@ import { AdminForbiddenPage } from './admin/admin-forbidden';
 import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
 import { AdminRolesPage } from './admin/admin-roles';
 import { AdminRubricDirectory } from './admin/admin-rubric-directory';
+import { AdminPracticeBank } from './admin/admin-practice-bank';
 import { AdminEnrollmentSection } from './admin/admin-enrollment-toolbar';
 import {
   AdminAvailability,
@@ -139,6 +140,10 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="thang-danh-gia"
         element={guard(['academics.view', 'academics.manage'], <AdminRubricDirectory />)}
+      />
+      <Route
+        path="ngan-hang-cau-hoi"
+        element={guard(['academics.manage'], <AdminPracticeBank />)}
       />
       <Route
         path="tac-vu-ai"
