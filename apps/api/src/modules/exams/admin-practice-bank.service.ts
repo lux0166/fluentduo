@@ -10,6 +10,7 @@ import { hasVerifiedAudioForQuestion } from './content-validation.policy';
 import type { SerializedPaperPayload } from './exam-content.store';
 import { EXAM_STATUSES, examPaperSummaryOutputSchema } from './exams.dto';
 import { ExamsRepository, type ExamPaperRow } from './exams.repository';
+import { syncExamPaperToLearningContentIndex } from './learning-content-index-sync';
 import {
   persistPracticeBank,
   PracticeManifestError,
@@ -175,8 +176,18 @@ export class AdminPracticeBankService {
   }
 
   async publish(actor: Actor, id: string): Promise<z.infer<typeof bankPublishOutput>> {
-    const draft = requireBankPaper(await this.repo.findPaper(this.db, id));
-    if (draft.status === 'published') return { status: 'published' };
+    let draft = requireBankPaper(await this.repo.findPaper(this.db, id));
+    if (draft.status === 'published') {
+      const locked = await this.db.transaction(async (tx) => {
+        const current = requireBankPaper(await this.repo.findPaper(tx, id, true));
+        if (current.status === 'published') {
+          await syncExamPaperToLearningContentIndex(tx, current.id);
+        }
+        return current;
+      });
+      if (locked.status === 'published') return { status: 'published' };
+      draft = locked;
+    }
     if (draft.status !== 'draft' || !draft.content_r2_key || !draft.content_sha256) {
       throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
     }
@@ -226,7 +237,10 @@ export class AdminPracticeBankService {
     }
     return this.db.transaction(async (tx) => {
       const current = requireBankPaper(await this.repo.findPaper(tx, id, true));
-      if (current.status === 'published') return { status: 'published' };
+      if (current.status === 'published') {
+        await syncExamPaperToLearningContentIndex(tx, id);
+        return { status: 'published' };
+      }
       if (
         current.status !== 'draft' ||
         current.version !== draft.version ||
@@ -255,6 +269,7 @@ export class AdminPracticeBankService {
         }
       }
       await this.repo.updatePaper(tx, id, { status: 'published' });
+      await syncExamPaperToLearningContentIndex(tx, id);
       await appendAudit(tx, actor, 'exam.bank_published', 'exam_paper', id, {});
       return { status: 'published' };
     });

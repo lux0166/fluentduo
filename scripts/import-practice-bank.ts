@@ -5,6 +5,10 @@ import { parseArgs } from 'node:util';
 import { Pool } from 'pg';
 import { ExamsRepository } from '../apps/api/src/modules/exams/exams.repository';
 import {
+  syncAllPublishedExamPapersToLearningContentIndex,
+  type LearningContentIndexSyncResult,
+} from '../apps/api/src/modules/exams/learning-content-index-sync';
+import {
   persistPracticeBank,
   PracticeManifestError,
   preparePracticeBank,
@@ -19,11 +23,15 @@ import { R2StorageService } from '../apps/api/src/shared/storage/r2-storage.serv
 
 const MAX_CLI_MANIFEST_BYTES = 50 * 1024 * 1024;
 
+function isPostgresConnectionString(value: string | undefined): value is string {
+  return Boolean(value && /^postgres(?:ql)?:\/\//i.test(value));
+}
+
 async function indexPracticeBank(
   connectionString: string,
   uploadedPapers: readonly UploadedPaper[],
   status: 'draft' | 'published',
-): Promise<number> {
+): Promise<{ changed: number; contentIndex: LearningContentIndexSyncResult }> {
   const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 5000 });
   try {
     const client = await pool.connect();
@@ -31,15 +39,50 @@ async function indexPracticeBank(
       const tx = new Transaction(client);
       await tx.query('BEGIN');
       try {
+        let contentIndex: LearningContentIndexSyncResult = {
+          skipped: false,
+          synced: 0,
+          retired: 0,
+        };
         const changed = await persistPracticeBank(
           tx,
           new ExamsRepository(),
           uploadedPapers,
           status,
           null,
+          {
+            onContentIndexSync: (result) => {
+              contentIndex = result;
+            },
+          },
         );
         await tx.query('COMMIT');
-        return changed.length;
+        return { changed: changed.length, contentIndex };
+      } catch (error) {
+        await tx.query('ROLLBACK');
+        throw error;
+      }
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
+async function syncAllContentIndex(
+  connectionString: string,
+): Promise<LearningContentIndexSyncResult> {
+  const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 5000 });
+  try {
+    const client = await pool.connect();
+    try {
+      const tx = new Transaction(client);
+      await tx.query('BEGIN');
+      try {
+        const result = await syncAllPublishedExamPapersToLearningContentIndex(tx);
+        await tx.query('COMMIT');
+        return result;
       } catch (error) {
         await tx.query('ROLLBACK');
         throw error;
@@ -100,8 +143,10 @@ function summarizePrepared(papers: readonly PreparedPaper[]) {
 
 const USAGE =
   'Usage: npm run practice:import -- <manifest.json> [--dry-run | --index | --publish] [--local-r2 <dir>]\n' +
+  '   or: npm run practice:import -- --sync-content-index\n' +
   'Upload uses the configured private Cloudflare R2 bucket (or --local-r2 <dir> for local staging/testing).\n' +
-  '--index creates draft records. --publish makes verified records available to learners in DATABASE_URL.';
+  '--index creates draft records. --publish makes verified records available to learners and syncs learning_content_index.\n' +
+  '--sync-content-index idempotently syncs all published library exam_papers into learning_content_index.';
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -109,6 +154,7 @@ async function main(): Promise<void> {
       'dry-run': { type: 'boolean' },
       index: { type: 'boolean' },
       publish: { type: 'boolean' },
+      'sync-content-index': { type: 'boolean' },
       'local-r2': { type: 'string' },
       help: { type: 'boolean' },
     },
@@ -118,12 +164,38 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
+  const modeCount = [
+    values['dry-run'],
+    values.index,
+    values.publish,
+    values['sync-content-index'],
+  ].filter(Boolean).length;
+  if (modeCount > 1) {
+    throw new Error(USAGE);
+  }
+  if (values['sync-content-index']) {
+    if (positionals.length !== 0 || values['local-r2']) {
+      throw new Error(USAGE);
+    }
+    const databaseUrl = process.env.DATABASE_URL;
+    if (!isPostgresConnectionString(databaseUrl)) {
+      throw new Error('DATABASE_URL is required with --sync-content-index');
+    }
+    const syncResult = await syncAllContentIndex(databaseUrl);
+    console.log(
+      JSON.stringify(
+        {
+          phase: 'learning_content_index_sync',
+          ...syncResult,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
   const [path] = positionals;
-  if (
-    positionals.length !== 1 ||
-    !path ||
-    [values['dry-run'], values.index, values.publish].filter(Boolean).length > 1
-  ) {
+  if (positionals.length !== 1 || !path) {
     throw new Error(USAGE);
   }
   const manifestPath = resolve(path);
@@ -151,7 +223,7 @@ async function main(): Promise<void> {
   }
   const databaseUrl = process.env.DATABASE_URL;
   const indexStatus = values.publish ? 'published' : values.index ? 'draft' : null;
-  if (indexStatus && !databaseUrl?.startsWith('postgresql://')) {
+  if (indexStatus && !isPostgresConnectionString(databaseUrl)) {
     throw new Error('DATABASE_URL is required with --index or --publish');
   }
 
@@ -201,7 +273,7 @@ async function main(): Promise<void> {
     ),
   );
   if (indexStatus && databaseUrl) {
-    const changed = await indexPracticeBank(databaseUrl, uploaded, indexStatus);
+    const { changed, contentIndex } = await indexPracticeBank(databaseUrl, uploaded, indexStatus);
     console.log(
       JSON.stringify(
         {
@@ -209,6 +281,9 @@ async function main(): Promise<void> {
           status: indexStatus,
           changed,
           already_indexed: papers.length - changed,
+          content_index_synced: contentIndex.synced,
+          content_index_retired: contentIndex.retired,
+          content_index_skipped: contentIndex.skipped,
         },
         null,
         2,

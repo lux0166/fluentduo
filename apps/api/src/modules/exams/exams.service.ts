@@ -57,6 +57,7 @@ import {
   type ExamAttemptRow,
   type ExamPaperRow,
 } from './exams.repository';
+import { syncExamPaperToLearningContentIndex } from './learning-content-index-sync';
 import {
   assembleLearningPackage,
   retrieveBankQuestionsForLearner,
@@ -794,6 +795,9 @@ export class ExamsService {
           total_points: totalPoints,
           questions: stored.inlineQuestions,
         });
+        if (paper.status === 'published' && paper.visibility === 'library') {
+          await syncExamPaperToLearningContentIndex(tx, paper.id);
+        }
         await appendAudit(tx, actor, 'exam.created', 'exam_paper', paper.id, {
           question_count: paper.question_count,
           visibility: paper.visibility,
@@ -879,6 +883,9 @@ export class ExamsService {
               : {}),
           }),
         );
+        if (existing.visibility === 'library' || updated.visibility === 'library') {
+          await syncExamPaperToLearningContentIndex(tx, paperId);
+        }
         await appendAudit(tx, actor, 'exam.updated', 'exam_paper', paperId, {
           version: updated.version,
         });
@@ -1652,6 +1659,9 @@ export class ExamsService {
           sha256: stored.sha256,
           r2_key: stored.key,
         });
+        if (paper.status === 'published' && paper.visibility === 'library') {
+          await syncExamPaperToLearningContentIndex(tx, paper.id);
+        }
         await appendAudit(tx, actor, 'exam.attachment.uploaded', 'exam_attachment', row.id, {
           paper_id: paper.id,
           file_name: row.file_name,
@@ -1716,6 +1726,9 @@ export class ExamsService {
         throw new AppError(404, 'NOT_FOUND');
       }
       await this.repo.softDeleteAttachment(tx, att.id, actor.id);
+      if (paper.status === 'published' && paper.visibility === 'library') {
+        await syncExamPaperToLearningContentIndex(tx, paper.id);
+      }
       await appendAudit(tx, actor, 'exam.attachment.deleted', 'exam_attachment', att.id, {
         paper_id: paper.id,
         file_name: att.file_name,

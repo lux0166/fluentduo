@@ -16,6 +16,10 @@ import {
 import { toR2QuestionIndex, type SerializedPaperPayload } from './exam-content.store';
 import { CEFR_LEVELS, createTeacherPaperInput, examQuestionInputSchema } from './exams.dto';
 import type { ExamsRepository } from './exams.repository';
+import {
+  syncExamPapersToLearningContentIndex,
+  type LearningContentIndexSyncResult,
+} from './learning-content-index-sync';
 
 const DEFAULT_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
@@ -488,15 +492,21 @@ export async function uploadPracticeBank(
   return uploadedPapers;
 }
 
+export interface PersistPracticeBankOptions {
+  onContentIndexSync?: ((result: LearningContentIndexSyncResult) => void) | undefined;
+}
+
 export async function persistPracticeBank(
   tx: SqlClient,
   repo: ExamsRepository,
   uploadedPapers: readonly UploadedPaper[],
   status: 'draft' | 'published',
   uploadedBy: string | null = null,
+  options?: PersistPracticeBankOptions,
 ): Promise<string[]> {
   await tx.query('SELECT pg_advisory_xact_lock(741902313)');
   const changed: string[] = [];
+  const touchedPaperIds: string[] = [];
   for (const {
     schema_version,
     paper,
@@ -506,6 +516,7 @@ export async function persistPracticeBank(
     key,
     sha256,
   } of uploadedPapers) {
+    touchedPaperIds.push(paper.id);
     const existing = await repo.findPaper(tx, paper.id, true);
     if (existing) {
       if (
@@ -578,5 +589,7 @@ export async function persistPracticeBank(
     }
     changed.push(paper.id);
   }
+  const syncResult = await syncExamPapersToLearningContentIndex(tx, touchedPaperIds);
+  options?.onContentIndexSync?.(syncResult);
   return changed;
 }
