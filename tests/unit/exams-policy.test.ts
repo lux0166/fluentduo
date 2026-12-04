@@ -211,3 +211,77 @@ test('applyTeacherManualGrades validates score bounds and updates total and perc
     /EXCEEDS_MAX_POINTS/,
   );
 });
+
+test('normalizeShortAnswer and gradeObjectiveQuestion honor accepted_answers, hyphens, and decimal precision', () => {
+  // Preserve decimal points between digits while stripping trailing punctuation and normalizing hyphens.
+  assert.equal(normalizeShortAnswer('1.8'), '1.8');
+  assert.equal(normalizeShortAnswer('1.8.'), '1.8');
+  assert.notEqual(normalizeShortAnswer('18'), normalizeShortAnswer('1.8'));
+  assert.equal(normalizeShortAnswer('last-mile'), 'last mile');
+  assert.equal(normalizeShortAnswer('lattice–based'), 'lattice based');
+
+  const decimalQ: ExamQuestionRecord = {
+    id: 'q-dec',
+    order_index: 1,
+    skill: 'listening',
+    question_type: 'short_answer',
+    passage: null,
+    prompt: 'Cargo height: ________ meters',
+    options: [],
+    correct_answer: '1.8',
+    accepted_answers: ['1.8 m', '1.8 meters'],
+    explanation: '1.8 meters',
+    points: 1,
+  };
+  assert.equal(gradeObjectiveQuestion(decimalQ, '1.8').is_correct, true);
+  assert.equal(gradeObjectiveQuestion(decimalQ, '1.8 meters').is_correct, true);
+  assert.equal(gradeObjectiveQuestion(decimalQ, '18').is_correct, false);
+
+  const spellingQ: ExamQuestionRecord = {
+    id: 'q-uk-us',
+    order_index: 2,
+    skill: 'listening',
+    question_type: 'short_answer',
+    passage: null,
+    prompt: 'The invention of ________ reduced port times.',
+    options: [],
+    correct_answer: 'containerisation',
+    accepted_answers: ['containerization'],
+    explanation: 'Accepts UK and US spelling.',
+    points: 1,
+  };
+  assert.equal(gradeObjectiveQuestion(spellingQ, 'containerisation').is_correct, true);
+  assert.equal(gradeObjectiveQuestion(spellingQ, 'Containerization!').is_correct, true);
+  assert.equal(gradeObjectiveQuestion(spellingQ, 'containers').is_correct, false);
+
+  const dateQ: ExamQuestionRecord = {
+    id: 'q-date',
+    order_index: 3,
+    skill: 'listening',
+    question_type: 'short_answer',
+    passage: null,
+    prompt: 'Collection date: ________',
+    options: [],
+    correct_answer: '14th November',
+    accepted_answers: ['14 November', 'November 14th'],
+    explanation: 'Date format variants.',
+    points: 1,
+  };
+  assert.equal(gradeObjectiveQuestion(dateQ, '14 November').is_correct, true);
+  assert.equal(gradeObjectiveQuestion(dateQ, 'November 14th').is_correct, true);
+
+  const hyphenQ: ExamQuestionRecord = {
+    id: 'q-hyphen',
+    order_index: 4,
+    skill: 'reading',
+    question_type: 'short_answer',
+    passage: null,
+    prompt: 'Most costly segment: ________ delivery.',
+    options: [],
+    correct_answer: 'last-mile',
+    explanation: 'Hyphen optional.',
+    points: 1,
+  };
+  assert.equal(gradeObjectiveQuestion(hyphenQ, 'last mile').is_correct, true);
+  assert.equal(gradeObjectiveQuestion(hyphenQ, 'last-mile').is_correct, true);
+});

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { buildDefaultRubricForQuestion } from '../../apps/api/src/modules/exams/content-validation.policy';
 import {
+  buildAiExamGapPrompt,
+  buildAiExamPrompt,
   buildFixtureGapQuestions,
   maskQuestionForStudent,
 } from '../../apps/api/src/modules/exams/exams.policy';
@@ -367,4 +369,284 @@ test('Retrieval First skips unhydrated [R2] stubs, audio-less listening, and CEF
   });
   assert.equal(pkg.provenance, 'generated');
   assert.equal(pkg.validation.passed, true);
+});
+
+test('Retrieval First prevents audio leakage onto Reading questions and remaps audio_attachment_id across multi-group Listening', () => {
+  const mixedPaperId = randomUUID();
+  const groupAudioA = randomUUID();
+  const groupAudioB = randomUUID();
+  const qLA1 = randomUUID();
+  const qLA2 = randomUUID();
+  const qLB1 = randomUUID();
+  const qLB2 = randomUUID();
+  const qRead1 = randomUUID();
+  const qRead2 = randomUUID();
+
+  const mixedCandidate: BankCandidatePaper = {
+    id: mixedPaperId,
+    title: 'Mixed Multi-Group Listening & Reading Paper',
+    summary: 'Contains 2 shared audio clips and reading items in one paper.',
+    exam_track: 'toeic',
+    cefr_level: 'B1',
+    focus_skills: ['listening', 'reading'],
+    content_r2_key: `fluentduo/exams/${mixedPaperId}/practice.json`,
+    topics: ['workplace'],
+    source_attribution: 'FluentDuo Internal',
+    attachments: [
+      {
+        id: groupAudioA,
+        paper_id: mixedPaperId,
+        question_id: null,
+        file_name: 'group-a.wav',
+        mime_type: 'audio/wav',
+        size_bytes: 10000,
+        sha256: 'a'.repeat(64),
+        r2_key: `fluentduo/exams/${mixedPaperId}/attachments/${groupAudioA}-group-a.wav`,
+      },
+      {
+        id: groupAudioB,
+        paper_id: mixedPaperId,
+        question_id: null,
+        file_name: 'group-b.wav',
+        mime_type: 'audio/wav',
+        size_bytes: 10000,
+        sha256: 'b'.repeat(64),
+        r2_key: `fluentduo/exams/${mixedPaperId}/attachments/${groupAudioB}-group-b.wav`,
+      },
+    ],
+    questions: [
+      {
+        id: qLA1,
+        order_index: 1,
+        skill: 'listening',
+        question_type: 'mcq',
+        passage: null,
+        prompt: 'Group A Q1: Where is the client meeting?',
+        options: [
+          { key: 'A', text: 'Room 1' },
+          { key: 'B', text: 'Room 2' },
+        ],
+        correct_answer: 'A',
+        explanation: 'Audio A',
+        points: 1,
+        cefr_level: 'B1',
+        audio_attachment_id: groupAudioA,
+      },
+      {
+        id: qLA2,
+        order_index: 2,
+        skill: 'listening',
+        question_type: 'mcq',
+        passage: null,
+        prompt: 'Group A Q2: When does the demo start?',
+        options: [
+          { key: 'A', text: '9 AM' },
+          { key: 'B', text: '2 PM' },
+        ],
+        correct_answer: 'B',
+        explanation: 'Audio A',
+        points: 1,
+        cefr_level: 'B1',
+        audio_attachment_id: groupAudioA,
+      },
+      {
+        id: qLB1,
+        order_index: 3,
+        skill: 'listening',
+        question_type: 'mcq',
+        passage: null,
+        prompt: 'Group B Q1: What item is out of stock?',
+        options: [
+          { key: 'A', text: 'Keyboards' },
+          { key: 'B', text: 'Monitors' },
+        ],
+        correct_answer: 'A',
+        explanation: 'Audio B',
+        points: 1,
+        cefr_level: 'B1',
+        audio_attachment_id: groupAudioB,
+      },
+      {
+        id: qLB2,
+        order_index: 4,
+        skill: 'listening',
+        question_type: 'mcq',
+        passage: null,
+        prompt: 'Group B Q2: Who will sign the shipment form?',
+        options: [
+          { key: 'A', text: 'Ms. Lin' },
+          { key: 'B', text: 'Mr. Park' },
+        ],
+        correct_answer: 'B',
+        explanation: 'Audio B',
+        points: 1,
+        cefr_level: 'B1',
+        audio_attachment_id: groupAudioB,
+      },
+      {
+        id: qRead1,
+        order_index: 5,
+        skill: 'reading',
+        question_type: 'mcq',
+        passage: 'The quarterly town hall takes place on Friday.',
+        prompt: 'When is the quarterly town hall?',
+        options: [
+          { key: 'A', text: 'Friday' },
+          { key: 'B', text: 'Monday' },
+        ],
+        correct_answer: 'A',
+        explanation: 'Reading item without audio',
+        points: 1,
+        cefr_level: 'B1',
+      },
+      {
+        id: qRead2,
+        order_index: 6,
+        skill: 'reading',
+        question_type: 'short_answer',
+        passage: 'Submit expense receipts within five days.',
+        prompt: 'Fill ONE word: Submit receipts within ___ days.',
+        options: [],
+        correct_answer: 'five',
+        explanation: 'Reading item without audio',
+        points: 1,
+        cefr_level: 'B1',
+      },
+    ],
+  };
+
+  // 1. Reading-only retrieval from a mixed paper MUST NOT leak paper-level audio attachments!
+  const readingOnly = retrieveBankQuestionsForLearner({
+    exam_track: 'toeic',
+    cefr_level: 'B1',
+    focus_skills: ['reading'],
+    duration_minutes: 10,
+    weak_topics: [],
+    candidates: [mixedCandidate],
+  });
+  assert.equal(readingOnly.retrieved.length, 2);
+  assert.equal(
+    readingOnly.retrieved.every((r) => r.linkedAttachments.length === 0),
+    true,
+  );
+
+  // 2. Listening retrieval across 2 shared audio groups remaps every question's audio_attachment_id
+  //    to the exact freshly allocated link.attachmentId!
+  const listeningOnly = retrieveBankQuestionsForLearner({
+    exam_track: 'toeic',
+    cefr_level: 'B1',
+    focus_skills: ['listening'],
+    duration_minutes: 10,
+    weak_topics: [],
+    candidates: [mixedCandidate],
+  });
+  assert.equal(listeningOnly.retrieved.length, 4);
+  const pkg = assembleLearningPackage({
+    strategy: 'retrieval_first',
+    exam_track: 'toeic',
+    cefr_level: 'B1',
+    duration_minutes: 10,
+    weak_topics: [],
+    retrieved: listeningOnly.retrieved,
+    generatedQuestions: [],
+  });
+  assert.equal(pkg.validation.passed, true);
+  assert.equal(pkg.attachmentsToLink.length, 2);
+  const attIdByFile = new Map(
+    pkg.attachmentsToLink.map((l) => [l.sourceAttachment.file_name, l.attachmentId]),
+  );
+  const groupAQuestions = pkg.questions.filter((q) => q.prompt.startsWith('Group A'));
+  const groupBQuestions = pkg.questions.filter((q) => q.prompt.startsWith('Group B'));
+  assert.equal(groupAQuestions.length, 2);
+  assert.equal(groupBQuestions.length, 2);
+  for (const q of groupAQuestions) {
+    assert.equal(q.audio_attachment_id, attIdByFile.get('group-a.wav'));
+  }
+  for (const q of groupBQuestions) {
+    assert.equal(q.audio_attachment_id, attIdByFile.get('group-b.wav'));
+  }
+});
+
+test('AI exam prompt JSON schemas satisfy OpenAI strict mode and fixture gap pools cover max blueprint sizes', () => {
+  const assertStrictObjectSchema = (node: Record<string, unknown>, path: string) => {
+    const rawType = node.type;
+    const isObj = rawType === 'object' || (Array.isArray(rawType) && rawType.includes('object'));
+    if (isObj && node.properties && typeof node.properties === 'object') {
+      assert.equal(
+        node.additionalProperties,
+        false,
+        `${path}: strict schema must set additionalProperties=false`,
+      );
+      const propKeys = Object.keys(node.properties as Record<string, unknown>).sort();
+      const reqKeys = Array.isArray(node.required) ? [...(node.required as string[])].sort() : [];
+      assert.deepEqual(reqKeys, propKeys, `${path}: required must list every property key`);
+      for (const [k, v] of Object.entries(node.properties as Record<string, unknown>)) {
+        if (v && typeof v === 'object') {
+          assertStrictObjectSchema(v as Record<string, unknown>, `${path}.${k}`);
+        }
+      }
+    }
+    if (node.items && typeof node.items === 'object') {
+      assertStrictObjectSchema(node.items as Record<string, unknown>, `${path}[]`);
+    }
+  };
+
+  const gapPrompt = buildAiExamGapPrompt({
+    exam_track: 'ielts',
+    cefr_level: 'B2',
+    missing_by_skill: { reading: 2, writing: 1 },
+    duration_minutes: 20,
+    weak_topics: ['Cohesion'],
+    existing_prompts: [],
+  });
+  assertStrictObjectSchema(gapPrompt.jsonSchema, 'gapPrompt');
+
+  const fullPrompt = buildAiExamPrompt({
+    exam_track: 'ielts',
+    cefr_level: 'B2',
+    focus_skills: ['reading', 'writing', 'speaking'],
+    duration_minutes: 20,
+    weak_topics: ['Cohesion'],
+  });
+  assertStrictObjectSchema(fullPrompt.jsonSchema, 'fullPrompt');
+
+  // Ensure skill enum in both schemas forbids audio-less listening
+  const gapSkillEnum = (
+    (
+      (gapPrompt.jsonSchema.properties as Record<string, unknown>).questions as Record<
+        string,
+        unknown
+      >
+    ).items as Record<string, unknown>
+  ).properties as Record<string, { enum?: string[] }>;
+  const fullSkillEnum = (
+    (
+      (fullPrompt.jsonSchema.properties as Record<string, unknown>).questions as Record<
+        string,
+        unknown
+      >
+    ).items as Record<string, unknown>
+  ).properties as Record<string, { enum?: string[] }>;
+  assert.equal(gapSkillEnum.skill?.enum?.includes('listening'), false);
+  assert.equal(fullSkillEnum.skill?.enum?.includes('listening'), false);
+  assert.ok(gapSkillEnum.rubric);
+  assert.ok(fullSkillEnum.rubric);
+
+  // Fixture gap pools must fill max blueprint capacities (10 reading, 4 writing, 4 speaking)
+  const maxReading = buildFixtureGapQuestions({
+    exam_track: 'ielts',
+    cefr_level: 'B2',
+    missing_by_skill: { reading: 10 },
+    weak_topics: [],
+  });
+  assert.equal(maxReading.questions.length, 10);
+
+  const maxProductive = buildFixtureGapQuestions({
+    exam_track: 'ielts',
+    cefr_level: 'B2',
+    missing_by_skill: { writing: 4, speaking: 4 },
+    weak_topics: [],
+  });
+  assert.equal(maxProductive.questions.filter((q) => q.skill === 'writing').length, 4);
+  assert.equal(maxProductive.questions.filter((q) => q.skill === 'speaking').length, 4);
 });

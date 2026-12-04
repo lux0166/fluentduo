@@ -7,8 +7,11 @@ import {
   formatCountdownSeconds,
   getRemainingSeconds,
   resolveExamTrackLabel,
+  resolveGlobalPaperAttachments,
+  resolveQuestionAttachments,
   resolveQuestionStatus,
   validateTeacherExamForm,
+  type ExamAttachment,
 } from '../src/exams/exams-utils';
 
 test('formatCountdownSeconds and getRemainingSeconds handle positive, critical, and expired timers', () => {
@@ -156,5 +159,55 @@ test('classifyExamAttachmentKind categorizes audio, images, PDFs, and generic fi
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ),
     'file',
+  );
+});
+
+test('resolveQuestionAttachments binds shared audio_attachment_id per question and hides it from global panel', () => {
+  const mkAtt = (
+    id: string,
+    questionId: string | null,
+    mimeType: string,
+    fileName: string,
+  ): ExamAttachment => ({
+    id,
+    paper_id: 'p1',
+    question_id: questionId,
+    file_name: fileName,
+    mime_type: mimeType,
+    size_bytes: 1024,
+    sha256: 'a'.repeat(64),
+    uploaded_by: null,
+    created_at: '2026-12-04T00:00:00.000Z',
+    content_url: `/api/v1/exams/attachments/${id}/content`,
+    download_url: `/api/v1/exams/attachments/${id}/content?download=1`,
+    can_delete: false,
+  });
+
+  const sharedAudio1 = mkAtt('att-a1', null, 'audio/wav', 'p3-g01.wav');
+  const sharedAudio2 = mkAtt('att-a2', null, 'audio/wav', 'p3-g02.wav');
+  const q1Photo = mkAtt('att-img1', 'q1', 'image/jpeg', 'p1-01.jpg');
+  const globalPdf = mkAtt('att-pdf', null, 'application/pdf', 'reference.pdf');
+  const all = [sharedAudio1, sharedAudio2, q1Photo, globalPdf];
+
+  const questions = [
+    { id: 'q1', audio_attachment_id: 'att-a1' },
+    { id: 'q2', audio_attachment_id: 'att-a1' },
+    { id: 'q3', audio_attachment_id: 'att-a2' },
+  ];
+
+  const [q1, , q3] = questions;
+  assert.ok(q1 && q3);
+
+  assert.deepEqual(
+    resolveQuestionAttachments(q1, all).map((a) => a.id),
+    ['att-a1', 'att-img1'],
+  );
+  assert.deepEqual(
+    resolveQuestionAttachments(q3, all).map((a) => a.id),
+    ['att-a2'],
+  );
+  assert.deepEqual(
+    resolveGlobalPaperAttachments(questions, all).map((a) => a.id),
+    ['att-pdf'],
   );
 });
