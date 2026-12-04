@@ -104,12 +104,24 @@ export async function testApp(databaseEnv = process.env, envOverrides: NodeJS.Pr
       const data: unknown = text ? JSON.parse(text) : null;
       return { status: response.status, headers: response.headers, body: data };
     }
+    async function rawRequest(method: string, path: string, extra: Record<string, string> = {}) {
+      const headers: Record<string, string> = { Origin: config.env.APP_ORIGIN, ...extra };
+      if (cookies.size) headers.Cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+      if (csrf) headers['X-CSRF-Token'] = csrf;
+      const response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers,
+        signal: AbortSignal.timeout(10000),
+      });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return { status: response.status, headers: response.headers, bytes };
+    }
     const initial = await request('GET', '/api/v1/auth/csrf');
     csrf = z.object({ csrf_token: z.string() }).parse(initial.body).csrf_token;
     const login = await request('POST', '/api/v1/auth/sessions', { email: user.email, password });
     if (login.status !== 201) throw new Error(`Fixture login failed ${login.status}`);
     csrf = z.object({ csrf_token: z.string() }).parse(login.body).csrf_token;
-    return { request };
+    return { request, rawRequest };
   }
   return {
     app,

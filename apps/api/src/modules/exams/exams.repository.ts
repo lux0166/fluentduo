@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
+import { AppError } from '../../shared/errors/app-error';
 import type { Skill } from '../learning/learning.public';
 import type {
   CefrLevel,
@@ -30,6 +31,8 @@ export interface ExamPaperRow {
   author_id: string | null;
   author_name: string | null;
   enrollment_id: string | null;
+  ai_metadata: Record<string, unknown> | null;
+  source_metadata: Record<string, unknown> | null;
   content_r2_key: string | null;
   content_sha256: string | null;
   attachment_count: number;
@@ -44,7 +47,7 @@ export interface ExamAttachmentRow {
   id: string;
   paper_id: string;
   question_id: string | null;
-  uploaded_by: string;
+  uploaded_by: string | null;
   file_name: string;
   mime_type: string;
   size_bytes: number;
@@ -119,6 +122,8 @@ const PAPER_SELECT = `SELECT
   p.author_id,
   u.display_name AS author_name,
   p.enrollment_id,
+  p.ai_metadata,
+  p.source_metadata,
   p.content_r2_key,
   p.content_sha256,
   COALESCE((SELECT COUNT(*)::int FROM exam_attachments ea WHERE ea.paper_id = p.id AND ea.deleted_at IS NULL), 0) AS attachment_count,
@@ -188,7 +193,7 @@ export class ExamsRepository {
         `SELECT
            p.id, p.source_type, p.status, p.visibility, p.title, p.summary,
            p.exam_track, p.cefr_level, p.focus_skills, p.duration_minutes, p.pass_percent, p.is_timed,
-           p.author_id, u.display_name AS author_name, p.enrollment_id, p.content_r2_key, p.content_sha256,
+           p.author_id, u.display_name AS author_name, p.enrollment_id, p.ai_metadata, p.source_metadata, p.content_r2_key, p.content_sha256,
            COALESCE((SELECT COUNT(*)::int FROM exam_attachments ea2 WHERE ea2.paper_id = p.id AND ea2.deleted_at IS NULL), 0) AS attachment_count,
            p.total_points,
            COALESCE((SELECT COUNT(*)::int FROM exam_questions q WHERE q.paper_id = p.id), 0) AS question_count,
@@ -225,6 +230,8 @@ export class ExamsRepository {
         author_id: row.author_id,
         author_name: row.author_name,
         enrollment_id: row.enrollment_id,
+        ai_metadata: row.ai_metadata ?? null,
+        source_metadata: row.source_metadata ?? null,
         content_r2_key: row.content_r2_key,
         content_sha256: row.content_sha256,
         attachment_count: row.attachment_count,
@@ -352,6 +359,7 @@ export class ExamsRepository {
       author_id: string | null;
       enrollment_id: string | null;
       ai_metadata: Record<string, unknown> | null;
+      source_metadata?: Record<string, unknown> | null | undefined;
       content_r2_key?: string | null;
       content_sha256?: string | null;
       total_points?: number;
@@ -374,8 +382,8 @@ export class ExamsRepository {
       `INSERT INTO exam_papers (
          id, source_type, status, visibility, title, summary, exam_track, cefr_level,
          focus_skills, duration_minutes, pass_percent, is_timed, author_id, enrollment_id,
-         ai_metadata, content_r2_key, content_sha256, total_points
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+         ai_metadata, source_metadata, content_r2_key, content_sha256, total_points
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
       [
         paperId,
         input.source_type,
@@ -392,6 +400,7 @@ export class ExamsRepository {
         input.author_id,
         input.enrollment_id,
         input.ai_metadata ? JSON.stringify(input.ai_metadata) : null,
+        input.source_metadata ? JSON.stringify(input.source_metadata) : null,
         input.content_r2_key ?? null,
         input.content_sha256 ?? null,
         totalPoints,
@@ -877,7 +886,7 @@ export class ExamsRepository {
       id: string;
       paper_id: string;
       question_id: string | null;
-      uploaded_by: string;
+      uploaded_by: string | null;
       file_name: string;
       mime_type: string;
       size_bytes: number;
@@ -907,6 +916,177 @@ export class ExamsRepository {
     ).rows[0];
     if (!row) throw new Error('Failed to insert exam attachment');
     return row;
+  }
+
+  async upsertBankAttachment(
+    sql: SqlClient,
+    input: {
+      id: string;
+      paper_id: string;
+      question_id: string | null;
+      uploaded_by: string | null;
+      file_name: string;
+      mime_type: string;
+      size_bytes: number;
+      sha256: string;
+      r2_key: string;
+    },
+  ): Promise<void> {
+    const existingById = (
+      await sql.query<{ paper_id: string }>(
+        'SELECT paper_id FROM exam_attachments WHERE id = $1 LIMIT 1',
+        [input.id],
+      )
+    ).rows[0];
+    if (existingById) {
+      if (existingById.paper_id !== input.paper_id) {
+        throw new AppError(
+          409,
+          'PRACTICE_BANK_IMPORT_CONFLICT',
+          `Attachment ${input.id} already belongs to another paper`,
+        );
+      }
+      return;
+    }
+    await sql.query(
+      `INSERT INTO exam_attachments (
+         id, paper_id, question_id, uploaded_by, file_name, mime_type, size_bytes, sha256, r2_key
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       ON CONFLICT (paper_id, r2_key) WHERE deleted_at IS NULL DO NOTHING`,
+      [
+        input.id,
+        input.paper_id,
+        input.question_id,
+        input.uploaded_by,
+        input.file_name,
+        input.mime_type,
+        input.size_bytes,
+        input.sha256,
+        input.r2_key,
+      ],
+    );
+  }
+
+  async countActiveAttachmentsByR2Key(sql: SqlClient, r2Key: string): Promise<number> {
+    const row = (
+      await sql.query<{ cnt: number }>(
+        'SELECT COUNT(*)::int AS cnt FROM exam_attachments WHERE r2_key = $1 AND deleted_at IS NULL',
+        [r2Key],
+      )
+    ).rows[0];
+    return row?.cnt ?? 0;
+  }
+
+  async listPublishedBankPapersForRetrieval(
+    sql: SqlClient,
+    examTrack: ExamTrack,
+    focusSkills: readonly Skill[],
+    cefrLevel?: CefrLevel,
+    limit = 80,
+  ): Promise<ExamPaperRow[]> {
+    const allowedTracks: ExamTrack[] = examTrack === 'general' ? ['general', 'cefr'] : [examTrack];
+    const cefrRankMap: Record<CefrLevel, number> = { A1: 1, A2: 2, B1: 3, B2: 4, C1: 5, C2: 6 };
+    const targetRank = cefrLevel ? cefrRankMap[cefrLevel] : null;
+    return (
+      await sql.query<ExamPaperRow>(
+        `${PAPER_SELECT}
+         WHERE p.source_type = 'bank'
+           AND p.status = 'published'
+           AND p.visibility = 'library'
+           AND p.exam_track = ANY($1::text[])
+           AND p.focus_skills && $2::text[]
+         ORDER BY CASE WHEN p.exam_track = $3 THEN 0 ELSE 1 END,
+                  CASE
+                    WHEN $5::int IS NULL THEN 0
+                    ELSE ABS(
+                      (CASE p.cefr_level
+                         WHEN 'A1' THEN 1
+                         WHEN 'A2' THEN 2
+                         WHEN 'B1' THEN 3
+                         WHEN 'B2' THEN 4
+                         WHEN 'C1' THEN 5
+                         WHEN 'C2' THEN 6
+                         ELSE 3
+                       END) - $5::int
+                    )
+                  END ASC,
+                  CASE WHEN p.content_r2_key IS NOT NULL THEN 0 ELSE 1 END,
+                  p.created_at DESC,
+                  p.id DESC
+         LIMIT $4`,
+        [allowedTracks, focusSkills, examTrack, limit, targetRank],
+      )
+    ).rows;
+  }
+
+  async listQuestionsForPapers(
+    sql: SqlClient,
+    paperIds: readonly string[],
+  ): Promise<Map<string, ExamQuestionRecord[]>> {
+    const grouped = new Map<string, ExamQuestionRecord[]>();
+    if (paperIds.length === 0) return grouped;
+    const rows = (
+      await sql.query<{
+        paper_id: string;
+        id: string;
+        order_index: number;
+        skill: Skill;
+        question_type: ExamQuestionType;
+        passage: string | null;
+        prompt: string;
+        options: ExamOption[];
+        correct_answer: string | null;
+        explanation: string;
+        points: number;
+      }>(
+        `SELECT paper_id, id, order_index, skill, question_type, passage, prompt, options, correct_answer, explanation, points
+         FROM exam_questions
+         WHERE paper_id = ANY($1::uuid[])
+         ORDER BY paper_id ASC, order_index ASC`,
+        [paperIds],
+      )
+    ).rows;
+    for (const row of rows) {
+      const list = grouped.get(row.paper_id) ?? [];
+      list.push({
+        id: row.id,
+        order_index: row.order_index,
+        skill: row.skill,
+        question_type: row.question_type,
+        passage: row.passage,
+        prompt: row.prompt,
+        options: Array.isArray(row.options) ? row.options : [],
+        correct_answer: row.correct_answer,
+        explanation: row.explanation,
+        points: row.points,
+      });
+      grouped.set(row.paper_id, list);
+    }
+    return grouped;
+  }
+
+  async listAttachmentsForPapers(
+    sql: SqlClient,
+    paperIds: readonly string[],
+  ): Promise<Map<string, ExamAttachmentRow[]>> {
+    const grouped = new Map<string, ExamAttachmentRow[]>();
+    if (paperIds.length === 0) return grouped;
+    const rows = (
+      await sql.query<ExamAttachmentRow>(
+        `SELECT id, paper_id, question_id, uploaded_by, file_name, mime_type,
+                size_bytes, sha256, r2_key, created_at, deleted_at, deleted_by
+         FROM exam_attachments
+         WHERE paper_id = ANY($1::uuid[]) AND deleted_at IS NULL
+         ORDER BY created_at ASC, id ASC`,
+        [paperIds],
+      )
+    ).rows;
+    for (const row of rows) {
+      const list = grouped.get(row.paper_id) ?? [];
+      list.push(row);
+      grouped.set(row.paper_id, list);
+    }
+    return grouped;
   }
 
   async softDeleteAttachment(

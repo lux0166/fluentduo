@@ -42,6 +42,8 @@ import {
   formatCountdownSeconds,
   getRemainingSeconds,
   resolveExamSkillLabel,
+  resolveGlobalPaperAttachments,
+  resolveQuestionAttachments,
   resolveQuestionStatus,
   resolveQuestionTypeLabel,
   type ExamAttachment,
@@ -115,6 +117,85 @@ function ExamAttachmentsPanel({ attachments }: { attachments: readonly ExamAttac
         })}
       </CardContent>
     </Card>
+  );
+}
+
+function QuestionAttachmentsBlock({ attachments }: { attachments: readonly ExamAttachment[] }) {
+  const newTabHintId = useId();
+  if (attachments.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2.5">
+      <span id={newTabHintId} className="sr-only">
+        Mở trong thẻ mới
+      </span>
+      {attachments.map((att) => {
+        const kind = classifyExamAttachmentKind(att.mime_type);
+        return (
+          <div
+            key={att.id}
+            className="flex flex-col gap-2 rounded-xl border border-border/80 bg-muted/25 p-3"
+          >
+            {kind === 'audio' && (
+              <audio controls preload="metadata" src={att.content_url} className="w-full" />
+            )}
+            {kind === 'image' && (
+              <>
+                <img
+                  src={att.content_url}
+                  alt={att.file_name}
+                  className="max-h-96 w-auto rounded-lg border border-border object-contain"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="truncate text-xs text-muted-foreground">{att.file_name}</span>
+                  <Button asChild variant="outline" size="sm">
+                    <a
+                      href={att.content_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-describedby={newTabHintId}
+                    >
+                      <IconExternalLink data-icon="inline-start" aria-hidden="true" />
+                      Mở ảnh lớn
+                    </a>
+                  </Button>
+                </div>
+              </>
+            )}
+            {kind !== 'audio' && kind !== 'image' && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="truncate text-sm font-medium text-foreground">
+                    {att.file_name}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {formatFileSize(att.size_bytes)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button asChild variant="outline" size="sm">
+                    <a
+                      href={att.content_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-describedby={newTabHintId}
+                    >
+                      <IconExternalLink data-icon="inline-start" aria-hidden="true" />
+                      Mở xem
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href={att.download_url} download={att.file_name}>
+                      <IconDownload data-icon="inline-start" aria-hidden="true" />
+                      Tải xuống
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -206,6 +287,7 @@ export function ExamRunner() {
 
   const { attempt, paper, questions, attachments = [] } = runnerData;
   const activeQuestion: ExamQuestion | undefined = questions[currentIndex];
+  const globalPaperAttachments = resolveGlobalPaperAttachments(questions, attachments);
   const progress = computeAttemptProgress(
     questions.map((q) => q.id),
     answers,
@@ -286,9 +368,29 @@ export function ExamRunner() {
         <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_LG)}>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-xl">{paper.title}</CardTitle>
-                <p className="mt-1 text-sm text-muted-foreground">
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle className="text-xl">{paper.title}</CardTitle>
+                  {paper.learning_package && (
+                    <Badge
+                      variant={
+                        paper.learning_package.provenance === 'retrieved' ? 'default' : 'secondary'
+                      }
+                    >
+                      {paper.learning_package.provenance === 'retrieved'
+                        ? 'Kho R2 chuẩn hóa'
+                        : paper.learning_package.provenance === 'hybrid'
+                          ? `Kết hợp R2 (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
+                          : 'AI biên soạn'}
+                    </Badge>
+                  )}
+                </div>
+                {paper.learning_package?.validation.summary && (
+                  <p className="m-0 text-xs text-muted-foreground">
+                    {paper.learning_package.validation.summary}
+                  </p>
+                )}
+                <p className="m-0 text-sm text-muted-foreground">
                   {attempt.needs_teacher_review
                     ? 'Phần trắc nghiệm đã tự động chấm. Phần tự luận đang chờ giảng viên chấm điểm.'
                     : attempt.passed
@@ -330,12 +432,13 @@ export function ExamRunner() {
           </Alert>
         )}
 
-        <ExamAttachmentsPanel attachments={attachments} />
+        <ExamAttachmentsPanel attachments={globalPaperAttachments} />
 
         <div className="flex flex-col gap-4">
           {questions.map((q, idx) => {
             const d = details[q.id];
             const userAnswer = answers[q.id] ?? '';
+            const qAttachments = resolveQuestionAttachments(q, attachments);
             return (
               <Card key={q.id} className={BEAUTIFUL_SHADOW_SM}>
                 <CardHeader>
@@ -354,11 +457,12 @@ export function ExamRunner() {
                         : `${d?.awarded_points ?? 0}/${q.points} điểm`}
                     </Badge>
                   </div>
-                  <CardTitle className="pt-2 text-base">{q.prompt}</CardTitle>
+                  <CardTitle className="whitespace-pre-line pt-2 text-base">{q.prompt}</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2 text-sm">
+                  <QuestionAttachmentsBlock attachments={qAttachments} />
                   {q.passage && (
-                    <div className="rounded-lg bg-muted/60 p-3 text-muted-foreground">
+                    <div className="whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-muted-foreground">
                       {q.passage}
                     </div>
                   )}
@@ -376,6 +480,37 @@ export function ExamRunner() {
                     <Alert>
                       <AlertTitle>Giải thích</AlertTitle>
                       <AlertDescription>{q.explanation}</AlertDescription>
+                    </Alert>
+                  )}
+                  {q.transcript && (
+                    <Alert>
+                      <AlertTitle>Transcript bài nghe</AlertTitle>
+                      <AlertDescription className="whitespace-pre-wrap">
+                        {q.transcript}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                  {q.rubric && q.rubric.criteria.length > 0 && (
+                    <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs">
+                      <p className="m-0 mb-1.5 font-semibold text-foreground">
+                        Tiêu chí chấm điểm (Rubric)
+                      </p>
+                      <ul className="m-0 flex flex-col gap-1 pl-4 text-muted-foreground">
+                        {q.rubric.criteria.map((c) => (
+                          <li key={c.code}>
+                            <strong className="text-foreground">{c.title}</strong> ({c.max_points}
+                            đ): {c.description}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {q.rubric?.sample_answer && (
+                    <Alert>
+                      <AlertTitle>Bài mẫu tham khảo (Rubric)</AlertTitle>
+                      <AlertDescription className="whitespace-pre-wrap">
+                        {q.rubric.sample_answer}
+                      </AlertDescription>
                     </Alert>
                   )}
                   {d?.comment && (
@@ -451,7 +586,7 @@ export function ExamRunner() {
 
       {errorBanner && <Notice error>{errorBanner}</Notice>}
 
-      <ExamAttachmentsPanel attachments={attachments} />
+      <ExamAttachmentsPanel attachments={globalPaperAttachments} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_240px]">
         {activeQuestion && (
@@ -481,13 +616,17 @@ export function ExamRunner() {
             </CardHeader>
 
             <CardContent className="flex flex-col gap-4">
+              <QuestionAttachmentsBlock
+                attachments={resolveQuestionAttachments(activeQuestion, attachments)}
+              />
+
               {activeQuestion.passage && (
-                <div className="rounded-lg border border-border bg-muted/50 p-4 text-sm leading-relaxed text-foreground">
+                <div className="whitespace-pre-wrap rounded-lg border border-border bg-muted/50 p-4 text-sm leading-relaxed text-foreground">
                   {activeQuestion.passage}
                 </div>
               )}
 
-              <p className="m-0 text-base font-semibold leading-snug text-foreground">
+              <p className="m-0 whitespace-pre-line text-base font-semibold leading-snug text-foreground">
                 {activeQuestion.prompt}
               </p>
 
@@ -540,10 +679,39 @@ export function ExamRunner() {
                     onChange={(e) => setAnswer(activeQuestion.id, e.target.value)}
                     placeholder="Viết câu trả lời của bạn tại đây…"
                   />
-                  <span className="text-xs text-muted-foreground">
-                    Số từ:{' '}
-                    {(answers[activeQuestion.id] ?? '').trim().split(/\s+/).filter(Boolean).length}
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      Số từ:{' '}
+                      {
+                        (answers[activeQuestion.id] ?? '').trim().split(/\s+/).filter(Boolean)
+                          .length
+                      }
+                    </span>
+                    {activeQuestion.rubric?.min_words && (
+                      <span>
+                        Mục tiêu: {activeQuestion.rubric.min_words}
+                        {activeQuestion.rubric.max_words
+                          ? `–${activeQuestion.rubric.max_words}`
+                          : '+'}{' '}
+                        từ
+                      </span>
+                    )}
+                  </div>
+                  {activeQuestion.rubric && activeQuestion.rubric.criteria.length > 0 && (
+                    <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs">
+                      <p className="m-0 mb-1.5 font-semibold text-foreground">
+                        Tiêu chí chấm điểm (Rubric)
+                      </p>
+                      <ul className="m-0 flex flex-col gap-1 pl-4 text-muted-foreground">
+                        {activeQuestion.rubric.criteria.map((c) => (
+                          <li key={c.code}>
+                            <strong className="text-foreground">{c.title}</strong> ({c.max_points}
+                            đ): {c.description}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
             </CardContent>

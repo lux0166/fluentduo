@@ -92,6 +92,17 @@ function PaperCard({
               {paper.attachment_count} tài liệu
             </Badge>
           )}
+          {paper.learning_package && (
+            <Badge
+              variant={paper.learning_package.provenance === 'retrieved' ? 'default' : 'secondary'}
+            >
+              {paper.learning_package.provenance === 'retrieved'
+                ? 'Kho R2 chuẩn hóa'
+                : paper.learning_package.provenance === 'hybrid'
+                  ? `Kết hợp R2 (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
+                  : 'AI biên soạn'}
+            </Badge>
+          )}
           {paper.best_percent !== null && (
             <Badge variant={paper.best_percent >= paper.pass_percent ? 'default' : 'secondary'}>
               Cao nhất {paper.best_percent}%
@@ -113,6 +124,9 @@ function PaperCard({
             </span>
           ))}
         </div>
+        {paper.learning_package?.validation.summary && (
+          <p className="m-0 text-muted-foreground">{paper.learning_package.validation.summary}</p>
+        )}
         {paper.assignment?.due_at && (
           <p className="m-0">
             Hạn nộp: <strong className="text-foreground">{fullDay(paper.assignment.due_at)}</strong>
@@ -180,6 +194,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   const [aiDialogOpen, setAiDialogOpen] = useState(false);
   const [aiTrack, setAiTrack] = useState<ExamTrack>('ielts');
   const [aiCefr, setAiCefr] = useState<CefrOption>('B2');
+  const [aiSkills, setAiSkills] = useState<ExamSkill[]>(['reading', 'writing']);
   const [aiDuration, setAiDuration] = useState('15');
   const [aiTopic, setAiTopic] = useState('');
 
@@ -224,7 +239,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
           enrollment_id: enrollment.id,
           exam_track: aiTrack,
           cefr_level: aiCefr,
-          focus_skills: aiTrack === 'toeic' ? ['reading'] : ['reading', 'writing'],
+          focus_skills: aiSkills.length > 0 ? aiSkills : ['reading'],
           duration_minutes: Number(aiDuration) || 15,
           ...(aiTopic.trim() && { topic_hint: aiTopic.trim() }),
         },
@@ -419,8 +434,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
               aria-label="Lọc theo kỹ năng"
             >
               <ToggleGroupItem value="all">Mọi kỹ năng</ToggleGroupItem>
+              <ToggleGroupItem value="listening">Nghe</ToggleGroupItem>
               <ToggleGroupItem value="reading">Đọc &amp; Từ vựng</ToggleGroupItem>
               <ToggleGroupItem value="writing">Viết</ToggleGroupItem>
+              <ToggleGroupItem value="speaking">Nói</ToggleGroupItem>
             </ToggleGroup>
           </div>
 
@@ -527,6 +544,21 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <ToggleGroupItem value="B1">B1</ToggleGroupItem>
                 <ToggleGroupItem value="B2">B2</ToggleGroupItem>
                 <ToggleGroupItem value="C1">C1</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+
+            <Field id="ai-exam-skills" label="Kỹ năng trọng tâm (ưu tiên truy xuất kho R2)">
+              <ToggleGroup
+                type="multiple"
+                value={aiSkills}
+                onValueChange={(vals) => {
+                  if (vals.length > 0) setAiSkills(vals as ExamSkill[]);
+                }}
+              >
+                <ToggleGroupItem value="listening">Nghe</ToggleGroupItem>
+                <ToggleGroupItem value="reading">Đọc</ToggleGroupItem>
+                <ToggleGroupItem value="writing">Viết</ToggleGroupItem>
+                <ToggleGroupItem value="speaking">Nói</ToggleGroupItem>
               </ToggleGroup>
             </Field>
 

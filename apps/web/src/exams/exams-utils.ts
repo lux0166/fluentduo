@@ -76,6 +76,34 @@ export function classifyExamAttachmentKind(mimeType: string): 'audio' | 'image' 
   return 'file';
 }
 
+export function resolveQuestionAttachments(
+  question: Pick<ExamQuestion, 'id' | 'audio_attachment_id'>,
+  attachments: readonly ExamAttachment[],
+): ExamAttachment[] {
+  const out: ExamAttachment[] = [];
+  const seen = new Set<string>();
+  for (const att of attachments) {
+    const matchesQuestion =
+      att.question_id === question.id ||
+      (Boolean(question.audio_attachment_id) && att.id === question.audio_attachment_id);
+    if (!matchesQuestion || seen.has(att.id)) continue;
+    seen.add(att.id);
+    out.push(att);
+  }
+  return out;
+}
+
+export function resolveGlobalPaperAttachments(
+  questions: readonly Pick<ExamQuestion, 'id' | 'audio_attachment_id'>[],
+  attachments: readonly ExamAttachment[],
+): ExamAttachment[] {
+  const boundAudioIds = new Set<string>();
+  for (const q of questions) {
+    if (q.audio_attachment_id) boundAudioIds.add(q.audio_attachment_id);
+  }
+  return attachments.filter((att) => att.question_id === null && !boundAudioIds.has(att.id));
+}
+
 export function getRemainingSeconds(expiresAt: string | null, nowMs: number): number | null {
   if (!expiresAt) return null;
   const target = Date.parse(expiresAt);
