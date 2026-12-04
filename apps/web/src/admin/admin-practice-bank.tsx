@@ -26,6 +26,11 @@ import { Label } from '@/admin/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { request, type Output, useAction, useLoad } from '../api';
 import { formatFileSize } from '../assignment-attachments';
+import {
+  classifyExamAttachmentKind,
+  resolveGlobalPaperAttachments,
+  resolveQuestionAttachments,
+} from '../exams/exams-utils';
 import { LoadState } from '../ui';
 import { AdminSelect } from './admin-select';
 
@@ -42,12 +47,41 @@ const statusLabel = {
 };
 const statusVariant = { draft: 'warning', published: 'success', archived: 'outline' } as const;
 const trackLabel = { cefr: 'CEFR', general: 'Giao tiếp', ielts: 'IELTS', toeic: 'TOEIC' };
+const axisLabel: Record<'difficulty' | 'accuracy' | 'copyright' | 'rubric', string> = {
+  difficulty: 'Độ khó',
+  accuracy: 'Chính xác',
+  copyright: 'Bản quyền',
+  rubric: 'Rubric',
+};
 const issueLabel: Record<string, string> = {
   invalid_json: 'Tệp chưa đúng định dạng JSON UTF-8.',
   invalid_id: 'ID cần là UUID chữ thường và duy nhất trong tệp.',
   missing_answer: 'Câu hỏi thiếu đáp án.',
   invalid_answer: 'Đáp án và lựa chọn chưa khớp với loại câu hỏi.',
   missing_audio: 'Câu nghe cần có tệp âm thanh đã kiểm tra.',
+  missing_rubric: 'Câu tự luận/viết/nói cần có Rubric chấm điểm cấu trúc.',
+  invalid_rubric: 'Cấu trúc Rubric chưa hợp lệ.',
+  missing_source: 'Thiếu thông tin nguồn gốc và bản quyền.',
+  missing_rights_url: 'Nguồn ngoài cần đủ cả liên kết nguồn và liên kết bản quyền.',
+  invalid_source_url: 'Liên kết nguồn phải là URL HTTPS công khai hợp lệ.',
+  invalid_rights_url: 'Liên kết bản quyền phải là URL HTTPS công khai hợp lệ.',
+  missing_license: 'Thiếu thông tin giấy phép bản quyền (license).',
+  invalid_license: 'Giấy phép bản quyền chưa nằm trong danh sách cho phép.',
+  copyright_violation: 'Phát hiện dấu hiệu nội dung bản quyền không được phép.',
+  difficulty_mismatch: 'Trình độ CEFR câu hỏi lệch quá xa trình độ của đề.',
+  invalid_cefr_level: 'Trình độ CEFR không hợp lệ.',
+  invalid_duration: 'Thời lượng đề cần nằm trong khoảng 5–180 phút.',
+  low_quality_text: 'Nội dung câu hỏi chứa ký tự lỗi hoặc văn bản giữ chỗ.',
+  prompt_injection: 'Phát hiện ký tự hoặc thẻ không hợp lệ trong nội dung.',
+  duplicate_question: 'Câu hỏi bị trùng lặp trong cùng một đề.',
+  invalid_attachment: 'Tệp đính kèm không hợp lệ.',
+  invalid_attachment_ref: 'Tham chiếu đính kèm không khớp câu hỏi hoặc định dạng.',
+  invalid_attachment_source: 'Tải lên qua web chỉ hỗ trợ đính kèm dạng base64.',
+  invalid_attachment_path: 'Đường dẫn tệp đính kèm không an toàn.',
+  missing_attachment_file: 'Không tìm thấy tệp đính kèm khai báo.',
+  invalid_file_signature: 'Nội dung tệp đính kèm không khớp định dạng khai báo.',
+  attachment_checksum_mismatch: 'Mã kiểm tra SHA-256 của tệp đính kèm không khớp.',
+  attachment_too_large: 'Dung lượng tệp đính kèm vượt quá giới hạn cho phép.',
 };
 
 function downloadTemplate() {
@@ -108,44 +142,143 @@ function PaperPreview({ paper, onClose }: { paper: Paper; onClose: () => void })
           </DialogDescription>
         </DialogHeader>
         {result.state === 'ready' ? (
-          <>
-            {result.data.summary && (
-              <p className="text-sm text-muted-foreground">{result.data.summary}</p>
-            )}
-            <ol className="divide-y rounded-md border">
-              {result.data.questions.map((question) => (
-                <li key={question.id} className="flex flex-col gap-3 p-4 text-sm">
-                  {question.passage && (
-                    <p className="whitespace-pre-wrap rounded-md bg-muted p-3">
-                      {question.passage}
+          (() => {
+            const allAttachments = result.data.attachments ?? [];
+            const globalAttachments = resolveGlobalPaperAttachments(
+              result.data.questions,
+              allAttachments,
+            );
+            return (
+              <>
+                {result.data.summary && (
+                  <p className="text-sm text-muted-foreground">{result.data.summary}</p>
+                )}
+                {globalAttachments.length > 0 && (
+                  <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3">
+                    <p className="m-0 text-xs font-semibold text-foreground">
+                      Tài liệu chung ({globalAttachments.length})
                     </p>
-                  )}
-                  <p className="font-medium">
-                    Câu {question.order_index}. {question.prompt}
-                  </p>
-                  {question.options.length > 0 && (
-                    <ul className="flex flex-col gap-1 text-muted-foreground">
-                      {question.options.map((option) => (
-                        <li key={option.key}>
-                          {option.key}. {option.text}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {question.correct_answer && (
-                    <p>
-                      Đáp án <strong>{question.correct_answer}</strong>
-                    </p>
-                  )}
-                  {question.explanation && (
-                    <p className="whitespace-pre-wrap text-muted-foreground">
-                      {question.explanation}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </>
+                    {globalAttachments.map((att) => {
+                      const kind = classifyExamAttachmentKind(att.mime_type);
+                      return (
+                        <div key={att.id} className="flex flex-col gap-1.5 text-xs">
+                          <span className="font-medium text-foreground">
+                            {att.file_name} ({formatFileSize(att.size_bytes)})
+                          </span>
+                          {kind === 'audio' && (
+                            <audio
+                              controls
+                              preload="metadata"
+                              src={att.content_url}
+                              className="w-full"
+                            />
+                          )}
+                          {kind === 'image' && (
+                            <img
+                              src={att.content_url}
+                              alt={att.file_name}
+                              className="max-h-56 w-auto rounded border object-contain"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <ol className="divide-y rounded-md border">
+                  {result.data.questions.map((question) => {
+                    const qAttachments = resolveQuestionAttachments(question, allAttachments);
+                    return (
+                      <li key={question.id} className="flex flex-col gap-3 p-4 text-sm">
+                        {qAttachments.map((att) => {
+                          const kind = classifyExamAttachmentKind(att.mime_type);
+                          return (
+                            <div
+                              key={att.id}
+                              className="flex flex-col gap-1.5 rounded-md border bg-muted/25 p-2.5 text-xs"
+                            >
+                              <span className="font-medium text-foreground">{att.file_name}</span>
+                              {kind === 'audio' && (
+                                <audio
+                                  controls
+                                  preload="metadata"
+                                  src={att.content_url}
+                                  className="w-full"
+                                />
+                              )}
+                              {kind === 'image' && (
+                                <img
+                                  src={att.content_url}
+                                  alt={att.file_name}
+                                  className="max-h-56 w-auto rounded border object-contain"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                        {question.passage && (
+                          <p className="whitespace-pre-wrap rounded-md bg-muted p-3">
+                            {question.passage}
+                          </p>
+                        )}
+                        <p className="whitespace-pre-line font-medium">
+                          Câu {question.order_index}. {question.prompt}
+                        </p>
+                        {question.options.length > 0 && (
+                          <ul className="flex flex-col gap-1 text-muted-foreground">
+                            {question.options.map((option) => (
+                              <li key={option.key}>
+                                {option.key}. {option.text}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {question.correct_answer && (
+                          <p>
+                            Đáp án <strong>{question.correct_answer}</strong>
+                          </p>
+                        )}
+                        {question.transcript && (
+                          <div className="rounded-md bg-muted/40 p-2.5 text-xs">
+                            <p className="m-0 mb-1 font-semibold text-foreground">Transcript</p>
+                            <p className="m-0 whitespace-pre-wrap text-muted-foreground">
+                              {question.transcript}
+                            </p>
+                          </div>
+                        )}
+                        {question.rubric && question.rubric.criteria.length > 0 && (
+                          <div className="rounded-md border bg-muted/30 p-2.5 text-xs">
+                            <p className="m-0 mb-1 font-semibold text-foreground">
+                              Rubric chấm điểm ({question.rubric.scale})
+                            </p>
+                            <ul className="m-0 flex flex-col gap-1 pl-4 text-muted-foreground">
+                              {question.rubric.criteria.map((c) => (
+                                <li key={c.code}>
+                                  <strong className="text-foreground">{c.title}</strong> (
+                                  {c.max_points}đ): {c.description}
+                                </li>
+                              ))}
+                            </ul>
+                            {question.rubric.sample_answer && (
+                              <p className="mt-2 whitespace-pre-wrap border-t pt-2 text-muted-foreground">
+                                <strong className="text-foreground">Bài mẫu: </strong>
+                                {question.rubric.sample_answer}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        {question.explanation && (
+                          <p className="whitespace-pre-wrap text-muted-foreground">
+                            {question.explanation}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            );
+          })()
         ) : (
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}
@@ -306,7 +439,11 @@ export function AdminPracticeBank() {
               <h2 className="text-base font-semibold">Cần xem lại {preview.issues.length} mục</h2>
               <ul className="mt-3 divide-y">
                 {preview.issues.map((issue, index) => (
-                  <li key={index} className="flex flex-wrap gap-x-3 py-2 text-sm">
+                  <li
+                    key={index}
+                    className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-2 text-sm"
+                  >
+                    {issue.axis && <Badge variant="outline">{axisLabel[issue.axis]}</Badge>}
                     <code className="break-all text-muted-foreground">{issue.path || 'Tệp'}</code>
                     <span>{issueLabel[issue.reason] ?? issue.message}</span>
                   </li>

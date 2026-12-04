@@ -210,10 +210,49 @@ export class ExamsController {
       forceDownload,
     );
     response.setHeader('Content-Type', result.mimeType);
-    response.setHeader('Content-Length', String(result.sizeBytes));
     response.setHeader('Content-Disposition', result.contentDisposition);
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'private, max-age=300');
+    response.setHeader('Accept-Ranges', 'bytes');
+
+    const rawRange =
+      !forceDownload && typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+    const rangeMatch = /^bytes=(\d*)-(\d*)$/.exec(rawRange);
+    if (rangeMatch && (rangeMatch[1] || rangeMatch[2]) && result.sizeBytes > 0) {
+      const total = result.sizeBytes;
+      let start: number;
+      let end: number;
+      if (!rangeMatch[1]) {
+        const suffix = Number(rangeMatch[2]);
+        if (!Number.isSafeInteger(suffix) || suffix <= 0) {
+          response.setHeader('Content-Range', `bytes */${total}`);
+          response.status(416).end();
+          return;
+        }
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = Number(rangeMatch[1]);
+        end = rangeMatch[2] ? Math.min(total - 1, Number(rangeMatch[2])) : total - 1;
+        if (
+          !Number.isSafeInteger(start) ||
+          !Number.isSafeInteger(end) ||
+          start >= total ||
+          start > end
+        ) {
+          response.setHeader('Content-Range', `bytes */${total}`);
+          response.status(416).end();
+          return;
+        }
+      }
+      const chunk = result.body.subarray(start, end + 1);
+      response.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      response.setHeader('Content-Length', String(chunk.length));
+      response.status(206).send(chunk);
+      return;
+    }
+
+    response.setHeader('Content-Length', String(result.sizeBytes));
     response.status(200).send(result.body);
   }
 
