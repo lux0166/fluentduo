@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import * as Tabs from '@radix-ui/react-tabs';
 
 export function JourneyLesson() {
@@ -89,6 +90,11 @@ export function JourneyLesson() {
             </div>
           </dl>
         </details>
+        <div className="lesson-trial-cta">
+          <Link className="journey-text-link" to="/hoc-thu">
+            Thử làm bài học mẫu 5 phút ngay <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       </div>
     </section>
   );

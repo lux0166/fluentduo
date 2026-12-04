@@ -30,6 +30,7 @@ import { ChatWorkspace } from './chat-workspace';
 import { SupportTicketsPage } from './support-tickets';
 import { TeacherPayslips } from './teacher-payslips';
 import { TeacherExamsWorkspace } from './exams/teacher-exams-workspace';
+import { TeacherEnrollmentEvaluationsPanel } from './pce/module-eval-panel';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
 const ClassroomRoomPage = lazy(() =>
@@ -54,7 +55,7 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
         description={
           result.state === 'ready'
             ? result.data.profile.display_name + ' · ' + enrollment.course_title_snapshot
-            : 'Xem lộ trình và bài tập của học viên.'
+            : undefined
         }
         aside={
           <Link className="button secondary" to={'/teacher/danh-gia?ho-so=' + enrollment.id}>
@@ -69,7 +70,7 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
           <Notice>
             {enrollment.onboarding_status === 'awaiting_diagnostic'
               ? 'Học viên cần hoàn tất đánh giá đầu vào trước khi kích hoạt lộ trình học tập.'
-              : 'Học viên đã có đánh giá đầu vào — vui lòng thiết lập và lưu lộ trình học tập.'}{' '}
+              : 'Học viên đã có đánh giá đầu vào, vui lòng thiết lập và lưu lộ trình học tập.'}{' '}
             <Link to={'/teacher/danh-gia?ho-so=' + enrollment.id}>Đi tới đánh giá năng lực</Link>
           </Notice>
         )}
@@ -90,6 +91,17 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
             profile={result.data.profile}
             onEditing={setEditingPlan}
           />
+          {!editingPlan && (
+            <TeacherEnrollmentEvaluationsPanel
+              enrollmentId={enrollment.id}
+              canManage={
+                user.roles.includes('teacher') &&
+                user.id === enrollment.mentor_id &&
+                user.id !== enrollment.student_id &&
+                enrollment.status !== 'closed'
+              }
+            />
+          )}
           {!editingPlan && (
             <TeachingContext
               enrollmentId={enrollment.id}
@@ -176,7 +188,6 @@ export function TeacherArea({ user }: { user: User }) {
             scope="teacher:history"
             heading={{
               title: 'Nhật ký thay đổi',
-              description: 'Theo dõi lịch sử lộ trình, đánh giá và bài tập.',
             }}
           >
             {(enrollment) => <LearningHistory enrollment={enrollment} role="teacher" />}
@@ -190,7 +201,6 @@ export function TeacherArea({ user }: { user: User }) {
             scope="teacher:progress"
             heading={{
               title: 'Tiến bộ học tập',
-              description: 'Theo dõi kết quả đánh giá và thay đổi qua từng giai đoạn.',
             }}
           >
             {(enrollment) => <LearningProgress enrollment={enrollment} role="teacher" />}
@@ -226,7 +236,6 @@ export function TeacherArea({ user }: { user: User }) {
             scope="teacher:assessments"
             heading={{
               title: 'Đánh giá năng lực',
-              description: 'Ghi nhận điểm kỹ năng, nhận xét và công bố kết quả cho học viên.',
             }}
           >
             {(enrollment) => <Assessments enrollment={enrollment} user={user} />}
@@ -241,7 +250,6 @@ export function TeacherArea({ user }: { user: User }) {
               scope="teacher:files"
               heading={{
                 title: 'Hồ sơ học viên',
-                description: 'Xem lộ trình và bài tập của học viên.',
               }}
             >
               {(enrollment) => <StudentFile enrollment={enrollment} user={user} />}

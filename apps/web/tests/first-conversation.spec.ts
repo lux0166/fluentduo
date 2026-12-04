@@ -78,6 +78,7 @@ test('an email-verified learner can defer, resume, and complete their first conv
     await register(applicant, name, email, password, motivation);
 
     await activateSignup(applicant, password);
+    await applicant.goto('/student');
     expect((await applicant.request.get('/api/v1/student/first-conversation')).status()).toBe(200);
     await expect(applicant).toHaveURL(/\/student\/bat-dau$/);
     await expect(
@@ -181,6 +182,7 @@ test('an email-verified learner can defer, resume, and complete their first conv
       'Mình muốn tự tin hơn khi phỏng vấn.',
     );
     await activateSignup(other, otherPassword);
+    await other.goto('/student');
     await other.getByRole('radio', { name: 'Công việc' }).check();
     await other.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
     await other.getByRole('radio', { name: 'Phỏng vấn' }).check();

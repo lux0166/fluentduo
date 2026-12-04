@@ -1383,8 +1383,8 @@ test('outbound fetch keeps multi-address fallback, observes abort during DNS, an
     ],
   });
   assert.deepEqual(resolved.pinnedAddresses, [
-    { address: '2606:4700:4700::1111', family: 6 },
     { address: '1.1.1.1', family: 4 },
+    { address: '2606:4700:4700::1111', family: 6 },
   ]);
 
   const lookupFn = buildPinnedLookup(resolved.pinnedAddresses);
@@ -1394,8 +1394,8 @@ test('outbound fetch keeps multi-address fallback, observes abort during DNS, an
       try {
         assert.equal(err, null);
         assert.deepEqual(addresses, [
-          { address: '2606:4700:4700::1111', family: 6 },
           { address: '1.1.1.1', family: 4 },
+          { address: '2606:4700:4700::1111', family: 6 },
         ]);
         resolve();
       } catch (assertionError) {

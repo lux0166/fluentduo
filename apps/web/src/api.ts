@@ -213,6 +213,16 @@ export async function login(body: Input<'/api/v1/auth/sessions'>) {
   return result.user;
 }
 
+export async function verifySignupEmail(token: string) {
+  clearSessionToken();
+  const result = await request<Output<'/api/v1/admissions/verify-email', 'post', 201>>(
+    '/admissions/verify-email',
+    { method: 'POST', body: { token } },
+  );
+  csrf = result.csrf_token;
+  return result;
+}
+
 export function listPath(path: string, params: Record<string, string | undefined> = {}) {
   const query = new URLSearchParams({ limit: '20' });
   for (const [key, value] of Object.entries(params)) if (value !== undefined) query.set(key, value);

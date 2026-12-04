@@ -1,9 +1,11 @@
 import type {
+  AiProfileSummary,
   ConversationCapacity,
   ConversationAnswers,
   ConversationGoal,
   ConversationGuidance,
   ConversationProposal,
+  OnboardingAssessmentMode,
   ScenarioChoice,
 } from './first-conversation.schemas';
 
@@ -450,5 +452,92 @@ export function buildFirstConversationProposal(
     activities: practice
       .slice(0, capacity.days)
       .map((activity) => ({ ...activity, minutes: duration })),
+  };
+}
+
+const GOAL_LABELS_VI: Readonly<Record<ConversationGoal, string>> = {
+  work: 'Tiếng Anh công việc & trao đổi chuyên môn',
+  communication: 'Giao tiếp phản xạ đời sống hằng ngày',
+  study: 'Học tập học thuật & đọc hiểu tài liệu',
+  ielts: 'Luyện thi IELTS mục tiêu',
+  travel: 'Giao tiếp thực tế khi đi du lịch và công tác',
+  explore: 'Khám phá nền tảng tiếng Anh 1-1',
+};
+
+const BARRIER_LABELS_VI: Readonly<Record<NonNullable<ConversationAnswers['barrier']>, string>> = {
+  finding_words: 'Chậm phản xạ gọi từ vựng và cách diễn đạt tự nhiên',
+  confidence: 'Còn ngại nói và thiếu tự tin khi tương tác trực tiếp',
+  listening: 'Khó theo kịp tốc độ nói tự nhiên và nối âm',
+  organizing: 'Khó sắp xếp bố cục ý mạch lạc khi nói và viết',
+  unsure: 'Cần xác định điểm yếu ưu tiên rõ ràng hơn',
+};
+
+export function buildDeterministicAiProfileSummary(
+  answers: ConversationAnswers,
+  options: {
+    assessmentMode?: OnboardingAssessmentMode | undefined;
+    policySkipReason?: string | null | undefined;
+    declaredCertificate?: string | null | undefined;
+  } = {},
+): AiProfileSummary {
+  const goal = answers.goal ?? 'explore';
+  const goalLabel = GOAL_LABELS_VI[goal];
+  const scenarioMatch = findConversationScenario(goal, answers.scenario_choice);
+  const certificate = options.declaredCertificate?.trim() || answers.declared_certificate?.trim();
+
+  const goals: string[] = [
+    answers.target_band ? `${goalLabel} (mục tiêu Band ${answers.target_band})` : goalLabel,
+  ];
+  if (scenarioMatch) {
+    goals.push(`Ưu tiên tình huống: ${scenarioMatch.label}`);
+  } else if (answers.scenario?.trim()) {
+    goals.push(answers.scenario.trim().slice(0, 180));
+  }
+  if (certificate) {
+    goals.push(`Nền tảng kê khai: ${certificate.slice(0, 140)}`);
+  }
+
+  const barriers: string[] = [];
+  if (answers.barrier && answers.barrier in BARRIER_LABELS_VI) {
+    barriers.push(BARRIER_LABELS_VI[answers.barrier]);
+  }
+  if (answers.deadline === 'week') {
+    barriers.push('Thời hạn ngắn trong 1 tuần — cần tập trung tình huống cốt lõi ngay');
+  } else if (answers.deadline === 'month') {
+    barriers.push('Mốc sử dụng trong 1 tháng — cần tiến độ gọn theo từng tuần');
+  }
+  if (
+    answers.capacity?.mode === 'known' &&
+    typeof answers.capacity.minutes === 'number' &&
+    answers.capacity.minutes <= 20
+  ) {
+    barriers.push('Quỹ thời gian mỗi buổi ngắn — ưu tiên bài luyện tập trọng tâm');
+  }
+  if (barriers.length === 0) {
+    barriers.push('Cần duy trì nhịp luyện tập đều đặn kết hợp phản hồi trực tiếp 1-1');
+  }
+
+  const headline =
+    options.assessmentMode === 'policy_skip'
+      ? `Hồ sơ mục tiêu ${goalLabel}${certificate ? ` (${certificate})` : ''} — bỏ qua kiểm tra theo chính sách`
+      : `Hồ sơ mục tiêu ${goalLabel}${scenarioMatch ? ` · ${scenarioMatch.label}` : ''}`;
+
+  const recommendedFocus =
+    answers.barrier === 'listening'
+      ? 'Ưu tiên luyện nghe hiểu ý chính – chi tiết kết hợp hội thoại thực tế trước khi mở rộng nói.'
+      : answers.barrier === 'organizing'
+        ? 'Ưu tiên cấu trúc lập luận theo khung Ý chính → Lý do → Ví dụ cho cả nói và viết.'
+        : answers.barrier === 'finding_words' || answers.barrier === 'confidence'
+          ? 'Ưu tiên mẫu câu phản xạ theo tình huống thực tế và thực hành đối thoại 1-1 có dẫn dắt.'
+          : options.assessmentMode === 'policy_skip'
+            ? 'Khởi động trực tiếp Module 1 theo nền tảng kê khai và hiệu chỉnh cùng giáo viên trong buổi 1-1 đầu tiên.'
+            : 'Kết hợp củng cố lỗ hổng từ đánh giá đầu vào với bài tập bám sát tình huống mục tiêu.';
+
+  return {
+    headline: headline.slice(0, 300),
+    goals: goals.slice(0, 6),
+    barriers: barriers.slice(0, 6),
+    recommended_focus: recommendedFocus.slice(0, 400),
+    provenance: 'deterministic_fallback',
   };
 }

@@ -49,14 +49,35 @@ test('admissions invite eligible owners and the first conversation resumes and c
   ctx.config.env.FIRST_CONVERSATION_ENABLED = true;
   const teacherId = await approve('tutor');
   const owner = { ...existingStudent, id: await approve('student') };
+  const teacherActor = await ctx.actor('teacher');
+  const enrolledStudent = await ctx.actor('student');
+  const courseId = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO courses(id,code,title,package_units,price_vnd) VALUES($1,$2,'Already Enrolled',6,1200000)`,
+    [courseId, `FC-${randomUUID().slice(0, 8)}`],
+  );
+  await ctx.fixtures.query(
+    `INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd)
+     VALUES($1,$2,$3,$4,'Already Enrolled',6,1200000)`,
+    [randomUUID(), enrolledStudent.id, teacherActor.id, courseId],
+  );
   const existing = await ctx.client(existingStudent);
-  const teacher = await ctx.client(await ctx.actor('teacher'));
-  assert.deepEqual((await existing.request('GET', endpoint)).body, { available: false });
+  const enrolled = await ctx.client(enrolledStudent);
+  const teacher = await ctx.client(teacherActor);
+  // Non-admission active student without enrollment auto-bootstraps an onboarding session (Review Focus #3)
+  const existingSession = (await existing.request('GET', endpoint)).body as Record<string, unknown>;
+  assert.equal(existingSession.available, true);
+  assert.equal(existingSession.step, 'goal');
+  assert.equal(existingSession.goal_hint, null);
+  assert.equal(existingSession.assessment_mode, 'full');
+  assert.equal(existingSession.assessment_satisfied, false);
+  // Already-enrolled student without a session does not auto-bootstrap onboarding
+  assert.deepEqual((await enrolled.request('GET', endpoint)).body, { available: false });
   assert.equal((await teacher.request('GET', endpoint)).status, 403);
   assert.equal((await fetch(ctx.base + endpoint)).status, 401);
   assert.equal(
     (
-      await existing.request(
+      await enrolled.request(
         'PATCH',
         endpoint,
         { action: 'defer', version: 1 },
@@ -69,7 +90,7 @@ test('admissions invite eligible owners and the first conversation resumes and c
   );
   const excluded = await ctx.fixtures.query(
     'SELECT 1 FROM first_conversation_sessions WHERE student_id=ANY($1::uuid[])',
-    [[previousStudent, teacherId]],
+    [[previousStudent, teacherId, enrolledStudent.id]],
   );
   assert.equal(excluded.rowCount, 0);
 

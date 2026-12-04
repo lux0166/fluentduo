@@ -1224,3 +1224,15 @@
   min-block-size: 2.75rem;
   text-decoration: underline;
 }
+
+.fd-journey .hero-actions,
+.fd-journey .finale-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.fd-journey .lesson-trial-cta {
+  margin-block-start: 1.5rem;
+}

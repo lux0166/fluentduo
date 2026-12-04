@@ -1,15 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import {
-  IconAlertCircle,
-  IconArrowRight,
-  IconCalendar,
-  IconCheck,
-  IconClipboardText,
-  IconLinkOff,
-  IconRobot,
-  IconUserCheck,
-} from '@tabler/icons-react';
+import { IconArrowRight } from '@tabler/icons-react';
 import { request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Output, User } from './api';
 import { skillNames } from './assessment-data';
@@ -51,7 +42,7 @@ export function TeacherToday({ user }: { user: User }) {
   if (result.state !== 'ready') {
     return (
       <div className="teacher-hub-page">
-        <Heading title="Hôm nay" description="Tổng hợp việc cần xử lý và lịch dạy trong ngày." />
+        <Heading title="Hôm nay" />
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       </div>
     );
@@ -64,7 +55,7 @@ export function TeacherToday({ user }: { user: User }) {
     <div className="teacher-hub-page">
       <Heading
         title="Hôm nay"
-        description={`${fullDay(data.today)} · Cập nhật lúc ${timeLabel(data.as_of)} (giờ Việt Nam)`}
+        description={fullDay(data.today)}
         aside={
           <Link className="button secondary" to="/teacher">
             Mở lịch dạy
@@ -83,7 +74,7 @@ export function TeacherToday({ user }: { user: User }) {
       )}
       {bulkAction.error && <Notice error>{bulkAction.error}</Notice>}
 
-      <section className="teacher-kpi-grid" aria-label="Tổng quan công việc">
+      <section className="teacher-kpi-grid teacher-today-kpis" aria-label="Tổng quan công việc">
         <Link className="teacher-kpi-card" to="/teacher">
           <span>Buổi học hôm nay</span>
           <strong>{c.lessons_today}</strong>
@@ -123,12 +114,8 @@ export function TeacherToday({ user }: { user: User }) {
       <section className="panel section-gap" aria-labelledby="today-lessons-heading">
         <div className="panel-heading">
           <div>
-            <h2 id="today-lessons-heading">
-              <IconCalendar size={18} aria-hidden="true" /> Lịch dạy hôm nay
-            </h2>
-            <p className="muted">
-              {c.lessons_today} buổi dạy trong ngày · Đang phụ trách {c.active_students} học viên
-            </p>
+            <h2 id="today-lessons-heading">Lịch dạy hôm nay</h2>
+            <p className="muted">{c.active_students} học viên đang phụ trách</p>
           </div>
           <Link className="text-link" to="/teacher?xem=day">
             Xem trên timeline <IconArrowRight size={16} aria-hidden="true" />
@@ -148,22 +135,23 @@ export function TeacherToday({ user }: { user: User }) {
         ) : (
           data.lessons_today.items.map((lesson) => {
             const hasLink = Boolean(safeHttpsUrl(lesson.meeting_url));
+            const lessonMeta = [
+              timeRange(lesson.starts_at, lesson.ends_at),
+              lesson.course_title,
+              lesson.lesson_kind === 'diagnostic' ? 'Đánh giá đầu vào' : '',
+              hasLink ? '' : 'Chưa có link phòng học',
+              lesson.has_notes ? 'Đã lưu nhận xét' : '',
+            ]
+              .filter(Boolean)
+              .join(', ');
             return (
               <div className="list-row teacher-hub-row" key={lesson.id}>
                 <span className={'teacher-avatar tone-' + avatarTone(lesson.student_id)}>
                   {studentInitials(lesson.student_name)}
                 </span>
                 <div className="row-copy">
-                  <strong>
-                    {lesson.student_name} · {timeRange(lesson.starts_at, lesson.ends_at)}
-                  </strong>
-                  <span>
-                    {lesson.course_title}
-                    {lesson.lesson_kind === 'diagnostic' ? ' · Đánh giá đầu vào' : ''}
-                    {' · '}
-                    {hasLink ? 'Đã có link phòng học' : 'Chưa có link phòng học'}
-                    {lesson.has_notes ? ' · Đã lưu nhận xét' : ''}
-                  </span>
+                  <strong>{lesson.student_name}</strong>
+                  <span>{lessonMeta}</span>
                 </div>
                 <span className={'pill ' + (lesson.status === 'scheduled' ? 'positive' : '')}>
                   {lessonStatus[lesson.status]}
@@ -180,12 +168,7 @@ export function TeacherToday({ user }: { user: User }) {
       {data.overdue_lessons.items.length > 0 && (
         <section className="panel section-gap" aria-labelledby="overdue-lessons-heading">
           <div className="panel-heading">
-            <div>
-              <h2 id="overdue-lessons-heading">
-                <IconAlertCircle size={18} aria-hidden="true" /> Buổi học cần xác nhận kết thúc
-              </h2>
-              <p className="muted">Đã qua giờ kết thúc nhưng chưa ghi nhận hoàn thành hoặc vắng.</p>
-            </div>
+            <h2 id="overdue-lessons-heading">Chờ xác nhận kết thúc</h2>
             <span className="pill pending">{data.overdue_lessons.count} buổi</span>
           </div>
           {data.overdue_lessons.items.map((lesson) => (
@@ -195,10 +178,7 @@ export function TeacherToday({ user }: { user: User }) {
               </span>
               <div className="row-copy">
                 <strong>{lesson.student_name}</strong>
-                <span>
-                  {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)} ·{' '}
-                  {lesson.course_title}
-                </span>
+                <span>{`${fullDay(lesson.starts_at)}, ${timeRange(lesson.starts_at, lesson.ends_at)}, ${lesson.course_title}`}</span>
               </div>
               <Link className="button primary" to={'/teacher/buoi-hoc/' + lesson.id}>
                 Xác nhận kết thúc
@@ -211,12 +191,7 @@ export function TeacherToday({ user }: { user: User }) {
       {data.missing_meeting_link_lessons.items.length > 0 && (
         <section className="panel section-gap" aria-labelledby="missing-links-heading">
           <div className="panel-heading">
-            <div>
-              <h2 id="missing-links-heading">
-                <IconLinkOff size={18} aria-hidden="true" /> Buổi sắp tới chưa có liên kết phòng học
-              </h2>
-              <p className="muted">Thêm liên kết phòng học để học viên tham gia đúng giờ.</p>
-            </div>
+            <h2 id="missing-links-heading">Chưa có link phòng học</h2>
             <div className="teacher-hub-actions">
               <span className="pill pending">{data.missing_meeting_link_lessons.count} buổi</span>
               <button
@@ -261,10 +236,7 @@ export function TeacherToday({ user }: { user: User }) {
               </span>
               <div className="row-copy">
                 <strong>{lesson.student_name}</strong>
-                <span>
-                  {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)} ·{' '}
-                  {lesson.course_title}
-                </span>
+                <span>{`${fullDay(lesson.starts_at)}, ${timeRange(lesson.starts_at, lesson.ends_at)}, ${lesson.course_title}`}</span>
               </div>
               <Link className="button secondary" to={'/teacher/buoi-hoc/' + lesson.id}>
                 Thêm liên kết
@@ -277,53 +249,46 @@ export function TeacherToday({ user }: { user: User }) {
       {data.pending_grading_assignments.items.length > 0 && (
         <section className="panel section-gap" aria-labelledby="pending-grading-heading">
           <div className="panel-heading">
-            <div>
-              <h2 id="pending-grading-heading">
-                <IconClipboardText size={18} aria-hidden="true" /> Bài tập chờ chấm điểm
-              </h2>
-              <p className="muted">Học viên đã nộp bài và đang chờ nhận xét.</p>
-            </div>
+            <h2 id="pending-grading-heading">Bài tập chờ chấm</h2>
             <Link className="text-link" to="/teacher/bai-tap?trang-thai=submitted">
               Xem tất cả ({data.pending_grading_assignments.count}){' '}
               <IconArrowRight size={16} aria-hidden="true" />
             </Link>
           </div>
-          {data.pending_grading_assignments.items.map((item) => (
-            <div className="list-row teacher-hub-row" key={item.id}>
-              <span className={'teacher-avatar tone-' + avatarTone(item.student_id)}>
-                {studentInitials(item.student_name)}
-              </span>
-              <div className="row-copy">
-                <strong>{item.title}</strong>
-                <span>
-                  {item.student_name} · {item.course_title}
-                  {item.focus_skill ? ' · ' + skillNames[item.focus_skill] : ''} · Nộp{' '}
-                  {fullDay(item.submitted_at)}
+          {data.pending_grading_assignments.items.map((item) => {
+            const detail = [
+              item.student_name,
+              item.course_title,
+              item.focus_skill ? skillNames[item.focus_skill] : '',
+              `Nộp ${fullDay(item.submitted_at)}`,
+            ]
+              .filter(Boolean)
+              .join(', ');
+            return (
+              <div className="list-row teacher-hub-row" key={item.id}>
+                <span className={'teacher-avatar tone-' + avatarTone(item.student_id)}>
+                  {studentInitials(item.student_name)}
                 </span>
+                <div className="row-copy">
+                  <strong>{item.title}</strong>
+                  <span>{detail}</span>
+                </div>
+                <Link
+                  className="button primary"
+                  to={'/teacher/hoc-vien/bai-tap/' + item.id + '?ho-so=' + item.enrollment_id}
+                >
+                  Chấm bài
+                </Link>
               </div>
-              <Link
-                className="button primary"
-                to={'/teacher/hoc-vien/bai-tap/' + item.id + '?ho-so=' + item.enrollment_id}
-              >
-                Chấm bài
-              </Link>
-            </div>
-          ))}
+            );
+          })}
         </section>
       )}
 
       {data.awaiting_onboarding_enrollments.items.length > 0 && (
         <section className="panel section-gap" aria-labelledby="onboarding-heading">
           <div className="panel-heading">
-            <div>
-              <h2 id="onboarding-heading">
-                <IconUserCheck size={18} aria-hidden="true" /> Hồ sơ cần hoàn tất đánh giá &amp; lộ
-                trình
-              </h2>
-              <p className="muted">
-                Học viên đang ở trạng thái chờ đánh giá đầu vào hoặc công bố lộ trình học.
-              </p>
-            </div>
+            <h2 id="onboarding-heading">Chờ đánh giá &amp; lộ trình</h2>
             <span className="pill pending">{data.awaiting_onboarding_enrollments.count} hồ sơ</span>
           </div>
           {data.awaiting_onboarding_enrollments.items.map((item) => (
@@ -333,10 +298,7 @@ export function TeacherToday({ user }: { user: User }) {
               </span>
               <div className="row-copy">
                 <strong>{item.student_name}</strong>
-                <span>
-                  {item.course_title} ·{' '}
-                  {ONBOARDING_LABELS[item.onboarding_status] ?? item.onboarding_status}
-                </span>
+                <span>{`${item.course_title}, ${ONBOARDING_LABELS[item.onboarding_status] ?? item.onboarding_status}`}</span>
               </div>
               <div className="teacher-hub-actions">
                 <Link
@@ -360,50 +322,39 @@ export function TeacherToday({ user }: { user: User }) {
       {data.due_reassessments.items.length > 0 && (
         <section className="panel section-gap" aria-labelledby="due-reassessments-heading">
           <div className="panel-heading">
-            <div>
-              <h2 id="due-reassessments-heading">
-                <IconCheck size={18} aria-hidden="true" /> Mốc tái đánh giá đến hạn
-              </h2>
-              <p className="muted">Thực hiện tái đánh giá để đo mức độ tiến bộ của học viên.</p>
-            </div>
+            <h2 id="due-reassessments-heading">Mốc tái đánh giá đến hạn</h2>
             <span className="pill pending">{data.due_reassessments.count} mốc</span>
           </div>
-          {data.due_reassessments.items.map((item) => (
-            <div className="list-row teacher-hub-row" key={item.id}>
-              <span className={'teacher-avatar tone-' + avatarTone(item.student_id)}>
-                {studentInitials(item.student_name)}
-              </span>
-              <div className="row-copy">
-                <strong>
-                  {item.student_name} · {item.reason}
-                </strong>
-                <span>
-                  {item.course_title} ·{' '}
-                  {item.trigger_kind === 'date' && item.due_date
-                    ? 'Ngày hẹn ' + calendarDate(item.due_date)
-                    : 'Sau ' + (item.completed_lessons ?? 0) + ' buổi học'}
+          {data.due_reassessments.items.map((item) => {
+            const triggerText =
+              item.trigger_kind === 'date' && item.due_date
+                ? 'Ngày hẹn ' + calendarDate(item.due_date)
+                : 'Sau ' + (item.completed_lessons ?? 0) + ' buổi học';
+            return (
+              <div className="list-row teacher-hub-row" key={item.id}>
+                <span className={'teacher-avatar tone-' + avatarTone(item.student_id)}>
+                  {studentInitials(item.student_name)}
                 </span>
+                <div className="row-copy">
+                  <strong>{item.student_name}</strong>
+                  <span>{`${item.course_title}, ${item.reason} (${triggerText})`}</span>
+                </div>
+                <Link
+                  className="button secondary"
+                  to={'/teacher/danh-gia?ho-so=' + item.enrollment_id}
+                >
+                  Xem đánh giá
+                </Link>
               </div>
-              <Link
-                className="button secondary"
-                to={'/teacher/danh-gia?ho-so=' + item.enrollment_id}
-              >
-                Xem đánh giá
-              </Link>
-            </div>
-          ))}
+            );
+          })}
         </section>
       )}
 
       {data.pending_ai_jobs.items.length > 0 && (
         <section className="panel section-gap" aria-labelledby="pending-ai-heading">
           <div className="panel-heading">
-            <div>
-              <h2 id="pending-ai-heading">
-                <IconRobot size={18} aria-hidden="true" /> Tác vụ Trợ lý AI chờ duyệt
-              </h2>
-              <p className="muted">Các gợi ý đã tạo cần bạn xem xét, chỉnh sửa hoặc phê duyệt.</p>
-            </div>
+            <h2 id="pending-ai-heading">Tác vụ AI chờ duyệt</h2>
             <Link className="text-link" to="/teacher/tac-vu-ai">
               Mở Trợ lý AI <IconArrowRight size={16} aria-hidden="true" />
             </Link>
@@ -414,12 +365,8 @@ export function TeacherToday({ user }: { user: User }) {
                 {studentInitials(job.student_name)}
               </span>
               <div className="row-copy">
-                <strong>
-                  {job.student_name} · {AI_TASK_LABELS[job.task_kind] ?? job.task_kind}
-                </strong>
-                <span>
-                  {job.course_title} · Tạo lúc {fullDay(job.created_at)} {timeLabel(job.created_at)}
-                </span>
+                <strong>{`${job.student_name} (${AI_TASK_LABELS[job.task_kind] ?? job.task_kind})`}</strong>
+                <span>{`${job.course_title}, ${fullDay(job.created_at)} ${timeLabel(job.created_at)}`}</span>
               </div>
               <span className="pill pending">{AI_STATUS_LABELS[job.status] ?? job.status}</span>
               <Link className="button secondary" to="/teacher/tac-vu-ai">

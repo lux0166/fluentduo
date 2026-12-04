@@ -12,6 +12,7 @@ const navItems = [
 ] as const;
 
 const catalogNavItems = [
+  ['/hoc-thu', 'Học thử'],
   ['/khoa-hoc', 'Khóa học'],
   ['/giao-vien', 'Giáo viên'],
 ] as const;

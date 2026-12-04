@@ -99,11 +99,11 @@ export const mfaCodeInput = z
 export const oauthStartQuery = z
   .object({
     redirect_to: z.string().trim().max(256).optional(),
+    intent: z.enum(['login', 'signup']).optional(),
   })
   .strict();
-export const oauthCallbackQuery = z
-  .object({
-    code: z.string().trim().min(1).max(2048),
-    state: z.string().trim().min(1).max(2048),
-  })
-  .strict();
+export const oauthCallbackQuery = z.object({
+  code: z.string().trim().min(1).max(2048).optional(),
+  state: z.string().trim().min(1).max(2048),
+  error: z.string().trim().max(128).optional(),
+});

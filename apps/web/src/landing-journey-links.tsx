@@ -17,3 +17,21 @@ export function JourneyAssessmentLink({
     </Link>
   );
 }
+
+export function JourneyTrialLink({
+  dark = false,
+  onClick,
+}: {
+  dark?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <Link
+      className={dark ? 'journey-button button-outline-dark' : 'journey-button button-outline'}
+      to="/hoc-thu"
+      onClick={onClick}
+    >
+      Học thử ngay <span aria-hidden="true">→</span>
+    </Link>
+  );
+}

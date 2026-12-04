@@ -3,13 +3,11 @@ import {
   IconAlertTriangle,
   IconCheck,
   IconChevronDown,
-  IconCpu,
   IconEye,
   IconEyeOff,
   IconPlugConnected,
   IconRefresh,
   IconRotate,
-  IconShieldCheck,
   IconTrash,
 } from '@tabler/icons-react';
 import { toast } from 'sonner';
@@ -23,7 +21,7 @@ import { AdminSelect } from '@/admin/admin-select';
 import { Alert, AlertDescription, AlertTitle } from '@/admin/ui/alert';
 import { Badge } from '@/admin/ui/badge';
 import { Button } from '@/admin/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
 import { Checkbox } from '@/admin/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/admin/ui/collapsible';
 import {
@@ -46,6 +44,8 @@ type TestAiSettingsBody = Input<'/api/v1/admin/ai-settings/test'>;
 type TestAiSettingsResult = Output<'/api/v1/admin/ai-settings/test', 'post'>;
 
 type AiProvider = AiSettings['provider'];
+type AiReasoningEffort = AiSettings['reasoning_effort'];
+type AiAudioProvider = AiSettings['audio_provider'];
 type ExecutionMode = AiSettings['execution_mode'];
 type AudioMode = AiSettings['audio_mode'];
 type ConsentDefault = AiSettings['consent_default'];
@@ -55,6 +55,8 @@ type FormState = {
   execution_mode: ExecutionMode;
   provider: AiProvider;
   model: string;
+  fallback_model: string;
+  reasoning_effort: AiReasoningEffort;
   api_url: string;
   timeout_ms: string;
   daily_user_limit: string;
@@ -62,18 +64,37 @@ type FormState = {
   max_input_chars: string;
   max_audio_bytes: string;
   audio_mode: AudioMode;
+  audio_provider: AiAudioProvider;
+  audio_api_url: string;
+  audio_model: string;
+  audio_tts_model: string;
   consent_default: ConsentDefault;
   tts_model: string;
   tts_voice: string;
   tts_api_url: string;
 };
 
-type FieldErrors = Partial<Record<keyof FormState | 'api_key', string | undefined>>;
+type FieldErrors = Partial<
+  Record<keyof FormState | 'api_key' | 'audio_api_key', string | undefined>
+>;
 
 const PROVIDER_LABELS: Record<AiProvider, string> = {
   gemini_rest: 'Google Gemini (REST)',
   openai_compatible: 'OpenAI-compatible',
   deterministic_fixture: 'Mô phỏng kiểm thử',
+};
+
+const REASONING_EFFORT_LABELS: Record<AiReasoningEffort, string> = {
+  minimal: 'Tối thiểu (minimal)',
+  low: 'Thấp (low)',
+  medium: 'Trung bình (medium)',
+  high: 'Cao (high)',
+};
+
+const AUDIO_PROVIDER_LABELS: Record<AiAudioProvider, string> = {
+  disabled: 'Tắt',
+  openai_compatible: 'OpenAI-compatible',
+  gemini_rest: 'Google Gemini (REST)',
 };
 
 const EXECUTION_MODE_LABELS: Record<ExecutionMode, string> = {
@@ -94,7 +115,7 @@ const CONSENT_DEFAULT_LABELS: Record<ConsentDefault, string> = {
 
 const PROVIDER_PRESET_MODELS: Record<AiProvider, readonly string[]> = {
   gemini_rest: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-  openai_compatible: ['gpt-4o-mini', 'gpt-4.1-mini'],
+  openai_compatible: ['gpt-4o-mini', 'gpt-4.1-mini', 'recursive/flint-v1.1:free'],
   deterministic_fixture: ['fluentduo-fixture-v1'],
 };
 
@@ -120,6 +141,8 @@ function settingsToForm(settings: AiSettings): FormState {
     execution_mode: settings.execution_mode,
     provider: settings.provider,
     model: settings.model,
+    fallback_model: settings.fallback_model ?? '',
+    reasoning_effort: settings.reasoning_effort ?? 'low',
     api_url: settings.api_url ?? '',
     timeout_ms: String(settings.timeout_ms),
     daily_user_limit: String(settings.daily_user_limit),
@@ -127,6 +150,10 @@ function settingsToForm(settings: AiSettings): FormState {
     max_input_chars: String(settings.max_input_chars),
     max_audio_bytes: String(settings.max_audio_bytes),
     audio_mode: settings.audio_mode,
+    audio_provider: settings.audio_provider ?? 'disabled',
+    audio_api_url: settings.audio_api_url ?? '',
+    audio_model: settings.audio_model ?? '',
+    audio_tts_model: settings.audio_tts_model ?? '',
     consent_default: settings.consent_default,
     tts_model: settings.tts_model ?? '',
     tts_voice: settings.tts_voice ?? '',
@@ -166,7 +193,29 @@ function validateOptionalHttpsUrl(raw: string, label: string): string | undefine
 
 function formatUpdatedTimestamp(value: string | null): string {
   if (!value) return 'Chưa từng tùy chỉnh';
-  return `${calendarDate(value)} · ${timeLabel(value)}`;
+  return `${calendarDate(value)}, ${timeLabel(value)}`;
+}
+
+function ApiKeyStatusBadge({
+  source,
+  hint,
+  unreadable,
+  clearing = false,
+}: {
+  source: 'database' | 'env' | 'none';
+  hint: string | null;
+  unreadable: boolean;
+  clearing?: boolean;
+}) {
+  if (unreadable) return <Badge variant="warning">Cần nhập lại khóa</Badge>;
+  if (clearing) return <Badge variant="warning">Sẽ xóa khóa khi lưu</Badge>;
+  if (source === 'database') {
+    return <Badge variant="success">{hint ? `Đã lưu · ${hint}` : 'Đã lưu'}</Badge>;
+  }
+  if (source === 'env') {
+    return <Badge variant="info">{hint ? `Từ .env (${hint})` : 'Từ .env'}</Badge>;
+  }
+  return <Badge variant="secondary">Chưa có</Badge>;
 }
 
 function formatMbHint(rawBytes: string): string {
@@ -245,6 +294,9 @@ export function AdminAiSettingsPage() {
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [clearApiKey, setClearApiKey] = useState(false);
+  const [audioApiKeyInput, setAudioApiKeyInput] = useState('');
+  const [showAudioKey, setShowAudioKey] = useState(false);
+  const [clearAudioApiKey, setClearAudioApiKey] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
@@ -280,6 +332,7 @@ export function AdminAiSettingsPage() {
         form.provider,
         form.api_url.trim(),
         form.model.trim(),
+        form.reasoning_effort,
         form.timeout_ms.trim(),
         apiKeyInput.trim(),
         clearApiKey,
@@ -308,6 +361,8 @@ export function AdminAiSettingsPage() {
       setForm(settingsToForm(loadedData));
       setApiKeyInput('');
       setClearApiKey(false);
+      setAudioApiKeyInput('');
+      setClearAudioApiKey(false);
       setFieldErrors({});
       setSaveError('');
       setVersionConflict(false);
@@ -320,6 +375,8 @@ export function AdminAiSettingsPage() {
     setForm(settingsToForm(next));
     setApiKeyInput('');
     setClearApiKey(false);
+    setAudioApiKeyInput('');
+    setClearAudioApiKey(false);
     setFieldErrors({});
     setSaveError('');
     setVersionConflict(false);
@@ -404,6 +461,23 @@ export function AdminAiSettingsPage() {
           : 'Hệ thống đang dùng khóa API từ .env. Khi đổi nhà cung cấp, Endpoint API hoặc Endpoint TTS, vui lòng nhập khóa API mới.';
     }
 
+    if (current.fallback_model.trim().length > 120) {
+      errors.fallback_model = 'Mô hình dự phòng tối đa 120 ký tự.';
+    }
+    const audioApiUrlError = validateOptionalHttpsUrl(
+      current.audio_api_url,
+      'Endpoint kênh âm thanh',
+    );
+    if (audioApiUrlError) errors.audio_api_url = audioApiUrlError;
+    if (current.audio_model.trim().length > 120) {
+      errors.audio_model = 'Mô hình chấm nói tối đa 120 ký tự.';
+    }
+    if (current.audio_tts_model.trim().length > 120) {
+      errors.audio_tts_model = 'Mô hình TTS kênh âm thanh tối đa 120 ký tự.';
+    }
+    const audioKeyError = validateApiKey(audioApiKeyInput);
+    if (audioKeyError) errors.audio_api_key = audioKeyError;
+
     const apiUrlError = validateOptionalHttpsUrl(current.api_url, 'Endpoint API');
     if (apiUrlError) errors.api_url = apiUrlError;
 
@@ -417,7 +491,7 @@ export function AdminAiSettingsPage() {
       errors.tts_voice = 'Giọng đọc TTS tối đa 60 ký tự.';
     }
 
-    const timeoutMs = parseBoundedInt(current.timeout_ms, 1000, 60000, 'Thời gian chờ');
+    const timeoutMs = parseBoundedInt(current.timeout_ms, 1000, 120000, 'Thời gian chờ');
     if (typeof timeoutMs === 'string') errors.timeout_ms = timeoutMs;
 
     const dailyUserLimit = parseBoundedInt(current.daily_user_limit, 1, 1000, 'Hạn mức giáo viên');
@@ -483,6 +557,7 @@ export function AdminAiSettingsPage() {
     setFieldErrors({});
 
     const trimmedKey = apiKeyInput.trim();
+    const trimmedAudioKey = audioApiKeyInput.trim();
     const body: UpdateAiSettingsBody = {
       version: settings.version,
       ai_enabled: form.ai_enabled,
@@ -492,11 +567,19 @@ export function AdminAiSettingsPage() {
       ...(trimmedKey ? { api_key: trimmedKey } : {}),
       ...(clearApiKey && !trimmedKey ? { clear_api_key: true } : {}),
       model: form.model.trim(),
+      fallback_model: form.fallback_model.trim() ? form.fallback_model.trim() : null,
+      reasoning_effort: form.reasoning_effort,
       daily_user_limit: validation.parsed.daily_user_limit,
       learner_daily_limit: validation.parsed.learner_daily_limit,
       max_input_chars: validation.parsed.max_input_chars,
       max_audio_bytes: validation.parsed.max_audio_bytes,
       audio_mode: form.audio_mode,
+      audio_provider: form.audio_provider,
+      audio_api_url: form.audio_api_url.trim() ? form.audio_api_url.trim() : null,
+      audio_model: form.audio_model.trim() ? form.audio_model.trim() : null,
+      audio_tts_model: form.audio_tts_model.trim() ? form.audio_tts_model.trim() : null,
+      ...(trimmedAudioKey ? { audio_api_key: trimmedAudioKey } : {}),
+      ...(clearAudioApiKey && !trimmedAudioKey ? { clear_audio_api_key: true } : {}),
       consent_default: form.consent_default,
       tts_model: form.tts_model.trim() ? form.tts_model.trim() : null,
       tts_voice: form.tts_voice.trim() ? form.tts_voice.trim() : null,
@@ -549,7 +632,7 @@ export function AdminAiSettingsPage() {
     if (keyError) errors.api_key = keyError;
     const urlError = validateOptionalHttpsUrl(form.api_url, 'Endpoint API');
     if (urlError) errors.api_url = urlError;
-    const timeoutMs = parseBoundedInt(form.timeout_ms, 1000, 60000, 'Thời gian chờ');
+    const timeoutMs = parseBoundedInt(form.timeout_ms, 1000, 120000, 'Thời gian chờ');
     if (typeof timeoutMs === 'string') errors.timeout_ms = timeoutMs;
 
     if (Object.keys(errors).length > 0 || typeof timeoutMs === 'string') {
@@ -564,6 +647,7 @@ export function AdminAiSettingsPage() {
       provider: form.provider,
       api_url: form.api_url.trim() ? form.api_url.trim() : null,
       model: trimmedModel,
+      reasoning_effort: form.reasoning_effort,
       timeout_ms: timeoutMs,
       ...(trimmedKey ? { api_key: trimmedKey } : {}),
     };
@@ -579,7 +663,7 @@ export function AdminAiSettingsPage() {
       const probe = await request<TestAiSettingsResult>('/admin/ai-settings/test', {
         method: 'POST',
         body,
-        timeoutMs: 15_000,
+        timeoutMs: 25_000,
         signal: controller.signal,
       });
       if (probeGenRef.current !== gen) return;
@@ -638,19 +722,13 @@ export function AdminAiSettingsPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Cấu hình AI</h1>
-          <p className="text-sm text-muted-foreground">
-            Thiết lập nhà cung cấp, khóa API và hạn mức.
-          </p>
-        </div>
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Cấu hình AI</h1>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
-            size="sm"
             disabled={!form || probing || saving || resetting}
             onClick={handleTestConnection}
           >
@@ -661,7 +739,6 @@ export function AdminAiSettingsPage() {
             type="submit"
             form="admin-ai-settings-form"
             variant="default"
-            size="sm"
             disabled={!form || saving || resetting}
           >
             <IconCheck data-icon="inline-start" />
@@ -702,37 +779,22 @@ export function AdminAiSettingsPage() {
             id="admin-ai-settings-form"
             noValidate
             onSubmit={handleSave}
-            className="grid min-w-0 gap-5 lg:grid-cols-12 lg:items-start"
+            className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start"
           >
             <fieldset disabled={saving || resetting} className="contents">
-              <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
+              <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
                 <Card className="gap-0 overflow-hidden py-0">
-                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <CardTitle className="text-base font-semibold">
-                        Kết nối &amp; Mô hình
-                      </CardTitle>
-                      <CardDescription>
-                        Chọn chế độ chạy, nhà cung cấp và khóa xác thực.
-                      </CardDescription>
-                    </div>
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                      <IconCpu className="size-4" />
-                    </span>
+                  <CardHeader className="border-b px-5 py-4">
+                    <CardTitle className="text-base font-semibold">Kết nối &amp; Mô hình</CardTitle>
                   </CardHeader>
 
-                  <CardContent className="p-4">
+                  <CardContent className="p-5">
                     <FieldGroup className="gap-4">
                       <label
                         htmlFor="ai-enabled"
                         className="flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 transition-colors hover:bg-muted/50"
                       >
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-sm font-medium text-foreground">Bật trợ lý AI</span>
-                          <span className="text-xs text-muted-foreground">
-                            Cho phép gợi ý giáo viên và tự luyện AI theo hạn mức.
-                          </span>
-                        </div>
+                        <span className="text-sm font-medium text-foreground">Bật trợ lý AI</span>
                         <Checkbox
                           id="ai-enabled"
                           checked={form.ai_enabled}
@@ -744,7 +806,7 @@ export function AdminAiSettingsPage() {
                         />
                       </label>
 
-                      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                      <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
                         <Field data-invalid={Boolean(fieldErrors.execution_mode)}>
                           <FieldLabel htmlFor="ai-execution-mode">Chế độ thực thi</FieldLabel>
                           <AdminSelect
@@ -796,8 +858,8 @@ export function AdminAiSettingsPage() {
 
                       {showProviderOverrideNote && (
                         <p className="text-xs text-muted-foreground">
-                          Lưu ý: Endpoint hoặc mô hình TTS tùy chỉnh hiện tại có thể thuộc nhà cung
-                          cấp trước đó. Kiểm tra lại trong Cài đặt nâng cao.
+                          Endpoint hoặc TTS tùy chỉnh có thể thuộc nhà cung cấp cũ. Kiểm tra lại
+                          trong Cài đặt nâng cao.
                         </p>
                       )}
 
@@ -807,7 +869,7 @@ export function AdminAiSettingsPage() {
                           id="ai-model"
                           value={form.model}
                           aria-invalid={Boolean(fieldErrors.model)}
-                          placeholder="Ví dụ: gemini-2.5-flash"
+                          placeholder="gemini-2.5-flash"
                           onChange={(event) => {
                             setForm((prev) =>
                               prev ? { ...prev, model: event.target.value } : prev,
@@ -834,27 +896,64 @@ export function AdminAiSettingsPage() {
                         {fieldErrors.model && <FieldError>{fieldErrors.model}</FieldError>}
                       </Field>
 
+                      <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+                        <Field data-invalid={Boolean(fieldErrors.fallback_model)}>
+                          <FieldLabel htmlFor="ai-fallback-model">Mô hình dự phòng</FieldLabel>
+                          <TextInput
+                            id="ai-fallback-model"
+                            value={form.fallback_model}
+                            aria-invalid={Boolean(fieldErrors.fallback_model)}
+                            placeholder="google/gemma-3-27b-it:free"
+                            onChange={(event) => {
+                              setForm((prev) =>
+                                prev ? { ...prev, fallback_model: event.target.value } : prev,
+                              );
+                              setFieldErrors((prev) => ({ ...prev, fallback_model: undefined }));
+                            }}
+                          />
+                          {fieldErrors.fallback_model && (
+                            <FieldError>{fieldErrors.fallback_model}</FieldError>
+                          )}
+                        </Field>
+
+                        <Field>
+                          <FieldLabel htmlFor="ai-reasoning-effort">Mức suy luận</FieldLabel>
+                          <AdminSelect
+                            id="ai-reasoning-effort"
+                            value={form.reasoning_effort}
+                            onChange={(event) =>
+                              setForm((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      reasoning_effort: event.target.value as AiReasoningEffort,
+                                    }
+                                  : prev,
+                              )
+                            }
+                          >
+                            {(Object.keys(REASONING_EFFORT_LABELS) as AiReasoningEffort[]).map(
+                              (effort) => (
+                                <option key={effort} value={effort}>
+                                  {REASONING_EFFORT_LABELS[effort]}
+                                </option>
+                              ),
+                            )}
+                          </AdminSelect>
+                        </Field>
+                      </div>
+
                       <Separator />
 
                       <Field data-invalid={Boolean(fieldErrors.api_key)}>
                         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                           <FieldLabel htmlFor="ai-api-key">Khóa API (API Key)</FieldLabel>
-                          {settings.api_key_unreadable ? (
-                            <Badge variant="warning">Cần nhập lại khóa</Badge>
-                          ) : clearApiKey ? (
-                            <Badge variant="warning">Sẽ xóa khóa khi lưu</Badge>
-                          ) : settings.api_key_source === 'database' ? (
-                            <Badge variant="success">
-                              Đã lưu · {settings.api_key_hint ?? '••••'}
-                            </Badge>
-                          ) : settings.api_key_source === 'env' ? (
-                            <Badge variant="info">
-                              Dùng từ .env
-                              {settings.api_key_hint ? ` · ${settings.api_key_hint}` : ''}
-                            </Badge>
-                          ) : (
-                            <Badge variant="secondary">Chưa có</Badge>
-                          )}
+                          <ApiKeyStatusBadge
+                            source={settings.api_key_source}
+                            hint={settings.api_key_hint}
+                            unreadable={settings.api_key_unreadable}
+                            clearing={clearApiKey}
+                          />
                         </div>
 
                         <div className="flex min-w-0 items-center gap-2">
@@ -864,7 +963,7 @@ export function AdminAiSettingsPage() {
                             autoComplete="new-password"
                             value={apiKeyInput}
                             aria-invalid={Boolean(fieldErrors.api_key)}
-                            placeholder="Để trống để giữ nguyên khóa hiện tại"
+                            placeholder="Để trống để giữ khóa hiện tại"
                             onChange={(event) => {
                               const nextVal = event.target.value;
                               setApiKeyInput(nextVal);
@@ -885,7 +984,7 @@ export function AdminAiSettingsPage() {
 
                         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                           <FieldDescription className="text-xs">
-                            Khóa được mã hóa trên máy chủ và không hiển thị lại sau khi lưu.
+                            Mã hóa trên máy chủ, không hiển thị lại sau khi lưu.
                           </FieldDescription>
 
                           {settings.api_key_source === 'database' && (
@@ -915,21 +1014,221 @@ export function AdminAiSettingsPage() {
                   </CardContent>
                 </Card>
 
+                <Card className="gap-0 overflow-hidden py-0">
+                  <CardHeader className="border-b px-5 py-4">
+                    <CardTitle className="text-base font-semibold">
+                      Kênh âm thanh &amp; TTS
+                    </CardTitle>
+                  </CardHeader>
+
+                  <CardContent className="p-5">
+                    <FieldGroup className="gap-4">
+                      {form.audio_provider === 'disabled' ? (
+                        <>
+                          <Field>
+                            <FieldLabel htmlFor="ai-audio-provider">Dịch vụ âm thanh</FieldLabel>
+                            <AdminSelect
+                              id="ai-audio-provider"
+                              value={form.audio_provider}
+                              onChange={(event) => {
+                                const nextProvider = event.target.value as AiAudioProvider;
+                                setForm((prev) =>
+                                  prev ? { ...prev, audio_provider: nextProvider } : prev,
+                                );
+                              }}
+                            >
+                              {(Object.keys(AUDIO_PROVIDER_LABELS) as AiAudioProvider[]).map(
+                                (provider) => (
+                                  <option key={provider} value={provider}>
+                                    {AUDIO_PROVIDER_LABELS[provider]}
+                                  </option>
+                                ),
+                              )}
+                            </AdminSelect>
+                          </Field>
+                          <p className="text-xs text-muted-foreground">
+                            Kênh âm thanh đang tắt; phần Nói đánh giá 1-1 cùng giáo viên.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+                            <Field>
+                              <FieldLabel htmlFor="ai-audio-provider">Dịch vụ âm thanh</FieldLabel>
+                              <AdminSelect
+                                id="ai-audio-provider"
+                                value={form.audio_provider}
+                                onChange={(event) => {
+                                  const nextProvider = event.target.value as AiAudioProvider;
+                                  setForm((prev) =>
+                                    prev ? { ...prev, audio_provider: nextProvider } : prev,
+                                  );
+                                }}
+                              >
+                                {(Object.keys(AUDIO_PROVIDER_LABELS) as AiAudioProvider[]).map(
+                                  (provider) => (
+                                    <option key={provider} value={provider}>
+                                      {AUDIO_PROVIDER_LABELS[provider]}
+                                    </option>
+                                  ),
+                                )}
+                              </AdminSelect>
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.audio_api_url)}>
+                              <FieldLabel htmlFor="ai-audio-api-url">
+                                Endpoint kênh âm thanh
+                              </FieldLabel>
+                              <TextInput
+                                id="ai-audio-api-url"
+                                type="url"
+                                value={form.audio_api_url}
+                                aria-invalid={Boolean(fieldErrors.audio_api_url)}
+                                placeholder="https://..."
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, audio_api_url: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({ ...prev, audio_api_url: undefined }));
+                                }}
+                              />
+                              {fieldErrors.audio_api_url && (
+                                <FieldError>{fieldErrors.audio_api_url}</FieldError>
+                              )}
+                            </Field>
+                          </div>
+
+                          <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+                            <Field data-invalid={Boolean(fieldErrors.audio_model)}>
+                              <FieldLabel htmlFor="ai-audio-model">Mô hình chấm Nói</FieldLabel>
+                              <TextInput
+                                id="ai-audio-model"
+                                value={form.audio_model}
+                                aria-invalid={Boolean(fieldErrors.audio_model)}
+                                placeholder="gemini-2.5-flash"
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, audio_model: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({ ...prev, audio_model: undefined }));
+                                }}
+                              />
+                              {fieldErrors.audio_model && (
+                                <FieldError>{fieldErrors.audio_model}</FieldError>
+                              )}
+                            </Field>
+
+                            <Field data-invalid={Boolean(fieldErrors.audio_tts_model)}>
+                              <FieldLabel htmlFor="ai-audio-tts-model">
+                                Mô hình tạo giọng đọc
+                              </FieldLabel>
+                              <TextInput
+                                id="ai-audio-tts-model"
+                                value={form.audio_tts_model}
+                                aria-invalid={Boolean(fieldErrors.audio_tts_model)}
+                                placeholder="gpt-4o-mini-tts"
+                                onChange={(event) => {
+                                  setForm((prev) =>
+                                    prev ? { ...prev, audio_tts_model: event.target.value } : prev,
+                                  );
+                                  setFieldErrors((prev) => ({
+                                    ...prev,
+                                    audio_tts_model: undefined,
+                                  }));
+                                }}
+                              />
+                              {fieldErrors.audio_tts_model && (
+                                <FieldError>{fieldErrors.audio_tts_model}</FieldError>
+                              )}
+                            </Field>
+                          </div>
+
+                          <Field data-invalid={Boolean(fieldErrors.audio_api_key)}>
+                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                              <FieldLabel htmlFor="ai-audio-api-key">
+                                Khóa API kênh âm thanh
+                              </FieldLabel>
+                              <ApiKeyStatusBadge
+                                source={settings.audio_api_key_source}
+                                hint={settings.audio_api_key_hint}
+                                unreadable={settings.audio_api_key_unreadable}
+                                clearing={clearAudioApiKey}
+                              />
+                            </div>
+
+                            <div className="flex min-w-0 items-center gap-2">
+                              <TextInput
+                                id="ai-audio-api-key"
+                                type={showAudioKey ? 'text' : 'password'}
+                                autoComplete="new-password"
+                                value={audioApiKeyInput}
+                                aria-invalid={Boolean(fieldErrors.audio_api_key)}
+                                placeholder="Để trống để giữ khóa hiện tại"
+                                onChange={(event) => {
+                                  const nextVal = event.target.value;
+                                  setAudioApiKeyInput(nextVal);
+                                  if (nextVal.trim()) setClearAudioApiKey(false);
+                                  setFieldErrors((prev) => ({ ...prev, audio_api_key: undefined }));
+                                }}
+                              />
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                aria-label={
+                                  showAudioKey ? 'Ẩn khóa kênh âm thanh' : 'Hiện khóa kênh âm thanh'
+                                }
+                                onClick={() => setShowAudioKey((prev) => !prev)}
+                              >
+                                {showAudioKey ? <IconEyeOff /> : <IconEye />}
+                              </Button>
+                            </div>
+
+                            {settings.audio_api_key_source === 'database' && (
+                              <div className="flex justify-end">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  onClick={() => {
+                                    setClearAudioApiKey((prev) => {
+                                      const next = !prev;
+                                      if (next) setAudioApiKeyInput('');
+                                      return next;
+                                    });
+                                    setFieldErrors((prev) => ({
+                                      ...prev,
+                                      audio_api_key: undefined,
+                                    }));
+                                  }}
+                                >
+                                  <IconTrash data-icon="inline-start" />
+                                  <span>
+                                    {clearAudioApiKey ? 'Hoàn tác xóa khóa' : 'Xóa khóa âm thanh'}
+                                  </span>
+                                </Button>
+                              </div>
+                            )}
+                            {fieldErrors.audio_api_key && (
+                              <FieldError>{fieldErrors.audio_api_key}</FieldError>
+                            )}
+                          </Field>
+                        </>
+                      )}
+                    </FieldGroup>
+                  </CardContent>
+                </Card>
+
                 <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
                   <Card className="gap-0 overflow-hidden py-0">
                     <CollapsibleTrigger asChild>
                       <button
                         type="button"
-                        className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                        className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                       >
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-base font-semibold text-foreground">
-                            Cài đặt nâng cao
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            Endpoint HTTPS, thời gian chờ, hạn mức ngày và cấu hình âm thanh.
-                          </span>
-                        </div>
+                        <span className="text-base font-semibold text-foreground">
+                          Cài đặt nâng cao
+                        </span>
                         <IconChevronDown
                           className={cn(
                             'size-4 shrink-0 text-muted-foreground transition-transform',
@@ -941,9 +1240,9 @@ export function AdminAiSettingsPage() {
 
                     <CollapsibleContent>
                       <Separator />
-                      <CardContent className="p-4">
+                      <CardContent className="p-5">
                         <FieldGroup className="gap-4">
-                          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                          <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
                             <Field data-invalid={Boolean(fieldErrors.api_url)}>
                               <FieldLabel htmlFor="ai-api-url">Endpoint API tùy chỉnh</FieldLabel>
                               <TextInput
@@ -960,7 +1259,7 @@ export function AdminAiSettingsPage() {
                                 }}
                               />
                               <FieldDescription className="text-xs">
-                                Chỉ chấp nhận URL HTTPS công khai; để trống dùng mặc định.
+                                URL HTTPS công khai; để trống dùng mặc định.
                               </FieldDescription>
                               {fieldErrors.api_url && (
                                 <FieldError>{fieldErrors.api_url}</FieldError>
@@ -973,7 +1272,7 @@ export function AdminAiSettingsPage() {
                                 id="ai-timeout-ms"
                                 type="number"
                                 min={1000}
-                                max={60000}
+                                max={120000}
                                 step={500}
                                 value={form.timeout_ms}
                                 aria-invalid={Boolean(fieldErrors.timeout_ms)}
@@ -985,7 +1284,7 @@ export function AdminAiSettingsPage() {
                                 }}
                               />
                               <FieldDescription className="text-xs">
-                                Từ 1.000 đến 60.000 ms.
+                                1.000–120.000 ms.
                               </FieldDescription>
                               {fieldErrors.timeout_ms && (
                                 <FieldError>{fieldErrors.timeout_ms}</FieldError>
@@ -995,7 +1294,7 @@ export function AdminAiSettingsPage() {
 
                           <Separator />
 
-                          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                          <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
                             <Field data-invalid={Boolean(fieldErrors.daily_user_limit)}>
                               <FieldLabel htmlFor="ai-daily-user-limit">
                                 Hạn mức giáo viên / ngày
@@ -1107,7 +1406,7 @@ export function AdminAiSettingsPage() {
 
                           <Separator />
 
-                          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                          <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
                             <Field>
                               <FieldLabel htmlFor="ai-audio-mode">Chế độ âm thanh</FieldLabel>
                               <AdminSelect
@@ -1152,8 +1451,7 @@ export function AdminAiSettingsPage() {
                                 }}
                               />
                               <FieldDescription className="text-xs tabular-nums">
-                                102.400 – 20.971.520 bytes (≈ {formatMbHint(form.max_audio_bytes)}{' '}
-                                MB)
+                                102.400–20.971.520 bytes (≈ {formatMbHint(form.max_audio_bytes)} MB)
                               </FieldDescription>
                               {fieldErrors.max_audio_bytes && (
                                 <FieldError>{fieldErrors.max_audio_bytes}</FieldError>
@@ -1166,7 +1464,7 @@ export function AdminAiSettingsPage() {
                                 id="ai-tts-model"
                                 value={form.tts_model}
                                 aria-invalid={Boolean(fieldErrors.tts_model)}
-                                placeholder="Tùy chọn (ví dụ: gpt-4o-mini-tts)"
+                                placeholder="gpt-4o-mini-tts"
                                 onChange={(event) => {
                                   setForm((prev) =>
                                     prev ? { ...prev, tts_model: event.target.value } : prev,
@@ -1185,7 +1483,7 @@ export function AdminAiSettingsPage() {
                                 id="ai-tts-voice"
                                 value={form.tts_voice}
                                 aria-invalid={Boolean(fieldErrors.tts_voice)}
-                                placeholder="Tùy chọn (ví dụ: alloy)"
+                                placeholder="alloy"
                                 onChange={(event) => {
                                   setForm((prev) =>
                                     prev ? { ...prev, tts_voice: event.target.value } : prev,
@@ -1225,21 +1523,13 @@ export function AdminAiSettingsPage() {
                 </Collapsible>
               </div>
 
-              <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
+              <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
                 <Card className="gap-0 overflow-hidden py-0">
-                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <CardTitle className="text-base font-semibold">
-                        Trạng thái hiện hành
-                      </CardTitle>
-                      <CardDescription>Thông số đang áp dụng trên hệ thống.</CardDescription>
-                    </div>
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                      <IconShieldCheck className="size-4" />
-                    </span>
+                  <CardHeader className="border-b px-5 py-4">
+                    <CardTitle className="text-base font-semibold">Trạng thái hiện hành</CardTitle>
                   </CardHeader>
 
-                  <CardContent className="px-4 py-1">
+                  <CardContent className="px-5 py-1">
                     <dl className="divide-y divide-border text-sm">
                       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
                         <dt className="text-xs font-medium text-muted-foreground">
@@ -1269,22 +1559,36 @@ export function AdminAiSettingsPage() {
                           {settings.model}
                         </dd>
                       </div>
+                      {settings.fallback_model && (
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                          <dt className="text-xs font-medium text-muted-foreground">
+                            Mô hình dự phòng
+                          </dt>
+                          <dd className="min-w-0 text-right font-mono text-xs break-all text-foreground">
+                            {settings.fallback_model}
+                          </dd>
+                        </div>
+                      )}
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">Mức suy luận</dt>
+                        <dd className="min-w-0 text-right text-xs font-medium text-foreground">
+                          {REASONING_EFFORT_LABELS[settings.reasoning_effort ?? 'low']}
+                        </dd>
+                      </div>
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                        <dt className="text-xs font-medium text-muted-foreground">Kênh âm thanh</dt>
+                        <dd className="min-w-0 text-right text-xs font-medium text-foreground">
+                          {AUDIO_PROVIDER_LABELS[settings.audio_provider ?? 'disabled']}
+                        </dd>
+                      </div>
                       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
                         <dt className="text-xs font-medium text-muted-foreground">Khóa API</dt>
                         <dd className="min-w-0 text-right">
-                          {settings.api_key_unreadable ? (
-                            <Badge variant="warning">Cần nhập lại khóa</Badge>
-                          ) : settings.api_key_source === 'database' ? (
-                            <Badge variant="success">
-                              Đã lưu · {settings.api_key_hint ?? '••••'}
-                            </Badge>
-                          ) : settings.api_key_source === 'env' ? (
-                            <Badge variant="info">
-                              Từ .env{settings.api_key_hint ? ` · ${settings.api_key_hint}` : ''}
-                            </Badge>
-                          ) : (
-                            <Badge variant="secondary">Chưa có</Badge>
-                          )}
+                          <ApiKeyStatusBadge
+                            source={settings.api_key_source}
+                            hint={settings.api_key_hint}
+                            unreadable={settings.api_key_unreadable}
+                          />
                         </dd>
                       </div>
                       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
@@ -1293,29 +1597,30 @@ export function AdminAiSettingsPage() {
                         </dt>
                         <dd className="min-w-0 text-right text-xs text-muted-foreground tabular-nums">
                           {formatUpdatedTimestamp(settings.updated_at)}
-                          {settings.updated_by_name ? ` · ${settings.updated_by_name}` : ''}
                         </dd>
                       </div>
+                      {settings.updated_by_name && (
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
+                          <dt className="text-xs font-medium text-muted-foreground">
+                            Người cập nhật
+                          </dt>
+                          <dd className="min-w-0 text-right text-xs text-muted-foreground">
+                            {settings.updated_by_name}
+                          </dd>
+                        </div>
+                      )}
                     </dl>
                   </CardContent>
                 </Card>
 
                 <Card className="gap-0 overflow-hidden py-0">
-                  <CardHeader className="flex flex-row items-center justify-between gap-3 border-b px-4 py-4">
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <CardTitle className="text-base font-semibold">
-                        Kiểm tra kết nối &amp; Khôi phục
-                      </CardTitle>
-                      <CardDescription>
-                        Thử phản hồi từ mô hình hoặc đưa về mặc định .env.
-                      </CardDescription>
-                    </div>
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                      <IconPlugConnected className="size-4" />
-                    </span>
+                  <CardHeader className="border-b px-5 py-4">
+                    <CardTitle className="text-base font-semibold">
+                      Kiểm tra kết nối &amp; Khôi phục
+                    </CardTitle>
                   </CardHeader>
 
-                  <CardContent className="flex min-w-0 flex-col gap-4 p-4">
+                  <CardContent className="flex min-w-0 flex-col gap-4 p-5">
                     {probeError && (
                       <Alert variant="destructive">
                         <IconAlertTriangle />
@@ -1339,30 +1644,23 @@ export function AdminAiSettingsPage() {
                         </div>
                         <p className="text-sm text-foreground">{probeResult.message}</p>
                         <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
-                          <span className="break-all">{probeResult.provider}</span>
-                          <span>·</span>
-                          <span className="break-all">{probeResult.model}</span>
+                          <span className="break-all">
+                            {probeResult.provider} / {probeResult.model}
+                          </span>
                           {probeResult.error_code && (
-                            <>
-                              <span>·</span>
-                              <span className="text-destructive">{probeResult.error_code}</span>
-                            </>
+                            <Badge variant="danger">{probeResult.error_code}</Badge>
                           )}
                         </div>
                       </div>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Nhấn &ldquo;Kiểm tra kết nối&rdquo; để thử gọi trực tiếp tới mô hình đã
-                        chọn.
-                      </p>
+                      !probeError && (
+                        <p className="text-xs text-muted-foreground">Chưa kiểm tra kết nối.</p>
+                      )
                     )}
 
                     <Separator />
 
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-muted-foreground">
-                        Xóa tùy chỉnh DB để dùng lại giá trị .env ban đầu.
-                      </span>
+                    <div className="flex min-w-0 items-center justify-end">
                       <Button
                         type="button"
                         variant="outline"
@@ -1388,8 +1686,7 @@ export function AdminAiSettingsPage() {
               <DialogHeader>
                 <DialogTitle>Khôi phục cấu hình AI mặc định</DialogTitle>
                 <DialogDescription>
-                  Thao tác này sẽ xóa toàn bộ tùy chỉnh đã lưu trong cơ sở dữ liệu (bao gồm khóa API
-                  tùy chỉnh) và quay về cấu hình .env mặc định.
+                  Xóa toàn bộ tùy chỉnh đã lưu (gồm khóa API) và quay về mặc định .env.
                 </DialogDescription>
               </DialogHeader>
 

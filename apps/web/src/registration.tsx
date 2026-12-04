@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   IconArrowLeft,
   IconArrowRight,
+  IconBrandGoogle,
   IconCheck,
   IconClipboardCheck,
   IconSchool,
@@ -13,6 +14,7 @@ import { errorCode, errorMessage } from './copy';
 import { serverFields, validEmail, validPassword } from './setup-forms';
 import { Field, Notice, PasswordInput } from './ui';
 import { PublicPage } from './public-page';
+import { isTrialTrackId, registrationGoalForTrack } from './trial-lesson-data';
 import './registration.css';
 
 type Kind = 'student' | 'tutor';
@@ -55,6 +57,7 @@ function StudentRegistrationChoice({
   maxLength,
   help,
   error,
+  defaultValue,
   clearError,
 }: {
   name: 'motivation' | 'availability';
@@ -63,11 +66,14 @@ function StudentRegistrationChoice({
   options: readonly string[];
   otherLabel: string;
   maxLength: number;
-  help?: string;
+  help?: string | undefined;
   error: string | undefined;
+  defaultValue?: string | undefined;
   clearError: () => void;
 }) {
-  const [choice, setChoice] = useState('');
+  const [choice, setChoice] = useState(() =>
+    defaultValue && options.includes(defaultValue) ? defaultValue : '',
+  );
   const custom = choice === OTHER_CHOICE;
   return (
     <>
@@ -108,6 +114,10 @@ function StudentRegistrationChoice({
 
 export function Registration({ kind }: { kind: Kind }) {
   const tutor = kind === 'tutor';
+  const [searchParams] = useSearchParams();
+  const goalParam = searchParams.get('goal');
+  const resolvedTrackId = isTrialTrackId(goalParam) ? goalParam : undefined;
+  const prefilledGoal = !tutor && resolvedTrackId ? registrationGoalForTrack(resolvedTrackId) : '';
   const action = useAction();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [takenEmail, setTakenEmail] = useState('');
@@ -235,6 +245,18 @@ export function Registration({ kind }: { kind: Kind }) {
         ) : (
           <>
             <h2 id="registration-title">{tutor ? 'Trở thành giáo viên' : 'Đăng ký học viên'}</h2>
+            {!tutor && (
+              <div className="registration-oauth-box">
+                <a
+                  className="journey-button button-primary registration-google-btn"
+                  href="/api/v1/auth/oauth/google/start?intent=signup&redirect_to=%2Fstudent%2Fbat-dau"
+                >
+                  <IconBrandGoogle size={18} aria-hidden="true" />
+                  <span>Đăng ký nhanh với Google</span>
+                </a>
+                <p className="registration-divider">Hoặc điền biểu mẫu email bên dưới</p>
+              </div>
+            )}
             <p className="registration-description">Các trường có dấu * là bắt buộc.</p>
             <form
               ref={formRef}
@@ -452,6 +474,7 @@ export function Registration({ kind }: { kind: Kind }) {
                   ) : (
                     <>
                       <StudentRegistrationChoice
+                        key={`motivation:${prefilledGoal}`}
                         name="motivation"
                         label="Bạn muốn cải thiện điều gì? *"
                         placeholder="Chọn mục tiêu học"
@@ -459,6 +482,7 @@ export function Registration({ kind }: { kind: Kind }) {
                         otherLabel="Mục tiêu học của bạn *"
                         maxLength={2000}
                         error={errors.motivation}
+                        defaultValue={prefilledGoal}
                         clearError={input('motivation').onChange}
                       />
                       <StudentRegistrationChoice

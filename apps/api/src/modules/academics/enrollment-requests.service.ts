@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
 import { requirePermission, requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
@@ -11,6 +11,7 @@ import { Idempotency } from '../../shared/idempotency/idempotency';
 import { appendAudit } from '../audit/audit.public';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type { OnboardingPolicy } from './academics.public';
+import type { CourseCefrLevel, SyllabusItem } from './academics.repository';
 import { AcademicsRepository } from './academics.repository';
 import {
   firstPurchaseBooking,
@@ -40,16 +41,21 @@ interface AvailableCourseRow {
   id: string;
   code: string;
   title: string;
+  description: string | null;
+  cefr_from: CourseCefrLevel | null;
+  cefr_to: CourseCefrLevel | null;
   package_units: number;
+  lesson_duration_minutes: number;
   price_vnd: number;
   onboarding_policy: OnboardingPolicy;
+  syllabus_json: SyllabusItem[];
   is_trial_eligible: boolean;
   active: boolean;
   version: number;
   created_at: string;
 }
 
-function isCourseTrialEligible(course: {
+export function isCourseTrialEligible(course: {
   is_trial_eligible?: boolean;
   package_units: number;
   code: string;
@@ -61,8 +67,23 @@ function isCourseTrialEligible(course: {
   );
 }
 
+export function complimentaryTrialUnitsForCourse(course: {
+  package_units: number;
+  price_vnd: number;
+}): number {
+  return course.price_vnd === 0 ? Math.max(1, course.package_units) : 1;
+}
+
+export const PCE_STAGE2_TRIGGER = Symbol('PCE_STAGE2_TRIGGER');
+
+export interface Stage2ModuleTrigger {
+  triggerStage2Module1(enrollmentId: string, studentId: string): Promise<unknown>;
+}
+
 @Injectable()
 export class EnrollmentRequestsService {
+  private readonly logger = new Logger(EnrollmentRequestsService.name);
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(AppConfig) private readonly config: AppConfig,
@@ -71,7 +92,21 @@ export class EnrollmentRequestsService {
     @Inject(Pagination) private readonly pages: Pagination,
     @Inject(AcademicsRepository) private readonly academics: AcademicsRepository,
     @Inject(AvailabilityRepository) private readonly availability: AvailabilityRepository,
+    @Optional()
+    @Inject(PCE_STAGE2_TRIGGER)
+    private readonly stage2Trigger?: Stage2ModuleTrigger,
   ) {}
+
+  private async enqueueStage2Module1(enrollmentId: string, studentId: string): Promise<void> {
+    if (!this.stage2Trigger) return;
+    try {
+      await this.stage2Trigger.triggerStage2Module1(enrollmentId, studentId);
+    } catch (error) {
+      this.logger.warn(
+        `Non-blocking Stage 2 Module 1 trigger failed for enrollment ${enrollmentId}: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+    }
+  }
 
   private async current(sql: SqlClient, studentId: string) {
     return (
@@ -268,16 +303,24 @@ export class EnrollmentRequestsService {
        enrollment_id=$4,reviewed_by=$5,approved_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=$1`,
       [id, selection.course_id, selection.mentor_id, enrollment.id, actor.id],
     );
-    if (requestKind === 'trial' && course.price_vnd === 0) {
-      await this.grantComplimentaryTrialCredit(tx, actor, enrollment.id, id, course.package_units);
+    if (requestKind === 'trial') {
+      await this.grantComplimentaryTrialCredit(
+        tx,
+        actor,
+        enrollment.id,
+        id,
+        complimentaryTrialUnitsForCourse(course),
+      );
     }
+    return enrollment.id;
   }
 
   async catalog(actor: Actor): Promise<StudentCatalog> {
     requireRole(actor, 'student');
     const [coursesRes, enrollmentsRes, openRequestsRes, trialUsed] = await Promise.all([
       this.db.query<AvailableCourseRow & { price_vnd: string | number }>(
-        `SELECT id, code, title, package_units, price_vnd, onboarding_policy, is_trial_eligible, active, version,
+        `SELECT id, code, title, description, cefr_from, cefr_to, package_units, lesson_duration_minutes,
+                price_vnd, onboarding_policy, syllabus_json, is_trial_eligible, active, version,
                 to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
          FROM courses
          WHERE active = TRUE
@@ -305,9 +348,14 @@ export class EnrollmentRequestsService {
         id: row.id,
         code: row.code,
         title: row.title,
+        description: row.description ?? null,
+        cefr_from: row.cefr_from ?? null,
+        cefr_to: row.cefr_to ?? null,
         package_units: Number(row.package_units),
+        lesson_duration_minutes: Number(row.lesson_duration_minutes ?? 60),
         price_vnd: Number(row.price_vnd),
         onboarding_policy: row.onboarding_policy,
+        syllabus_json: Array.isArray(row.syllabus_json) ? row.syllabus_json : [],
         active: row.active,
         version: Number(row.version),
         created_at: row.created_at,
@@ -337,9 +385,10 @@ export class EnrollmentRequestsService {
     return { course_id: offered ? courseId : null, request: null };
   }
 
-  submit(actor: Actor, input: EnrollmentSelection, key: unknown) {
+  async submit(actor: Actor, input: EnrollmentSelection, key: unknown) {
     requireRole(actor, 'student');
-    return this.idem.execute(
+    let confirmedEnrollmentId: string | null = null;
+    const result = await this.idem.execute(
       actor,
       `${studentScope}:create`,
       key,
@@ -361,7 +410,15 @@ export class EnrollmentRequestsService {
           [requestId, actor.id, input.course_id, input.mentor_id, requestKind],
         );
         await appendAudit(tx, actor, 'enrollment_request.created', 'enrollment_request', requestId);
-        await this.confirmEnrollment(tx, actor, requestId, actor.id, input, requestKind, course);
+        confirmedEnrollmentId = await this.confirmEnrollment(
+          tx,
+          actor,
+          requestId,
+          actor.id,
+          input,
+          requestKind,
+          course,
+        );
         await appendAudit(
           tx,
           actor,
@@ -373,11 +430,16 @@ export class EnrollmentRequestsService {
       },
       () => requireRole(actor, 'student'),
     );
+    if (confirmedEnrollmentId) {
+      await this.enqueueStage2Module1(confirmedEnrollmentId, actor.id);
+    }
+    return result;
   }
 
-  update(actor: Actor, id: string, input: EnrollmentSelectionUpdate, key: unknown) {
+  async update(actor: Actor, id: string, input: EnrollmentSelectionUpdate, key: unknown) {
     requireRole(actor, 'student');
-    return this.idem.execute(
+    let confirmedEnrollmentId: string | null = null;
+    const result = await this.idem.execute(
       actor,
       `${studentScope}:${id}`,
       key,
@@ -412,12 +474,24 @@ export class EnrollmentRequestsService {
           id,
           requestKind,
         ]);
-        await this.confirmEnrollment(tx, actor, id, actor.id, input, requestKind, course);
+        confirmedEnrollmentId = await this.confirmEnrollment(
+          tx,
+          actor,
+          id,
+          actor.id,
+          input,
+          requestKind,
+          course,
+        );
         await appendAudit(tx, actor, 'enrollment_request.self_confirmed', 'enrollment_request', id);
         return { status: 200, body: await this.byId(tx, id) };
       },
       () => requireRole(actor, 'student'),
     );
+    if (confirmedEnrollmentId) {
+      await this.enqueueStage2Module1(confirmedEnrollmentId, actor.id);
+    }
+    return result;
   }
 
   async pending(actor: Actor, input: { limit: number; cursor?: string | undefined }) {
@@ -459,9 +533,10 @@ export class EnrollmentRequestsService {
     return required(result.rows[0]);
   }
 
-  review(actor: Actor, id: string, input: EnrollmentRequestReview, key: unknown) {
+  async review(actor: Actor, id: string, input: EnrollmentRequestReview, key: unknown) {
     requirePermission(actor, 'academics.manage');
-    return this.idem.execute(
+    let confirmed: { enrollmentId: string; studentId: string } | null = null;
+    const result = await this.idem.execute(
       actor,
       `${queueScope}:${id}`,
       key,
@@ -486,7 +561,16 @@ export class EnrollmentRequestsService {
           if (requestKind === 'trial' && (await this.hasUsedTrial(tx, row.student_id, id)))
             throw new AppError(409, 'TRIAL_ALREADY_USED');
           const course = await this.validateSelection(tx, row.student_id, row, requestKind);
-          await this.confirmEnrollment(tx, actor, id, row.student_id, row, requestKind, course);
+          const enrollmentId = await this.confirmEnrollment(
+            tx,
+            actor,
+            id,
+            row.student_id,
+            row,
+            requestKind,
+            course,
+          );
+          confirmed = { enrollmentId, studentId: row.student_id };
         }
         await appendAudit(
           tx,
@@ -499,5 +583,10 @@ export class EnrollmentRequestsService {
       },
       () => requirePermission(actor, 'academics.manage'),
     );
+    if (confirmed) {
+      const target: { enrollmentId: string; studentId: string } = confirmed;
+      await this.enqueueStage2Module1(target.enrollmentId, target.studentId);
+    }
+    return result;
   }
 }

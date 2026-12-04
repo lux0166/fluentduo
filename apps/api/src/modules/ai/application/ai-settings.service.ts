@@ -4,7 +4,13 @@ import type { Actor } from '../../../shared/authorization/actor';
 import { requirePermission } from '../../../shared/authorization/actor';
 import { MemoryThrottleStore, ThrottleStore } from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
-import { AppConfig, isSafeOutboundHttpsUrl } from '../../../shared/config/app-config';
+import {
+  AppConfig,
+  OPENROUTER_HTTP_REFERER,
+  OPENROUTER_X_TITLE,
+  isOpenRouterUrl,
+  isSafeOutboundHttpsUrl,
+} from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient, Transaction } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
@@ -14,7 +20,9 @@ import type { AiExecutionMode, AiProviderName } from '../ai.dto';
 import type { AudioMode } from '../ai-practice.dto';
 import type {
   AiApiKeySource,
+  AiAudioProvider,
   AiConsentDefault,
+  AiReasoningEffort,
   AiSettingsDefaultsView,
   AiSettingsView,
   ResetAiSettingsInput,
@@ -42,7 +50,27 @@ const CACHE_TTL_MS = 5_000;
 const AI_SETTINGS_LOCK = 741902399;
 const TEST_RATE_LIMIT = 10;
 const TEST_RATE_WINDOW_MS = 60_000;
-const TEST_MAX_TIMEOUT_MS = 8_000;
+const TEST_MAX_TIMEOUT_MS = 20_000;
+
+export interface AiAudioChannelConfig {
+  provider: AiAudioProvider;
+  apiUrl: string | null;
+  model: string | null;
+  ttsModel: string | null;
+  apiKey: string | null;
+}
+
+interface AiExtendedSettingsColumns {
+  fallback_model?: string | null;
+  reasoning_effort?: AiReasoningEffort | null;
+  audio_provider?: AiAudioProvider | null;
+  audio_api_url?: string | null;
+  audio_model?: string | null;
+  audio_tts_model?: string | null;
+  audio_api_key_encrypted?: string | null;
+}
+
+type AiRuntimeSettingsRowWithSplit = AiRuntimeSettingsRow & AiExtendedSettingsColumns;
 
 export interface ResolvedAiConfig {
   ai_enabled: boolean;
@@ -55,12 +83,26 @@ export interface ResolvedAiConfig {
   api_key_unreadable: boolean;
   model: string;
   fast_model?: string | null;
+  fallback_model: string | null;
+  reasoning_effort: AiReasoningEffort;
+  reasoning_effort_configured?: boolean;
   daily_user_limit: number;
   learner_daily_limit: number;
   max_input_chars: number;
   max_audio_bytes: number;
   audio_mode: AudioMode;
+  audio_provider: AiAudioProvider;
+  audio_provider_explicit?: boolean;
+  audio_api_url: string | null;
   audio_model?: string | null;
+  audio_tts_model: string | null;
+  audio_api_key: string | null;
+  audio_api_key_source: AiApiKeySource;
+  audio_api_key_hint: string | null;
+  audio_api_key_unreadable: boolean;
+  fallbackModel: string | null;
+  reasoningEffort: AiReasoningEffort;
+  audioChannel: AiAudioChannelConfig;
   consent_default: AiConsentDefault;
   tts_model: string | null;
   tts_voice: string | null;
@@ -72,9 +114,18 @@ export interface ResolvedAiConfig {
   updated_by_name: string | null;
 }
 
+export type AiRuntimeEffectiveConfig = ResolvedAiConfig;
+
 export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
   const env = config.env;
   const envKey = env.AI_API_KEY ?? null;
+  const fallbackModel = env.AI_FALLBACK_MODEL ?? null;
+  const reasoningEffort: AiReasoningEffort = env.AI_REASONING_EFFORT ?? 'low';
+  const audioProvider: AiAudioProvider = env.AI_AUDIO_PROVIDER ?? 'disabled';
+  const audioApiUrl = env.AI_AUDIO_API_URL ?? null;
+  const audioModel = env.AI_AUDIO_MODEL ?? null;
+  const audioTtsModel = env.AI_AUDIO_TTS_MODEL ?? null;
+  const audioKey = env.AI_AUDIO_API_KEY ?? null;
   return {
     ai_enabled: env.AI_ENABLED,
     execution_mode: env.AI_EXECUTION_MODE,
@@ -86,12 +137,32 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
     api_key_unreadable: false,
     model: env.AI_MODEL,
     ...(env.AI_FAST_MODEL ? { fast_model: env.AI_FAST_MODEL } : {}),
+    fallback_model: fallbackModel,
+    reasoning_effort: reasoningEffort,
+    reasoning_effort_configured: env.AI_REASONING_EFFORT !== undefined,
     daily_user_limit: env.AI_DAILY_USER_LIMIT,
     learner_daily_limit: env.AI_LEARNER_DAILY_LIMIT,
     max_input_chars: env.AI_MAX_INPUT_CHARS,
     max_audio_bytes: env.AI_MAX_AUDIO_BYTES,
     audio_mode: env.AI_AUDIO_MODE,
-    ...(env.AI_AUDIO_MODEL ? { audio_model: env.AI_AUDIO_MODEL } : {}),
+    audio_provider: audioProvider,
+    audio_provider_explicit: env.AI_AUDIO_PROVIDER !== undefined,
+    audio_api_url: audioApiUrl,
+    ...(audioModel ? { audio_model: audioModel } : {}),
+    audio_tts_model: audioTtsModel,
+    audio_api_key: audioKey,
+    audio_api_key_source: audioKey ? 'env' : 'none',
+    audio_api_key_hint: audioKey ? maskApiKey(audioKey) : null,
+    audio_api_key_unreadable: false,
+    fallbackModel,
+    reasoningEffort,
+    audioChannel: {
+      provider: audioProvider,
+      apiUrl: audioApiUrl,
+      model: audioModel,
+      ttsModel: audioTtsModel,
+      apiKey: audioKey,
+    },
     consent_default: env.AI_CONSENT_DEFAULT,
     tts_model: env.AI_TTS_MODEL ?? null,
     tts_voice: env.AI_TTS_VOICE ?? null,
@@ -104,16 +175,40 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
   };
 }
 
-function defaultEndpointForProvider(provider: AiProviderName): string {
+function defaultEndpointForProvider(provider: AiProviderName | AiAudioProvider): string {
   if (provider === 'gemini_rest') return 'https://generativelanguage.googleapis.com';
   if (provider === 'openai_compatible') return 'https://api.openai.com/v1/chat/completions';
   return '';
 }
 
-function normalizeEndpointForComparison(provider: AiProviderName, rawUrl: string | null): string {
+function normalizeEndpointForComparison(
+  provider: AiProviderName | AiAudioProvider,
+  rawUrl: string | null,
+): string {
   const candidate = rawUrl ?? defaultEndpointForProvider(provider);
   if (!candidate) return '';
   return new URL(candidate).href;
+}
+
+function audioDestinationsDiffer(
+  left: { audio_provider: AiAudioProvider; audio_api_url: string | null },
+  right: { audio_provider: AiAudioProvider; audio_api_url: string | null },
+): boolean {
+  return (
+    left.audio_provider !== right.audio_provider ||
+    normalizeEndpointForComparison(left.audio_provider, left.audio_api_url) !==
+      normalizeEndpointForComparison(right.audio_provider, right.audio_api_url)
+  );
+}
+
+function isUndefinedColumnError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && Reflect.get(error, 'code') === '42703';
+}
+
+function isLikelyReasoningModel(model: string): boolean {
+  return /\b(flint|o1|o3|o4|r1|qwq|reasoner|reasoning|thinking)\b|deepseek[-_/]r1|flint/i.test(
+    model,
+  );
 }
 
 function normalizeTtsEndpointForComparison(
@@ -161,7 +256,7 @@ function isRedirectError(error: unknown): boolean {
   return message.includes('redirect') || causeMessage.includes('redirect');
 }
 
-function rowHasOverrides(row: AiRuntimeSettingsRow | null): boolean {
+function rowHasOverrides(row: AiRuntimeSettingsRowWithSplit | null): boolean {
   if (!row) return false;
   return (
     row.ai_enabled !== null ||
@@ -170,11 +265,22 @@ function rowHasOverrides(row: AiRuntimeSettingsRow | null): boolean {
     row.api_url !== null ||
     row.api_key_ciphertext !== null ||
     row.model !== null ||
+    (row.fallback_model !== undefined && row.fallback_model !== null) ||
+    (row.reasoning_effort !== undefined &&
+      row.reasoning_effort !== null &&
+      row.reasoning_effort !== 'low') ||
     row.daily_user_limit !== null ||
     row.learner_daily_limit !== null ||
     row.max_input_chars !== null ||
     row.max_audio_bytes !== null ||
     row.audio_mode !== null ||
+    (row.audio_provider !== undefined &&
+      row.audio_provider !== null &&
+      row.audio_provider !== 'disabled') ||
+    (row.audio_api_url !== undefined && row.audio_api_url !== null) ||
+    (row.audio_model !== undefined && row.audio_model !== null) ||
+    (row.audio_tts_model !== undefined && row.audio_tts_model !== null) ||
+    (row.audio_api_key_encrypted !== undefined && row.audio_api_key_encrypted !== null) ||
     row.consent_default !== null ||
     row.tts_model !== null ||
     row.tts_voice !== null ||
@@ -227,6 +333,100 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     return this.cachedConfig ?? appConfigToResolved(this.config);
   }
 
+  refreshConfig(): Promise<ResolvedAiConfig> {
+    return this.getEffective();
+  }
+
+  private async readExtendedRow(sql: SqlClient): Promise<AiExtendedSettingsColumns | null> {
+    try {
+      const res = await sql.query<AiExtendedSettingsColumns>(
+        `SELECT fallback_model, reasoning_effort, audio_provider, audio_api_url,
+                audio_model, audio_tts_model, audio_api_key_encrypted
+         FROM ai_runtime_settings
+         WHERE id = 1`,
+      );
+      return res.rows[0] ?? null;
+    } catch (error) {
+      if (isUndefinedColumnError(error)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  private async writeExtendedRow(
+    tx: SqlClient,
+    values: {
+      fallback_model: string | null;
+      reasoning_effort: AiReasoningEffort;
+      audio_provider: AiAudioProvider;
+      audio_api_url: string | null;
+      audio_model: string | null;
+      audio_tts_model: string | null;
+      audio_api_key_encrypted: string | null;
+    },
+    hasExplicitSplitInput: boolean,
+  ): Promise<void> {
+    try {
+      await tx.query(
+        `UPDATE ai_runtime_settings
+         SET fallback_model = $1,
+             reasoning_effort = $2,
+             audio_provider = $3,
+             audio_api_url = $4,
+             audio_model = $5,
+             audio_tts_model = $6,
+             audio_api_key_encrypted = $7
+         WHERE id = 1`,
+        [
+          values.fallback_model,
+          values.reasoning_effort,
+          values.audio_provider,
+          values.audio_api_url,
+          values.audio_model,
+          values.audio_tts_model,
+          values.audio_api_key_encrypted,
+        ],
+      );
+    } catch (error) {
+      if (!hasExplicitSplitInput && isUndefinedColumnError(error)) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private async resetExtendedRow(tx: SqlClient): Promise<void> {
+    try {
+      await tx.query(
+        `UPDATE ai_runtime_settings
+         SET fallback_model = NULL,
+             reasoning_effort = 'low',
+             audio_provider = 'disabled',
+             audio_api_url = NULL,
+             audio_model = NULL,
+             audio_tts_model = NULL,
+             audio_api_key_encrypted = NULL
+         WHERE id = 1`,
+      );
+    } catch (error) {
+      if (isUndefinedColumnError(error)) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private async loadRowWithSplit(
+    sql: SqlClient,
+    lock?: 'share' | 'update',
+  ): Promise<AiRuntimeSettingsRowWithSplit | null> {
+    const row = await this.repo.findRow(sql, lock);
+    if (!row) return null;
+    const extended = await this.readExtendedRow(sql);
+    return extended ? { ...row, ...extended } : row;
+  }
+
   async resolveConsentDefault(sql: SqlClient): Promise<AiConsentDefault> {
     const row = await this.repo.findRow(sql);
     return row?.consent_default ?? this.config.env.AI_CONSENT_DEFAULT;
@@ -236,7 +436,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     return this.db.transaction(async (tx) => {
       // The shared lock also covers the singleton's first write, when there is no row to lock.
       await tx.query('SELECT pg_advisory_xact_lock_shared($1)', [AI_SETTINGS_LOCK]);
-      const row = await this.repo.findRow(tx, 'share');
+      const row = await this.loadRowWithSplit(tx, 'share');
       return use(tx, this.resolveFromRow(row));
     });
   }
@@ -251,7 +451,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
 
     const generation = ++this.cacheGeneration;
     const task = (async (): Promise<ResolvedAiConfig> => {
-      const row = await this.repo.findRow(this.db);
+      const row = await this.loadRowWithSplit(this.db);
       const resolved = this.resolveFromRow(row);
       if (this.cacheGeneration === generation) {
         this.cachedConfig = resolved;
@@ -271,7 +471,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private resolveFromRow(row: AiRuntimeSettingsRow | null): ResolvedAiConfig {
+  private resolveFromRow(row: AiRuntimeSettingsRowWithSplit | null): ResolvedAiConfig {
     const base = appConfigToResolved(this.config);
     if (!row) return base;
 
@@ -317,6 +517,71 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    const effectiveFallbackModel =
+      row.fallback_model !== undefined ? row.fallback_model : base.fallback_model;
+    const effectiveReasoningEffort: AiReasoningEffort =
+      row.reasoning_effort ?? base.reasoning_effort;
+    const reasoningEffortConfigured =
+      Boolean(base.reasoning_effort_configured) ||
+      (row.reasoning_effort !== undefined &&
+        row.reasoning_effort !== null &&
+        row.reasoning_effort !== 'low');
+
+    const effectiveAudioProvider: AiAudioProvider = row.audio_provider ?? base.audio_provider;
+    const audioProviderExplicit =
+      Boolean(base.audio_provider_explicit) ||
+      (row.audio_provider !== undefined && row.audio_provider !== null);
+    const effectiveAudioApiUrl =
+      row.audio_api_url !== undefined
+        ? (row.audio_api_url ?? base.audio_api_url)
+        : base.audio_api_url;
+    const effectiveAudioModel =
+      row.audio_model !== undefined
+        ? (row.audio_model ?? base.audio_model ?? null)
+        : (base.audio_model ?? null);
+    const effectiveAudioTtsModel =
+      row.audio_tts_model !== undefined
+        ? (row.audio_tts_model ?? base.audio_tts_model)
+        : base.audio_tts_model;
+
+    let audioEnvDestinationsMatch = false;
+    try {
+      audioEnvDestinationsMatch = !audioDestinationsDiffer(
+        { audio_provider: base.audio_provider, audio_api_url: base.audio_api_url },
+        { audio_provider: effectiveAudioProvider, audio_api_url: effectiveAudioApiUrl },
+      );
+    } catch {
+      audioEnvDestinationsMatch = false;
+    }
+
+    const envAudioKey = this.config.env.AI_AUDIO_API_KEY ?? null;
+    let audioApiKey: string | null = audioEnvDestinationsMatch ? envAudioKey : null;
+    let audioApiKeySource: AiApiKeySource = audioApiKey ? 'env' : 'none';
+    let audioApiKeyHint: string | null = audioApiKey ? maskApiKey(audioApiKey) : null;
+    let audioApiKeyUnreadable = false;
+
+    if (row.audio_api_key_encrypted) {
+      try {
+        const derivedKey = deriveAiSettingsKey(this.config.env);
+        const decrypted = decryptSecret(row.audio_api_key_encrypted, derivedKey);
+        audioApiKey = decrypted;
+        audioApiKeySource = 'database';
+        audioApiKeyHint = maskApiKey(decrypted);
+        audioApiKeyUnreadable = false;
+      } catch {
+        audioApiKeyUnreadable = true;
+        if (audioEnvDestinationsMatch && envAudioKey) {
+          audioApiKey = envAudioKey;
+          audioApiKeySource = 'env';
+          audioApiKeyHint = maskApiKey(envAudioKey);
+        } else {
+          audioApiKey = null;
+          audioApiKeySource = 'none';
+          audioApiKeyHint = null;
+        }
+      }
+    }
+
     return {
       ai_enabled: row.ai_enabled ?? base.ai_enabled,
       execution_mode: row.execution_mode ?? base.execution_mode,
@@ -327,12 +592,33 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       api_key_hint: apiKeyHint,
       api_key_unreadable: apiKeyUnreadable,
       model: row.model ?? base.model,
-      fast_model: envDestinationsMatch && row.model === null ? (base.fast_model ?? null) : null,
+      fast_model: envDestinationsMatch ? (base.fast_model ?? null) : null,
+      fallback_model: effectiveFallbackModel,
+      reasoning_effort: effectiveReasoningEffort,
+      reasoning_effort_configured: reasoningEffortConfigured,
       daily_user_limit: row.daily_user_limit ?? base.daily_user_limit,
       learner_daily_limit: row.learner_daily_limit ?? base.learner_daily_limit,
       max_input_chars: row.max_input_chars ?? base.max_input_chars,
       max_audio_bytes: row.max_audio_bytes ?? base.max_audio_bytes,
       audio_mode: row.audio_mode ?? base.audio_mode,
+      audio_provider: effectiveAudioProvider,
+      audio_provider_explicit: audioProviderExplicit,
+      audio_api_url: effectiveAudioApiUrl,
+      audio_model: effectiveAudioModel,
+      audio_tts_model: effectiveAudioTtsModel,
+      audio_api_key: audioApiKey,
+      audio_api_key_source: audioApiKeySource,
+      audio_api_key_hint: audioApiKeyHint,
+      audio_api_key_unreadable: audioApiKeyUnreadable,
+      fallbackModel: effectiveFallbackModel,
+      reasoningEffort: effectiveReasoningEffort,
+      audioChannel: {
+        provider: effectiveAudioProvider,
+        apiUrl: effectiveAudioApiUrl,
+        model: effectiveAudioModel,
+        ttsModel: effectiveAudioTtsModel,
+        apiKey: audioApiKey,
+      },
       consent_default: row.consent_default ?? base.consent_default,
       tts_model: row.tts_model ?? base.tts_model,
       tts_voice: row.tts_voice ?? base.tts_voice,
@@ -353,11 +639,17 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       provider: env.AI_PROVIDER,
       api_url: env.AI_API_URL ?? null,
       model: env.AI_MODEL,
+      fallback_model: env.AI_FALLBACK_MODEL ?? null,
+      reasoning_effort: env.AI_REASONING_EFFORT ?? 'low',
       daily_user_limit: env.AI_DAILY_USER_LIMIT,
       learner_daily_limit: env.AI_LEARNER_DAILY_LIMIT,
       max_input_chars: env.AI_MAX_INPUT_CHARS,
       max_audio_bytes: env.AI_MAX_AUDIO_BYTES,
       audio_mode: env.AI_AUDIO_MODE,
+      audio_provider: env.AI_AUDIO_PROVIDER ?? 'disabled',
+      audio_api_url: env.AI_AUDIO_API_URL ?? null,
+      audio_model: env.AI_AUDIO_MODEL ?? null,
+      audio_tts_model: env.AI_AUDIO_TTS_MODEL ?? null,
       consent_default: env.AI_CONSENT_DEFAULT,
       tts_model: env.AI_TTS_MODEL ?? null,
       tts_voice: env.AI_TTS_VOICE ?? null,
@@ -373,11 +665,21 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       provider: resolved.provider,
       api_url: resolved.api_url,
       model: resolved.model,
+      fallback_model: resolved.fallback_model,
+      reasoning_effort: resolved.reasoning_effort,
       daily_user_limit: resolved.daily_user_limit,
       learner_daily_limit: resolved.learner_daily_limit,
       max_input_chars: resolved.max_input_chars,
       max_audio_bytes: resolved.max_audio_bytes,
       audio_mode: resolved.audio_mode,
+      audio_provider: resolved.audio_provider,
+      audio_api_url: resolved.audio_api_url,
+      audio_model: resolved.audio_model ?? null,
+      audio_tts_model: resolved.audio_tts_model,
+      audio_api_key_configured: resolved.audio_api_key !== null,
+      audio_api_key_source: resolved.audio_api_key_source,
+      audio_api_key_hint: resolved.audio_api_key_hint,
+      audio_api_key_unreadable: resolved.audio_api_key_unreadable,
       consent_default: resolved.consent_default,
       tts_model: resolved.tts_model,
       tts_voice: resolved.tts_voice,
@@ -421,6 +723,13 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       idempotencyKey,
       input,
       async (tx) => {
+        if (this.config.env.NODE_ENV === 'production' && input.execution_mode === 'fixture') {
+          throw new AppError(
+            400,
+            'INVALID_AI_CONFIGURATION',
+            'Fixture execution mode cannot be enabled in production',
+          );
+        }
         if (input.api_url !== null && !isSafeOutboundHttpsUrl(input.api_url)) {
           throw new AppError(
             400,
@@ -435,9 +744,20 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
             'AI TTS API URL must be a safe public HTTPS URL without credentials',
           );
         }
+        if (
+          input.audio_api_url !== undefined &&
+          input.audio_api_url !== null &&
+          !isSafeOutboundHttpsUrl(input.audio_api_url)
+        ) {
+          throw new AppError(
+            400,
+            'INVALID_AI_ENDPOINT',
+            'AI Audio API URL must be a safe public HTTPS URL without credentials',
+          );
+        }
 
         await tx.query('SELECT pg_advisory_xact_lock($1)', [AI_SETTINGS_LOCK]);
-        const existing = await this.repo.findRow(tx, 'update');
+        const existing = await this.loadRowWithSplit(tx, 'update');
         const currentVersion = existing ? existing.version : 0;
         checkVersion(currentVersion, input.version);
 
@@ -468,6 +788,73 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           );
         }
 
+        const nextFallbackModel =
+          input.fallback_model !== undefined
+            ? input.fallback_model
+            : (existing?.fallback_model ?? envDefaults.fallback_model);
+        const nextReasoningEffort: AiReasoningEffort =
+          input.reasoning_effort ?? existing?.reasoning_effort ?? envDefaults.reasoning_effort;
+        const nextAudioProvider: AiAudioProvider =
+          input.audio_provider ?? existing?.audio_provider ?? envDefaults.audio_provider;
+        const nextAudioApiUrl =
+          input.audio_api_url !== undefined
+            ? input.audio_api_url
+            : (existing?.audio_api_url ?? null);
+        const nextAudioModel =
+          input.audio_model !== undefined ? input.audio_model : (existing?.audio_model ?? null);
+        const nextAudioTtsModel =
+          input.audio_tts_model !== undefined
+            ? input.audio_tts_model
+            : (existing?.audio_tts_model ?? null);
+
+        if (nextAudioProvider !== 'disabled' && isOpenRouterUrl(nextAudioApiUrl)) {
+          throw new AppError(
+            400,
+            'INVALID_AI_CONFIGURATION',
+            'OpenRouter text-only endpoint cannot be configured as the audio provider',
+          );
+        }
+
+        const nextAudioDest = {
+          audio_provider: nextAudioProvider,
+          audio_api_url: nextAudioApiUrl ?? envDefaults.audio_api_url,
+        };
+        const hasReadableExistingAudioDbKey =
+          Boolean(existing?.audio_api_key_encrypted) && !previousEffective.audio_api_key_unreadable;
+        const reusesAudioDbKey =
+          hasReadableExistingAudioDbKey &&
+          input.audio_api_key === undefined &&
+          input.clear_audio_api_key !== true;
+        const reusesAudioEnvKey =
+          Boolean(this.config.env.AI_AUDIO_API_KEY) &&
+          input.audio_api_key === undefined &&
+          (!existing?.audio_api_key_encrypted || input.clear_audio_api_key === true);
+        if (
+          nextAudioProvider !== 'disabled' &&
+          ((reusesAudioDbKey &&
+            audioDestinationsDiffer(
+              {
+                audio_provider: previousEffective.audio_provider,
+                audio_api_url: previousEffective.audio_api_url,
+              },
+              nextAudioDest,
+            )) ||
+            (reusesAudioEnvKey &&
+              audioDestinationsDiffer(
+                {
+                  audio_provider: envDefaults.audio_provider,
+                  audio_api_url: envDefaults.audio_api_url,
+                },
+                nextAudioDest,
+              )))
+        ) {
+          throw new AppError(
+            400,
+            'API_KEY_REQUIRED_FOR_URL_CHANGE',
+            'An explicit audio_api_key or clear_audio_api_key=true is required when changing audio_provider or audio_api_url',
+          );
+        }
+
         let nextCiphertext = existing?.api_key_ciphertext ?? null;
         let nextHint = existing?.api_key_hint ?? null;
         let keyAction: 'updated' | 'cleared' | 'unchanged' = 'unchanged';
@@ -481,6 +868,17 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           nextCiphertext = encryptSecret(input.api_key, encryptionKey);
           nextHint = maskApiKey(input.api_key);
           keyAction = 'updated';
+        }
+
+        let nextAudioCiphertext = existing?.audio_api_key_encrypted ?? null;
+        let audioKeyAction: 'updated' | 'cleared' | 'unchanged' = 'unchanged';
+        if (input.clear_audio_api_key === true) {
+          nextAudioCiphertext = null;
+          audioKeyAction = 'cleared';
+        } else if (input.audio_api_key !== undefined) {
+          const encryptionKey = deriveAiSettingsKey(this.config.env);
+          nextAudioCiphertext = encryptSecret(input.audio_api_key, encryptionKey);
+          audioKeyAction = 'updated';
         }
 
         let hasEffectiveKey =
@@ -537,19 +935,44 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           updated_at: now,
         });
 
+        const hasExplicitSplitInput =
+          input.fallback_model !== undefined ||
+          input.reasoning_effort !== undefined ||
+          input.audio_provider !== undefined ||
+          input.audio_api_url !== undefined ||
+          input.audio_model !== undefined ||
+          input.audio_tts_model !== undefined ||
+          input.audio_api_key !== undefined ||
+          input.clear_audio_api_key === true;
+
+        const nextExtended = {
+          fallback_model: nextFallbackModel,
+          reasoning_effort: nextReasoningEffort,
+          audio_provider: nextAudioProvider,
+          audio_api_url: nextAudioApiUrl,
+          audio_model: nextAudioModel,
+          audio_tts_model: nextAudioTtsModel,
+          audio_api_key_encrypted: nextAudioCiphertext,
+        };
+        await this.writeExtendedRow(tx, nextExtended, hasExplicitSplitInput);
+
         await appendAudit(tx, actor, 'ai.settings.updated', 'ai_settings', null, {
           ai_enabled: input.ai_enabled,
           execution_mode: input.execution_mode,
           provider: input.provider,
           model: input.model,
+          fallback_model: nextFallbackModel,
+          reasoning_effort: nextReasoningEffort,
           audio_mode: input.audio_mode,
+          audio_provider: nextAudioProvider,
           consent_default: input.consent_default,
           api_key_action: keyAction,
+          audio_api_key_action: audioKeyAction,
           previous_version: currentVersion,
           version: saved.version,
         });
 
-        const resolved = this.resolveFromRow(saved);
+        const resolved = this.resolveFromRow({ ...saved, ...nextExtended });
         latestResolved = resolved;
         return { status: 200, body: this.toAdminView(resolved) };
       },
@@ -589,13 +1012,23 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
 
         const now = this.clock.now();
         const saved = await this.repo.resetRow(tx, actor.id, now);
+        await this.resetExtendedRow(tx);
 
         await appendAudit(tx, actor, 'ai.settings.reset', 'ai_settings', null, {
           previous_version: currentVersion,
           version: saved.version,
         });
 
-        const resolved = this.resolveFromRow(saved);
+        const resolved = this.resolveFromRow({
+          ...saved,
+          fallback_model: null,
+          reasoning_effort: 'low',
+          audio_provider: 'disabled',
+          audio_api_url: null,
+          audio_model: null,
+          audio_tts_model: null,
+          audio_api_key_encrypted: null,
+        });
         latestResolved = resolved;
         return { status: 200, body: this.toAdminView(resolved) };
       },
@@ -637,7 +1070,15 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     const executionMode = input.execution_mode ?? effective.execution_mode;
     const provider = input.provider ?? effective.provider;
     const model = input.model ?? effective.model;
-    const timeoutMs = Math.min(input.timeout_ms ?? effective.timeout_ms, TEST_MAX_TIMEOUT_MS);
+    const probeApiUrl = input.api_url !== undefined ? input.api_url : effective.api_url;
+    const probeTargetUrl = probeApiUrl ?? defaultEndpointForProvider(provider);
+    const isOpenRouterTarget = provider === 'openai_compatible' && isOpenRouterUrl(probeTargetUrl);
+    const isReasoningProbe =
+      isOpenRouterTarget || isLikelyReasoningModel(model) || input.reasoning_effort !== undefined;
+    const defaultProbeTimeoutMs = isReasoningProbe
+      ? Math.max(effective.timeout_ms, TEST_MAX_TIMEOUT_MS)
+      : effective.timeout_ms;
+    const timeoutMs = Math.min(input.timeout_ms ?? defaultProbeTimeoutMs, TEST_MAX_TIMEOUT_MS);
 
     if (executionMode === 'disabled') {
       const result: TestAiSettingsView = {
@@ -755,20 +1196,34 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         );
       } else {
         const endpoint = new URL(targetUrl);
+        const isOpenRouter = isOpenRouterUrl(endpoint.href);
+        const useReasoningSettings =
+          isOpenRouter || isLikelyReasoningModel(model) || input.reasoning_effort !== undefined;
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          ...(isOpenRouter
+            ? {
+                'HTTP-Referer': OPENROUTER_HTTP_REFERER,
+                'X-Title': OPENROUTER_X_TITLE,
+              }
+            : {}),
+        };
+        const body: Record<string, unknown> = {
+          model,
+          max_tokens: useReasoningSettings ? 128 : 8,
+          temperature: 0,
+          messages: [{ role: 'user', content: 'Reply with OK.' }],
+          ...(isOpenRouter || input.reasoning_effort !== undefined
+            ? { reasoning: { effort: input.reasoning_effort ?? 'low' } }
+            : {}),
+        };
         response = await safeOutboundFetch(
           endpoint.href,
           {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-              model,
-              max_tokens: 8,
-              temperature: 0,
-              messages: [{ role: 'user', content: 'Reply with OK.' }],
-            }),
+            headers,
+            body: JSON.stringify(body),
           },
           { fetchFn: fetchImpl, dnsLookup: this.dnsLookup, timeoutMs },
         );

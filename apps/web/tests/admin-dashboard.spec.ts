@@ -121,7 +121,8 @@ test('admin overview consumes one aggregate and its period and drilldowns preser
     'href',
     '/admin/thanh-toan?ho-so=' + id,
   );
-  await expect(page.getByRole('heading', { name: 'Chuyển khoản cần rà soát · 2' })).toBeVisible();
+  await expect(page.getByText('Doanh thu chưa thực hiện')).toHaveCount(0);
+  await expect(page.getByText('Đối soát chuyển khoản')).toHaveCount(0);
   await expect(
     page.getByRole('link', { name: 'Xem thanh toán của Nguyễn Hà', exact: true }),
   ).toHaveAttribute('href', '/admin/thanh-toan?ho-so=' + id);
@@ -151,7 +152,7 @@ test('admin overview consumes one aggregate and its period and drilldowns preser
   );
   await page.getByRole('button', { name: 'Xem theo kỳ', exact: true }).click();
   expect((await refreshed).ok()).toBe(true);
-  await page.getByRole('link', { name: 'Mở hộp thư đối soát' }).click();
+  await page.goto('/admin/thanh-toan/doi-soat');
   await expect(page.getByRole('heading', { name: 'Hộp thư đối soát chuyển khoản' })).toBeVisible();
   await expect(page.getByText('Không có sự kiện chuyển khoản nào trong mục này.')).toBeVisible();
   expect(calls.some(({ pathname }) => pathname === '/api/v1/billing/webhook-events')).toBe(true);

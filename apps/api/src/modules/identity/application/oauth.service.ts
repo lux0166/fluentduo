@@ -5,6 +5,8 @@ import { AppConfig } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import { AppError } from '../../../shared/errors/app-error';
 import { appendAudit } from '../../audit/audit.public';
+import { inviteFirstConversation } from '../../first-conversation/first-conversation.service';
+import { PasswordHasher } from './password-hasher';
 import { SessionService } from './session.service';
 
 export const OAUTH_STATE_COOKIE = 'fd_oauth_state';
@@ -21,6 +23,23 @@ interface SignedOAuthState {
   nonce: string;
   iat: number;
   redirect_to: string;
+  intent?: 'login' | 'signup';
+}
+
+export function deriveGoogleDisplayName(name: string | undefined, email: string): string {
+  const cleanedName = name?.trim().replace(/\s+/g, ' ');
+  if (cleanedName) {
+    return cleanedName.slice(0, 120);
+  }
+  const localPart = email.split('@')[0]?.trim() ?? '';
+  const fromEmail = localPart
+    .replace(/[._+-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (fromEmail) {
+    return fromEmail.slice(0, 120);
+  }
+  return 'Học viên FluentDuo';
 }
 
 function sanitizeRedirectTo(raw: string | undefined): string {
@@ -39,6 +58,7 @@ export class OAuthService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(SessionService) private readonly sessionService: SessionService,
+    @Inject(PasswordHasher) private readonly passwords: PasswordHasher,
   ) {}
 
   private signStatePayload(encodedPayload: string): string {
@@ -54,7 +74,10 @@ export class OAuthService {
     );
   }
 
-  startGoogle(rawRedirectTo?: string): { authUrl: string; stateCookieValue: string } {
+  startGoogle(
+    rawRedirectTo?: string,
+    intent: 'login' | 'signup' = 'login',
+  ): { authUrl: string; stateCookieValue: string } {
     if (this.config.env.GOOGLE_OAUTH_MODE === 'disabled') {
       throw new AppError(503, 'OAUTH_DISABLED');
     }
@@ -64,6 +87,7 @@ export class OAuthService {
       nonce,
       iat: this.clock.now().getTime(),
       redirect_to: sanitizeRedirectTo(rawRedirectTo),
+      intent,
     };
     const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
     const sig = this.signStatePayload(encoded);
@@ -176,6 +200,9 @@ export class OAuthService {
           sub: String(parsed.sub),
           email: String(parsed.email).trim().toLowerCase(),
           email_verified: Boolean(parsed.email_verified),
+          ...(typeof parsed.name === 'string' && parsed.name.trim()
+            ? { name: parsed.name.trim() }
+            : {}),
         };
       }
       throw new AppError(401, 'OAUTH_STATE_INVALID');
@@ -218,6 +245,7 @@ export class OAuthService {
       sub?: string;
       email?: string;
       email_verified?: boolean;
+      name?: string;
     };
     if (!profile.sub || !profile.email) {
       throw new AppError(403, 'OAUTH_EMAIL_NOT_VERIFIED');
@@ -226,6 +254,9 @@ export class OAuthService {
       sub: profile.sub,
       email: profile.email.trim().toLowerCase(),
       email_verified: Boolean(profile.email_verified),
+      ...(typeof profile.name === 'string' && profile.name.trim()
+        ? { name: profile.name.trim() }
+        : {}),
     };
   }
 
@@ -283,7 +314,64 @@ export class OAuthService {
         )
       ).rows[0];
       if (!userByEmail) {
-        throw new AppError(404, 'OAUTH_ACCOUNT_NOT_FOUND');
+        if (verifiedState.intent !== 'signup') {
+          throw new AppError(404, 'OAUTH_ACCOUNT_NOT_FOUND');
+        }
+        const newUserId = randomUUID();
+        const displayName = deriveGoogleDisplayName(profile.name, profile.email);
+        const passwordHash = await this.passwords.hash(randomBytes(32).toString('base64url'));
+        await tx.query(
+          `INSERT INTO users(id, email, display_name, password_hash, must_change_password)
+           VALUES($1, $2, $3, $4, FALSE)`,
+          [newUserId, profile.email, displayName, passwordHash],
+        );
+        await tx.query(
+          "INSERT INTO user_roles(user_id, role) VALUES($1, 'student') ON CONFLICT DO NOTHING",
+          [newUserId],
+        );
+        await tx.query(
+          'INSERT INTO student_profiles(user_id) VALUES($1) ON CONFLICT (user_id) DO NOTHING',
+          [newUserId],
+        );
+        await tx.query(
+          `INSERT INTO user_oauth_identities (id, user_id, provider, provider_subject, email, created_at, updated_at)
+           VALUES ($1, $2, 'google', $3, $4, $5, $5)
+           ON CONFLICT (provider, provider_subject) DO NOTHING`,
+          [randomUUID(), newUserId, profile.sub, profile.email, now],
+        );
+        if (this.config.env.FIRST_CONVERSATION_ENABLED) {
+          const admissionId = randomUUID();
+          const requestHash = createHash('sha256')
+            .update(`google-signup:${admissionId}`)
+            .digest('hex');
+          await tx.query(
+            `INSERT INTO admission_requests
+             (id,kind,display_name,email,motivation,availability,status,review_note,reviewed_at,user_id,request_key,request_hash)
+             VALUES($1,'student',$2,$3,$4,$5,'accepted',$6,$7,$8,$9,$10)`,
+            [
+              admissionId,
+              displayName,
+              profile.email,
+              'Đăng ký học tiếng Anh qua Google',
+              'Linh hoạt',
+              'Tạo tự động khi đăng ký Google.',
+              now,
+              newUserId,
+              admissionId,
+              requestHash,
+            ],
+          );
+          await inviteFirstConversation(tx, newUserId, admissionId);
+        }
+        await appendAudit(
+          tx,
+          { id: newUserId },
+          'auth.oauth_google_registered',
+          'user',
+          newUserId,
+          { provider: 'google' },
+        );
+        return newUserId;
       }
       if (userByEmail.status !== 'active') {
         throw new AppError(401, 'INVALID_CREDENTIALS');

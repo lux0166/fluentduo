@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Badge } from '@/admin/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Empty, EmptyDescription, EmptyHeader } from '@/admin/ui/empty';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
 import { shortDay, timeRange } from '../dates';
@@ -156,11 +157,15 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
   }
 
   return (
-    <Card className="gap-3 py-4">
-      <CardHeader className="flex flex-col gap-3 px-4 pb-0 sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle className="text-base font-semibold">Việc cần xử lý & lịch hôm nay</CardTitle>
-        <Tabs value={effectiveFilter} onValueChange={(next) => setFilter(next as QueueKind)}>
-          <TabsList className="h-auto flex-wrap">
+    <Card className="gap-4 p-5">
+      <CardHeader className="flex flex-col gap-3 p-0 sm:flex-row sm:items-center sm:justify-between">
+        <CardTitle className="text-base font-semibold">Việc cần xử lý &amp; lịch hôm nay</CardTitle>
+        <Tabs
+          value={effectiveFilter}
+          onValueChange={(next) => setFilter(next as QueueKind)}
+          className="max-w-full"
+        >
+          <TabsList className="max-w-full justify-start overflow-x-auto">
             <TabsTrigger value="all" className="text-xs">
               Tất cả ({counts.all})
             </TabsTrigger>
@@ -188,69 +193,73 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
         </Tabs>
       </CardHeader>
 
-      <CardContent className="px-4">
+      <CardContent className="p-0">
         {visibleRows.length === 0 ? (
-          <div className="flex min-h-[120px] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
-            {effectiveFilter === 'all' ? (
-              <>
-                {visibility.scheduling && <p>Hôm nay chưa có buổi học.</p>}
-                {visibility.billing && (
-                  <>
-                    <p>Không có thanh toán chờ xác nhận.</p>
-                    <p>Không có yêu cầu hoàn tiền đang chờ xử lý.</p>
-                  </>
-                )}
-              </>
-            ) : effectiveFilter === 'lessons' ? (
-              <p>Hôm nay chưa có buổi học.</p>
-            ) : effectiveFilter === 'payments' ? (
-              <p>Không có thanh toán chờ xác nhận.</p>
-            ) : effectiveFilter === 'refunds' ? (
-              <p>Không có yêu cầu hoàn tiền đang chờ xử lý.</p>
-            ) : (
-              <p>Không có học viên nào sắp hết buổi.</p>
-            )}
-          </div>
+          <Empty className="min-h-[120px] border border-border p-6 md:p-6">
+            <EmptyHeader className="gap-1">
+              {effectiveFilter === 'all' ? (
+                <>
+                  {visibility.scheduling && (
+                    <EmptyDescription>Hôm nay chưa có buổi học.</EmptyDescription>
+                  )}
+                  {visibility.billing && (
+                    <>
+                      <EmptyDescription>Không có thanh toán chờ xác nhận.</EmptyDescription>
+                      <EmptyDescription>
+                        Không có yêu cầu hoàn tiền đang chờ xử lý.
+                      </EmptyDescription>
+                    </>
+                  )}
+                </>
+              ) : effectiveFilter === 'lessons' ? (
+                <EmptyDescription>Hôm nay chưa có buổi học.</EmptyDescription>
+              ) : effectiveFilter === 'payments' ? (
+                <EmptyDescription>Không có thanh toán chờ xác nhận.</EmptyDescription>
+              ) : effectiveFilter === 'refunds' ? (
+                <EmptyDescription>Không có yêu cầu hoàn tiền đang chờ xử lý.</EmptyDescription>
+              ) : (
+                <EmptyDescription>Không có học viên nào sắp hết buổi.</EmptyDescription>
+              )}
+            </EmptyHeader>
+          </Empty>
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nhóm</TableHead>
-                  <TableHead>Học viên</TableHead>
-                  <TableHead>Chi tiết</TableHead>
-                  <TableHead>Trạng thái</TableHead>
-                  <TableHead className="text-right">Thao tác</TableHead>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="px-4 py-3">Nhóm</TableHead>
+                <TableHead className="px-4 py-3">Học viên</TableHead>
+                <TableHead className="px-4 py-3">Chi tiết</TableHead>
+                <TableHead className="px-4 py-3">Trạng thái</TableHead>
+                <TableHead className="px-4 py-3 text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleRows.map((row) => (
+                <TableRow key={row.key}>
+                  <TableCell className="px-4 py-3 whitespace-nowrap">
+                    <Badge variant={row.badgeVariant}>{row.kindLabel}</Badge>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-sm font-medium whitespace-nowrap">
+                    {row.subject}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-sm text-muted-foreground tabular-nums">
+                    {row.detail}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-sm text-muted-foreground whitespace-nowrap">
+                    {row.statusLabel}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right whitespace-nowrap">
+                    <Link
+                      to={row.actionTo}
+                      className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                    >
+                      {row.actionLabel}
+                    </Link>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleRows.map((row) => (
-                  <TableRow key={row.key} className="rounded-[10px]">
-                    <TableCell className="p-4">
-                      <Badge variant={row.badgeVariant}>{row.kindLabel}</Badge>
-                    </TableCell>
-                    <TableCell className="p-4 text-[14px] leading-[16px] font-medium">
-                      {row.subject}
-                    </TableCell>
-                    <TableCell className="p-4 text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
-                      {row.detail}
-                    </TableCell>
-                    <TableCell className="p-4 text-[13px] leading-[16px] font-medium text-muted-foreground">
-                      {row.statusLabel}
-                    </TableCell>
-                    <TableCell className="p-4 text-right">
-                      <Link
-                        to={row.actionTo}
-                        className="text-[13px] leading-[16px] font-medium text-foreground underline-offset-4 hover:underline"
-                      >
-                        {row.actionLabel}
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </CardContent>
     </Card>

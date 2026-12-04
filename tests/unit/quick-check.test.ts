@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
+import { existsSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import {
   applyQuickEvidence,
+  correctAnswersFor,
+  pickRandomQuickCheckBlueprint,
+  presentQuickCheckListening,
+  quickCheckForms,
   scoreQuickListening,
   validateQuickSpeaking,
 } from '../../apps/api/src/modules/first-conversation/assessment.policy';
-import { assessmentInput } from '../../apps/api/src/modules/first-conversation/assessment.schemas';
+import {
+  assessmentInput,
+  quickCheckBlueprintIds,
+  type QuickCheckBlueprint,
+} from '../../apps/api/src/modules/first-conversation/assessment.schemas';
 import { buildFirstConversationProposal } from '../../apps/api/src/modules/first-conversation/first-conversation.policy';
 
 test('the server answer key scores groups independently and requires all four answers on submit', () => {
@@ -88,4 +98,47 @@ test('different evidence changes the instructions without changing the goal or t
     speakingPlan.activities.map((item) => item.minutes),
     [5, 5],
   );
+});
+
+test('assessment blueprint pool has 6 distinct audio forms, non-repeating cycle, and per-student option permutation', () => {
+  const audioPaths = new Set<string>();
+  const prompts = new Set<string>();
+  for (const id of quickCheckBlueprintIds) {
+    const form = quickCheckForms[id];
+    audioPaths.add(form.listening.audio_path);
+    prompts.add(form.speakingPrompt);
+    const wavPath = resolve(
+      process.cwd(),
+      'apps/web/public',
+      form.listening.audio_path.replace(/^\//, ''),
+    );
+    assert.equal(existsSync(wavPath), true, `Missing audio asset ${wavPath}`);
+    assert.ok(statSync(wavPath).size > 100_000, `Audio asset too small: ${wavPath}`);
+  }
+  assert.equal(audioPaths.size, 6);
+  assert.equal(prompts.size, 6);
+
+  // 6 consecutive users receive 6 distinct blueprints before any repeat occurs.
+  const usage = new Map<QuickCheckBlueprint, number>();
+  const cycle: QuickCheckBlueprint[] = [];
+  for (let i = 0; i < 6; i++) {
+    const chosen = pickRandomQuickCheckBlueprint(usage, (n) => (i * 5) % n);
+    cycle.push(chosen);
+    usage.set(chosen, (usage.get(chosen) ?? 0) + 1);
+  }
+  assert.equal(new Set(cycle).size, 6);
+
+  // Option shuffling is deterministic per student and scores cleanly against displayed keys.
+  for (const blueprint of quickCheckBlueprintIds) {
+    const studentA = '00000000-0000-4000-8000-000000000001';
+    const studentB = '00000000-0000-4000-8000-000000000002';
+    const viewA1 = presentQuickCheckListening(blueprint, studentA);
+    const viewA2 = presentQuickCheckListening(blueprint, studentA);
+    const viewB = presentQuickCheckListening(blueprint, studentB);
+    assert.deepEqual(viewA1, viewA2);
+    assert.notDeepEqual(viewA1.questions, viewB.questions);
+
+    const expectedA = correctAnswersFor(blueprint, studentA);
+    assert.deepEqual(scoreQuickListening(expectedA, blueprint, studentA), { gist: 2, details: 2 });
+  }
 });

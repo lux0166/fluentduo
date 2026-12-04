@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   admissionInput,
   decisionInput,
+  verifyEmailInput,
 } from '../../apps/api/src/modules/admissions/admissions.schemas';
 
 const student = {
@@ -79,4 +80,14 @@ test('student applications can set a password and staff can approve with a verif
     }).success,
     true,
   );
+});
+
+test('verifyEmailInput accepts a signed verification token without password and rejects password', () => {
+  const token = '00000000-0000-4000-8000-000000000001.' + 'a'.repeat(64);
+  assert.equal(verifyEmailInput.safeParse({ token }).success, true);
+  assert.equal(
+    verifyEmailInput.safeParse({ token, password: 'Signup policy fixture password' }).success,
+    false,
+  );
+  assert.equal(verifyEmailInput.safeParse({ token: 'bad-token' }).success, false);
 });

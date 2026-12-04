@@ -6,10 +6,10 @@ import { Button } from '@/admin/ui/button';
 import { Input } from '@/admin/ui/input';
 import { Label } from '@/admin/ui/label';
 import { Skeleton } from '@/admin/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/admin/ui/toggle-group';
 import { request, useLoad } from './api';
 import { dateKey, shiftDay } from './dates';
 import { DashboardCharts } from './admin/dashboard-charts';
-import { AdminBiAnalytics } from './admin/admin-bi-analytics';
 import { DashboardKpiStrip } from './admin/dashboard-kpi-strip';
 import { validateDashboardPeriod, type DashboardData } from './admin/dashboard-utils';
 import { DashboardWorkQueue } from './admin/dashboard-work-queue';
@@ -27,7 +27,7 @@ function DashboardSkeleton() {
       </span>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[1, 2, 3, 4].map((slot) => (
-          <Skeleton key={slot} className="h-[108px] rounded-xl" />
+          <Skeleton key={slot} className="h-[112px] rounded-xl" />
         ))}
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
@@ -98,57 +98,60 @@ export function AdminDashboard() {
     applyPeriod(shiftDay(today, -(days - 1)), today);
   }
 
+  const todayKey = dateKey(new Date());
+  const activePreset =
+    urlTo === todayKey && urlFrom === shiftDay(todayKey, -6)
+      ? '7'
+      : urlTo === todayKey && urlFrom === shiftDay(todayKey, -29)
+        ? '30'
+        : urlTo === todayKey && urlFrom === shiftDay(todayKey, -89)
+          ? '90'
+          : '';
+
   const data = result.state === 'ready' ? result.data : undefined;
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Tổng quan trung tâm</h1>
-          <p className="text-sm text-muted-foreground">
-            {data
-              ? `Kỳ ${data.from} → ${data.to} · Cập nhật tới ${data.today}`
-              : 'Theo dõi thu chi, lớp học hôm nay và hàng đợi cần duyệt.'}
-          </p>
+          {data && (
+            <p className="text-sm text-muted-foreground tabular-nums">
+              {data.from} → {data.to}
+            </p>
+          )}
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex flex-wrap items-end gap-2.5 rounded-xl border border-border bg-background/60 p-2.5"
-        >
-          <div className="hidden sm:flex items-center gap-1 pr-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2.5 text-xs"
-              onClick={() => applyPresetDays(7)}
-            >
+        <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={activePreset}
+            onValueChange={(next) => {
+              if (next === '7' || next === '30' || next === '90') {
+                applyPresetDays(Number(next));
+              }
+            }}
+            aria-label="Chọn nhanh khoảng thời gian"
+            className="hidden sm:inline-flex"
+          >
+            <ToggleGroupItem value="7" className="h-9 px-3 text-xs">
               7 ngày
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2.5 text-xs"
-              onClick={() => applyPresetDays(30)}
-            >
+            </ToggleGroupItem>
+            <ToggleGroupItem value="30" className="h-9 px-3 text-xs">
               30 ngày
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2.5 text-xs"
-              onClick={() => applyPresetDays(90)}
-            >
+            </ToggleGroupItem>
+            <ToggleGroupItem value="90" className="h-9 px-3 text-xs">
               90 ngày
-            </Button>
-          </div>
+            </ToggleGroupItem>
+          </ToggleGroup>
 
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="admin-from-date" className="text-[11px] text-muted-foreground">
-              Từ ngày
+          <div className="flex items-center gap-1.5">
+            <Label
+              htmlFor="admin-from-date"
+              className="text-xs font-medium whitespace-nowrap text-muted-foreground"
+            >
+              Từ<span className="sr-only"> ngày</span>
             </Label>
             <Input
               id="admin-from-date"
@@ -158,13 +161,16 @@ export function AdminDashboard() {
                 setFromInput(event.target.value);
                 setValidationError(null);
               }}
-              className="h-8 w-[142px] text-xs"
+              className="h-9 w-[138px] text-xs"
             />
           </div>
 
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="admin-to-date" className="text-[11px] text-muted-foreground">
-              Đến ngày
+          <div className="flex items-center gap-1.5">
+            <Label
+              htmlFor="admin-to-date"
+              className="text-xs font-medium whitespace-nowrap text-muted-foreground"
+            >
+              Đến<span className="sr-only"> ngày</span>
             </Label>
             <Input
               id="admin-to-date"
@@ -174,12 +180,12 @@ export function AdminDashboard() {
                 setToInput(event.target.value);
                 setValidationError(null);
               }}
-              className="h-8 w-[142px] text-xs"
+              className="h-9 w-[138px] text-xs"
             />
           </div>
 
-          <Button type="submit" size="sm" className="h-8 gap-1.5">
-            <IconCalendar className="size-3.5" data-icon="inline-start" />
+          <Button type="submit">
+            <IconCalendar data-icon="inline-start" />
             <span>Xem theo kỳ</span>
           </Button>
         </form>
@@ -199,8 +205,8 @@ export function AdminDashboard() {
           <AlertTitle>Không tải được tổng quan trung tâm</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <span>{result.message}</span>
-            <Button type="button" variant="outline" size="sm" onClick={reload} className="gap-1.5">
-              <IconRefresh className="size-3.5" data-icon="inline-start" />
+            <Button type="button" variant="outline" size="sm" onClick={reload}>
+              <IconRefresh data-icon="inline-start" />
               <span>Thử lại</span>
             </Button>
           </AlertDescription>
@@ -211,7 +217,6 @@ export function AdminDashboard() {
         <>
           <DashboardKpiStrip data={data} />
           <DashboardCharts data={data} />
-          <AdminBiAnalytics from={data.from} to={data.to} embedded />
           <DashboardWorkQueue data={data} />
         </>
       )}

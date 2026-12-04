@@ -24,14 +24,16 @@ export function AlertDialogOverlay({
 
 export function AlertDialogContent({
   className,
+  overlayClassName,
   workspaceShell = '',
   ...props
 }: ComponentProps<typeof AlertDialogPrimitive.Content> & {
+  overlayClassName?: string;
   workspaceShell?: WorkspaceShell;
 }) {
   return (
     <AlertDialogPortal>
-      <AlertDialogOverlay />
+      <AlertDialogOverlay className={overlayClassName} />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         data-workspace-shell={workspaceShell}

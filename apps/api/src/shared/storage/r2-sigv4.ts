@@ -13,6 +13,7 @@ export interface SignR2RequestInput extends R2SigV4Credentials {
   key: string;
   payloadHash?: string;
   contentType?: string;
+  range?: string;
   query?: Record<string, string | undefined>;
   now?: Date;
 }
@@ -99,6 +100,9 @@ export function signR2Request(input: SignR2RequestInput): SignedR2Request {
   if (input.contentType) {
     headerMap.set('content-type', input.contentType.trim());
   }
+  if (input.range) {
+    headerMap.set('range', input.range.trim());
+  }
 
   const sortedHeaders = [...headerMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   const canonicalHeaders = sortedHeaders.map(([k, v]) => `${k}:${v}\n`).join('');
@@ -136,6 +140,9 @@ export function signR2Request(input: SignR2RequestInput): SignedR2Request {
   };
   if (input.contentType) {
     headers['Content-Type'] = input.contentType.trim();
+  }
+  if (input.range) {
+    headers.Range = input.range.trim();
   }
 
   return {

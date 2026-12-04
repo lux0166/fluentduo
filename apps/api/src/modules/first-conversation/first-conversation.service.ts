@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireRole } from '../../shared/authorization/actor';
 import { AppConfig } from '../../shared/config/app-config';
@@ -9,18 +9,28 @@ import { Idempotency } from '../../shared/idempotency/idempotency';
 import { applyQuickEvidence, type QuickEvidence } from './assessment.policy';
 import { FirstConversationAssessmentService } from './assessment.service';
 import {
+  buildDeterministicAiProfileSummary,
   buildFirstConversationProposal,
   findConversationScenario,
   getConversationGuidance,
 } from './first-conversation.policy';
-import { conversationCapacity } from './first-conversation.schemas';
+import {
+  aiProfileSummarySchema,
+  conversationCapacity,
+  PCE_STAGE1_TRIGGER,
+} from './first-conversation.schemas';
 import type {
+  AiProfileSummary,
   ConversationAnswers,
   ConversationProposal,
   ConversationStep,
   FirstConversationInput,
   FirstConversationOutput,
+  OnboardingAssessmentMode,
+  Stage1FrameworkTrigger,
 } from './first-conversation.schemas';
+
+export { PCE_STAGE1_TRIGGER, type Stage1FrameworkTrigger };
 
 type SessionRow = {
   step: ConversationStep;
@@ -30,6 +40,10 @@ type SessionRow = {
   version: number;
   goal_hint: string | null;
   assessment_consent: boolean;
+  assessment_mode?: OnboardingAssessmentMode;
+  policy_skip_reason?: string | null;
+  ai_profile_summary?: AiProfileSummary | null;
+  stage1_framework_id?: string | null;
 };
 
 const nextStep = {
@@ -91,13 +105,29 @@ function mergeAnswer(row: SessionRow, answer: Answer | Draft | undefined): Conve
   return updateAnswer(row.answers, answer);
 }
 
+function normalizeAiProfileSummary(raw: unknown): AiProfileSummary | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = aiProfileSummarySchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 function transition(row: SessionRow, input: FirstConversationInput, evidence?: QuickEvidence) {
+  const assessmentMode: OnboardingAssessmentMode = row.assessment_mode ?? 'full';
+  const policySkipReason = row.policy_skip_reason ?? null;
+  const aiProfileSummary = normalizeAiProfileSummary(row.ai_profile_summary);
+  const baseRow = {
+    ...row,
+    assessment_mode: assessmentMode,
+    policy_skip_reason: policySkipReason,
+    ai_profile_summary: aiProfileSummary,
+  };
+
   if (row.step === 'completed' && input.action !== 'refresh_proposal')
     throw new AppError(409, 'INVALID_STATE');
   switch (input.action) {
     case 'answer':
       return {
-        ...row,
+        ...baseRow,
         step:
           input.answer.step === 'time' && input.include_context
             ? ('deadline' as const)
@@ -107,14 +137,75 @@ function transition(row: SessionRow, input: FirstConversationInput, evidence?: Q
     case 'back': {
       const step = previousStep[row.step];
       if (!step) throw new AppError(409, 'INVALID_STATE');
-      return { ...row, step, answers: mergeAnswer(row, input.draft) };
+      return { ...baseRow, step, answers: mergeAnswer(row, input.draft) };
     }
     case 'defer':
-      return { ...row, answers: mergeAnswer(row, input.draft) };
+      return { ...baseRow, answers: mergeAnswer(row, input.draft) };
     case 'skip_context':
       if (row.step !== 'deadline' && row.step !== 'barrier')
         throw new AppError(409, 'INVALID_STATE');
-      return { ...row, step: 'portrait' as const, answers: mergeAnswer(row, input.draft) };
+      return { ...baseRow, step: 'portrait' as const, answers: mergeAnswer(row, input.draft) };
+    case 'select_assessment_mode': {
+      if (input.mode === 'policy_skip') {
+        const reason = input.skip_reason?.trim() ?? '';
+        if (reason.length < 8) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+            { path: ['skip_reason'], code: 'TOO_SMALL' },
+          ]);
+        }
+        const declaredCertificate =
+          input.declared_certificate !== undefined
+            ? input.declared_certificate.trim() || null
+            : (row.answers.declared_certificate ?? null);
+        const updatedAnswers: ConversationAnswers = {
+          ...row.answers,
+          ...(declaredCertificate !== null
+            ? { declared_certificate: declaredCertificate }
+            : input.declared_certificate !== undefined
+              ? { declared_certificate: null }
+              : {}),
+        };
+        const synthesizedSummary = buildDeterministicAiProfileSummary(updatedAnswers, {
+          assessmentMode: 'policy_skip',
+          policySkipReason: reason,
+          declaredCertificate,
+        });
+        if (row.step === 'portrait' || row.step === 'proposal') {
+          const capacityParsed = conversationCapacity.safeParse(updatedAnswers.capacity);
+          const effectiveGoal = updatedAnswers.goal ?? 'explore';
+          const effectiveCapacity = capacityParsed.success
+            ? capacityParsed.data
+            : ({ mode: 'unknown' } as const);
+          const proposal = buildFirstConversationProposal(
+            effectiveGoal,
+            effectiveCapacity,
+            updatedAnswers.scenario_choice,
+            updatedAnswers,
+          );
+          return {
+            ...baseRow,
+            step: 'proposal' as const,
+            answers: updatedAnswers,
+            proposal,
+            assessment_mode: 'policy_skip' as const,
+            policy_skip_reason: reason,
+            ai_profile_summary: synthesizedSummary,
+          };
+        }
+        return {
+          ...baseRow,
+          answers: updatedAnswers,
+          assessment_mode: 'policy_skip' as const,
+          policy_skip_reason: reason,
+          ai_profile_summary: synthesizedSummary,
+        };
+      }
+      return {
+        ...baseRow,
+        assessment_mode: input.mode,
+        policy_skip_reason: null,
+      };
+    }
     case 'confirm':
     case 'refresh_proposal': {
       const capacity = conversationCapacity.safeParse(row.answers.capacity);
@@ -131,23 +222,32 @@ function transition(row: SessionRow, input: FirstConversationInput, evidence?: Q
         row.answers.scenario_choice,
         row.answers,
       );
+      const nextSummary =
+        aiProfileSummary && aiProfileSummary.provenance === 'ai_live'
+          ? aiProfileSummary
+          : buildDeterministicAiProfileSummary(row.answers, {
+              assessmentMode,
+              policySkipReason,
+              declaredCertificate: row.answers.declared_certificate ?? null,
+            });
       return {
-        ...row,
+        ...baseRow,
         step: row.step === 'completed' ? ('completed' as const) : ('proposal' as const),
         proposal: evidence ? applyQuickEvidence(proposal, row.version, evidence) : proposal,
+        ai_profile_summary: nextSummary,
       };
     }
     case 'edit':
       if (row.step !== 'portrait' && row.step !== 'proposal') {
         throw new AppError(409, 'INVALID_STATE');
       }
-      return { ...row, step: input.target ?? ('goal' as const), proposal: null };
+      return { ...baseRow, step: input.target ?? ('goal' as const), proposal: null };
     case 'update_portrait':
       if (row.step !== 'portrait') throw new AppError(409, 'INVALID_STATE');
-      return { ...row, answers: updateAnswer(row.answers, input.answer) };
+      return { ...baseRow, answers: updateAnswer(row.answers, input.answer) };
     case 'complete':
       if (row.step !== 'proposal') throw new AppError(409, 'INVALID_STATE');
-      return { ...row, step: 'completed' as const };
+      return { ...baseRow, step: 'completed' as const };
   }
 }
 
@@ -164,21 +264,35 @@ export async function inviteFirstConversation(
 
 @Injectable()
 export class FirstConversationService {
+  private readonly logger = new Logger(FirstConversationService.name);
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(Idempotency) private readonly idempotency: Idempotency,
     @Inject(FirstConversationAssessmentService)
     private readonly assessments: FirstConversationAssessmentService,
+    @Optional()
+    @Inject(PCE_STAGE1_TRIGGER)
+    private readonly stage1Trigger?: Stage1FrameworkTrigger,
   ) {}
 
   private async findSession(sql: SqlClient, studentId: string, lock = false) {
     const result = await sql.query<SessionRow>(
       `SELECT s.step,s.offer_pending,s.answers,s.proposal,s.version,
+         s.assessment_mode,s.policy_skip_reason,s.ai_profile_summary,
          q.consent_at IS NOT NULL AS assessment_consent,
-         CASE WHEN s.answers ? 'scenario' THEN NULL ELSE a.motivation END AS goal_hint
+         CASE WHEN s.answers ? 'scenario' THEN NULL ELSE a.motivation END AS goal_hint,
+         (
+           SELECT cf.id
+           FROM curriculum_frameworks cf
+           WHERE cf.student_id = s.student_id
+             AND cf.status <> 'superseded'
+           ORDER BY (cf.enrollment_id IS NOT NULL) DESC, cf.created_at DESC, cf.id DESC
+           LIMIT 1
+         ) AS stage1_framework_id
        FROM first_conversation_sessions s
-       JOIN admission_requests a ON a.id=s.admission_id AND a.user_id=s.student_id
+       LEFT JOIN admission_requests a ON a.id=s.admission_id AND a.user_id=s.student_id
        LEFT JOIN first_conversation_assessments q ON q.student_id=s.student_id
        WHERE s.student_id=$1${lock ? ' FOR UPDATE OF s' : ''}`,
       [studentId],
@@ -186,10 +300,35 @@ export class FirstConversationService {
     return result.rows[0];
   }
 
+  private async ensureSessionForEligibleStudent(
+    studentId: string,
+  ): Promise<SessionRow | undefined> {
+    const existing = await this.findSession(this.db, studentId);
+    if (existing) return existing;
+    const eligible = await this.db.query<{ id: string }>(
+      `SELECT u.id
+       FROM users u
+       JOIN user_roles r ON r.user_id = u.id AND r.role = 'student'
+       WHERE u.id = $1
+         AND u.status = 'active'
+         AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = u.id)
+       LIMIT 1`,
+      [studentId],
+    );
+    if (!eligible.rows[0]) return undefined;
+    await this.db.query(
+      `INSERT INTO first_conversation_sessions(student_id, admission_id)
+       VALUES ($1, NULL)
+       ON CONFLICT (student_id) DO NOTHING`,
+      [studentId],
+    );
+    return this.findSession(this.db, studentId);
+  }
+
   async get(actor: Actor): Promise<FirstConversationOutput> {
     requireRole(actor, 'student');
     if (!this.config.env.FIRST_CONVERSATION_ENABLED) return { available: false };
-    const session = await this.findSession(this.db, actor.id);
+    const session = await this.ensureSessionForEligibleStudent(actor.id);
     if (!session) return { available: false };
     const { goal } = session.answers;
     const guidance =
@@ -198,22 +337,38 @@ export class FirstConversationService {
         : null;
     const assessmentEnabled = this.assessments.enabled();
     const assessment =
-      assessmentEnabled && (session.step === 'proposal' || session.step === 'completed')
+      assessmentEnabled &&
+      (session.step === 'portrait' || session.step === 'proposal' || session.step === 'completed')
         ? await this.assessments.evidence(this.db, actor.id)
         : null;
+    const assessmentRevision = assessment?.revision ?? 0;
+    const assessmentMode: OnboardingAssessmentMode = session.assessment_mode ?? 'full';
+    const aiProfileSummary = normalizeAiProfileSummary(session.ai_profile_summary);
     return {
       available: true,
-      ...session,
+      step: session.step,
+      offer_pending: session.offer_pending,
+      answers: session.answers,
+      proposal: session.proposal,
+      version: session.version,
+      goal_hint: session.goal_hint,
+      assessment_consent: session.assessment_consent,
       guidance,
       assessment_enabled: assessmentEnabled,
-      assessment_revision: assessment?.revision ?? 0,
+      assessment_revision: assessmentRevision,
       assessment_pending: assessment?.pending ?? false,
+      assessment_mode: assessmentMode,
+      policy_skip_reason: session.policy_skip_reason ?? null,
+      ai_profile_summary: aiProfileSummary,
+      stage1_framework_id: session.stage1_framework_id ?? null,
+      assessment_satisfied: assessmentRevision > 0 || assessmentMode === 'policy_skip',
     };
   }
 
   async update(actor: Actor, input: FirstConversationInput, key: unknown): Promise<void> {
     requireRole(actor, 'student');
     if (!this.config.env.FIRST_CONVERSATION_ENABLED) throw new AppError(404, 'NOT_FOUND');
+    let shouldTriggerStage1 = false;
     await this.idempotency.execute(
       actor,
       'student:first-conversation',
@@ -231,6 +386,7 @@ export class FirstConversationService {
         await tx.query(
           `UPDATE first_conversation_sessions
            SET step=$2,offer_pending=FALSE,answers=$3,proposal=$4,version=version+1,
+               assessment_mode=$6,policy_skip_reason=$7,ai_profile_summary=$8,
                started_at=COALESCE(started_at,CASE WHEN $5='answer' THEN CURRENT_TIMESTAMP END),
                first_proposed_at=COALESCE(first_proposed_at,CASE WHEN $2='proposal' THEN CURRENT_TIMESTAMP END),
                completed_at=CASE WHEN $2='completed' THEN COALESCE(completed_at,CURRENT_TIMESTAMP) END
@@ -241,13 +397,38 @@ export class FirstConversationService {
             JSON.stringify(next.answers),
             next.proposal ? JSON.stringify(next.proposal) : null,
             input.action,
+            next.assessment_mode,
+            next.policy_skip_reason,
+            next.ai_profile_summary ? JSON.stringify(next.ai_profile_summary) : null,
           ],
         );
+        if (
+          input.action === 'confirm' ||
+          input.action === 'refresh_proposal' ||
+          (input.action === 'select_assessment_mode' && input.mode === 'policy_skip')
+        ) {
+          shouldTriggerStage1 = true;
+        }
         return { status: 204, body: null };
       },
       async (tx) => {
         required(await this.findSession(tx, actor.id));
       },
     );
+
+    if (shouldTriggerStage1 && this.stage1Trigger) {
+      try {
+        await this.stage1Trigger.generateStage1Framework(actor.id, {
+          trigger:
+            input.action === 'select_assessment_mode'
+              ? 'policy_skip'
+              : `first_conversation:${input.action}`,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Stage 1 framework synthesis deferred after ${input.action}: ${error instanceof Error ? error.message : 'unknown'}`,
+        );
+      }
+    }
   }
 }

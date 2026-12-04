@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+  IconBook2,
   IconCalendar,
-  IconCards,
-  IconChartBar,
   IconClipboardText,
-  IconFileCheck,
   IconHome,
   IconLifebuoy,
   IconMap2,
-  IconMessageCircle,
   IconMessageChatbot,
+  IconMessageCircle,
   IconMoon,
   IconSearch,
   IconSun,
+  IconWallet,
+  IconX,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router';
 import { Aurora } from '@/components/ui/aurora';
+import { Button } from '@/components/ui/button';
 import { applyLearnerThemeToDocument, useLearnerTheme } from '@/learner-theme';
 import { cn } from '@/lib/utils';
 import { useMotion } from '@/motion';
@@ -35,50 +36,52 @@ const LEARNER_AURORA_STOPS = ['#e0f5f2', '#f2f4f0', '#fef3c7'] as const;
 
 const learnerDesktopNavigation = [
   ['/student', 'Hôm nay', IconHome],
-  ['/student/lich-hoc', 'Lịch học', IconCalendar],
+  ['/student/lich-hoc', 'Lịch học 1-1', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
   ['/student/bai-tap', 'Bài tập', IconClipboardText],
-  ['/student/de-thi', 'Thi & Luyện đề', IconFileCheck],
-  ['/student/nang-luc', 'Năng lực', IconChartBar],
-  ['/student/on-tap', 'Ôn tập', IconCards],
-  ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
+  ['/student/khoa-hoc', 'Khóa học & Học thử', IconBook2],
+  ['/student/hoc-phi', 'Học phí', IconWallet],
 ] as const;
 
 const learnerMobileNavigation = [
   ['/student', 'Hôm nay', IconHome],
   ['/student/lich-hoc', 'Lịch học', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
-  ['/student/de-thi', 'Luyện đề', IconFileCheck],
-  ['/student/nang-luc', 'Năng lực', IconChartBar],
-  ['/student/on-tap', 'Ôn tập', IconCards],
-  ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
+  ['/student/khoa-hoc', 'Khóa học', IconBook2],
+  ['/student/hoc-phi', 'Học phí', IconWallet],
 ] as const;
 
 const QUICK_DESTINATIONS = [
   { label: 'Tổng quan hôm nay', tag: 'Hôm nay', to: '/student' },
-  { label: 'Lộ trình cá nhân hóa', tag: 'Lộ trình', to: '/student/lo-trinh' },
-  { label: 'Bảng học Kanban', tag: 'Kanban', to: '/student/bang-hoc' },
-  { label: 'Bài tập 4 kỹ năng', tag: 'Bài tập', to: '/student/bai-tap' },
-  { label: 'Thi kiểm tra & Kho luyện đề', tag: 'Đề thi', to: '/student/de-thi' },
-  { label: 'Kho luyện đề IELTS / TOEIC', tag: 'Ôn đề', to: '/student/de-thi?tab=bank' },
-  { label: 'Năng lực & Bản đồ tri thức', tag: 'Knowledge Graph', to: '/student/nang-luc' },
-  { label: 'Lịch học 1-1', tag: 'Lịch học', to: '/student/lich-hoc' },
-  { label: 'Ôn tập thẻ FSRS', tag: 'Ôn tập', to: '/student/on-tap' },
-  { label: 'Tiến bộ học tập', tag: 'Tiến bộ', to: '/student/tien-bo' },
+  { label: 'Lịch học 1-1 & Học bù', tag: 'Lịch học', to: '/student/lich-hoc' },
+  { label: 'Lộ trình & Giáo trình', tag: 'Lộ trình', to: '/student/lo-trinh' },
+  { label: 'Bài tập củng cố', tag: 'Bài tập', to: '/student/bai-tap' },
   { label: 'Lịch sử buổi học', tag: 'Nhật ký', to: '/student/lich-su-hoc' },
-  { label: 'Tự luyện Nghe (Listening)', tag: 'Nghe', to: '/student/tu-luyen?ky-nang=listening' },
-  { label: 'Tự luyện Nói (Speaking)', tag: 'Nói', to: '/student/tu-luyen?ky-nang=speaking' },
-  { label: 'Tự luyện Đọc (Reading)', tag: 'Đọc', to: '/student/tu-luyen?ky-nang=reading' },
-  { label: 'Tự luyện Viết (Writing)', tag: 'Viết', to: '/student/tu-luyen?ky-nang=writing' },
-  { label: 'Nói 1-1 với Gia sư AI', tag: 'AI Coach', to: '/student/tu-luyen?che-do=tro-chuyen' },
-  { label: 'Tin nhắn 1-1 với giáo viên', tag: 'Tin nhắn', to: '/student/tin-nhan' },
-  { label: 'Hỗ trợ & Yêu cầu', tag: 'Hỗ trợ', to: '/student/ho-tro' },
   { label: 'Khóa học & Học thử', tag: 'Khóa học', to: '/student/khoa-hoc' },
-  { label: 'Học phí & VietQR', tag: 'Học phí', to: '/student/hoc-phi' },
+  { label: 'Học phí & Thanh toán', tag: 'Học phí', to: '/student/hoc-phi' },
+  { label: 'Tin nhắn 1-1 với giáo viên', tag: 'Tin nhắn', to: '/student/tin-nhan' },
 ] as const;
 
 const DESKTOP_QUERY = '(min-width: 768px)';
-const XL_QUERY = '(min-width: 1280px)';
+const AI_OPEN_STORAGE_KEY = 'fluentduo:learner-ai-open';
+
+function readStoredAiOpen(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(AI_OPEN_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredAiOpen(open: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(AI_OPEN_STORAGE_KEY, open ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage failures in private browsing or restricted contexts.
+  }
+}
 
 function useMediaMatch(query: string) {
   const [matches, setMatches] = useState(() =>
@@ -280,6 +283,9 @@ function LearnerShellInner({
   tourOpen,
   onOpenTour,
   onCloseTour,
+  isAiVisible,
+  onSetAiVisible,
+  onToggleAi,
   children,
 }: {
   name: string;
@@ -292,12 +298,14 @@ function LearnerShellInner({
   tourOpen: boolean;
   onOpenTour: () => void;
   onCloseTour: () => void;
+  isAiVisible: boolean;
+  onSetAiVisible: (open: boolean) => void;
+  onToggleAi: () => void;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const isDesktop = useMediaMatch(DESKTOP_QUERY);
-  const isXl = useMediaMatch(XL_QUERY);
   const { reduced } = useMotion();
   const { theme, toggleTheme } = useLearnerTheme();
   const asideCtx = useLearnerAside();
@@ -314,6 +322,18 @@ function LearnerShellInner({
   useEffect(() => {
     setSearchOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!isAiVisible) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (searchOpen || tourOpen) return;
+      if (document.querySelector('[role="dialog"], [role="menu"], .account-menu')) return;
+      onSetAiVisible(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isAiVisible, searchOpen, tourOpen, onSetAiVisible]);
 
   useEffect(() => {
     if (searchParams.get('huong-dan') === '1') {
@@ -352,17 +372,17 @@ function LearnerShellInner({
       className="relative min-h-screen bg-background text-foreground"
     >
       <div
-        className="learner-aurora-backdrop pointer-events-none absolute inset-x-0 top-16 z-0 h-[600px] opacity-80"
+        className="learner-aurora-backdrop pointer-events-none absolute inset-x-0 top-16 z-0 h-[480px] opacity-30"
         aria-hidden="true"
       >
         <Aurora
           colorStops={LEARNER_AURORA_STOPS}
-          amplitude={0.45}
-          blend={0.55}
-          height={0.4}
-          speed={0.8}
-          glow={0.55}
-          brightness={1.02}
+          amplitude={0.25}
+          blend={0.45}
+          height={0.35}
+          speed={0.45}
+          glow={0.2}
+          brightness={1.0}
           paused={reduced}
         />
       </div>
@@ -374,7 +394,7 @@ function LearnerShellInner({
         Đến nội dung chính
       </a>
 
-      <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:grid-cols-[60px_minmax(0,1fr)] md:items-start md:gap-3 md:px-3 md:py-3 xl:grid-cols-[60px_minmax(0,1fr)_344px]">
+      <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:grid-cols-[60px_minmax(0,1fr)] md:items-start md:gap-3 md:px-3 md:py-3">
         {isDesktop && (
           <aside
             className="learner-fleet-rail sticky top-3 z-20 flex h-[calc(100dvh-24px)] flex-col items-center justify-between gap-2 py-0.5"
@@ -416,9 +436,13 @@ function LearnerShellInner({
               {learnerDesktopNavigation.map(([to, title, Icon]) => {
                 const grouped =
                   to === '/student/lo-trinh' &&
-                  ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
-                    pathname,
-                  );
+                  (pathname.startsWith('/student/tu-luyen') ||
+                    pathname.startsWith('/student/on-tap') ||
+                    pathname.startsWith('/student/nang-luc') ||
+                    pathname.startsWith('/student/de-thi') ||
+                    ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
+                      pathname,
+                    ));
                 const content = (
                   <>
                     <Icon size={19} stroke={1.75} aria-hidden="true" />
@@ -471,7 +495,7 @@ function LearnerShellInner({
                 to="/student/ho-so"
                 data-tip={name}
                 aria-label={'Hồ sơ ' + name}
-                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-learner-highlight-border bg-learner-highlight text-xs font-bold text-learner-highlight-foreground shadow-xs transition-transform hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-learner-highlight-border bg-learner-highlight text-xs font-semibold text-learner-highlight-foreground shadow-xs transition-colors duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {getInitials(name)}
               </Link>
@@ -509,6 +533,23 @@ function LearnerShellInner({
                   </span>
                 </Link>
                 <div className="shell-actions flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="learner-ai-toggle"
+                    data-tip={isAiVisible ? 'Ẩn Gia sư AI' : 'Mở Gia sư AI'}
+                    aria-label={isAiVisible ? 'Ẩn Gia sư AI' : 'Mở Gia sư AI'}
+                    aria-pressed={isAiVisible}
+                    aria-expanded={isAiVisible}
+                    onClick={onToggleAi}
+                    className={cn(
+                      'inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                      isAiVisible
+                        ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    <IconMessageChatbot size={19} stroke={1.75} aria-hidden="true" />
+                  </button>
                   <Link
                     to="/student/tin-nhan"
                     data-tip="Tin nhắn 1-1"
@@ -591,6 +632,22 @@ function LearnerShellInner({
                   >
                     <ThemeIcon size={18} stroke={1.75} aria-hidden="true" />
                   </button>
+                  <button
+                    type="button"
+                    data-testid="learner-ai-toggle"
+                    aria-label={isAiVisible ? 'Ẩn Gia sư AI' : 'Mở Gia sư AI'}
+                    aria-pressed={isAiVisible}
+                    aria-expanded={isAiVisible}
+                    onClick={onToggleAi}
+                    className={cn(
+                      'inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                      isAiVisible
+                        ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    <IconMessageChatbot size={18} stroke={1.75} aria-hidden="true" />
+                  </button>
                   <NotificationBellLink
                     to="/student/thong-bao"
                     userId={userId}
@@ -608,27 +665,59 @@ function LearnerShellInner({
           )}
 
           <main
-            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:max-w-none md:p-5 lg:p-6 focus:outline-none"
+            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:max-w-none md:px-5 md:pt-4 md:pb-20 lg:px-6 lg:pt-5 lg:pb-20 focus:outline-none"
             id="main"
             tabIndex={-1}
           >
             {children}
           </main>
         </div>
-
-        {isXl && (
-          <aside
-            className="sticky top-3 flex h-[calc(100dvh-24px)] min-h-0 flex-col"
-            aria-label="Cột trợ lý Gia sư AI"
-          >
-            <div
-              ref={setAsideHost}
-              className={cn('min-h-0 flex-1 flex-col', hasCustomAside ? 'flex' : 'hidden')}
-            />
-            {!hasCustomAside && <LearnerDefaultCoachPanel />}
-          </aside>
-        )}
       </div>
+
+      {isAiVisible && (
+        <div
+          role="region"
+          aria-label="Gia sư AI"
+          data-testid="learner-ai-popup"
+          className="learner-fleet-aside-panel fixed right-4 bottom-36 z-40 flex h-[min(520px,calc(100dvh-13rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-20 md:h-[min(560px,calc(100dvh-10rem))]"
+        >
+          <div
+            ref={setAsideHost}
+            className={cn('min-h-0 flex-1 flex-col', hasCustomAside ? 'flex' : 'hidden')}
+          />
+          {!hasCustomAside && <LearnerDefaultCoachPanel />}
+        </div>
+      )}
+
+      {isAiVisible ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          data-testid="learner-ai-fab"
+          aria-label="Ẩn Gia sư AI"
+          aria-expanded={true}
+          title="Ẩn Gia sư AI"
+          onClick={onToggleAi}
+          className="fixed right-4 bottom-20 z-40 size-11 min-h-11 min-w-11 rounded-full bg-card shadow-md md:right-5 md:bottom-5"
+        >
+          <IconX aria-hidden="true" />
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          variant="default"
+          data-testid="learner-ai-fab"
+          aria-label="Mở Gia sư AI"
+          aria-expanded={false}
+          title="Mở Gia sư AI"
+          onClick={onToggleAi}
+          className="fixed right-4 bottom-20 z-40 min-h-11 rounded-full shadow-md md:right-5 md:bottom-5"
+        >
+          <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
+          <span>Gia sư AI</span>
+        </Button>
+      )}
 
       {!isDesktop && (
         <nav
@@ -641,10 +730,13 @@ function LearnerShellInner({
             const grouped =
               to === '/student/lo-trinh' &&
               (pathname.startsWith('/student/bai-tap') ||
+                pathname.startsWith('/student/tu-luyen') ||
+                pathname.startsWith('/student/on-tap') ||
+                pathname.startsWith('/student/nang-luc') ||
+                pathname.startsWith('/student/de-thi') ||
                 ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
                   pathname,
                 ));
-            const shortTitle = title === 'Tự luyện AI' ? 'AI' : title;
             const baseClass =
               'flex min-h-12 min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 text-[0.6875rem] font-semibold leading-tight text-center transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
             const activeClass = 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]';
@@ -657,7 +749,7 @@ function LearnerShellInner({
                 className={cn(baseClass, activeClass)}
               >
                 <Icon size={18} stroke={1.75} aria-hidden="true" />
-                <span>{shortTitle}</span>
+                <span>{title}</span>
               </Link>
             ) : (
               <NavLink
@@ -667,7 +759,7 @@ function LearnerShellInner({
                 className={({ isActive }) => cn(baseClass, isActive ? activeClass : idleClass)}
               >
                 <Icon size={18} stroke={1.75} aria-hidden="true" />
-                <span>{shortTitle}</span>
+                <span>{title}</span>
               </NavLink>
             );
           })}
@@ -699,17 +791,44 @@ export function LearnerShell(props: {
   brandCompact: ReactNode;
   children: ReactNode;
 }) {
+  const [aiOpen, setAiOpen] = useState(readStoredAiOpen);
   const [tourOpen, setTourOpen] = useState(false);
-  const openTour = useCallback(() => setTourOpen(true), []);
+
+  const setAiVisible = useCallback((open: boolean) => {
+    setAiOpen(open);
+    writeStoredAiOpen(open);
+  }, []);
+
+  const toggleAi = useCallback(() => {
+    setAiOpen((prev) => {
+      const next = !prev;
+      writeStoredAiOpen(next);
+      return next;
+    });
+  }, []);
+
+  const openTour = useCallback(() => {
+    setAiOpen(true);
+    writeStoredAiOpen(true);
+    setTourOpen(true);
+  }, []);
   const closeTour = useCallback(() => setTourOpen(false), []);
 
   return (
-    <LearnerAsideProvider onOpenTour={openTour}>
+    <LearnerAsideProvider
+      aiOpen={aiOpen}
+      setAiOpen={setAiVisible}
+      toggleAiOpen={toggleAi}
+      onOpenTour={openTour}
+    >
       <LearnerShellInner
         {...props}
         tourOpen={tourOpen}
         onOpenTour={openTour}
         onCloseTour={closeTour}
+        isAiVisible={aiOpen}
+        onSetAiVisible={setAiVisible}
+        onToggleAi={toggleAi}
       />
     </LearnerAsideProvider>
   );

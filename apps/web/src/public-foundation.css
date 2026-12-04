@@ -209,6 +209,18 @@
   color: var(--lp-on-action);
   background: var(--lp-action);
 }
+.fd-public .button-outline {
+  justify-content: center;
+  border-color: var(--lp-control-border);
+  color: var(--lp-text);
+  background: transparent;
+}
+.fd-public .button-outline-dark {
+  justify-content: center;
+  border-color: color-mix(in srgb, var(--lp-on-dark) 55%, transparent);
+  color: var(--lp-on-dark);
+  background: transparent;
+}
 .fd-public .button-white {
   color: var(--lp-dark);
   background: var(--lp-on-dark);
@@ -255,6 +267,9 @@
   }
   .fd-public .button-white:hover {
     background: var(--lp-navy-mist);
+  }
+  .fd-public .button-outline-dark:hover {
+    background: color-mix(in srgb, var(--lp-on-dark) 12%, transparent);
   }
 }
 

@@ -4055,6 +4055,310 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exams/placement-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PlacementTestController_getTest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/placement-test/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PlacementTestController_submitTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/pce/roadmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PceController_getStudentRoadmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/pce/roadmap/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_generateStudentRoadmap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PceController_listTeacherReviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/modules/{moduleId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PceController_reviewModule"];
+        trace?: never;
+    };
+    "/api/v1/lessons/{lessonId}/pce-packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PceController_getLessonPcePackages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/lessons/{lessonId}/stage3/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_generateStage3ForLesson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/lessons/{lessonId}/stage4/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_generateStage4ForLesson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/packages/{packageId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PceController_reviewPackage"];
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/enrollments/{enrollmentId}/remedial-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PceController_updateRemedialPolicy"];
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/modules/{moduleId}/stage5/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_generateStage5ForModule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/pce/evaluations/{evaluationId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_submitStudentEvaluation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/evaluations/{evaluationId}/grade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_gradeModuleEvaluation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/enrollments/{enrollmentId}/stage6/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_generateStage6ForEnrollment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/pce/competency-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PceController_getCompetencyReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/pce/competency-report/start-continuation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_startContinuation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/enrollments/{enrollmentId}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PceController_listTeacherEnrollmentEvaluations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pce/content-assets/{contentId}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PceController_streamContentAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -5314,6 +5618,7 @@ export interface operations {
         parameters: {
             query?: {
                 redirect_to?: string;
+                intent?: "login" | "signup";
             };
             header?: never;
             path?: never;
@@ -5343,8 +5648,9 @@ export interface operations {
     OAuthController_callback: {
         parameters: {
             query: {
-                code: string;
+                code?: string;
                 state: string;
+                error?: string;
             };
             header?: never;
             path?: never;
@@ -8091,10 +8397,21 @@ export interface operations {
                             id: string;
                             code: string;
                             title: string;
+                            description: string | null;
+                            /** @enum {string|null} */
+                            cefr_from: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            cefr_to: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                             package_units: number;
+                            lesson_duration_minutes: number;
                             price_vnd: number;
                             /** @enum {string} */
                             onboarding_policy: "flexible" | "diagnostic_required";
+                            syllabus_json: {
+                                title: string;
+                                description?: string | null;
+                                lessons_count?: number | null;
+                            }[];
                             active: boolean;
                             version: number;
                             /** Format: date-time */
@@ -27294,12 +27611,25 @@ export interface operations {
                         provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
                         api_url: string | null;
                         model: string;
+                        fallback_model: string | null;
+                        /** @enum {string} */
+                        reasoning_effort: "minimal" | "low" | "medium" | "high";
                         daily_user_limit: number;
                         learner_daily_limit: number;
                         max_input_chars: number;
                         max_audio_bytes: number;
                         /** @enum {string} */
                         audio_mode: "browser_only" | "provider_audio";
+                        /** @enum {string} */
+                        audio_provider: "disabled" | "openai_compatible" | "gemini_rest";
+                        audio_api_url: string | null;
+                        audio_model: string | null;
+                        audio_tts_model: string | null;
+                        audio_api_key_configured: boolean;
+                        /** @enum {string} */
+                        audio_api_key_source: "database" | "env" | "none";
+                        audio_api_key_hint: string | null;
+                        audio_api_key_unreadable: boolean;
                         /** @enum {string} */
                         consent_default: "allowed" | "required";
                         tts_model: string | null;
@@ -27324,12 +27654,20 @@ export interface operations {
                             provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
                             api_url: string | null;
                             model: string;
+                            fallback_model: string | null;
+                            /** @enum {string} */
+                            reasoning_effort: "minimal" | "low" | "medium" | "high";
                             daily_user_limit: number;
                             learner_daily_limit: number;
                             max_input_chars: number;
                             max_audio_bytes: number;
                             /** @enum {string} */
                             audio_mode: "browser_only" | "provider_audio";
+                            /** @enum {string} */
+                            audio_provider: "disabled" | "openai_compatible" | "gemini_rest";
+                            audio_api_url: string | null;
+                            audio_model: string | null;
+                            audio_tts_model: string | null;
                             /** @enum {string} */
                             consent_default: "allowed" | "required";
                             tts_model: string | null;
@@ -27375,12 +27713,22 @@ export interface operations {
                     api_key?: string;
                     clear_api_key?: boolean;
                     model: string;
+                    fallback_model?: string | null;
+                    /** @enum {string} */
+                    reasoning_effort?: "minimal" | "low" | "medium" | "high";
                     daily_user_limit: number;
                     learner_daily_limit: number;
                     max_input_chars: number;
                     max_audio_bytes: number;
                     /** @enum {string} */
                     audio_mode: "browser_only" | "provider_audio";
+                    /** @enum {string} */
+                    audio_provider?: "disabled" | "openai_compatible" | "gemini_rest";
+                    audio_api_url?: string | null;
+                    audio_model?: string | null;
+                    audio_tts_model?: string | null;
+                    audio_api_key?: string;
+                    clear_audio_api_key?: boolean;
                     /** @enum {string} */
                     consent_default: "allowed" | "required";
                     tts_model: string | null;
@@ -27404,12 +27752,25 @@ export interface operations {
                         provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
                         api_url: string | null;
                         model: string;
+                        fallback_model: string | null;
+                        /** @enum {string} */
+                        reasoning_effort: "minimal" | "low" | "medium" | "high";
                         daily_user_limit: number;
                         learner_daily_limit: number;
                         max_input_chars: number;
                         max_audio_bytes: number;
                         /** @enum {string} */
                         audio_mode: "browser_only" | "provider_audio";
+                        /** @enum {string} */
+                        audio_provider: "disabled" | "openai_compatible" | "gemini_rest";
+                        audio_api_url: string | null;
+                        audio_model: string | null;
+                        audio_tts_model: string | null;
+                        audio_api_key_configured: boolean;
+                        /** @enum {string} */
+                        audio_api_key_source: "database" | "env" | "none";
+                        audio_api_key_hint: string | null;
+                        audio_api_key_unreadable: boolean;
                         /** @enum {string} */
                         consent_default: "allowed" | "required";
                         tts_model: string | null;
@@ -27434,12 +27795,20 @@ export interface operations {
                             provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
                             api_url: string | null;
                             model: string;
+                            fallback_model: string | null;
+                            /** @enum {string} */
+                            reasoning_effort: "minimal" | "low" | "medium" | "high";
                             daily_user_limit: number;
                             learner_daily_limit: number;
                             max_input_chars: number;
                             max_audio_bytes: number;
                             /** @enum {string} */
                             audio_mode: "browser_only" | "provider_audio";
+                            /** @enum {string} */
+                            audio_provider: "disabled" | "openai_compatible" | "gemini_rest";
+                            audio_api_url: string | null;
+                            audio_model: string | null;
+                            audio_tts_model: string | null;
                             /** @enum {string} */
                             consent_default: "allowed" | "required";
                             tts_model: string | null;
@@ -27493,12 +27862,25 @@ export interface operations {
                         provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
                         api_url: string | null;
                         model: string;
+                        fallback_model: string | null;
+                        /** @enum {string} */
+                        reasoning_effort: "minimal" | "low" | "medium" | "high";
                         daily_user_limit: number;
                         learner_daily_limit: number;
                         max_input_chars: number;
                         max_audio_bytes: number;
                         /** @enum {string} */
                         audio_mode: "browser_only" | "provider_audio";
+                        /** @enum {string} */
+                        audio_provider: "disabled" | "openai_compatible" | "gemini_rest";
+                        audio_api_url: string | null;
+                        audio_model: string | null;
+                        audio_tts_model: string | null;
+                        audio_api_key_configured: boolean;
+                        /** @enum {string} */
+                        audio_api_key_source: "database" | "env" | "none";
+                        audio_api_key_hint: string | null;
+                        audio_api_key_unreadable: boolean;
                         /** @enum {string} */
                         consent_default: "allowed" | "required";
                         tts_model: string | null;
@@ -27523,12 +27905,20 @@ export interface operations {
                             provider: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
                             api_url: string | null;
                             model: string;
+                            fallback_model: string | null;
+                            /** @enum {string} */
+                            reasoning_effort: "minimal" | "low" | "medium" | "high";
                             daily_user_limit: number;
                             learner_daily_limit: number;
                             max_input_chars: number;
                             max_audio_bytes: number;
                             /** @enum {string} */
                             audio_mode: "browser_only" | "provider_audio";
+                            /** @enum {string} */
+                            audio_provider: "disabled" | "openai_compatible" | "gemini_rest";
+                            audio_api_url: string | null;
+                            audio_model: string | null;
+                            audio_tts_model: string | null;
                             /** @enum {string} */
                             consent_default: "allowed" | "required";
                             tts_model: string | null;
@@ -27570,6 +27960,8 @@ export interface operations {
                     api_url?: string | null;
                     api_key?: string;
                     model?: string;
+                    /** @enum {string} */
+                    reasoning_effort?: "minimal" | "low" | "medium" | "high";
                     timeout_ms?: number;
                 };
             };
@@ -28609,6 +29001,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -28655,6 +29065,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -28700,6 +29128,24 @@ export interface operations {
                                 due_at: string | null;
                                 max_attempts: number;
                                 note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
                             } | null;
                             created_at: string;
                             updated_at: string;
@@ -28815,6 +29261,11 @@ export interface operations {
                     /** @default 15 */
                     duration_minutes?: number;
                     topic_hint?: string;
+                    /**
+                     * @default retrieval_first
+                     * @enum {string}
+                     */
+                    generation_mode?: "retrieval_first" | "generate_only";
                 };
             };
         };
@@ -28866,6 +29317,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -28886,6 +29355,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -28899,7 +29389,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -28976,6 +29466,24 @@ export interface operations {
                                 due_at: string | null;
                                 max_attempts: number;
                                 note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
                             } | null;
                             created_at: string;
                             updated_at: string;
@@ -29107,6 +29615,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -29127,6 +29653,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -29140,7 +29687,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29258,6 +29805,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -29278,6 +29843,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -29291,7 +29877,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29615,6 +30201,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -29635,6 +30239,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -29648,7 +30273,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29698,7 +30323,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29758,7 +30383,7 @@ export interface operations {
                         size_bytes: number;
                         sha256: string;
                         /** Format: uuid */
-                        uploaded_by: string;
+                        uploaded_by: string | null;
                         created_at: string;
                         content_url: string;
                         download_url: string;
@@ -29800,12 +30425,28 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
+            /** @description Partial exam attachment byte range from Cloudflare R2 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             413: components["responses"]["Problem"];
+            /** @description Requested byte range is not satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
@@ -29972,6 +30613,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -29993,6 +30652,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -30006,7 +30686,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -30140,6 +30820,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -30161,6 +30859,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -30174,7 +30893,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -30453,6 +31172,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -30474,6 +31211,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -30487,7 +31245,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -30599,6 +31357,8 @@ export interface operations {
                             path: string;
                             reason: string;
                             message: string;
+                            /** @enum {string} */
+                            axis?: "difficulty" | "accuracy" | "copyright" | "rubric";
                         }[];
                     };
                 };
@@ -30686,6 +31446,3924 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PlacementTestController_getTest: {
+        parameters: {
+            query?: {
+                track?: "general" | "business" | "ielts" | "schools";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        track: "general" | "business" | "ielts" | "schools";
+                        title: string;
+                        subtitle: string;
+                        estimated_minutes: number;
+                        /** @enum {string} */
+                        source: "r2" | "database";
+                        r2_papers_used: {
+                            paper_id: string;
+                            title: string;
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            r2_key: string | null;
+                        }[];
+                        questions: {
+                            id: string;
+                            paper_id: string;
+                            order_index: number;
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            question_type: "mcq" | "true_false" | "short_answer" | "essay";
+                            passage: string | null;
+                            prompt: string;
+                            options: {
+                                key: string;
+                                text: string;
+                            }[];
+                            points: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PlacementTestController_submitTest: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    track: "general" | "business" | "ielts" | "schools";
+                    answers: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        track: "general" | "business" | "ielts" | "schools";
+                        /** @enum {string} */
+                        source: "r2" | "database";
+                        score: number;
+                        total_points: number;
+                        percent: number;
+                        correct_count: number;
+                        total_questions: number;
+                        /** @enum {string} */
+                        estimated_level: "A1" | "A2" | "B1" | "B2";
+                        /** @enum {string} */
+                        recommended_target_level: "A2" | "B1" | "B2" | "C1";
+                        cefr_breakdown: {
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            correct: number;
+                            total: number;
+                            percent: number;
+                        }[];
+                        skill_breakdown: {
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            correct: number;
+                            total: number;
+                            percent: number;
+                        }[];
+                        question_reviews: {
+                            id: string;
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            prompt: string;
+                            user_answer: string;
+                            correct_answer: string;
+                            is_correct: boolean;
+                            explanation: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_getStudentRoadmap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        framework: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** @enum {string} */
+                            assessment_mode: "full" | "quick" | "policy_skip";
+                            /** @enum {string} */
+                            status: "draft_preview" | "pending_review" | "approved" | "active" | "superseded";
+                            /** @enum {string} */
+                            entry_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            /** @enum {string} */
+                            target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            learner_profile: {
+                                [key: string]: unknown;
+                            };
+                            roadmap: {
+                                [key: string]: unknown;
+                            };
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            provenance: "ai_live" | "deterministic_fallback";
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            version: number;
+                            /** Format: uuid */
+                            final_report_package_id?: string | null;
+                            /** Format: uuid */
+                            continuation_framework_id?: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        } | null;
+                        modules: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            module_index: number;
+                            title: string;
+                            /** @enum {string} */
+                            target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            learning_objectives: string[];
+                            topics: string[];
+                            /** @enum {string} */
+                            status: "outlined" | "generating" | "pending_review" | "approved" | "completed";
+                            /** Format: uuid */
+                            synced_plan_id: string | null;
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            version: number;
+                            /** Format: uuid */
+                            adapted_from_evaluation_id?: string | null;
+                            adaptation_notes?: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            lessons: {
+                                /** Format: uuid */
+                                id: string;
+                                lesson_index: number;
+                                /** Format: uuid */
+                                booked_lesson_id: string | null;
+                                title: string;
+                                plan: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                status: "outlined" | "pending_review" | "approved" | "delivered";
+                                created_at: string;
+                                updated_at: string;
+                            }[];
+                        }[];
+                        packages: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        }[];
+                        notice: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_generateStudentRoadmap: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        framework_id: string;
+                        /** @enum {string} */
+                        status: "draft_preview" | "pending_review" | "approved" | "active" | "superseded";
+                        /** @enum {string} */
+                        provenance: "ai_live" | "deterministic_fallback";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_listTeacherReviewQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            module: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                framework_id: string;
+                                module_index: number;
+                                title: string;
+                                /** @enum {string} */
+                                target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                learning_objectives: string[];
+                                topics: string[];
+                                /** @enum {string} */
+                                status: "outlined" | "generating" | "pending_review" | "approved" | "completed";
+                                /** Format: uuid */
+                                synced_plan_id: string | null;
+                                /** Format: uuid */
+                                approved_by: string | null;
+                                approved_at: string | null;
+                                version: number;
+                                /** Format: uuid */
+                                adapted_from_evaluation_id?: string | null;
+                                adaptation_notes?: string | null;
+                                created_at: string;
+                                updated_at: string;
+                                lessons: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    lesson_index: number;
+                                    /** Format: uuid */
+                                    booked_lesson_id: string | null;
+                                    title: string;
+                                    plan: {
+                                        [key: string]: unknown;
+                                    };
+                                    /** @enum {string} */
+                                    status: "outlined" | "pending_review" | "approved" | "delivered";
+                                    created_at: string;
+                                    updated_at: string;
+                                }[];
+                            };
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            course_title: string;
+                            /** @enum {string} */
+                            entry_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            /** @enum {string} */
+                            target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            /** @enum {string} */
+                            assessment_mode: "full" | "quick" | "policy_skip";
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            retrieved_citations: {
+                                /** Format: uuid */
+                                content_index_id: string;
+                                /** @enum {string} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset";
+                                title: string;
+                                /** @enum {string} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                license: string;
+                                mime_type: string;
+                                r2_key: string | null;
+                                stream_url: string | null;
+                            }[];
+                            packages: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            }[];
+                        }[];
+                        packages: {
+                            package: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            };
+                            /** Format: uuid */
+                            booked_lesson_id: string | null;
+                            lesson_starts_at: string | null;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string;
+                            course_title: string;
+                            auto_release_remedial: boolean;
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            retrieved_citations: {
+                                /** Format: uuid */
+                                content_index_id: string;
+                                /** @enum {string} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset";
+                                title: string;
+                                /** @enum {string} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                license: string;
+                                mime_type: string;
+                                r2_key: string | null;
+                                stream_url: string | null;
+                            }[];
+                        }[];
+                        total: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_reviewModule: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                moduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "approve" | "reject" | "regenerate";
+                    version: number;
+                    title?: string;
+                    learning_objectives?: string[];
+                    topics?: string[];
+                    review_note?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        module: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            module_index: number;
+                            title: string;
+                            /** @enum {string} */
+                            target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            learning_objectives: string[];
+                            topics: string[];
+                            /** @enum {string} */
+                            status: "outlined" | "generating" | "pending_review" | "approved" | "completed";
+                            /** Format: uuid */
+                            synced_plan_id: string | null;
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            version: number;
+                            /** Format: uuid */
+                            adapted_from_evaluation_id?: string | null;
+                            adaptation_notes?: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            lessons: {
+                                /** Format: uuid */
+                                id: string;
+                                lesson_index: number;
+                                /** Format: uuid */
+                                booked_lesson_id: string | null;
+                                title: string;
+                                plan: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                status: "outlined" | "pending_review" | "approved" | "delivered";
+                                created_at: string;
+                                updated_at: string;
+                            }[];
+                        };
+                        /** Format: uuid */
+                        synced_plan_id: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_getLessonPcePackages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        auto_release_remedial: boolean;
+                        stage3_package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | null;
+                        stage4_package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | null;
+                        packages: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_generateStage3ForLesson: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    teacher_guidance?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        };
+                        /** @enum {string} */
+                        provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                        retrieved_count: number;
+                        generated_count: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_generateStage4ForLesson: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    teacher_guidance?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        };
+                        /** @enum {string} */
+                        provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                        auto_released: boolean;
+                        /** Format: uuid */
+                        synced_assignment_id: string | null;
+                        retrieved_count: number;
+                        generated_count: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_reviewPackage: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                packageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "approve" | "reject" | "regenerate";
+                    expected_version: number;
+                    title?: string;
+                    review_note?: string;
+                    content?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        };
+                        /** Format: uuid */
+                        synced_assignment_id: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_updateRemedialPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                enrollmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    auto_release_remedial: boolean;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        auto_release_remedial: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_generateStage5ForModule: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                moduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    teacher_guidance?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        module_id: string;
+                        evaluation: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            package_id: string | null;
+                            /** @enum {string} */
+                            status: "draft" | "assigned" | "submitted" | "graded";
+                            student_answers: {
+                                [key: string]: unknown;
+                            };
+                            skill_scores: {
+                                [key: string]: unknown;
+                            };
+                            overall_score: number | null;
+                            /** @enum {string|null} */
+                            achieved_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            mastery_decision: "advance" | "reinforce" | "accelerate" | null;
+                            adaptation_summary: {
+                                [key: string]: unknown;
+                            };
+                            /** Format: uuid */
+                            next_module_id: string | null;
+                            teacher_feedback: string | null;
+                            /** Format: uuid */
+                            graded_by: string | null;
+                            submitted_at: string | null;
+                            graded_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            package?: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            } | null;
+                        };
+                        package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        };
+                        /** @enum {string} */
+                        provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_submitStudentEvaluation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                evaluationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    answers: {
+                        [key: string]: string | number;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        evaluation: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            package_id: string | null;
+                            /** @enum {string} */
+                            status: "draft" | "assigned" | "submitted" | "graded";
+                            student_answers: {
+                                [key: string]: unknown;
+                            };
+                            skill_scores: {
+                                [key: string]: unknown;
+                            };
+                            overall_score: number | null;
+                            /** @enum {string|null} */
+                            achieved_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            mastery_decision: "advance" | "reinforce" | "accelerate" | null;
+                            adaptation_summary: {
+                                [key: string]: unknown;
+                            };
+                            /** Format: uuid */
+                            next_module_id: string | null;
+                            teacher_feedback: string | null;
+                            /** Format: uuid */
+                            graded_by: string | null;
+                            submitted_at: string | null;
+                            graded_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            package?: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            } | null;
+                        };
+                        objective_scoring: {
+                            objective_score_pct: number | null;
+                            answered_count: number;
+                            total_objective_count: number;
+                            correct_count: number;
+                            earned_points: number;
+                            total_objective_points: number;
+                            per_skill_objective_scores: {
+                                [key: string]: number;
+                            };
+                            weak_topics: string[];
+                            mastered_topics: string[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_gradeModuleEvaluation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                evaluationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    skill_scores: {
+                        listening: number;
+                        speaking: number;
+                        reading: number;
+                        writing: number;
+                    };
+                    overall_score?: number;
+                    teacher_feedback?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        evaluation: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            package_id: string | null;
+                            /** @enum {string} */
+                            status: "draft" | "assigned" | "submitted" | "graded";
+                            student_answers: {
+                                [key: string]: unknown;
+                            };
+                            skill_scores: {
+                                [key: string]: unknown;
+                            };
+                            overall_score: number | null;
+                            /** @enum {string|null} */
+                            achieved_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            mastery_decision: "advance" | "reinforce" | "accelerate" | null;
+                            adaptation_summary: {
+                                [key: string]: unknown;
+                            };
+                            /** Format: uuid */
+                            next_module_id: string | null;
+                            teacher_feedback: string | null;
+                            /** Format: uuid */
+                            graded_by: string | null;
+                            submitted_at: string | null;
+                            graded_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            package?: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            } | null;
+                        };
+                        adaptation: {
+                            /** @enum {string} */
+                            mastery_decision: "advance" | "reinforce" | "accelerate";
+                            overall_score: number;
+                            /** @enum {string} */
+                            achieved_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            score_delta_by_skill: {
+                                listening: number;
+                                speaking: number;
+                                reading: number;
+                                writing: number;
+                            };
+                            weak_remaining_topics: string[];
+                            mastered_topics: string[];
+                            /** @enum {string} */
+                            recommended_next_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            /** @enum {string} */
+                            recommended_scaffolding: "high" | "moderate" | "light";
+                            adaptation_rationale_vi: string;
+                        };
+                        next_module: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            module_index: number;
+                            title: string;
+                            /** @enum {string} */
+                            target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            learning_objectives: string[];
+                            topics: string[];
+                            /** @enum {string} */
+                            status: "outlined" | "generating" | "pending_review" | "approved" | "completed";
+                            /** Format: uuid */
+                            synced_plan_id: string | null;
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            version: number;
+                            /** Format: uuid */
+                            adapted_from_evaluation_id?: string | null;
+                            adaptation_notes?: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            lessons: {
+                                /** Format: uuid */
+                                id: string;
+                                lesson_index: number;
+                                /** Format: uuid */
+                                booked_lesson_id: string | null;
+                                title: string;
+                                plan: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                status: "outlined" | "pending_review" | "approved" | "delivered";
+                                created_at: string;
+                                updated_at: string;
+                            }[];
+                        } | null;
+                        final_report_package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_generateStage6ForEnrollment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                enrollmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    teacher_guidance?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        framework_id: string;
+                        package: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        };
+                        /** @enum {string} */
+                        provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_getCompetencyReport: {
+        parameters: {
+            query?: {
+                enrollment_id?: string;
+                student_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        framework_id: string | null;
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        /** @enum {string|null} */
+                        entry_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        /** @enum {string|null} */
+                        target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                        evaluations: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            package_id: string | null;
+                            /** @enum {string} */
+                            status: "draft" | "assigned" | "submitted" | "graded";
+                            student_answers: {
+                                [key: string]: unknown;
+                            };
+                            skill_scores: {
+                                [key: string]: unknown;
+                            };
+                            overall_score: number | null;
+                            /** @enum {string|null} */
+                            achieved_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            mastery_decision: "advance" | "reinforce" | "accelerate" | null;
+                            adaptation_summary: {
+                                [key: string]: unknown;
+                            };
+                            /** Format: uuid */
+                            next_module_id: string | null;
+                            teacher_feedback: string | null;
+                            /** Format: uuid */
+                            graded_by: string | null;
+                            submitted_at: string | null;
+                            graded_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            package?: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            } | null;
+                        }[];
+                        active_evaluation: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            package_id: string | null;
+                            /** @enum {string} */
+                            status: "draft" | "assigned" | "submitted" | "graded";
+                            student_answers: {
+                                [key: string]: unknown;
+                            };
+                            skill_scores: {
+                                [key: string]: unknown;
+                            };
+                            overall_score: number | null;
+                            /** @enum {string|null} */
+                            achieved_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            mastery_decision: "advance" | "reinforce" | "accelerate" | null;
+                            adaptation_summary: {
+                                [key: string]: unknown;
+                            };
+                            /** Format: uuid */
+                            next_module_id: string | null;
+                            teacher_feedback: string | null;
+                            /** Format: uuid */
+                            graded_by: string | null;
+                            submitted_at: string | null;
+                            graded_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            package?: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            } | null;
+                        } | null;
+                        competency_report: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string | null;
+                            /** Format: uuid */
+                            synced_assignment_id?: string | null;
+                            /** @enum {string} */
+                            stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                            /** @enum {string} */
+                            package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                            title: string;
+                            content: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            review_note: string | null;
+                            reviewed_at: string | null;
+                            version: number;
+                            created_at: string;
+                            updated_at: string;
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                content_index_id: string | null;
+                                item_order: number;
+                                item_kind: string;
+                                /** @enum {string} */
+                                source_origin: "retrieved" | "generated";
+                                title: string | null;
+                                /** @enum {string|null} */
+                                source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                /** @enum {string|null} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                license: string | null;
+                                mime_type: string | null;
+                                stream_url: string | null;
+                                payload: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | null;
+                        /** Format: uuid */
+                        continuation_framework_id: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_startContinuation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    report_package_id?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        continuation_framework_id: string;
+                        framework: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            /** @enum {string} */
+                            assessment_mode: "full" | "quick" | "policy_skip";
+                            /** @enum {string} */
+                            status: "draft_preview" | "pending_review" | "approved" | "active" | "superseded";
+                            /** @enum {string} */
+                            entry_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            /** @enum {string} */
+                            target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            learner_profile: {
+                                [key: string]: unknown;
+                            };
+                            roadmap: {
+                                [key: string]: unknown;
+                            };
+                            validation_report: {
+                                passed: boolean;
+                                validated_at: string;
+                                axes: {
+                                    difficulty: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    accuracy: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    copyright: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                    rubric: {
+                                        passed: boolean;
+                                        score: number;
+                                        notes: string[];
+                                        issues: {
+                                            /** @enum {string} */
+                                            axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                            path: string;
+                                            reason: string;
+                                            message: string;
+                                        }[];
+                                    };
+                                };
+                                issues: {
+                                    /** @enum {string} */
+                                    axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                    path: string;
+                                    reason: string;
+                                    message: string;
+                                }[];
+                            };
+                            /** @enum {string} */
+                            provenance: "ai_live" | "deterministic_fallback";
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            version: number;
+                            /** Format: uuid */
+                            final_report_package_id?: string | null;
+                            /** Format: uuid */
+                            continuation_framework_id?: string | null;
+                            created_at: string;
+                            updated_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_listTeacherEnrollmentEvaluations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrollmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        framework_id: string | null;
+                        evaluations: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            /** Format: uuid */
+                            module_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            /** Format: uuid */
+                            package_id: string | null;
+                            /** @enum {string} */
+                            status: "draft" | "assigned" | "submitted" | "graded";
+                            student_answers: {
+                                [key: string]: unknown;
+                            };
+                            skill_scores: {
+                                [key: string]: unknown;
+                            };
+                            overall_score: number | null;
+                            /** @enum {string|null} */
+                            achieved_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                            /** @enum {string|null} */
+                            mastery_decision: "advance" | "reinforce" | "accelerate" | null;
+                            adaptation_summary: {
+                                [key: string]: unknown;
+                            };
+                            /** Format: uuid */
+                            next_module_id: string | null;
+                            teacher_feedback: string | null;
+                            /** Format: uuid */
+                            graded_by: string | null;
+                            submitted_at: string | null;
+                            graded_at: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            package?: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                student_id: string;
+                                /** Format: uuid */
+                                enrollment_id: string | null;
+                                /** Format: uuid */
+                                framework_id: string;
+                                /** Format: uuid */
+                                module_id: string | null;
+                                /** Format: uuid */
+                                lesson_id: string | null;
+                                /** Format: uuid */
+                                booked_lesson_id?: string | null;
+                                /** Format: uuid */
+                                synced_assignment_id?: string | null;
+                                /** @enum {string} */
+                                stage: "stage_1_roadmap" | "stage_2_module" | "stage_3_pre_lesson" | "stage_4_remedial" | "stage_5_module_eval" | "stage_6_final_report";
+                                /** @enum {string} */
+                                package_type: "syllabus" | "lesson_plan" | "reading" | "audio_dialogue" | "practice" | "assessment" | "competency_report";
+                                title: string;
+                                content: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
+                                validation_report: {
+                                    passed: boolean;
+                                    validated_at: string;
+                                    axes: {
+                                        difficulty: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        accuracy: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        copyright: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                        rubric: {
+                                            passed: boolean;
+                                            score: number;
+                                            notes: string[];
+                                            issues: {
+                                                /** @enum {string} */
+                                                axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                                path: string;
+                                                reason: string;
+                                                message: string;
+                                            }[];
+                                        };
+                                    };
+                                    issues: {
+                                        /** @enum {string} */
+                                        axis: "difficulty" | "accuracy" | "copyright" | "rubric";
+                                        path: string;
+                                        reason: string;
+                                        message: string;
+                                    }[];
+                                };
+                                /** @enum {string} */
+                                review_status: "preview_only" | "pending_review" | "approved" | "rejected" | "auto_released";
+                                /** Format: uuid */
+                                reviewed_by: string | null;
+                                review_note: string | null;
+                                reviewed_at: string | null;
+                                version: number;
+                                created_at: string;
+                                updated_at: string;
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    content_index_id: string | null;
+                                    item_order: number;
+                                    item_kind: string;
+                                    /** @enum {string} */
+                                    source_origin: "retrieved" | "generated";
+                                    title: string | null;
+                                    /** @enum {string|null} */
+                                    source_kind: "exam_paper" | "teaching_resource" | "r2_asset" | null;
+                                    /** @enum {string|null} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+                                    license: string | null;
+                                    mime_type: string | null;
+                                    stream_url: string | null;
+                                    payload: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                            } | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_streamContentAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified PCE learning content asset bytes from Cloudflare R2 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Partial byte range of PCE learning content asset */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            /** @description Requested byte range is not satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
@@ -32069,7 +36747,6 @@ export interface operations {
             content: {
                 "application/json": {
                     token: string;
-                    password: string;
                 };
             };
         };
@@ -32080,6 +36757,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        user: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: email */
+                            email: string;
+                            display_name: string;
+                            /** @enum {string} */
+                            status: "active" | "blocked";
+                            must_change_password: boolean;
+                            version: number;
+                            /** Format: date-time */
+                            created_at: string;
+                            roles: ("admin" | "teacher" | "student")[];
+                            permissions: ("dashboard.view" | "billing.view" | "billing.manage" | "billing.refunds.approve" | "payroll.manage" | "academics.view" | "academics.manage" | "admissions.view" | "admissions.manage" | "scheduling.view" | "scheduling.manage" | "quality.view" | "support.view" | "support.manage" | "notifications.broadcast" | "users.view" | "users.manage" | "rbac.manage" | "ai.view" | "ai.manage" | "ai.settings.manage" | "settings.manage" | "audit.view")[];
+                            admin_roles: {
+                                /** Format: uuid */
+                                id: string;
+                                slug: string;
+                                name: string;
+                            }[];
+                            mfa_enabled?: boolean;
+                            mfa_verified?: boolean;
+                            mfa_policy_required?: boolean;
+                        };
+                        csrf_token: string;
+                        mfa_required?: boolean;
                         /** Format: email */
                         email: string;
                     };
@@ -32350,6 +37053,7 @@ export interface operations {
                             deadline?: "week" | "month" | "later" | "no_deadline" | null;
                             /** @enum {string|null} */
                             barrier?: "finding_words" | "confidence" | "listening" | "organizing" | "unsure" | null;
+                            declared_certificate?: string | null;
                         };
                         goal_hint: string | null;
                         guidance: {
@@ -32373,6 +37077,19 @@ export interface operations {
                         assessment_consent: boolean;
                         assessment_revision: number;
                         assessment_pending: boolean;
+                        /** @enum {string} */
+                        assessment_mode: "full" | "quick" | "policy_skip";
+                        policy_skip_reason: string | null;
+                        ai_profile_summary: {
+                            headline: string;
+                            goals: string[];
+                            barriers: string[];
+                            recommended_focus: string;
+                            /** @enum {string} */
+                            provenance: "ai_live" | "deterministic_fallback";
+                        } | null;
+                        stage1_framework_id: string | null;
+                        assessment_satisfied: boolean;
                         proposal: {
                             /** @enum {string} */
                             goal: "work" | "communication" | "study" | "ielts" | "travel" | "explore";
@@ -32386,7 +37103,7 @@ export interface operations {
                             }[];
                             basis?: {
                                 /** @enum {string} */
-                                mode: "context" | "listening" | "listening_speaking";
+                                mode: "context" | "listening" | "listening_speaking" | "deep_diagnostic" | "deep_diagnostic_speaking";
                                 context_version: number;
                                 assessment_revision: number;
                             };
@@ -32609,6 +37326,14 @@ export interface operations {
                     };
                 } | {
                     /** @enum {string} */
+                    action: "select_assessment_mode";
+                    version: number;
+                    /** @enum {string} */
+                    mode: "full" | "quick" | "policy_skip";
+                    skip_reason?: string;
+                    declared_certificate?: string;
+                } | {
+                    /** @enum {string} */
                     action: "complete";
                     version: number;
                 };
@@ -32650,10 +37375,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** @enum {string} */
+                        mode: "deep" | "legacy_quick";
+                        /** @enum {string} */
                         onboarding_step: "portrait" | "proposal" | "completed";
                         onboarding_version: number;
                         /** @enum {string} */
-                        blueprint: "quick-check-v1";
+                        blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1";
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
                         listening: {
@@ -32668,7 +37395,64 @@ export interface operations {
                                     c: string;
                                 };
                             }[];
-                        };
+                        } | null;
+                        deep_exam: {
+                            /** @enum {string} */
+                            bank_version: "deep-v1";
+                            recommended_minutes: number;
+                            total_questions: number;
+                            parts: {
+                                part: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+                                /** @enum {string} */
+                                skill: "listening" | "reading";
+                                title: string;
+                                instruction: string;
+                                question_count: number;
+                            }[];
+                            groups: {
+                                group_id: string;
+                                part: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+                                /** @enum {string} */
+                                skill: "listening" | "reading";
+                                title: string;
+                                audio_path?: string;
+                                image_path?: string;
+                                image_alt?: string;
+                                passages?: {
+                                    label: string;
+                                    heading?: string;
+                                    body: string;
+                                }[];
+                                transcript_en?: string;
+                                translation_vi?: string;
+                            }[];
+                            questions: {
+                                id: string;
+                                order_index: number;
+                                part: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+                                /** @enum {string} */
+                                skill: "listening" | "reading";
+                                group_id: string;
+                                /** @enum {string} */
+                                cefr: "A1" | "A2" | "B1" | "B2" | "C1";
+                                prompt: string;
+                                audio_only_options: boolean;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "a" | "b" | "c" | "d";
+                                    text: string;
+                                }[];
+                                review?: {
+                                    /** @enum {string|null} */
+                                    user_answer: "a" | "b" | "c" | "d" | null;
+                                    /** @enum {string} */
+                                    correct_answer: "a" | "b" | "c" | "d";
+                                    is_correct: boolean;
+                                    explanation_vi: string;
+                                    spoken_prompt_en?: string;
+                                };
+                            }[];
+                        } | null;
                         speaking_prompt: string;
                         session: {
                             version: number;
@@ -32687,6 +37471,46 @@ export interface operations {
                                 gist: number;
                                 details: number;
                             } | null;
+                            responses: {
+                                [key: string]: "a" | "b" | "c" | "d";
+                            };
+                            flagged_questions: string[];
+                            diagnostic_result: {
+                                /** @enum {string} */
+                                bank_version: "deep-v1";
+                                total_correct: number;
+                                total_questions: number;
+                                total_percent: number;
+                                listening_correct: number;
+                                listening_total: number;
+                                reading_correct: number;
+                                reading_total: number;
+                                /** @enum {string} */
+                                indicative_band: "A1" | "A2" | "B1" | "B2" | "C1";
+                                /** @enum {string} */
+                                evidence_disclaimer: "preliminary_pending_teacher_confirmation";
+                                elapsed_seconds: number;
+                                part_breakdown: {
+                                    part: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    label: string;
+                                    correct: number;
+                                    total: number;
+                                    percent: number;
+                                }[];
+                                cefr_breakdown: {
+                                    /** @enum {string} */
+                                    band: "A1_A2" | "B1" | "B2" | "C1";
+                                    correct: number;
+                                    total: number;
+                                    percent: number;
+                                }[];
+                                strengths: (1 | 2 | 3 | 4 | 5 | 6 | 7)[];
+                                priority_gaps: (1 | 2 | 3 | 4 | 5 | 6 | 7)[];
+                            } | null;
+                            started_at: string | null;
+                            submitted_at: string | null;
                             consent: boolean;
                             consent_matches_mode: boolean;
                             /** @enum {string} */
@@ -32737,6 +37561,8 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     action: "start";
+                    /** @enum {string} */
+                    mode?: "deep" | "quick";
                 } | {
                     /** @enum {string} */
                     action: "save_listening";
@@ -32765,6 +37591,22 @@ export interface operations {
                         /** @enum {string} */
                         preparation: "a" | "b" | "c";
                     };
+                } | {
+                    /** @enum {string} */
+                    action: "save_responses";
+                    version: number;
+                    responses: {
+                        [key: string]: "a" | "b" | "c" | "d";
+                    };
+                    flagged?: string[];
+                } | {
+                    /** @enum {string} */
+                    action: "submit_assessment";
+                    version: number;
+                    responses: {
+                        [key: string]: "a" | "b" | "c" | "d";
+                    };
+                    elapsed_seconds?: number;
                 } | {
                     /** @enum {string} */
                     action: "set_consent";

@@ -51,6 +51,7 @@ export function PublicCatalogFooter() {
     <footer className="shell public-catalog-footer">
       <span>© {new Date().getFullYear()} FluentDuo · Tiếng Anh trực tuyến 1 kèm 1</span>
       <nav aria-label="Liên kết danh mục và pháp lý">
+        <Link to="/hoc-thu">Học thử</Link>
         <Link to="/khoa-hoc">Khóa học</Link>
         <Link to="/giao-vien">Giáo viên</Link>
         <Link to="/dieu-khoan">Điều khoản sử dụng</Link>
@@ -104,10 +105,16 @@ export function PublicCoursesPage() {
             ký tư vấn chưa phát sinh học phí.
           </p>
         </div>
-        <Link className="journey-button button-primary" to="/dang-ky">
-          Đăng ký học
-          <IconArrowRight size={18} aria-hidden="true" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link className="journey-button button-primary" to="/dang-ky">
+            Đăng ký học
+            <IconArrowRight size={18} aria-hidden="true" />
+          </Link>
+          <Link className="journey-button button-outline" to="/hoc-thu">
+            Học thử ngay
+            <IconArrowRight size={18} aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       <section className="catalog-filters" aria-label="Bộ lọc khóa học">
@@ -218,6 +225,12 @@ export function PublicCoursesPage() {
                       Đăng ký học
                       <IconArrowRight size={18} aria-hidden="true" />
                     </Link>
+                    {course.is_trial_eligible && (
+                      <Link className="journey-button button-outline" to="/hoc-thu">
+                        Học thử ngay
+                        <IconArrowRight size={18} aria-hidden="true" />
+                      </Link>
+                    )}
                   </div>
                 </div>
               </article>
@@ -274,10 +287,16 @@ export function PublicTeachersPage() {
             khi đăng ký lộ trình học.
           </p>
         </div>
-        <Link className="journey-button button-primary" to="/dang-ky">
-          Đăng ký học
-          <IconArrowRight size={18} aria-hidden="true" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link className="journey-button button-primary" to="/dang-ky">
+            Đăng ký học
+            <IconArrowRight size={18} aria-hidden="true" />
+          </Link>
+          <Link className="journey-button button-outline" to="/hoc-thu">
+            Học thử ngay
+            <IconArrowRight size={18} aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       <section className="catalog-filters" aria-label="Bộ lọc giáo viên">

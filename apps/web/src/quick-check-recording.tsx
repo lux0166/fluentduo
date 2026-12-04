@@ -7,14 +7,20 @@ type Capture = {
   stream?: MediaStream;
   recorder?: MediaRecorder;
   clock?: ReturnType<typeof setInterval>;
+  meterClock?: ReturnType<typeof setInterval>;
+  audioContext?: AudioContext;
   limit?: ReturnType<typeof setTimeout>;
 };
 
 function release(capture: Capture) {
   clearInterval(capture.clock);
+  clearInterval(capture.meterClock);
   clearTimeout(capture.limit);
   if (capture.recorder?.state === 'recording') capture.recorder.stop();
   capture.stream?.getTracks().forEach((track) => track.stop());
+  if (capture.audioContext && capture.audioContext.state !== 'closed') {
+    void capture.audioContext.close().catch(() => undefined);
+  }
 }
 
 export function QuickCheckRecording({
@@ -27,6 +33,7 @@ export function QuickCheckRecording({
   const active = useRef<Capture | null>(null);
   const [phase, setPhase] = useState<'idle' | 'requesting' | 'recording' | 'converting'>('idle');
   const [seconds, setSeconds] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
   const [sample, setSample] = useState<{ blob: Blob; id: string; src: string }>();
   const [error, setError] = useState('');
 
@@ -55,6 +62,7 @@ export function QuickCheckRecording({
     setSample(undefined);
     setError('');
     setSeconds(0);
+    setMicLevel(0);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder !== 'function') {
       setError('Trình duyệt chưa thu âm được. Bạn có thể chọn tệp WAV hoặc làm phần Nói sau.');
       return;
@@ -76,6 +84,7 @@ export function QuickCheckRecording({
         if (event.data.size) chunks.push(event.data);
       };
       recorder.onstop = () => {
+        setMicLevel(0);
         release(capture);
         if (active.current !== capture) return;
         setPhase('converting');
@@ -102,11 +111,36 @@ export function QuickCheckRecording({
       recorder.onerror = () => {
         if (active.current !== capture) return;
         active.current = null;
+        setMicLevel(0);
         release(capture);
         setPhase('idle');
         setError('Thu âm bị gián đoạn. Bạn có thể thử lại hoặc làm phần Nói sau.');
       };
       recorder.start();
+      try {
+        const AudioCtx = window.AudioContext;
+        if (typeof AudioCtx === 'function') {
+          const audioCtx = new AudioCtx();
+          capture.audioContext = audioCtx;
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          source.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          capture.meterClock = setInterval(() => {
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (const sampleVal of data) {
+              const norm = (sampleVal - 128) / 128;
+              sum += norm * norm;
+            }
+            const rms = Math.sqrt(sum / Math.max(1, data.length));
+            setMicLevel(Math.min(100, Math.round(rms * 240)));
+          }, 120);
+        }
+      } catch {
+        setMicLevel(0);
+      }
       capture.clock = setInterval(
         () => setSeconds((count) => Math.min(recordingLimitSeconds, count + 1)),
         1_000,
@@ -116,6 +150,7 @@ export function QuickCheckRecording({
     } catch {
       if (active.current !== capture) return;
       active.current = null;
+      setMicLevel(0);
       release(capture);
       setPhase('idle');
       setError(
@@ -124,24 +159,44 @@ export function QuickCheckRecording({
     }
   }
 
+  const micStatusLabel =
+    phase === 'recording'
+      ? 'Microphone: Đang ghi âm'
+      : phase === 'requesting'
+        ? 'Microphone: Đang xin quyền…'
+        : phase === 'converting'
+          ? 'Microphone: Đang chuẩn bị bản ghi…'
+          : sample
+            ? 'Microphone: Đã ghi âm'
+            : 'Microphone: Sẵn sàng';
+
   return (
     <div className="first-conversation-form quick-check-recorder">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>{micStatusLabel}</span>
+        {phase === 'recording' && (
+          <span role="timer" aria-label="Thời lượng thu âm">
+            {seconds} / {recordingLimitSeconds} giây
+          </span>
+        )}
+      </div>
+      <div className="aw-meter-track" aria-hidden="true">
+        <div
+          className="aw-meter-fill"
+          style={{ width: `${phase === 'recording' ? micLevel : 0}%` }}
+        />
+      </div>
       <div className="first-conversation-actions">
         {phase === 'recording' ? (
-          <>
-            <button
-              type="button"
-              className="journey-button button-primary"
-              onClick={() => {
-                if (active.current) release(active.current);
-              }}
-            >
-              Dừng thu âm
-            </button>
-            <span role="timer" aria-label="Thời lượng thu âm">
-              {seconds} / {recordingLimitSeconds} giây
-            </span>
-          </>
+          <button
+            type="button"
+            className="journey-button button-primary"
+            onClick={() => {
+              if (active.current) release(active.current);
+            }}
+          >
+            Dừng thu âm
+          </button>
         ) : (
           <button
             type="button"
@@ -164,6 +219,10 @@ export function QuickCheckRecording({
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) return;
+            const prev = active.current;
+            active.current = null;
+            if (prev) release(prev);
+            setPhase('idle');
             setError('');
             select(new Blob([file], { type: 'audio/wav' }));
           }}

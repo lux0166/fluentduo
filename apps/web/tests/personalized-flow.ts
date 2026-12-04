@@ -56,14 +56,13 @@ export async function openSignupEmail(page: Page, receiptCode?: string) {
     throw new Error('Could not open the local verification link');
   });
 }
-export async function activateSignup(page: Page, password: string, receiptCode?: string) {
+export async function activateSignup(page: Page, _password?: string, receiptCode?: string) {
   await openSignupEmail(page, receiptCode);
-  await confirmSignup(page, password);
+  await confirmSignup(page);
 }
-export async function confirmSignup(page: Page, password: string) {
-  await secret(page, 'Mật khẩu', password);
+export async function confirmSignup(page: Page) {
   await page.getByRole('button', { name: 'Xác minh và bắt đầu', exact: true }).click();
-  await expect(page).toHaveURL(/\/student(?:\/|$)/);
+  await expect(page).toHaveURL(/\/student\/bat-dau$/);
 }
 export async function get<T>(page: Page, path: string): Promise<T> {
   const response = await page.request.get('/api/v1' + path);

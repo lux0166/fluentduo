@@ -115,6 +115,7 @@ test('one enrollment preserves handover, revision snapshots, evidence and reasse
     await login(admin, required('BOOTSTRAP_ADMIN_EMAIL'), required('BOOTSTRAP_ADMIN_PASSWORD'));
     await changePassword(admin, required('BOOTSTRAP_ADMIN_PASSWORD'), password);
     await activateSignup(student, learnerPassword);
+    await student.goto('/student');
     await expect(
       student.getByText(
         'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.',

@@ -643,9 +643,7 @@ async function waitForWorkspaceReady(
     await expect(
       page.getByRole('region', { name: 'Hiệu suất học tập', exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByRole('region', { name: 'Tự luyện AI giữa buổi học', exact: true }),
-    ).toBeVisible();
+    await expect(page.getByTestId('learner-ai-fab')).toBeVisible();
     await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
   } else if (role === 'teacher') {
     await expect(page.getByRole('link', { name: 'Xem buổi học', exact: true })).toBeVisible();
@@ -694,19 +692,23 @@ for (const [role, routePath, heading] of [
       // Role-specific navigation & 44px touch targets
       if (role === 'student') {
         const links = page.locator('nav.nav-dock a');
-        await expect(links).toHaveCount(width >= 768 ? 8 : 7);
+        await expect(links).toHaveCount(width >= 768 ? 6 : 5);
         for (const link of await links.all()) {
           const box = await link.boundingBox();
           expect(box && box.width >= 44 && box.height >= 44).toBe(true);
           expect(await contrastRatio(link)).toBeGreaterThanOrEqual(4.5);
         }
         const tabs = page.locator('[role="tab"]:visible');
-        expect(await tabs.count()).toBeGreaterThanOrEqual(9);
+        expect(await tabs.count()).toBeGreaterThanOrEqual(7);
         for (const tab of await tabs.all()) {
           const tabBox = await tab.boundingBox();
           expect(tabBox && tabBox.height >= 44).toBe(true);
           expect(await contrastRatio(tab)).toBeGreaterThanOrEqual(4.5);
         }
+        const aiFab = page.getByTestId('learner-ai-fab');
+        const aiFabBox = await aiFab.boundingBox();
+        expect(aiFabBox && aiFabBox.width >= 44 && aiFabBox.height >= 44).toBe(true);
+        expect(await contrastRatio(aiFab)).toBeGreaterThanOrEqual(4.5);
       } else if (role === 'teacher') {
         if (width >= 801) {
           const links = page.locator('aside nav[aria-label="Điều hướng chính"] a');
@@ -753,7 +755,7 @@ for (const [role, routePath, heading] of [
           await trigger.click();
           await expect(sheet).toBeVisible();
           const nextLink = sheet.getByRole('link', {
-            name: 'Khóa học',
+            name: 'Khóa học & Giáo trình',
             exact: true,
           });
           await nextLink.click();
@@ -931,9 +933,7 @@ test('secondary workspace routes satisfy WCAG 2.0 AA touch targets, valid markup
       path: '/admin/thanh-toan',
       heading: 'Thanh toán',
       ready: async (p) => {
-        await expect(
-          p.getByRole('heading', { name: 'Hoàn tiền & Phân bổ FIFO', exact: true }),
-        ).toBeVisible();
+        await expect(p.getByRole('tab', { name: 'Giao dịch', exact: true })).toBeVisible();
         await expect(
           p.getByRole('heading', { name: 'Lệnh thanh toán VietQR', exact: true }),
         ).toBeVisible();
@@ -1080,12 +1080,16 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await trackerRegion.getByRole('tab', { name: 'Đã chấm', exact: true }).click();
   await expect(trackerRegion.getByText('Chưa có bài tập nào được chấm.')).toBeVisible();
 
-  // Tabs group 3 (coachTab) switches between Gợi ý & Mục tiêu
+  // Tabs group 3 (coachTab) switches between Gợi ý & Mục tiêu inside floating Gia sư AI popup
+  await page.getByTestId('learner-ai-fab').click();
   const coachRegion = page.getByRole('region', { name: 'Tự luyện AI giữa buổi học', exact: true });
+  await expect(coachRegion).toBeVisible();
   await coachRegion.getByRole('tab', { name: 'Mục tiêu', exact: true }).click();
   await expect(
     coachRegion.getByText('Mở rộng ý Part 3 rõ ràng với ví dụ cụ thể', { exact: true }),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(coachRegion).toHaveCount(0);
 
   // Animated Aurora backdrop pauses when reduced motion is active and starts running when user turns motion on;
   // when in fallback (software WebGL / context loss), canvas is hidden and stays fallback across re-renders
@@ -1359,7 +1363,9 @@ test('LearnerDashboard handles IELTS 0-9 scaling, >3 pending tasks, 0 credits, o
     .toBe(true);
 
   // IELTS Band formatting (mean of 6.5, 6.5, 7.0, 6.5 = 6.625 -> Band 6,5/9, never 6.6 or /100)
+  await page.getByTestId('learner-ai-fab').click();
   const coachRegion = page.getByRole('region', { name: 'Tự luyện AI giữa buổi học', exact: true });
+  await expect(coachRegion).toBeVisible();
   await expect(coachRegion).toContainText('Band 6,5/9');
   await expect(coachRegion).not.toContainText('/100');
 
@@ -1373,6 +1379,8 @@ test('LearnerDashboard handles IELTS 0-9 scaling, >3 pending tasks, 0 credits, o
     };
   });
   expect(chartGeometry.rectY).toBeGreaterThanOrEqual(chartGeometry.lineY - 0.1);
+  await page.keyboard.press('Escape');
+  await expect(coachRegion).toHaveCount(0);
 
   // >3 pending assignments: all 5 shown (not capped at 3)
   await expect(page.getByRole('region', { name: 'Bài tập cần làm', exact: true })).toContainText(
@@ -1403,7 +1411,6 @@ test('LearnerDashboard handles IELTS 0-9 scaling, >3 pending tasks, 0 credits, o
   await expect(
     page.getByRole('button', { name: 'Tải lại dữ liệu năng lực', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Tải lại gợi ý AI', exact: true })).toBeVisible();
 
   await perfRegion.getByRole('tab', { name: 'Lịch 1–1', exact: true }).click();
   await expect(perfRegion.getByText(/Không tải được buổi học sắp tới/)).toHaveCount(1);
@@ -1416,10 +1423,13 @@ test('LearnerDashboard handles IELTS 0-9 scaling, >3 pending tasks, 0 credits, o
   failUpcoming = false;
   await perfRegion.getByRole('tab', { name: 'Kỹ năng', exact: true }).click();
   await page.getByRole('button', { name: 'Tải lại dữ liệu năng lực', exact: true }).click();
-  await page.getByRole('button', { name: 'Tải lại gợi ý AI', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Tải lại dữ liệu năng lực', exact: true }),
   ).toHaveCount(0);
+
+  await page.getByTestId('learner-ai-fab').click();
+  await expect(page.getByRole('button', { name: 'Tải lại gợi ý AI', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Tải lại gợi ý AI', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tải lại gợi ý AI', exact: true })).toHaveCount(0);
   await expect(coachRegion).toContainText('Band 6,5/9');
 
@@ -1612,7 +1622,7 @@ test('Billing refunds & webhook inbox preserve non-CI selectors, handle Backspac
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/admin/thanh-toan?ho-so=${enrollmentId}`);
+  await page.goto(`/admin/thanh-toan?ho-so=${enrollmentId}#hoan-tien`);
 
   // Non-CI selectors preserved: .balance-chip in refunds + .list-row in webhook inbox
   const refundsRegion = page.getByRole('region', {
@@ -1622,12 +1632,6 @@ test('Billing refunds & webhook inbox preserve non-CI selectors, handle Backspac
   await expect(
     refundsRegion.locator('.balance-chip', { hasText: 'Buổi còn lại' }).locator('dd'),
   ).toHaveText('4');
-  const inboxRegion = page.getByRole('region', {
-    name: 'Hộp thư đối soát chuyển khoản',
-    exact: true,
-  });
-  const webhookRow = inboxRegion.locator('.list-row', { hasText: 'TX-UNMATCHED-999' });
-  await expect(webhookRow).toBeVisible();
 
   // Backspace-empty numeric input stays editable & disables submit inside create refund dialog
   await refundsRegion.getByRole('button', { name: 'Tạo yêu cầu hoàn tiền', exact: true }).click();
@@ -1666,6 +1670,14 @@ test('Billing refunds & webhook inbox preserve non-CI selectors, handle Backspac
   await approveModal.getByRole('button', { name: 'Xác nhận', exact: true }).click();
   await expect(approveModal).toHaveCount(0);
   await expect(refundsRegion.getByRole('alert')).toContainText('phiên bản mới nhất');
+
+  await page.goto(`/admin/thanh-toan?ho-so=${enrollmentId}#doi-soat`);
+  const inboxRegion = page.getByRole('region', {
+    name: 'Hộp thư đối soát chuyển khoản',
+    exact: true,
+  });
+  const webhookRow = inboxRegion.locator('.list-row', { hasText: 'TX-UNMATCHED-999' });
+  await expect(webhookRow).toBeVisible();
 
   // Stale VERSION_CONFLICT in webhook ignore modal closes modal cleanly & shows panel notice
   await webhookRow.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
@@ -5013,7 +5025,8 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
 
   // 4. Dedicated Ôn tập dock (/student/on-tap): FSRS Focus Study Player + 3 modes + live interval previews + keyboard shortcuts
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.locator('nav.nav-dock').getByRole('link', { name: 'Ôn tập', exact: true }).click();
+  const practiceUrl = new URL(page.url());
+  await page.goto(`/student/on-tap${practiceUrl.search}`);
   await expect(page).toHaveURL(/\/student\/on-tap/);
 
   const deck = page.getByTestId('practice-review-deck');
@@ -5109,32 +5122,39 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
   const railLinks = page.locator('.learner-fleet-rail nav.nav-dock a');
-  await expect(railLinks).toHaveCount(8);
+  await expect(railLinks).toHaveCount(6);
   for (const link of await railLinks.all()) {
     const box = await link.boundingBox();
     expect(box && box.width >= 44 && box.height >= 44).toBe(true);
     expect(await contrastRatio(link)).toBeGreaterThanOrEqual(4.5);
   }
 
-  // Verify slanted folder tabs & detached Gia sư AI column on /student
+  // Verify slanted folder tabs & floating Gia sư AI popup launcher on /student (closed by default)
   const folderTabs = page.locator('.learner-folder-tabs a.learner-folder-tab');
   await expect(folderTabs).toHaveCount(4);
-  await expect(page.getByRole('region', { name: 'Tự luyện AI giữa buổi học' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tự luyện AI giữa buổi học' })).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-fab')).toBeVisible();
 
-  // Verify quick search popover filters Kanban & Knowledge Graph
+  // Verify quick search popover filters destinations
   await page.getByTestId('learner-quick-search').click();
-  await page.getByPlaceholder(/Gõ Kanban/).fill('Kanban');
-  await expect(page.getByRole('link', { name: /Bảng học Kanban/ }).first()).toBeVisible();
+  await page.getByPlaceholder(/Gõ Kanban/).fill('Giáo trình');
+  await expect(page.getByRole('link', { name: /Lộ trình & Giáo trình/ }).first()).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Verify sub-pages show contextual folder tabs & default Gia sư AI right column
+  // Open floating Gia sư AI popup and verify it persists cleanly across sub-pages
+  await page.getByTestId('learner-ai-fab').click();
+  await expect(page.getByRole('region', { name: 'Tự luyện AI giữa buổi học' })).toBeVisible();
+
   await folderTabs.getByText('Bảng học', { exact: true }).click();
   await expect(page).toHaveURL(/\/student\/bang-hoc/);
   await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
 
-  await railLinks.nth(5).click();
-  await expect(page).toHaveURL(/\/student\/nang-luc/);
+  await railLinks.nth(4).click();
+  await expect(page).toHaveURL(/\/student\/khoa-hoc/);
   await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
   await page.goto('/student');
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
@@ -5866,7 +5886,8 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
   await page.keyboard.press('Escape');
   await expect(palette).toHaveCount(0);
 
-  // Typing Ctrl+K inside composer input must NOT hijack focus
+  // Open floating Gia sư AI popup; typing Ctrl+K inside composer input must NOT hijack focus
+  await page.getByTestId('learner-ai-fab').click();
   const coachInput = page.locator('#dashboard-fleet-coach-input');
   await coachInput.fill('Ôn FSRS hôm nay thế nào?');
   await coachInput.press('Control+k');

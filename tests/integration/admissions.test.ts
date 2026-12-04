@@ -139,8 +139,14 @@ test('a student activates their own account with the emailed link and their chos
   const code = new URLSearchParams(link.hash.slice(1)).get('token');
   assert.ok(code);
   const verification = '/admissions/verify-email';
-  const data = { token: code, password: chosenPassword };
-  assert.equal((await send(verification, await token(), { ...data, password })).status, 422);
+  const data = { token: code };
+  const wrongToken = `${receipt.receipt_code}.${'0'.repeat(64)}`;
+  const invalidCheck = await send(verification, await token(), { token: wrongToken });
+  assert.equal(invalidCheck.status, 422);
+  assert.equal(
+    ((await invalidCheck.json()) as { code: string }).code,
+    'SIGNUP_VERIFICATION_INVALID',
+  );
   t.mock.method(
     app.get(Clock),
     'now',
@@ -161,14 +167,36 @@ test('a student activates their own account with the emailed link and their chos
   const refreshedToken = new URLSearchParams(new URL(resent.link).hash.slice(1)).get('token');
   assert.ok(refreshedToken);
   assert.notEqual(refreshedToken, code);
-  const activation = { ...data, token: refreshedToken };
+  const activation = { token: refreshedToken };
   assert.equal((await send(verification, await token(), data)).status, 422);
   const verifiers = await Promise.all([token(), token()]);
   const responses = await Promise.all(
     verifiers.map((headers) => send(verification, headers, activation)),
   );
   assert.deepEqual(responses.map((response) => response.status).sort(), [201, 422]);
-  assert.deepEqual(await responses.find((response) => response.status === 201)?.json(), { email });
+  const verifiedResponse = responses.find((response) => response.status === 201);
+  assert.ok(verifiedResponse);
+  const verifiedBody = (await verifiedResponse.json()) as {
+    email: string;
+    user: { email: string; roles: string[]; must_change_password: boolean };
+    csrf_token: string;
+  };
+  assert.equal(verifiedBody.email, email);
+  assert.equal(verifiedBody.user.email, email);
+  assert.deepEqual(verifiedBody.user.roles, ['student']);
+  assert.equal(verifiedBody.user.must_change_password, false);
+  assert.match(verifiedBody.csrf_token, /^[a-f0-9]{64}$/);
+  const verifyCookie = verifiedResponse.headers
+    .getSetCookie()
+    .find((value) => value.startsWith('session='))
+    ?.split(';')[0];
+  assert.ok(verifyCookie);
+  const verifiedMe = await fetch(base + '/auth/me', { headers: { cookie: verifyCookie } });
+  assert.equal(verifiedMe.status, 200);
+  assert.equal(
+    ((await verifiedMe.json()) as { must_change_password: boolean }).must_change_password,
+    false,
+  );
   const rows = await sql.query(
     'SELECT applicant_password_hash FROM admission_requests WHERE id=$1',
     [receipt.receipt_code],

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
@@ -44,8 +44,16 @@ import {
 } from './scheduling.policy';
 import type { bookingInput } from './scheduling.dto';
 
+export const PCE_STAGE3_TRIGGER = Symbol('PCE_STAGE3_TRIGGER');
+
+export interface Stage3PreLessonTrigger {
+  triggerStage3PreLesson(bookedLessonId: string): Promise<unknown>;
+}
+
 @Injectable()
 export class BookingService {
+  private readonly logger = new Logger(BookingService.name);
+
   constructor(
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(Clock) private readonly clock: Clock,
@@ -57,7 +65,21 @@ export class BookingService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional()
+    @Inject(PCE_STAGE3_TRIGGER)
+    private readonly stage3Trigger?: Stage3PreLessonTrigger,
   ) {}
+
+  private async enqueueStage3PreLesson(bookedLessonId: string): Promise<void> {
+    if (!this.stage3Trigger) return;
+    try {
+      await this.stage3Trigger.triggerStage3PreLesson(bookedLessonId);
+    } catch (error) {
+      this.logger.warn(
+        `Non-blocking Stage 3 pre-lesson trigger failed for lesson ${bookedLessonId}: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+    }
+  }
   async options(actor: Actor, enrollmentId: string, teacherId: string) {
     if (
       !isAdminWithPermission(actor, 'scheduling.manage') &&
@@ -135,6 +157,7 @@ export class BookingService {
       throw new AppError(403, 'FORBIDDEN');
     }
     const postCommit: {
+      bookedLessonId: string | null;
       context: LessonMeetingContext | null;
       email: {
         lessonId: string;
@@ -143,7 +166,7 @@ export class BookingService {
         meetingUrl: string | null;
         participants: LessonEmailParticipants;
       } | null;
-    } = { context: null, email: null };
+    } = { bookedLessonId: null, context: null, email: null };
     const result = await this.idem.execute(
       actor,
       'POST /lessons',
@@ -245,6 +268,7 @@ export class BookingService {
         await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
           version: lesson.version,
         });
+        postCommit.bookedLessonId = lesson.id;
         const needsMeetingContext = this.meetingLinks?.mode() === 'google_calendar';
         const needsEmailContext = isTransactionalEmailEnabled(this.config);
         if (needsMeetingContext || needsEmailContext) {
@@ -326,6 +350,9 @@ export class BookingService {
           },
         ],
       });
+    }
+    if (postCommit.bookedLessonId) {
+      await this.enqueueStage3PreLesson(postCommit.bookedLessonId);
     }
     return finalResult;
   }

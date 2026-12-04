@@ -45,6 +45,16 @@ const draftCapacity = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('known'), days: days.nullable(), minutes: minutes.nullable() }),
 ]);
 
+export const onboardingAssessmentMode = z.enum(['full', 'quick', 'policy_skip']);
+
+export const aiProfileSummarySchema = z.strictObject({
+  headline: z.string().trim().min(1).max(300),
+  goals: z.array(z.string().trim().min(1).max(200)).max(6),
+  barriers: z.array(z.string().trim().min(1).max(200)).max(6),
+  recommended_focus: z.string().trim().min(1).max(400),
+  provenance: z.enum(['ai_live', 'deterministic_fallback']),
+});
+
 export const conversationAnswers = z.strictObject({
   goal: conversationGoal.optional(),
   target_band: targetBand.optional(),
@@ -53,6 +63,7 @@ export const conversationAnswers = z.strictObject({
   capacity: draftCapacity.optional(),
   deadline: deadline.nullable().optional(),
   barrier: barrier.nullable().optional(),
+  declared_certificate: z.string().trim().max(240).nullable().optional(),
 });
 
 const scenarioAnswer = z.strictObject({
@@ -90,6 +101,30 @@ const draft = z.discriminatedUnion('step', [
   barrierAnswer,
 ]);
 
+const selectAssessmentModeInput = z
+  .strictObject({
+    action: z.literal('select_assessment_mode'),
+    version,
+    mode: onboardingAssessmentMode,
+    skip_reason: z.string().trim().max(500).optional(),
+    declared_certificate: z.string().trim().max(240).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.mode === 'policy_skip') {
+      const reason = value.skip_reason?.trim() ?? '';
+      if (reason.length < 8) {
+        ctx.addIssue({
+          code: 'too_small',
+          minimum: 8,
+          origin: 'string',
+          inclusive: true,
+          path: ['skip_reason'],
+          message: 'Policy skip requires a reason of at least 8 characters',
+        });
+      }
+    }
+  });
+
 export const firstConversationInput = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('answer'),
@@ -112,6 +147,7 @@ export const firstConversationInput = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('edit'), version, target: z.literal('portrait').optional() }),
   z.strictObject({ action: z.literal('update_portrait'), version, answer }),
+  selectAssessmentModeInput,
   z.strictObject({ action: z.literal('complete'), version }),
 ]);
 
@@ -163,10 +199,30 @@ export const firstConversationOutput = z.discriminatedUnion('available', [
     assessment_consent: z.boolean(),
     assessment_revision: z.number().int().nonnegative(),
     assessment_pending: z.boolean(),
+    assessment_mode: onboardingAssessmentMode,
+    policy_skip_reason: z.string().nullable(),
+    ai_profile_summary: aiProfileSummarySchema.nullable(),
+    stage1_framework_id: z.string().nullable(),
+    assessment_satisfied: z.boolean(),
     proposal: conversationProposal.nullable(),
   }),
 ]);
 
+export const PCE_STAGE1_TRIGGER = Symbol('PCE_STAGE1_TRIGGER');
+
+export interface Stage1FrameworkTrigger {
+  generateStage1Framework(
+    studentId: string,
+    options?: { trigger?: string; forceRefresh?: boolean },
+  ): Promise<{
+    framework_id: string;
+    status: string;
+    provenance: 'ai_live' | 'deterministic_fallback';
+  }>;
+}
+
+export type OnboardingAssessmentMode = z.infer<typeof onboardingAssessmentMode>;
+export type AiProfileSummary = z.infer<typeof aiProfileSummarySchema>;
 export type ConversationGoal = z.infer<typeof conversationGoal>;
 export type ScenarioChoice = z.infer<typeof scenarioChoice>;
 export type ConversationGuidance = z.infer<typeof guidance>;

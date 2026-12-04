@@ -1,6 +1,17 @@
 import type { Skill } from '../learning/learning.public';
 import { containsPromptInjectionMarkup } from '../ai/domain/output-validator';
-import type { CefrLevel, ExamOption, ExamQuestionType, ExamTrack } from './exams.dto';
+import {
+  buildDefaultRubricForQuestion,
+  examQuestionRubricSchema,
+  type ExamQuestionRubric,
+} from './content-validation.policy';
+import type {
+  CefrLevel,
+  ExamOption,
+  ExamQuestionProvenance,
+  ExamQuestionType,
+  ExamTrack,
+} from './exams.dto';
 
 export interface ExamQuestionRecord {
   id: string;
@@ -11,8 +22,17 @@ export interface ExamQuestionRecord {
   prompt: string;
   options: ExamOption[];
   correct_answer: string | null;
+  accepted_answers?: string[] | undefined;
   explanation: string;
   points: number;
+  rubric?: ExamQuestionRubric | null | undefined;
+  cefr_level?: CefrLevel | undefined;
+  topics?: string[] | undefined;
+  transcript?: string | null | undefined;
+  audio_attachment_id?: string | null | undefined;
+  provenance?: ExamQuestionProvenance | undefined;
+  source_paper_id?: string | null | undefined;
+  source_attribution?: string | null | undefined;
 }
 
 export interface MaskedExamQuestion {
@@ -26,6 +46,11 @@ export interface MaskedExamQuestion {
   correct_answer: string | null;
   explanation: string | null;
   points: number;
+  rubric?: ExamQuestionRubric | null | undefined;
+  transcript?: string | null | undefined;
+  audio_attachment_id?: string | null | undefined;
+  provenance?: ExamQuestionProvenance | undefined;
+  source_paper_id?: string | null | undefined;
 }
 
 export interface QuestionGradingDetail {
@@ -52,8 +77,17 @@ export interface AiExamDraftQuestion {
   prompt: string;
   options: ExamOption[];
   correct_answer: string | null;
+  accepted_answers?: string[] | undefined;
   explanation: string;
   points: number;
+  rubric?: ExamQuestionRubric | null | undefined;
+  cefr_level?: CefrLevel | undefined;
+  topics?: string[] | undefined;
+  transcript?: string | null | undefined;
+  audio_attachment_id?: string | null | undefined;
+  provenance?: ExamQuestionProvenance | undefined;
+  source_paper_id?: string | null | undefined;
+  source_attribution?: string | null | undefined;
 }
 
 export interface AiExamDraft {
@@ -74,7 +108,8 @@ export function normalizeShortAnswer(raw: string | null | undefined): string {
   return raw
     .trim()
     .toLowerCase()
-    .replace(/[.,!?;:'"()[\]]+/g, '')
+    .replace(/[-–—]+/g, ' ')
+    .replace(/(?<!\d)\.|\.(?!\d)|[,!?;:'"()[\]]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -92,9 +127,19 @@ export function gradeObjectiveQuestion(
       comment: null,
     };
   }
-  const expected = normalizeShortAnswer(question.correct_answer);
   const actual = normalizeShortAnswer(submittedRaw);
-  const isCorrect = expected.length > 0 && actual.length > 0 && actual === expected;
+  let isCorrect = false;
+  if (actual.length > 0) {
+    if (question.question_type === 'short_answer') {
+      const accepted = [question.correct_answer, ...(question.accepted_answers ?? [])]
+        .map((candidate) => normalizeShortAnswer(candidate))
+        .filter(Boolean);
+      isCorrect = accepted.includes(actual);
+    } else {
+      const expected = normalizeShortAnswer(question.correct_answer);
+      isCorrect = expected.length > 0 && actual === expected;
+    }
+  }
   return {
     awarded_points: isCorrect ? question.points : 0,
     max_points: question.points,
@@ -152,6 +197,12 @@ export function maskQuestionForStudent(
   question: ExamQuestionRecord,
   revealAnswers: boolean,
 ): MaskedExamQuestion {
+  let maskedRubric: ExamQuestionRubric | null | undefined = question.rubric;
+  if (maskedRubric && !revealAnswers && maskedRubric.sample_answer !== undefined) {
+    const { sample_answer: _hidden, ...rest } = maskedRubric;
+    void _hidden;
+    maskedRubric = rest;
+  }
   return {
     id: question.id,
     order_index: question.order_index,
@@ -163,6 +214,17 @@ export function maskQuestionForStudent(
     correct_answer: revealAnswers ? question.correct_answer : null,
     explanation: revealAnswers ? question.explanation : null,
     points: question.points,
+    ...(maskedRubric !== undefined ? { rubric: maskedRubric } : {}),
+    ...(question.transcript !== undefined
+      ? { transcript: revealAnswers ? question.transcript : null }
+      : {}),
+    ...(question.audio_attachment_id !== undefined
+      ? { audio_attachment_id: question.audio_attachment_id }
+      : {}),
+    ...(question.provenance !== undefined ? { provenance: question.provenance } : {}),
+    ...(question.source_paper_id !== undefined
+      ? { source_paper_id: question.source_paper_id }
+      : {}),
   };
 }
 
@@ -332,6 +394,25 @@ export function validateAiExamDraft(
       correctAnswer = null;
     }
 
+    let parsedRubric: ExamQuestionRubric | null | undefined;
+    if (q.rubric !== undefined && q.rubric !== null) {
+      const checkedRubric = examQuestionRubricSchema.safeParse(q.rubric);
+      if (!checkedRubric.success) {
+        return { ok: false, reason: 'Invalid question rubric structure' };
+      }
+      if (
+        checkedRubric.data.criteria.some(
+          (c) =>
+            containsPromptInjectionMarkup(c.title) || containsPromptInjectionMarkup(c.description),
+        ) ||
+        (checkedRubric.data.sample_answer &&
+          containsPromptInjectionMarkup(checkedRubric.data.sample_answer))
+      ) {
+        return { ok: false, reason: 'Prompt injection markup detected in rubric' };
+      }
+      parsedRubric = checkedRubric.data;
+    }
+
     normalizedQuestions.push({
       skill: skill as Skill,
       question_type: qType as ExamQuestionType,
@@ -341,6 +422,7 @@ export function validateAiExamDraft(
       correct_answer: correctAnswer,
       explanation,
       points,
+      ...(parsedRubric !== undefined ? { rubric: parsedRubric } : {}),
     });
   }
 
@@ -367,9 +449,16 @@ export function buildFixtureAiExamDraft(input: {
     input.topic_hint?.trim() || input.weak_topics[0] || 'Workplace & Academic Communication';
   const safeTopic = topicText.replace(/[<>]/g, '').slice(0, 80);
 
+  const primaryObjectiveSkill: Skill = input.focus_skills.includes('reading')
+    ? 'reading'
+    : (input.focus_skills.find((s) => s !== 'listening') ?? 'reading');
+
   const questions: AiExamDraftQuestion[] = [
     {
-      skill: input.focus_skills[0] ?? 'reading',
+      skill:
+        primaryObjectiveSkill === 'writing' || primaryObjectiveSkill === 'speaking'
+          ? 'reading'
+          : primaryObjectiveSkill,
       question_type: 'mcq',
       passage: `Recent pilot programs focused on ${safeTopic} show that structured weekly review raises retention rates by 28% when learners test themselves immediately after reading key notes.`,
       prompt: `According to the passage on ${safeTopic}, what drives the 28% improvement in retention?`,
@@ -383,6 +472,7 @@ export function buildFixtureAiExamDraft(input: {
       explanation:
         'Đoạn văn nêu rõ việc tự kiểm tra ngay sau khi đọc ghi chú ("test themselves immediately") tạo mức cải thiện 28%.',
       points: 1,
+      provenance: 'generated',
     },
     {
       skill: 'reading',
@@ -396,6 +486,7 @@ export function buildFixtureAiExamDraft(input: {
       correct_answer: 'false',
       explanation: 'Tỷ lệ ghi nhớ tăng 28% ("raises retention rates"), không phải giảm.',
       points: 1,
+      provenance: 'generated',
     },
     {
       skill: 'reading',
@@ -412,6 +503,7 @@ export function buildFixtureAiExamDraft(input: {
       explanation:
         '"establish clear milestones" là cụm động từ chuẩn chỉ việc đặt cột mốc rõ ràng.',
       points: 1,
+      provenance: 'generated',
     },
     {
       skill: 'reading',
@@ -423,10 +515,29 @@ export function buildFixtureAiExamDraft(input: {
       correct_answer: 'on',
       explanation: 'Động từ "rely" luôn đi với giới từ "on" (dựa vào).',
       points: 1,
+      provenance: 'generated',
     },
   ];
 
-  if (input.exam_track !== 'toeic') {
+  const wantsSpeaking = input.focus_skills.includes('speaking');
+  const wantsWriting = input.focus_skills.includes('writing');
+
+  if (wantsSpeaking) {
+    questions.push({
+      skill: 'speaking',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Speaking Cue Card (${input.cefr_level}) — Describe a practical situation related to "${safeTopic}". Outline your response (60–110 words) covering what happened, how you handled it, and what you learned.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Trả lời mạch lạc theo 3 phần (bối cảnh, hành động, bài học), sử dụng từ nối tự nhiên và từ vựng đúng chủ đề.',
+      points: 4,
+      rubric: buildDefaultRubricForQuestion('speaking', input.exam_track, 4),
+      provenance: 'generated',
+    });
+  }
+  if (wantsWriting || (!wantsSpeaking && input.exam_track !== 'toeic')) {
     questions.push({
       skill: 'writing',
       question_type: 'essay',
@@ -437,8 +548,10 @@ export function buildFixtureAiExamDraft(input: {
       explanation:
         'Bài viết cần mở đầu trực diện vào thách thức, đưa ra giải pháp cụ thể kèm ví dụ và giữ đúng thì động từ.',
       points: 4,
+      rubric: buildDefaultRubricForQuestion('writing', input.exam_track, 4),
+      provenance: 'generated',
     });
-  } else {
+  } else if (!wantsSpeaking) {
     questions.push({
       skill: 'reading',
       question_type: 'mcq',
@@ -454,6 +567,7 @@ export function buildFixtureAiExamDraft(input: {
       correct_answer: 'A',
       explanation: 'Với nhiều trưởng bộ phận ("all department leads"), dùng giới từ "among".',
       points: 1,
+      provenance: 'generated',
     });
   }
 
@@ -464,6 +578,459 @@ export function buildFixtureAiExamDraft(input: {
       : `Đề kiểm tra ${trackLabel} trình độ ${input.cefr_level} thời lượng ${input.duration_minutes} phút.`,
     questions,
   };
+}
+
+export function buildFixtureGapQuestions(input: {
+  exam_track: ExamTrack;
+  cefr_level: CefrLevel;
+  missing_by_skill: Partial<Record<Skill, number>>;
+  topic_hint?: string | undefined;
+  weak_topics: string[];
+  existing_prompts?: readonly string[] | undefined;
+}): AiExamDraft {
+  const trackLabel = input.exam_track.toUpperCase();
+  const topicText =
+    input.topic_hint?.trim() || input.weak_topics[0] || 'Workplace & Academic Communication';
+  const safeTopic = topicText.replace(/[<>]/g, '').slice(0, 80);
+  const existingSet = new Set((input.existing_prompts ?? []).map((p) => p.trim().toLowerCase()));
+  const questions: AiExamDraftQuestion[] = [];
+
+  const readingPool: AiExamDraftQuestion[] = [
+    {
+      skill: 'reading',
+      question_type: 'mcq',
+      passage: `Case studies on ${safeTopic} emphasize that documenting key decisions immediately after meetings prevents costly misunderstandings across distributed teams.`,
+      prompt: `According to the brief passage on ${safeTopic}, why should teams document key decisions right after meetings?`,
+      options: [
+        { key: 'A', text: 'To prevent costly misunderstandings across distributed teams' },
+        { key: 'B', text: 'To replace all spoken collaboration with emails' },
+        { key: 'C', text: 'To extend project deadlines automatically' },
+        { key: 'D', text: 'To eliminate the need for quarterly reviews' },
+      ],
+      correct_answer: 'A',
+      explanation:
+        'Đoạn văn nêu rõ việc ghi lại quyết định ngay sau cuộc họp giúp ngăn hiểu nhầm tốn kém ("prevents costly misunderstandings").',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'true_false',
+      passage: `Case studies on ${safeTopic} emphasize that documenting key decisions immediately after meetings prevents costly misunderstandings across distributed teams.`,
+      prompt: `True or False: Delaying written summaries after meetings helps distributed teams avoid misunderstandings regarding ${safeTopic}.`,
+      options: [
+        { key: 'true', text: 'Đúng (True)' },
+        { key: 'false', text: 'Sai (False)' },
+      ],
+      correct_answer: 'false',
+      explanation: 'Đoạn văn khẳng định cần ghi chép ngay ("immediately"), không phải trì hoãn.',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'mcq',
+      passage: null,
+      prompt: `Choose the most accurate collocation for ${safeTopic}: "Managers should ___ measurable benchmarks before evaluating quarterly outcomes."`,
+      options: [
+        { key: 'A', text: 'define' },
+        { key: 'B', text: 'ignore' },
+        { key: 'C', text: 'scatter' },
+        { key: 'D', text: 'confuse' },
+      ],
+      correct_answer: 'A',
+      explanation:
+        '"define measurable benchmarks" là collocation tự nhiên nghĩa là xác định tiêu chuẩn đo lường.',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'short_answer',
+      passage: null,
+      prompt: `Fill in ONE preposition: "Long-term progress in ${safeTopic} depends ___ consistent daily reflection."`,
+      options: [],
+      correct_answer: 'on',
+      explanation: 'Cấu trúc chuẩn là "depend on + N/V-ing".',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'mcq',
+      passage: null,
+      prompt: `Select the grammatically accurate connector for ${safeTopic}: "___ the tight timeline, the team verified every source before publication."`,
+      options: [
+        { key: 'A', text: 'Despite' },
+        { key: 'B', text: 'Although' },
+        { key: 'C', text: 'Because' },
+        { key: 'D', text: 'Unless' },
+      ],
+      correct_answer: 'A',
+      explanation: 'Trước cụm danh từ ("the tight timeline") cần dùng giới từ "Despite".',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'short_answer',
+      passage: null,
+      prompt: `Write ONE word to complete the academic phrase: "The report draws a clear distinction ___ verified data and raw estimates."`,
+      options: [],
+      correct_answer: 'between',
+      explanation: 'Cụm từ cố định "draw a distinction between A and B".',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'mcq',
+      passage: `An internal review of ${safeTopic} workflows revealed that breaking complex projects into two-week checkpoints cut rework hours by nearly 35%.`,
+      prompt: `Based on the review of ${safeTopic} workflows, what helped reduce rework hours by nearly 35%?`,
+      options: [
+        { key: 'A', text: 'Dividing complex work into two-week checkpoints' },
+        { key: 'B', text: 'Skipping milestone checks until final delivery' },
+        { key: 'C', text: 'Doubling the number of weekly status meetings' },
+        { key: 'D', text: 'Removing written specifications altogether' },
+      ],
+      correct_answer: 'A',
+      explanation:
+        'Đoạn văn chỉ rõ việc chia nhỏ dự án thành các mốc kiểm tra 2 tuần ("two-week checkpoints") giúp giảm 35% giờ làm lại.',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'true_false',
+      passage: `An internal review of ${safeTopic} workflows revealed that breaking complex projects into two-week checkpoints cut rework hours by nearly 35%.`,
+      prompt: `True or False: Introducing two-week checkpoints increased rework hours in ${safeTopic} projects.`,
+      options: [
+        { key: 'true', text: 'Đúng (True)' },
+        { key: 'false', text: 'Sai (False)' },
+      ],
+      correct_answer: 'false',
+      explanation:
+        'Các mốc kiểm tra 2 tuần giúp giảm ("cut") gần 35% giờ làm lại, không phải tăng.',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'mcq',
+      passage: null,
+      prompt: `Select the most precise verb form for ${safeTopic}: "All updated compliance guidelines must be ___ before the client rollout begins."`,
+      options: [
+        { key: 'A', text: 'approved' },
+        { key: 'B', text: 'approving' },
+        { key: 'C', text: 'approval' },
+        { key: 'D', text: 'approve' },
+      ],
+      correct_answer: 'A',
+      explanation: 'Cấu trúc bị động sau động từ khuyết thiếu "must be + V3/ed" -> "approved".',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+    {
+      skill: 'reading',
+      question_type: 'short_answer',
+      passage: null,
+      prompt: `Fill ONE word to complete the transition: "In addition ___ written feedback, mentors hold brief weekly check-ins."`,
+      options: [],
+      correct_answer: 'to',
+      explanation: 'Cụm giới từ chuẩn là "in addition to + N/V-ing".',
+      points: 1,
+      cefr_level: input.cefr_level,
+      provenance: 'generated',
+    },
+  ];
+
+  const writingPool: AiExamDraftQuestion[] = [
+    {
+      skill: 'writing',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Write a structured response (${input.exam_track === 'ielts' ? '120–180' : '70–110'} words) on "${safeTopic}": state a clear stance, give two concrete supporting arguments, and conclude concisely.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Bài viết cần mở đầu nêu lập trường rõ, phát triển 2 luận điểm có ví dụ thực tế và kết luận súc tích.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('writing', input.exam_track, 4),
+      provenance: 'generated',
+    },
+    {
+      skill: 'writing',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Draft a concise formal recommendation (80–120 words) addressing one recurring bottleneck in "${safeTopic}" and proposing a measurable action plan.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Cần xác định đúng vấn đề trọng tâm, đề xuất kế hoạch hành động đo lường được và dùng văn phong trang trọng nhất quán.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('writing', input.exam_track, 4),
+      provenance: 'generated',
+    },
+    {
+      skill: 'writing',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Compare two contrasting approaches to "${safeTopic}" (90–140 words): explain one advantage of each approach and justify which fits beginners better.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'So sánh cân bằng hai hướng tiếp cận, dùng liên từ tương phản hợp lý và đưa ra kết luận có lý do thuyết phục.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('writing', input.exam_track, 4),
+      provenance: 'generated',
+    },
+    {
+      skill: 'writing',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Write a brief follow-up email (70–110 words) summarizing two outcomes from a recent "${safeTopic}" session and confirming next week's milestones.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Email cần rõ ràng, có lời mở đầu lịch sự, tóm tắt đủ hai kết quả đạt được và xác nhận mốc kế tiếp cụ thể.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('writing', input.exam_track, 4),
+      provenance: 'generated',
+    },
+  ];
+
+  const speakingPool: AiExamDraftQuestion[] = [
+    {
+      skill: 'speaking',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Speaking Part 2 Cue Card (${trackLabel} · ${input.cefr_level}): Describe an experience connected to "${safeTopic}". Write out your 1–2 minute spoken response (60–120 words) including context, key actions, and why it mattered.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Bài nói cần có câu dẫn tự nhiên, chi tiết cụ thể theo trình tự logic, collocation tự nhiên và kết luận cảm nhận cá nhân.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('speaking', input.exam_track, 4),
+      provenance: 'generated',
+    },
+    {
+      skill: 'speaking',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Speaking Discussion (${trackLabel} · ${input.cefr_level}): How is "${safeTopic}" changing the way people learn or collaborate today? Prepare a structured 70–120 word spoken answer with one example.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Trả lời trực tiếp câu hỏi thảo luận, so sánh xu hướng trước và nay kèm một ví dụ thực tế rõ ràng.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('speaking', input.exam_track, 4),
+      provenance: 'generated',
+    },
+    {
+      skill: 'speaking',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Speaking Problem-Solving (${trackLabel} · ${input.cefr_level}): A teammate feels overwhelmed preparing for a "${safeTopic}" deadline. Prepare a calm 65–110 word spoken response offering two practical steps to help.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Giọng điệu khích lệ tự nhiên, nêu hai bước hành động rõ ràng và kết thúc bằng câu xác nhận hỗ trợ.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('speaking', input.exam_track, 4),
+      provenance: 'generated',
+    },
+    {
+      skill: 'speaking',
+      question_type: 'essay',
+      passage: null,
+      prompt: `Speaking Future Outlook (${trackLabel} · ${input.cefr_level}): What skill related to "${safeTopic}" will become most valuable over the next five years? Explain your view in 65–110 words.`,
+      options: [],
+      correct_answer: null,
+      explanation:
+        'Nêu dự đoán rõ ràng, sử dụng cấu trúc tương lai chính xác và bổ sung một ví dụ minh họa thuyết phục.',
+      points: 4,
+      cefr_level: input.cefr_level,
+      rubric: buildDefaultRubricForQuestion('speaking', input.exam_track, 4),
+      provenance: 'generated',
+    },
+  ];
+
+  const takeFromPool = (pool: AiExamDraftQuestion[], count: number) => {
+    let taken = 0;
+    for (const item of pool) {
+      if (taken >= count) break;
+      const key = item.prompt.trim().toLowerCase();
+      if (existingSet.has(key)) continue;
+      existingSet.add(key);
+      questions.push(item);
+      taken += 1;
+    }
+  };
+
+  if ((input.missing_by_skill.reading ?? 0) > 0) {
+    takeFromPool(readingPool, input.missing_by_skill.reading ?? 0);
+  }
+  if ((input.missing_by_skill.writing ?? 0) > 0) {
+    takeFromPool(writingPool, input.missing_by_skill.writing ?? 0);
+  }
+  if ((input.missing_by_skill.speaking ?? 0) > 0) {
+    takeFromPool(speakingPool, input.missing_by_skill.speaking ?? 0);
+  }
+  // AI cannot synthesize verified binary listening audio on the fly; fill any uncovered listening
+  // gap safely with reading comprehension on the same topic instead of emitting audio-less listening.
+  if ((input.missing_by_skill.listening ?? 0) > 0) {
+    takeFromPool(readingPool, input.missing_by_skill.listening ?? 0);
+  }
+
+  return {
+    title: `Đề kiểm tra ${trackLabel} (${input.cefr_level}) · ${safeTopic}`,
+    summary: input.weak_topics.length
+      ? `Học liệu cá nhân hóa theo điểm yếu Knowledge Graph (${input.weak_topics.slice(0, 2).join(', ')}).`
+      : `Học liệu cá nhân hóa ${trackLabel} trình độ ${input.cefr_level}.`,
+    questions,
+  };
+}
+
+const AI_EXAM_RUBRIC_JSON_SCHEMA: Record<string, unknown> = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  required: ['scale', 'criteria'],
+  properties: {
+    scale: { type: 'string' },
+    criteria: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 4,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['code', 'title', 'description', 'max_points'],
+        properties: {
+          code: { type: 'string' },
+          title: { type: 'string' },
+          description: { type: 'string' },
+          max_points: { type: 'number', minimum: 0.5, maximum: 100 },
+        },
+      },
+    },
+  },
+};
+
+export function buildAiExamGapPrompt(input: {
+  exam_track: ExamTrack;
+  cefr_level: CefrLevel;
+  missing_by_skill: Partial<Record<Skill, number>>;
+  duration_minutes: number;
+  topic_hint?: string | undefined;
+  weak_topics: string[];
+  existing_prompts: readonly string[];
+}): { system: string; user: string; jsonSchema: Record<string, unknown> } {
+  const effectiveMissing: Partial<Record<Skill, number>> = {};
+  let totalNeeded = 0;
+  for (const [skill, count] of Object.entries(input.missing_by_skill) as Array<
+    [Skill, number | undefined]
+  >) {
+    if (!count || count <= 0) continue;
+    // Never ask LLM to invent listening questions without verified R2 audio assets.
+    const targetSkill: Skill = skill === 'listening' ? 'reading' : skill;
+    effectiveMissing[targetSkill] = (effectiveMissing[targetSkill] ?? 0) + count;
+    totalNeeded += count;
+  }
+  const safeCount = Math.max(1, Math.min(10, totalNeeded));
+
+  const system = [
+    'You are FluentDuo Senior Assessment Author.',
+    'Generate ONLY the missing gap questions requested in missing_by_skill to complement retrieved practice-bank questions.',
+    'Do NOT repeat or paraphrase any prompt listed in existing_prompts.',
+    'Do NOT generate "listening" skill questions (listening items require verified audio assets from R2).',
+    'Keep passages concise (40-110 words), unambiguous, and free of HTML/XML tags.',
+    'MCQ must have 4 options ("A","B","C","D") with unique texts and exact correct_answer.',
+    'true_false must have 2 options ("true","false") and correct_answer "true" or "false".',
+    'short_answer must have empty options [] and a 1-2 word exact correct_answer.',
+    'For objective questions set rubric: null. For essay questions (writing or speaking), set options: [], correct_answer: null, points: 4, and include a structured rubric with 2-4 criteria.',
+    'Write explanations in clear concise Vietnamese explaining WHY the answer is correct.',
+  ].join(' ');
+
+  const user = JSON.stringify({
+    exam_track: input.exam_track,
+    cefr_level: input.cefr_level,
+    missing_by_skill: effectiveMissing,
+    question_count: safeCount,
+    duration_minutes: input.duration_minutes,
+    topic_hint: input.topic_hint ?? null,
+    learner_weak_topics: input.weak_topics,
+    existing_prompts: input.existing_prompts.slice(0, 12),
+  });
+
+  const jsonSchema: Record<string, unknown> = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['title', 'summary', 'questions'],
+    properties: {
+      title: { type: 'string' },
+      summary: { type: 'string' },
+      questions: {
+        type: 'array',
+        minItems: 1,
+        maxItems: Math.max(safeCount, 8),
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: [
+            'skill',
+            'question_type',
+            'passage',
+            'prompt',
+            'options',
+            'correct_answer',
+            'explanation',
+            'points',
+            'rubric',
+          ],
+          properties: {
+            skill: { enum: ['reading', 'writing', 'speaking'] },
+            question_type: { enum: ['mcq', 'true_false', 'short_answer', 'essay'] },
+            passage: { type: ['string', 'null'] },
+            prompt: { type: 'string' },
+            options: {
+              type: 'array',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['key', 'text'],
+                properties: {
+                  key: { type: 'string' },
+                  text: { type: 'string' },
+                },
+              },
+            },
+            correct_answer: { type: ['string', 'null'] },
+            explanation: { type: 'string' },
+            points: { type: 'integer', minimum: 1, maximum: 10 },
+            rubric: AI_EXAM_RUBRIC_JSON_SCHEMA,
+          },
+        },
+      },
+    },
+  };
+
+  return { system, user, jsonSchema };
 }
 
 export function buildAiExamPrompt(input: {
@@ -478,11 +1045,12 @@ export function buildAiExamPrompt(input: {
   const system = [
     'You are FluentDuo Senior Assessment Author.',
     'Generate a cohesive English proficiency mini-exam strictly matching the JSON schema.',
+    'Do NOT generate "listening" skill questions (listening items require verified audio assets from R2).',
     'Keep passages concise (40-90 words), unambiguous, and free of any HTML/XML tags.',
     'MCQ must have 4 options with keys "A","B","C","D" and correct_answer matching one key.',
     'true_false must have 2 options with keys "true","false" and correct_answer "true" or "false".',
     'short_answer must have empty options [] and a 1-2 word exact correct_answer.',
-    'Include 1 essay question (points: 4, correct_answer: null, options: []) when "writing" is in focus_skills.',
+    'For objective questions set rubric: null. Include 1 essay question (points: 4, correct_answer: null, options: [], with structured rubric) when "writing" or "speaking" is in focus_skills.',
     'Write explanations in clear concise Vietnamese explaining WHY the answer is correct.',
   ].join(' ');
 
@@ -519,9 +1087,10 @@ export function buildAiExamPrompt(input: {
             'correct_answer',
             'explanation',
             'points',
+            'rubric',
           ],
           properties: {
-            skill: { enum: ['reading', 'writing', 'listening', 'speaking'] },
+            skill: { enum: ['reading', 'writing', 'speaking'] },
             question_type: { enum: ['mcq', 'true_false', 'short_answer', 'essay'] },
             passage: { type: ['string', 'null'] },
             prompt: { type: 'string' },
@@ -540,6 +1109,7 @@ export function buildAiExamPrompt(input: {
             correct_answer: { type: ['string', 'null'] },
             explanation: { type: 'string' },
             points: { type: 'integer', minimum: 1, maximum: 10 },
+            rubric: AI_EXAM_RUBRIC_JSON_SCHEMA,
           },
         },
       },

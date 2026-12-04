@@ -9,17 +9,16 @@ import {
   IconChartBar,
   IconChecklist,
   IconChevronRight,
+  IconClipboardCheck,
+  IconDots,
   IconHistory,
-  IconHome,
   IconLayoutSidebar,
   IconLifebuoy,
   IconMessageCircle,
   IconMoon,
   IconRobot,
   IconSearch,
-  IconSelector,
   IconSun,
-  IconUser,
   IconX,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
@@ -34,7 +33,6 @@ import {
 } from './teacher-theme';
 import {
   avatarTone,
-  formatLiveVietnamClock,
   groupCoursesFromEnrollments,
   resolveStudentName,
   studentInitials,
@@ -56,10 +54,27 @@ export {
   type TeacherWorkspaceContextValue,
 };
 
-const TEACHER_AURORA_STOPS = ['#1a96f0', '#12c48b', '#5b4fe9'] as const;
+const TEACHER_AURORA_STOPS = ['#f5f6f8', '#f5f6f8'] as const;
+const SECONDARY_NAV_PATHS = [
+  '/teacher/hom-nay',
+  '/teacher/lich-su-buoi-hoc',
+  '/teacher/chat-luong',
+  '/teacher/thang-danh-gia',
+  '/teacher/hoc-lieu',
+  '/teacher/ho-tro',
+  '/teacher/thu-nhap',
+  '/teacher/thong-bao',
+] as const;
 const emptyNames: ReadonlyMap<string, string> = new Map();
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function isSecondaryNavPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '');
+  return SECONDARY_NAV_PATHS.some(
+    (prefix) => normalized === prefix || normalized.startsWith(prefix + '/'),
+  );
+}
 
 function readIsMobileViewport(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -92,7 +107,7 @@ export function TeacherShell({
   const [isMobileViewport, setIsMobileViewport] = useState(readIsMobileViewport);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [nowMs, setNowMs] = useState(Date.now);
+  const [moreOverride, setMoreOverride] = useState<boolean | null>(null);
 
   const sidebarRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -199,11 +214,6 @@ export function TeacherShell({
   );
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(max-width: 800px)');
     const sync = (matches: boolean) => {
@@ -218,9 +228,12 @@ export function TeacherShell({
 
   useEffect(() => {
     setMobileDrawerOpen(false);
+    setMoreOverride(null);
   }, [pathname, search]);
 
   const drawerActive = mobileDrawerOpen && isMobileViewport;
+  const inSecondaryRoute = isSecondaryNavPath(pathname);
+  const moreOpen = moreOverride ?? (inSecondaryRoute || drawerActive);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -308,7 +321,9 @@ export function TeacherShell({
   }, [drawerActive]);
 
   const viewingLesson = pathname.startsWith('/teacher/buoi-hoc/');
-  const breadcrumb = teacherBreadcrumb(pathname);
+  const breadcrumb = pathname.startsWith('/teacher/kiem-duyet-noi-dung')
+    ? { section: 'Giảng dạy', page: 'Kiểm duyệt giáo trình' }
+    : teacherBreadcrumb(pathname);
   const desktopCollapsed = sidebarCollapsed && !isMobileViewport;
 
   const activeCourseFilter = useMemo(() => {
@@ -337,6 +352,11 @@ export function TeacherShell({
       { label: 'Đề kiểm tra', sub: 'Soạn đề, giao bài & chấm tự luận', to: '/teacher/de-thi' },
       { label: 'Đánh giá năng lực', sub: 'Chấm điểm 4 kỹ năng', to: '/teacher/danh-gia' },
       { label: 'Giờ rảnh', sub: 'Quản lý khung giờ nhận dạy', to: '/teacher/gio-ranh' },
+      {
+        label: 'Kiểm duyệt giáo trình',
+        sub: 'Xem và phê duyệt giáo trình Module 1',
+        to: '/teacher/kiem-duyet-noi-dung',
+      },
       { label: 'Trợ lý AI', sub: 'Tác vụ & gợi ý AI đã tạo', to: '/teacher/tac-vu-ai' },
       {
         label: 'Lịch sử buổi dạy',
@@ -430,17 +450,16 @@ export function TeacherShell({
               <Link
                 className="teacher-brand-card"
                 to="/teacher"
-                aria-label="FluentDuo · Lịch dạy"
-                title={desktopCollapsed ? 'FluentDuo · Lịch dạy' : undefined}
+                aria-label="FluentDuo, Lịch dạy"
+                title={desktopCollapsed ? 'FluentDuo, Lịch dạy' : undefined}
               >
                 <span className="teacher-brand-mark" aria-hidden="true">
                   <img src="/brand/fluentduo-symbol.svg" alt="" width={20} height={20} />
                 </span>
                 <span className="teacher-brand-copy">
                   <strong>FluentDuo</strong>
-                  <span>Khu vực giảng viên</span>
+                  <span>Giảng viên</span>
                 </span>
-                <IconSelector size={15} className="teacher-brand-chevron" aria-hidden="true" />
               </Link>
               {drawerActive && (
                 <button
@@ -468,9 +487,6 @@ export function TeacherShell({
             </button>
           </div>
 
-          <span className="teacher-nav-group-label" aria-hidden="true">
-            GIẢNG DẠY
-          </span>
           <nav className="nav-dock teacher-nav" data-role="teacher" aria-label="Điều hướng chính">
             {navigation.teacher.map(([to, title, Icon]) => (
               <NavLink
@@ -487,54 +503,13 @@ export function TeacherShell({
 
           <div className="teacher-sidebar-extra">
             <div className="teacher-sidebar-section">
-              <span className="teacher-nav-group-label">VẬN HÀNH &amp; CHẤT LƯỢNG</span>
               <NavLink
                 className="teacher-side-link"
-                to="/teacher/hom-nay"
-                title={desktopCollapsed ? 'Hôm nay' : undefined}
+                to="/teacher/kiem-duyet-noi-dung"
+                title={desktopCollapsed ? 'Kiểm duyệt giáo trình' : undefined}
               >
-                <IconChecklist size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Hôm nay</span>
-              </NavLink>
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/tac-vu-ai"
-                title={desktopCollapsed ? 'Trợ lý AI' : undefined}
-              >
-                <IconRobot size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Trợ lý AI</span>
-              </NavLink>
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/lich-su-buoi-hoc"
-                title={desktopCollapsed ? 'Lịch sử buổi dạy' : undefined}
-              >
-                <IconHistory size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Lịch sử buổi dạy</span>
-              </NavLink>
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/chat-luong"
-                title={desktopCollapsed ? 'Chất lượng giảng dạy' : undefined}
-              >
-                <IconChartBar size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Chất lượng giảng dạy</span>
-              </NavLink>
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/thang-danh-gia"
-                title={desktopCollapsed ? 'Thang đánh giá' : undefined}
-              >
-                <IconBooks size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Thang đánh giá</span>
-              </NavLink>
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/hoc-lieu"
-                title={desktopCollapsed ? 'Thư viện học liệu' : undefined}
-              >
-                <IconBook size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Thư viện học liệu</span>
+                <IconClipboardCheck size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Kiểm duyệt giáo trình</span>
               </NavLink>
               <NavLink
                 className="teacher-side-link"
@@ -546,44 +521,124 @@ export function TeacherShell({
               </NavLink>
               <NavLink
                 className="teacher-side-link"
-                to="/teacher/ho-tro"
-                title={desktopCollapsed ? 'Hỗ trợ' : undefined}
+                to="/teacher/tac-vu-ai"
+                title={desktopCollapsed ? 'Trợ lý AI' : undefined}
               >
-                <IconLifebuoy size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Hỗ trợ</span>
+                <IconRobot size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Trợ lý AI</span>
               </NavLink>
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/thu-nhap"
-                title={desktopCollapsed ? 'Thu nhập' : undefined}
-              >
-                <IconCashBanknote size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Thu nhập</span>
-              </NavLink>
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/thong-bao"
+            </div>
+
+            <details className="teacher-nav-more" open={moreOpen}>
+              <summary
+                className="teacher-nav-more-summary"
                 title={
                   desktopCollapsed
                     ? unreadCount > 0
-                      ? `Cảnh báo (${unreadCount} chưa đọc)`
-                      : 'Cảnh báo'
+                      ? `Khác (${unreadCount} chưa đọc)`
+                      : 'Khác'
                     : undefined
                 }
+                onClick={(event) => {
+                  event.preventDefault();
+                  setMoreOverride(!moreOpen);
+                }}
               >
-                <IconBellRinging size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Cảnh báo</span>
-                {unreadCount > 0 && (
+                <IconDots size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Khác</span>
+                {!moreOpen && unreadCount > 0 && (
                   <span className="teacher-side-badge">
                     {unreadCount > 99 ? '99+' : unreadCount}
                   </span>
                 )}
-              </NavLink>
-            </div>
+                <IconChevronRight
+                  size={14}
+                  className="teacher-nav-more-chevron"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="teacher-nav-more-list">
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/hom-nay"
+                  title={desktopCollapsed ? 'Hôm nay' : undefined}
+                >
+                  <IconChecklist size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Hôm nay</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/lich-su-buoi-hoc"
+                  title={desktopCollapsed ? 'Lịch sử buổi dạy' : undefined}
+                >
+                  <IconHistory size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Lịch sử buổi dạy</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/chat-luong"
+                  title={desktopCollapsed ? 'Chất lượng giảng dạy' : undefined}
+                >
+                  <IconChartBar size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Chất lượng giảng dạy</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/thang-danh-gia"
+                  title={desktopCollapsed ? 'Thang đánh giá' : undefined}
+                >
+                  <IconBooks size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Thang đánh giá</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/hoc-lieu"
+                  title={desktopCollapsed ? 'Thư viện học liệu' : undefined}
+                >
+                  <IconBook size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Thư viện học liệu</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/ho-tro"
+                  title={desktopCollapsed ? 'Hỗ trợ' : undefined}
+                >
+                  <IconLifebuoy size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Hỗ trợ</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/thu-nhap"
+                  title={desktopCollapsed ? 'Thu nhập' : undefined}
+                >
+                  <IconCashBanknote size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Thu nhập</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/thong-bao"
+                  title={
+                    desktopCollapsed
+                      ? unreadCount > 0
+                        ? `Cảnh báo (${unreadCount} chưa đọc)`
+                        : 'Cảnh báo'
+                      : undefined
+                  }
+                >
+                  <IconBellRinging size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Cảnh báo</span>
+                  {moreOpen && unreadCount > 0 && (
+                    <span className="teacher-side-badge">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </NavLink>
+              </div>
+            </details>
 
             {courses.length > 0 && (
               <div className="teacher-sidebar-section teacher-course-section">
-                <span className="teacher-nav-group-label">KHÓA HỌC PHỤ TRÁCH</span>
+                <span className="teacher-nav-group-label">Khóa học</span>
                 <div className="teacher-course-list">
                   {courses.slice(0, 6).map((course) => {
                     const isActive = activeCourseFilter === course.courseTitle;
@@ -595,7 +650,7 @@ export function TeacherShell({
                         aria-current={isActive ? 'true' : undefined}
                         title={
                           isActive
-                            ? `Đang lọc: ${course.courseTitle} · Nhấn để bỏ lọc`
+                            ? `Đang lọc: ${course.courseTitle}, nhấn để bỏ lọc`
                             : `Lọc lịch dạy theo ${course.courseTitle}`
                         }
                       >
@@ -615,26 +670,11 @@ export function TeacherShell({
             )}
 
             <div className="teacher-sidebar-footer">
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/thong-tin"
-                title={desktopCollapsed ? 'Thông tin cá nhân' : undefined}
-              >
-                <IconUser size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Thông tin cá nhân</span>
-              </NavLink>
-              <Link
-                className="teacher-side-link"
-                to="/"
-                title={desktopCollapsed ? 'Giới thiệu FluentDuo' : undefined}
-              >
-                <IconHome size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Giới thiệu FluentDuo</span>
-              </Link>
               <Link
                 className="teacher-sidebar-profile"
                 to="/teacher/thong-tin"
-                title={desktopCollapsed ? `${name} · Giảng viên` : undefined}
+                aria-current={pathname === '/teacher/thong-tin' ? 'page' : undefined}
+                title={desktopCollapsed ? `${name}, Giảng viên` : undefined}
               >
                 <span className={'teacher-avatar tone-' + avatarTone(name)} aria-hidden="true">
                   {studentInitials(name)}
@@ -652,19 +692,19 @@ export function TeacherShell({
           <div className="teacher-aurora-stage" aria-hidden="true">
             <Aurora
               colorStops={TEACHER_AURORA_STOPS}
-              amplitude={1}
-              blend={0.89}
-              height={0.48}
-              speed={0.7}
-              glow={0.75}
-              scale={1.1}
-              brightness={0.92}
-              layers={2}
-              opacity={theme === 'dark' ? 0 : 0.34}
+              amplitude={0}
+              blend={0}
+              height={0}
+              speed={0}
+              glow={0}
+              scale={1}
+              brightness={0}
+              layers={1}
+              opacity={0}
               lightMode
-              mouseInteraction={!reduced}
+              mouseInteraction={false}
               intro={false}
-              paused={reduced || theme === 'dark'}
+              paused
             />
           </div>
           <header className="shell-header teacher-topbar" data-role="teacher">
@@ -697,10 +737,6 @@ export function TeacherShell({
             </div>
 
             <div className="shell-actions">
-              <div className="teacher-live-clock" aria-hidden="true">
-                <span className="teacher-live-dot" />
-                <span>{formatLiveVietnamClock(nowMs)}</span>
-              </div>
               <button
                 type="button"
                 className="icon-button teacher-theme-toggle"
@@ -771,7 +807,6 @@ export function TeacherShell({
                 <input
                   id="teacher-quick-search-input"
                   type="search"
-                  placeholder="Nhập tên học viên, khóa học…"
                   value={searchTerm}
                   onChange={(event) => setSearchTerm(event.target.value)}
                 />

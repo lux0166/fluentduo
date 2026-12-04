@@ -28,6 +28,7 @@ import { preserveLessonFlags } from './lesson-flags';
 import { LessonDisputeActions } from './lesson-dispute-modal';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { StudentLessonVocabList } from './lesson-vocab-push';
+import { LessonPcePanel } from './pce/lesson-pce-panel';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { FirstConversationEntry } from './first-conversation-entry';
@@ -134,6 +135,14 @@ const ClassroomRoomPage = lazy(() =>
 );
 const LessonRecordingPlayer = lazy(() =>
   import('./lesson-recording-player').then((m) => ({ default: m.LessonRecordingPlayer })),
+);
+const StudentRoadmapView = lazy(() =>
+  import('./pce/student-roadmap-view').then((m) => ({ default: m.StudentRoadmapView })),
+);
+const StudentPceProgressionSection = lazy(() =>
+  import('./pce/competency-report-view').then((m) => ({
+    default: m.StudentPceProgressionSection,
+  })),
 );
 
 function lessonList(signal: AbortSignal, from: string, to: string, status?: Lesson['status']) {
@@ -639,6 +648,12 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                   </Button>
                 )}
               </div>
+              {lesson.status === 'scheduled' && (canReschedule || policy?.cancellation) && (
+                <p className="text-xs text-muted-foreground">
+                  Xin vắng (hủy) trước 12 giờ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để
+                  chuyển sang lịch mới ngay.
+                </p>
+              )}
               <LessonDisputeActions
                 lesson={lesson}
                 onChanged={(next) => setUpdated(preserveLessonFlags(lesson, next))}
@@ -679,6 +694,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
       {(activeTab === 'all' || activeTab === 'notes') && (
         <>
           <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
+          <LessonPcePanel lessonId={lesson.id} role="student" />
           <ActivityGoals kind="lesson" id={lesson.id} revision={lesson.version} />
           <LessonNotes
             key={id}
@@ -849,9 +865,7 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
             '/reassessment-checkpoints?limit=10',
           { signal },
         ).catch(() => null),
-        enrollment.onboarding_status === 'awaiting_diagnostic'
-          ? ledger(enrollment.id, signal).catch(() => null)
-          : Promise.resolve(null),
+        ledger(enrollment.id, signal).catch(() => null),
       ]);
       const publishedAssessments = assessments.filter((row) => row.status === 'published');
       const latestPublished = latestAssessment(publishedAssessments);
@@ -869,7 +883,8 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         latestPublished,
         baselinePublished,
         checkpoints: checkpointsPage?.items ?? [],
-        availableCredits: creditsSnapshot?.totals.available,
+        availableCredits: creditsSnapshot?.totals?.available,
+        consumedCredits: creditsSnapshot?.totals?.consumed ?? 0,
       };
     },
   );
@@ -880,6 +895,7 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   const baselinePublished = result.state === 'ready' ? result.data.baselinePublished : undefined;
   const checkpoints = result.state === 'ready' ? result.data.checkpoints : [];
   const availableCredits = result.state === 'ready' ? result.data.availableCredits : undefined;
+  const consumedCredits = result.state === 'ready' ? result.data.consumedCredits : 0;
   const current =
     result.state === 'ready'
       ? selected
@@ -908,6 +924,32 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         }
       />
       <LearningLinks role="student" enrollment={enrollment} />
+      {result.state === 'ready' && enrollment.package_units_snapshot > 0 && (
+        <Card className="mb-4">
+          <CardHeader className="items-center py-4">
+            <CardTitle className="text-base">{enrollment.course_title_snapshot}</CardTitle>
+            <CardAction>
+              <Badge variant="outline">
+                Đã học {consumedCredits}/{enrollment.package_units_snapshot} buổi
+              </Badge>
+              <Badge variant="info">
+                Buổi tiếp theo: Bài{' '}
+                {Math.min(enrollment.package_units_snapshot, consumedCredits + 1)}/
+                {enrollment.package_units_snapshot}
+              </Badge>
+            </CardAction>
+          </CardHeader>
+        </Card>
+      )}
+      <div className="mb-4 flex flex-col gap-4">
+        <Suspense fallback={null}>
+          <StudentRoadmapView
+            scopeKey={enrollment.id + ':' + enrollment.version}
+            variant="workspace"
+          />
+          <StudentPceProgressionSection enrollmentId={enrollment.id} />
+        </Suspense>
+      </div>
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (

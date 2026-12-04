@@ -45,6 +45,7 @@ import {
   CommandSeparator,
 } from '@/admin/ui/command';
 import { ScrollArea } from '@/admin/ui/scroll-area';
+import { Separator } from '@/admin/ui/separator';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/admin/ui/sheet';
 import { Toaster } from '@/admin/ui/sonner';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/admin/ui/tooltip';
@@ -117,7 +118,7 @@ function SidebarNavContent({
           className="flex flex-col gap-1 px-2.5"
         >
           {!collapsed && (
-            <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+            <div className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
               {group.label}
             </div>
           )}
@@ -262,7 +263,7 @@ function AdminCommandPalette() {
       open={commandOpen}
       onOpenChange={setCommandOpen}
       title="Tìm kiếm nhanh quản trị"
-      description="Chuyển nhanh màn hình hoặc tìm người dùng, khóa học, hồ sơ đăng ký"
+      description="Chuyển màn hình hoặc tìm tài khoản, khóa học, đăng ký"
     >
       <CommandInput
         placeholder="Tìm màn hình, email, khóa học, ứng viên..."
@@ -465,9 +466,7 @@ function AdminShellInner({
                   height={33}
                   className="h-auto w-[144px] shrink-0"
                 />
-                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-                  Admin
-                </span>
+                <Badge variant="secondary">Admin</Badge>
               </span>
             )}
           </Link>
@@ -496,9 +495,7 @@ function AdminShellInner({
                 height={33}
                 className="h-auto w-[144px] shrink-0"
               />
-              <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-                Admin
-              </span>
+              <Badge variant="secondary">Admin</Badge>
             </SheetTitle>
           </SheetHeader>
           <ScrollArea className="h-[calc(100dvh-60px)]">
@@ -520,9 +517,9 @@ function AdminShellInner({
           {/* Minimal Header Topbar */}
           <header
             data-admin-topbar=""
-            className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-border bg-card px-2.5 sm:px-5"
+            className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-card px-3 sm:px-6"
           >
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
               <Button
                 type="button"
                 variant="outline"
@@ -531,7 +528,7 @@ function AdminShellInner({
                 aria-label="Mở menu quản trị"
                 className="md:hidden size-11 shrink-0"
               >
-                <IconMenu2 className="size-5" />
+                <IconMenu2 />
               </Button>
 
               <Tooltip>
@@ -545,12 +542,12 @@ function AdminShellInner({
                     aria-expanded={!sidebarCollapsed}
                     aria-controls="admin-sidebar"
                     aria-label={sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-                    className="hidden md:inline-flex size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                    className="hidden md:inline-flex shrink-0 text-muted-foreground hover:text-foreground"
                   >
                     {sidebarCollapsed ? (
-                      <IconLayoutSidebarLeftExpand className="size-4" />
+                      <IconLayoutSidebarLeftExpand />
                     ) : (
-                      <IconLayoutSidebarLeftCollapse className="size-4" />
+                      <IconLayoutSidebarLeftCollapse />
                     )}
                   </Button>
                 </TooltipTrigger>
@@ -559,10 +556,10 @@ function AdminShellInner({
                 </TooltipContent>
               </Tooltip>
 
-              <span aria-hidden="true" className="hidden md:block h-4 w-px bg-border" />
+              <Separator orientation="vertical" className="hidden md:block h-4" />
 
               <Breadcrumb className="min-w-0">
-                <BreadcrumbList className="flex-nowrap truncate">
+                <BreadcrumbList className="flex-nowrap items-center truncate">
                   <BreadcrumbItem className="hidden sm:inline-flex">
                     <BreadcrumbLink asChild>
                       <Link to={homeHref}>Quản trị</Link>
@@ -588,16 +585,15 @@ function AdminShellInner({
               </Breadcrumb>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => setCommandOpen(true)}
                 aria-label="Tìm kiếm nhanh"
-                className="h-9 gap-2 px-2 sm:px-2.5 text-muted-foreground hover:text-foreground"
+                className="px-2.5 text-muted-foreground hover:text-foreground"
               >
-                <IconSearch data-icon="inline-start" className="size-4 shrink-0" />
+                <IconSearch data-icon="inline-start" />
                 <span className="hidden lg:inline text-xs font-normal">Tìm nhanh...</span>
                 <kbd className="hidden sm:inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
                   ⌘K
@@ -614,13 +610,9 @@ function AdminShellInner({
                     aria-label={
                       theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
                     }
-                    className="size-9 shrink-0"
+                    className="shrink-0"
                   >
-                    {theme === 'dark' ? (
-                      <IconSun className="size-4" />
-                    ) : (
-                      <IconMoon className="size-4" />
-                    )}
+                    {theme === 'dark' ? <IconSun /> : <IconMoon />}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
@@ -629,7 +621,7 @@ function AdminShellInner({
               </Tooltip>
 
               <Link
-                className="notification-link"
+                className="notification-link inline-flex h-9 items-center gap-1.5"
                 to="/admin/thong-bao"
                 aria-current={pathname === '/admin/thong-bao' ? 'page' : undefined}
                 aria-label="Thông báo"
@@ -662,9 +654,9 @@ function AdminShellInner({
             id="main"
             tabIndex={-1}
             inert={mobileMenuOpen || undefined}
-            className="flex-1 min-w-0 px-3.5 py-5 pb-24 sm:px-6 sm:py-6 md:pb-6 outline-none"
+            className="flex-1 min-w-0 px-4 py-5 pb-24 sm:px-6 sm:py-6 md:pb-6 outline-none"
           >
-            {children}
+            <div className="mx-auto w-full max-w-[1280px] min-w-0">{children}</div>
           </main>
         </div>
       </div>

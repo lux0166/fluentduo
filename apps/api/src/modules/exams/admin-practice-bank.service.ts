@@ -6,8 +6,11 @@ import { AppError } from '../../shared/errors/app-error';
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { sha256Hex } from '../../shared/storage/r2-sigv4';
 import { appendAudit } from '../audit/audit.public';
+import { hasVerifiedAudioForQuestion } from './content-validation.policy';
+import type { SerializedPaperPayload } from './exam-content.store';
 import { EXAM_STATUSES, examPaperSummaryOutputSchema } from './exams.dto';
 import { ExamsRepository, type ExamPaperRow } from './exams.repository';
+import { syncExamPaperToLearningContentIndex } from './learning-content-index-sync';
 import {
   persistPracticeBank,
   PracticeManifestError,
@@ -48,7 +51,14 @@ export const bankPreviewOutput = z
       }),
     ),
     issues: z.array(
-      z.object({ path: z.string(), reason: z.string(), message: z.string() }).strict(),
+      z
+        .object({
+          path: z.string(),
+          reason: z.string(),
+          message: z.string(),
+          axis: z.enum(['difficulty', 'accuracy', 'copyright', 'rubric']).optional(),
+        })
+        .strict(),
     ),
   })
   .strict();
@@ -135,7 +145,15 @@ export class AdminPracticeBankService {
       };
     } catch (error) {
       if (!(error instanceof PracticeManifestError)) throw error;
-      return { papers: [], issues: error.issues.slice(0, 100) };
+      return {
+        papers: [],
+        issues: error.issues.slice(0, 100).map(({ path, reason, message, axis }) => ({
+          path,
+          reason,
+          message,
+          ...(axis ? { axis } : {}),
+        })),
+      };
     }
   }
 
@@ -149,7 +167,7 @@ export class AdminPracticeBankService {
     }
     const uploaded = await uploadPracticeBank(this.storage, prepared);
     return this.db.transaction(async (tx) => {
-      const inserted = await persistPracticeBank(tx, this.repo, uploaded, 'draft');
+      const inserted = await persistPracticeBank(tx, this.repo, uploaded, 'draft', actor.id);
       for (const id of inserted) {
         await appendAudit(tx, actor, 'exam.bank_imported', 'exam_paper', id, { status: 'draft' });
       }
@@ -158,8 +176,18 @@ export class AdminPracticeBankService {
   }
 
   async publish(actor: Actor, id: string): Promise<z.infer<typeof bankPublishOutput>> {
-    const draft = requireBankPaper(await this.repo.findPaper(this.db, id));
-    if (draft.status === 'published') return { status: 'published' };
+    let draft = requireBankPaper(await this.repo.findPaper(this.db, id));
+    if (draft.status === 'published') {
+      const locked = await this.db.transaction(async (tx) => {
+        const current = requireBankPaper(await this.repo.findPaper(tx, id, true));
+        if (current.status === 'published') {
+          await syncExamPaperToLearningContentIndex(tx, current.id);
+        }
+        return current;
+      });
+      if (locked.status === 'published') return { status: 'published' };
+      draft = locked;
+    }
     if (draft.status !== 'draft' || !draft.content_r2_key || !draft.content_sha256) {
       throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
     }
@@ -172,9 +200,47 @@ export class AdminPracticeBankService {
     if (sha256Hex(content.body) !== draft.content_sha256) {
       throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
     }
+    const attachments = await this.repo.listAttachmentsForPaper(this.db, draft.id);
+    for (const att of attachments) {
+      const attObj = await this.storage.getObject(att.r2_key).catch((error: unknown) => {
+        if (error instanceof AppError && error.status === 404) {
+          throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
+        }
+        throw error;
+      });
+      if (sha256Hex(attObj.body) !== att.sha256) {
+        throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
+      }
+    }
+    let parsedPayload: Partial<SerializedPaperPayload> | null = null;
+    try {
+      parsedPayload = JSON.parse(content.body.toString('utf8')) as Partial<SerializedPaperPayload>;
+    } catch {
+      throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
+    }
+    const payloadQuestions = Array.isArray(parsedPayload?.questions) ? parsedPayload.questions : [];
+    const listeningMissingAudio = payloadQuestions.some(
+      (q) =>
+        q.skill === 'listening' &&
+        !hasVerifiedAudioForQuestion(
+          q,
+          attachments.map((att) => ({
+            id: att.id,
+            question_id: att.question_id,
+            mime_type: att.mime_type,
+            file_name: att.file_name,
+          })),
+        ),
+    );
+    if (listeningMissingAudio) {
+      throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
+    }
     return this.db.transaction(async (tx) => {
       const current = requireBankPaper(await this.repo.findPaper(tx, id, true));
-      if (current.status === 'published') return { status: 'published' };
+      if (current.status === 'published') {
+        await syncExamPaperToLearningContentIndex(tx, id);
+        return { status: 'published' };
+      }
       if (
         current.status !== 'draft' ||
         current.version !== draft.version ||
@@ -183,7 +249,27 @@ export class AdminPracticeBankService {
       ) {
         throw new AppError(409, 'VERSION_CONFLICT');
       }
+      if (payloadQuestions.some((q) => q.skill === 'listening')) {
+        const currentAttachments = await this.repo.listAttachmentsForPaper(tx, id);
+        const stillHasAudio = payloadQuestions
+          .filter((q) => q.skill === 'listening')
+          .every((q) =>
+            hasVerifiedAudioForQuestion(
+              q,
+              currentAttachments.map((att) => ({
+                id: att.id,
+                question_id: att.question_id,
+                mime_type: att.mime_type,
+                file_name: att.file_name,
+              })),
+            ),
+          );
+        if (!stillHasAudio) {
+          throw new AppError(409, 'PRACTICE_BANK_CONTENT_UNAVAILABLE');
+        }
+      }
       await this.repo.updatePaper(tx, id, { status: 'published' });
+      await syncExamPaperToLearningContentIndex(tx, id);
       await appendAudit(tx, actor, 'exam.bank_published', 'exam_paper', id, {});
       return { status: 'published' };
     });

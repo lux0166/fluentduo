@@ -26,6 +26,7 @@ import { LessonNotes, preserveLessonFlags } from './lesson-notes';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { LessonVocabPushPanel } from './lesson-vocab-push';
 import { LessonRecordingPlayer } from './lesson-recording-player';
+import { LessonPcePanel } from './pce/lesson-pce-panel';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
@@ -461,6 +462,12 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             revision={lesson.version}
             hasNotes={notesSaved || lesson.has_notes}
             onSaved={() => setNotesSaved(true)}
+          />
+          <LessonPcePanel
+            lessonId={lesson.id}
+            role="teacher"
+            canManage={canTeach && lesson.status !== 'cancelled' && !enrollmentClosed}
+            onChanged={assignmentsLoad.reload}
           />
           <LessonVocabPushPanel
             lessonId={lesson.id}

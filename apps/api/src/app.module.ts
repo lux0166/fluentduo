@@ -46,6 +46,7 @@ import { EnrollmentRequestsService } from './modules/academics/enrollment-reques
 import { BILLING_CONTROLLERS, BILLING_PROVIDERS } from './modules/billing/billing.module';
 import { AI_CONTROLLERS, AI_PROVIDERS } from './modules/ai/ai.module';
 import { EXAMS_CONTROLLERS, EXAMS_PROVIDERS } from './modules/exams/exams.module';
+import { PCE_CONTROLLERS, PCE_PROVIDERS } from './modules/pce/pce.module';
 import { SchedulingController } from './modules/scheduling/scheduling.controller';
 import { ClassroomController } from './modules/scheduling/classroom.controller';
 import { ClassroomProvider } from './modules/scheduling/classroom-provider';
@@ -120,6 +121,7 @@ export class AppModule {
         ...LEARNING_CONTROLLERS,
         ...AI_CONTROLLERS,
         ...EXAMS_CONTROLLERS,
+        ...PCE_CONTROLLERS,
         ...NOTIFICATIONS_CONTROLLERS,
         ...MESSAGING_CONTROLLERS,
         AuditController,
@@ -184,6 +186,7 @@ export class AppModule {
         ...LEARNING_PROVIDERS,
         ...AI_PROVIDERS,
         ...EXAMS_PROVIDERS,
+        ...PCE_PROVIDERS,
         ...NOTIFICATIONS_PROVIDERS,
         ...MESSAGING_PROVIDERS,
         AuditService,

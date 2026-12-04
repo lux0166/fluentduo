@@ -79,6 +79,19 @@ export function isSafeOutboundHttpsUrl(value: string): boolean {
   }
 }
 
+export const OPENROUTER_HTTP_REFERER = 'https://www.fluentduo.tech';
+export const OPENROUTER_X_TITLE = 'FluentDuo';
+
+export function isOpenRouterUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host === 'openrouter.ai' || host.endsWith('.openrouter.ai');
+  } catch {
+    return false;
+  }
+}
+
 export const SANDBOX_WEBHOOK_FALLBACK_SECRET = 'fluentduo-sandbox-webhook-secret';
 export const SANDBOX_CLASSROOM_WEBHOOK_SECRET = 'fluentduo-sandbox-classroom-webhook-secret';
 
@@ -239,12 +252,31 @@ const envSchema = z
     ),
     AI_MODEL: z.string().trim().min(1).max(120).default('fluentduo-fixture-v1'),
     AI_FAST_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    AI_FALLBACK_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    AI_REASONING_EFFORT: emptyToUndefined(z.enum(['minimal', 'low', 'medium', 'high']).optional()),
     AI_DAILY_USER_LIMIT: z.coerce.number().int().min(1).max(1000).default(30),
     AI_LEARNER_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(25),
     AI_MAX_INPUT_CHARS: z.coerce.number().int().min(500).max(50000).default(12000),
     AI_MAX_AUDIO_BYTES: z.coerce.number().int().min(102400).max(20971520).default(5242880),
     AI_AUDIO_MODE: z.enum(['browser_only', 'provider_audio']).default('browser_only'),
+    AI_AUDIO_PROVIDER: emptyToUndefined(
+      z.enum(['disabled', 'openai_compatible', 'gemini_rest']).optional(),
+    ),
+    AI_AUDIO_API_URL: emptyToUndefined(
+      z
+        .url()
+        .refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL without credentials required')
+        .optional(),
+    ),
     AI_AUDIO_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    AI_AUDIO_TTS_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    AI_AUDIO_API_KEY: emptyToUndefined(
+      z
+        .string()
+        .min(8)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example key')
+        .optional(),
+    ),
     AI_CONSENT_DEFAULT: z.enum(['allowed', 'required']).default('allowed'),
     AI_TTS_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     AI_TTS_VOICE: emptyToUndefined(z.string().trim().min(1).max(60).optional()),

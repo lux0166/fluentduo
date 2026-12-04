@@ -397,9 +397,8 @@ test('admin runs full payroll cycle (draft -> adjust -> approve -> settle -> csv
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
 
-  // 1. Admin navigates via sidebar link "Thù lao giảng viên"
-  await page.goto('/admin');
-  await page.getByRole('link', { name: 'Thù lao giảng viên' }).click();
+  // 1. Admin navigates directly to teacher payroll route
+  await page.goto('/admin/thanh-toan/cong-giang-vien');
   await expect(page).toHaveURL(/\/admin\/thanh-toan\/cong-giang-vien/);
 
   // Create draft run for 2026-11

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { id, instant, text, version } from '../../bootstrap/input';
+import { COURSE_CEFR_LEVELS } from './academics.dto';
 import { ONBOARDING_POLICIES } from './onboarding.policy';
 
 export const ENROLLMENT_REQUEST_KINDS = ['trial', 'standard', 'upgrade'] as const;
@@ -48,13 +49,26 @@ export const firstPurchaseMetricsOutput = z.strictObject({
   paid_without_booking: z.number().int().nonnegative(),
 });
 
+const studentCatalogSyllabusItemOutput = z
+  .object({
+    title: z.string(),
+    description: z.string().nullable().optional(),
+    lessons_count: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
 export const studentCatalogCourseOutput = z.strictObject({
   id,
   code: z.string(),
   title: z.string(),
+  description: z.string().nullable(),
+  cefr_from: z.enum(COURSE_CEFR_LEVELS).nullable(),
+  cefr_to: z.enum(COURSE_CEFR_LEVELS).nullable(),
   package_units: z.number().int().nonnegative(),
+  lesson_duration_minutes: z.number().int().positive(),
   price_vnd: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   onboarding_policy: z.enum(ONBOARDING_POLICIES),
+  syllabus_json: z.array(studentCatalogSyllabusItemOutput),
   active: z.boolean(),
   version,
   created_at: instant,

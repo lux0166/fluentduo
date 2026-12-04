@@ -4,7 +4,7 @@ import { PublicHeader } from './public-header';
 import { useLandingMotion } from './landing-motion';
 import { JourneyRoadmap } from './landing-journey-roadmap';
 import { JourneyLesson } from './landing-journey-lesson';
-import { JourneyAssessmentLink } from './landing-journey-links';
+import { JourneyAssessmentLink, JourneyTrialLink } from './landing-journey-links';
 import './landing-journey.css';
 
 const faqs = [
@@ -104,6 +104,7 @@ function JourneyFooter() {
         <nav aria-label="Điều hướng cuối trang">
           <a href="#lo-trinh">Lộ trình</a>
           <a href="#cau-hoi">Câu hỏi</a>
+          <Link to="/hoc-thu">Học thử ngay</Link>
           <Link to="/khoa-hoc">Khóa học</Link>
           <Link to="/giao-vien">Giáo viên</Link>
           <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
@@ -150,8 +151,13 @@ export function Landing() {
               <p className="hero-description">
                 Giáo viên lên lộ trình theo trình độ, mục&nbsp;tiêu và thời gian bạn có.
               </p>
-              <JourneyAssessmentLink />
-              <p className="hero-fact">Gửi đăng ký chưa phát sinh học phí.</p>
+              <div className="hero-actions">
+                <JourneyAssessmentLink />
+                <JourneyTrialLink />
+              </div>
+              <p className="hero-fact">
+                Gửi đăng ký chưa phát sinh học phí · Hoặc học thử ngay không cần tài khoản.
+              </p>
             </div>
             <figure className="hero-media">
               <picture>
@@ -303,7 +309,10 @@ export function Landing() {
                 Gửi mục tiêu và thông tin liên hệ. FluentDuo sẽ trao đổi với bạn qua email để sắp
                 xếp đánh giá đầu vào.
               </p>
-              <JourneyAssessmentLink light />
+              <div className="finale-actions">
+                <JourneyAssessmentLink light />
+                <JourneyTrialLink dark />
+              </div>
             </div>
             <svg className="finale-thread" viewBox="0 0 480 355" aria-hidden="true">
               <path

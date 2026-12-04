@@ -1,11 +1,30 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { IconBook2, IconCheck, IconSparkles } from '@tabler/icons-react';
+import { IconBook2, IconCheck, IconClock, IconRoute, IconSparkles } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
 import { formatVnd } from './billing-types';
 import { onboardingPolicies } from './copy';
+import {
+  buildPersonalizedCurriculum,
+  isPlacementCefrLevel,
+  recommendCoursesForPlacement,
+  type CurriculumRecommendation,
+  type PlacementCefrLevel,
+} from './curriculum-recommendation';
+import {
+  extractFrameworkProfile,
+  loadStudentPceRoadmap,
+  mapCefrToPlacementLevel,
+  mapGoalToTrialTrack,
+} from './pce/pce-data';
 import { DAY_MS, fullDay, MAX_BOOKING_DAYS, timeRange } from './dates';
+import {
+  isTrialTrackId,
+  TRIAL_TRACK_ORDER,
+  TRIAL_TRACKS,
+  type TrialTrackId,
+} from './trial-lesson-data';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import {
@@ -24,22 +43,34 @@ type CatalogCourse = StudentCatalog['items'][number];
 type EnrollmentRequest = Output<'/api/v1/student/enrollment-request', 'post', 201>;
 type TeacherOption = Output<'/api/v1/teachers'>['items'][number];
 
+const CEFR_LEVEL_OPTIONS: readonly { value: PlacementCefrLevel; label: string }[] = [
+  { value: 'A1', label: 'A1 · Cơ bản' },
+  { value: 'A2', label: 'A2 · Sơ trung cấp' },
+  { value: 'B1', label: 'B1 · Trung cấp' },
+  { value: 'B2', label: 'B2 · Trung cao cấp' },
+];
+
 function EnrollCourseModal({
   course,
   userId,
   hasExistingEnrollment,
+  trialUsed,
+  recommendation,
   onClose,
   onEnrolled,
 }: {
   course: CatalogCourse;
   userId: string;
   hasExistingEnrollment: boolean;
+  trialUsed: boolean;
+  recommendation?: CurriculumRecommendation | undefined;
   onClose: () => void;
   onEnrolled: (saved: EnrollmentRequest, course: CatalogCourse) => void;
 }) {
+  const canTrialThisCourse = course.is_trial_eligible && !trialUsed;
   const [teacherId, setTeacherId] = useState('');
   const [requestKind, setRequestKind] = useState<'trial' | 'standard' | 'upgrade'>(
-    course.is_trial_eligible ? 'trial' : hasExistingEnrollment ? 'upgrade' : 'standard',
+    canTrialThisCourse ? 'trial' : hasExistingEnrollment ? 'upgrade' : 'standard',
   );
   const action = useAction();
 
@@ -70,17 +101,31 @@ function EnrollCourseModal({
   return (
     <Modal
       title={
-        course.is_trial_eligible ? `Đăng ký học thử: ${course.title}` : `Đăng ký: ${course.title}`
+        requestKind === 'trial'
+          ? `Đăng ký học thử 1-1: ${course.title}`
+          : `Đăng ký: ${course.title}`
       }
       busy={action.busy}
       close={onClose}
     >
       <div className="grid gap-4">
         <p className="text-sm text-muted-foreground">
-          {course.package_units} buổi ·{' '}
-          {course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)} ·{' '}
-          {onboardingPolicies[course.onboarding_policy]}
+          {requestKind === 'trial'
+            ? 'Tặng ngay 1 buổi học thử 1-1 miễn phí (0 ₫) để bạn đặt lịch học thật với giáo viên trước khi mua gói.'
+            : `${course.package_units} buổi · ${
+                course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)
+              } · ${onboardingPolicies[course.onboarding_policy]}`}
         </p>
+
+        {recommendation && (
+          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-foreground">
+            <div className="font-semibold">
+              Gợi ý điểm bắt đầu ({recommendation.level}): {recommendation.startingModuleTitle} ·
+              Bài {recommendation.startingLessonNumber}
+            </div>
+            <div className="mt-1 text-muted-foreground">{recommendation.matchReason}</div>
+          </div>
+        )}
 
         {teachersLoad.result.state === 'loading' ? (
           <LoadState />
@@ -109,18 +154,39 @@ function EnrollCourseModal({
               });
             }}
           >
-            {!course.is_trial_eligible && hasExistingEnrollment && (
-              <Field id="catalog-request-kind" label="Hình thức đăng ký">
+            {canTrialThisCourse && course.price_vnd > 0 ? (
+              <Field id="catalog-request-kind" label="Hình thức bắt đầu">
                 <NativeSelect
                   id="catalog-request-kind"
                   value={requestKind}
                   disabled={action.busy}
-                  onChange={(event) => setRequestKind(event.target.value as 'standard' | 'upgrade')}
+                  onChange={(event) =>
+                    setRequestKind(event.target.value as 'trial' | 'standard' | 'upgrade')
+                  }
                 >
-                  <option value="standard">Học song song khóa mới</option>
-                  <option value="upgrade">Nâng cấp / Mở rộng lộ trình</option>
+                  <option value="trial">Học thử 1-1 miễn phí (1 buổi · 0 ₫)</option>
+                  <option value={hasExistingEnrollment ? 'upgrade' : 'standard'}>
+                    Đăng ký trọn gói {course.package_units} buổi ({formatVnd(course.price_vnd)})
+                  </option>
                 </NativeSelect>
               </Field>
+            ) : (
+              !course.is_trial_eligible &&
+              hasExistingEnrollment && (
+                <Field id="catalog-request-kind" label="Hình thức đăng ký">
+                  <NativeSelect
+                    id="catalog-request-kind"
+                    value={requestKind}
+                    disabled={action.busy}
+                    onChange={(event) =>
+                      setRequestKind(event.target.value as 'standard' | 'upgrade')
+                    }
+                  >
+                    <option value="standard">Học song song khóa mới</option>
+                    <option value="upgrade">Nâng cấp / Mở rộng lộ trình</option>
+                  </NativeSelect>
+                </Field>
+              )
             )}
 
             <Field id="catalog-mentor-select" label="Giáo viên phụ trách">
@@ -185,8 +251,8 @@ function EnrollCourseModal({
               <Button type="submit" disabled={action.busy || !selectedTeacher || !slots.length}>
                 {action.busy
                   ? 'Đang xử lý…'
-                  : course.price_vnd === 0 && requestKind === 'trial'
-                    ? 'Xác nhận học thử miễn phí'
+                  : requestKind === 'trial'
+                    ? 'Xác nhận học thử miễn phí & chọn lịch'
                     : 'Xác nhận và thanh toán'}
               </Button>
             </div>
@@ -201,23 +267,49 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const [selectedCourse, setSelectedCourse] = useState<CatalogCourse | null>(null);
   const [notice, setNotice] = useState('');
+  const [levelOverride, setLevelOverride] = useState<PlacementCefrLevel | null>(null);
+  const [goalOverride, setGoalOverride] = useState<TrialTrackId | null>(null);
 
-  const { result, reload } = useLoad('student-catalog:' + userId, (signal) =>
-    request<StudentCatalog>('/student/catalog', { signal }),
-  );
+  const { result, reload } = useLoad('student-catalog:' + userId, async (signal) => {
+    const [catalog, pceRoadmap] = await Promise.all([
+      request<StudentCatalog>('/student/catalog', { signal }),
+      loadStudentPceRoadmap(signal).catch(() => null),
+    ]);
+    return { catalog, pceRoadmap };
+  });
 
   if (result.state === 'loading') return <LoadState />;
   if (result.state === 'error') return <LoadState message={result.message} retry={reload} />;
 
-  const { items, trial_used: trialUsed } = result.data;
+  const { items, trial_used: trialUsed } = result.data.catalog;
+  const pceFramework = result.data.pceRoadmap?.framework ?? null;
+  const serverLevel = mapCefrToPlacementLevel(pceFramework?.entry_cefr);
+  const serverGoal = mapGoalToTrialTrack(
+    extractFrameworkProfile(pceFramework)?.goal_synthesis?.primary_goal,
+  );
+  const selectedLevel = levelOverride ?? serverLevel ?? 'A2';
+  const selectedGoal = goalOverride ?? serverGoal ?? 'career';
   const hasExistingEnrollment = items.some((course) => course.already_enrolled);
-  const trialCourses = items.filter((course) => course.is_trial_eligible);
-  const standardCourses = items.filter((course) => !course.is_trial_eligible);
+  const recommendations = recommendCoursesForPlacement(items, selectedLevel, selectedGoal);
+  const recommendationMap = new Map(recommendations.map((rec) => [rec.courseId, rec]));
+  const topRecommendationId = recommendations[0]?.courseId;
+  const personalizedCurriculum = buildPersonalizedCurriculum({
+    trackId: selectedGoal,
+    level: selectedLevel,
+  });
+
+  const sortedItems = [...items].sort((a, b) => {
+    const scoreA = recommendationMap.get(a.id)?.score ?? 0;
+    const scoreB = recommendationMap.get(b.id)?.score ?? 0;
+    return scoreB - scoreA;
+  });
+  const trialCourses = sortedItems.filter((course) => course.is_trial_eligible);
+  const standardCourses = sortedItems.filter((course) => !course.is_trial_eligible);
 
   function handleEnrolled(saved: EnrollmentRequest, course: CatalogCourse) {
     setSelectedCourse(null);
     if (saved.enrollment_id) {
-      if (course.price_vnd === 0 && saved.request_kind === 'trial') {
+      if (saved.request_kind === 'trial') {
         void navigate(
           '/student/lich-hoc?ho-so=' + encodeURIComponent(saved.enrollment_id) + '&dat=1',
         );
@@ -233,6 +325,9 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
   function renderCourseCard(course: CatalogCourse) {
     const isTrial = course.is_trial_eligible;
     const trialBlocked = isTrial && trialUsed && !course.already_enrolled;
+    const rec = recommendationMap.get(course.id);
+    const isTopPick = course.id === topRecommendationId && !course.already_enrolled;
+
     return (
       <Card key={course.id} className="flex flex-col justify-between">
         <CardHeader>
@@ -251,7 +346,7 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
                   variant="info"
                   icon={<IconSparkles size={13} stroke={2} aria-hidden="true" />}
                 >
-                  Học thử 1-1
+                  Học thử 1-1 miễn phí
                 </Badge>
               ) : (
                 <Badge
@@ -264,14 +359,60 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
             </CardAction>
           </div>
           <CardDescription>
-            {course.package_units} buổi ·{' '}
-            {course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)}
+            {isTrial && !trialUsed
+              ? `Học thử miễn phí 1 buổi · Gói đầy đủ ${course.package_units} buổi (${
+                  course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)
+                })`
+              : `${course.package_units} buổi · ${
+                  course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)
+                }`}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {(course.cefr_from || course.cefr_to) && (
+              <Badge variant="outline">
+                CEFR {course.cefr_from ?? 'Pre-A1'} – {course.cefr_to ?? 'C2'}
+              </Badge>
+            )}
+            <span className="inline-flex items-center gap-1">
+              <IconClock size={14} stroke={1.75} aria-hidden="true" />
+              {course.lesson_duration_minutes} phút / buổi
+            </span>
+          </div>
+
+          {course.description && (
+            <p className="text-xs text-muted-foreground">{course.description}</p>
+          )}
+
+          {rec && (
+            <div className="rounded-lg border border-border/80 bg-muted/40 p-2.5 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                <IconRoute size={14} stroke={1.85} aria-hidden="true" />
+                <span>
+                  {isTopPick ? 'Đề xuất phù hợp nhất: ' : 'Điểm bắt đầu gợi ý: '}
+                  {rec.startingModuleTitle} · Bài {rec.startingLessonNumber}
+                </span>
+              </div>
+              <p className="mt-1 text-muted-foreground">{rec.matchReason}</p>
+            </div>
+          )}
+
+          {course.syllabus_json.length > 0 && (
+            <ul className="grid gap-1 pl-4 text-xs text-muted-foreground list-disc">
+              {course.syllabus_json.slice(0, 3).map((mod, idx) => (
+                <li key={idx}>
+                  {mod.title}
+                  {mod.lessons_count ? ` (${mod.lessons_count} buổi)` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+
           <p className="text-xs text-muted-foreground">
             {onboardingPolicies[course.onboarding_policy]}
           </p>
+
           <div className="flex flex-wrap gap-2">
             {course.already_enrolled && course.active_enrollment_id ? (
               <>
@@ -298,7 +439,7 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
                 {trialBlocked
                   ? 'Đã dùng lượt học thử'
                   : isTrial
-                    ? 'Đăng ký học thử'
+                    ? 'Học thử 1-1 miễn phí'
                     : hasExistingEnrollment
                       ? 'Đăng ký thêm khóa này'
                       : 'Đăng ký khóa học'}
@@ -314,13 +455,96 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
     <div className="flex flex-col gap-5" data-testid="student-catalog-page">
       <Heading
         title="Khóa học & Học thử 1-1"
-        description="Chọn gói học thử hoặc đăng ký thêm khóa học mới song song với lộ trình hiện tại."
+        description="Chọn trình độ và mục tiêu để hệ thống gợi ý đúng giáo trình, bài bắt đầu và đặt buổi học thử 1-1 miễn phí."
         aside={
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/student">Về Hôm nay</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/student">Về Hôm nay</Link>
+            </Button>
+          </div>
         }
       />
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Gợi ý giáo trình & bài bắt đầu theo trình độ</CardTitle>
+          <CardDescription>
+            {pceFramework
+              ? `Đã đồng bộ mức ${pceFramework.entry_cefr} từ đánh giá đầu vào; bạn có thể chỉnh lại bên dưới.`
+              : 'Chọn trình độ ước tính và mục tiêu học để lọc đúng giáo trình và bài học bắt đầu.'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <Field id="catalog-placement-level" label="Trình độ hiện tại">
+            <NativeSelect
+              id="catalog-placement-level"
+              value={selectedLevel}
+              onChange={(event) => {
+                const val = event.target.value;
+                if (isPlacementCefrLevel(val)) setLevelOverride(val);
+              }}
+            >
+              {CEFR_LEVEL_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field id="catalog-placement-goal" label="Mục tiêu chính">
+            <NativeSelect
+              id="catalog-placement-goal"
+              value={selectedGoal}
+              onChange={(event) => {
+                const val = event.target.value;
+                if (isTrialTrackId(val)) setGoalOverride(val);
+              }}
+            >
+              {TRIAL_TRACK_ORDER.map((trackId) => (
+                <option key={trackId} value={trackId}>
+                  {TRIAL_TRACKS[trackId].title}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </CardContent>
+      </Card>
+
+      <Card data-testid="personalized-curriculum-card">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base">
+              Giáo trình cá nhân hóa theo năng lực ({personalizedCurriculum.level} →{' '}
+              {personalizedCurriculum.targetLevel})
+            </CardTitle>
+            <Badge variant="info">
+              {personalizedCurriculum.estimatedWeeks} tuần · {personalizedCurriculum.totalSessions}{' '}
+              buổi 1-1
+            </Badge>
+          </div>
+          <CardDescription>{personalizedCurriculum.firstTrialLessonTitle}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          <p className="text-xs text-muted-foreground">
+            {personalizedCurriculum.firstTrialLessonSummary}
+          </p>
+          <div className="grid gap-3 md:grid-cols-3">
+            {personalizedCurriculum.phases.map((phase) => (
+              <div
+                key={phase.phaseNumber}
+                className="flex flex-col gap-1.5 rounded-lg border border-border/80 bg-muted/35 p-3"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-primary">
+                  <span>{phase.lessonRange}</span>
+                  <span>{phase.focusSkill}</span>
+                </div>
+                <div className="text-xs font-semibold text-foreground">{phase.title}</div>
+                <p className="text-xs text-muted-foreground">{phase.objectives[0]}</p>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       {notice && <Notice>{notice}</Notice>}
 
@@ -335,7 +559,7 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
                 <span className="text-xs text-muted-foreground">
                   {trialUsed
                     ? 'Bạn đã sử dụng quyền lợi học thử 1-1.'
-                    : 'Mỗi học viên được đăng ký tối đa 1 gói học thử.'}
+                    : 'Mỗi học viên được tặng 1 buổi học thử 1-1 miễn phí để đặt lịch ngay.'}
                 </span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -360,6 +584,8 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
           course={selectedCourse}
           userId={userId}
           hasExistingEnrollment={hasExistingEnrollment}
+          trialUsed={trialUsed}
+          recommendation={recommendationMap.get(selectedCourse.id)}
           onClose={() => setSelectedCourse(null)}
           onEnrolled={handleEnrolled}
         />

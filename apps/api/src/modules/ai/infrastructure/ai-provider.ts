@@ -1,5 +1,10 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { AppConfig } from '../../../shared/config/app-config';
+import {
+  AppConfig,
+  OPENROUTER_HTTP_REFERER,
+  OPENROUTER_X_TITLE,
+  isOpenRouterUrl,
+} from '../../../shared/config/app-config';
 import type { SqlClient } from '../../../shared/database/database';
 import type {
   AiJobOutputPayload,
@@ -7,6 +12,7 @@ import type {
   SanitizedAiContext,
   WritingTaskType,
 } from '../ai.dto';
+import type { AiReasoningEffort } from '../ai-settings.dto';
 import {
   buildFixtureListeningWavBuffer,
   concatenateWavBuffersWithSilence,
@@ -58,9 +64,180 @@ function isRetryableHttpStatus(status: number): boolean {
 
 const DEFAULT_AI_MAX_RETRIES = 2;
 const DEFAULT_AI_RETRY_DELAY_MS = 100;
+const OPENROUTER_DEFAULT_RETRY_DELAY_MS = 1000;
+const OPENROUTER_DEFAULT_MAX_TOKENS = 4096;
+export const OPENROUTER_PRIMARY_WITH_FALLBACK_TIMEOUT_MS = 25_000;
+const OPENROUTER_FALLBACK_MIN_TIMEOUT_MS = 15_000;
+const MAX_RETRY_BACKOFF_MS = 10_000;
+const MAX_ERROR_BODY_BYTES = 16 * 1024;
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export { isOpenRouterUrl };
+
+export function computeRetryBackoffMs(
+  attempt: number,
+  baseDelayMs: number,
+  retryAfterHeader: string | null | undefined,
+  maxDelayMs = MAX_RETRY_BACKOFF_MS,
+  randomFn: () => number = Math.random,
+): number {
+  const safeMax = Math.max(0, maxDelayMs);
+  if (retryAfterHeader && retryAfterHeader.trim().length > 0) {
+    const trimmed = retryAfterHeader.trim();
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+      const seconds = Number(trimmed);
+      if (Number.isFinite(seconds)) {
+        return Math.min(safeMax, Math.max(0, Math.round(seconds * 1000)));
+      }
+    }
+    const parsedDate = Date.parse(trimmed);
+    if (Number.isFinite(parsedDate)) {
+      return Math.min(safeMax, Math.max(0, parsedDate - Date.now()));
+    }
+  }
+
+  if (baseDelayMs <= 0) {
+    return 0;
+  }
+  const exponential = baseDelayMs * Math.pow(2.5, Math.max(0, attempt));
+  const jitter = 0.8 + Math.min(1, Math.max(0, randomFn())) * 0.4;
+  return Math.min(safeMax, Math.max(0, Math.round(exponential * jitter)));
+}
+
+function tryParseJsonContainer(candidate: string): { ok: true; value: unknown } | { ok: false } {
+  const trimmed = candidate.trim();
+  if (!trimmed) return { ok: false };
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed === 'object' && parsed !== null) {
+      return { ok: true, value: parsed };
+    }
+  } catch {
+    // Fall through to structured extraction.
+  }
+  return { ok: false };
+}
+
+function extractBalancedJsonContainer(text: string): { ok: true; value: unknown } | { ok: false } {
+  for (let start = 0; start < text.length; start += 1) {
+    const open = text[start];
+    if (open !== '{' && open !== '[') continue;
+
+    const stack: string[] = [open === '{' ? '}' : ']'];
+    let inString = false;
+    let escaped = false;
+    let matchedEnd = -1;
+
+    for (let i = start + 1; i < text.length; i += 1) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        stack.push('}');
+      } else if (ch === '[') {
+        stack.push(']');
+      } else if (ch === '}' || ch === ']') {
+        if (stack[stack.length - 1] !== ch) {
+          break;
+        }
+        stack.pop();
+        if (stack.length === 0) {
+          matchedEnd = i;
+          break;
+        }
+      }
+    }
+
+    if (matchedEnd !== -1) {
+      const candidate = text.slice(start, matchedEnd + 1);
+      const parsed = tryParseJsonContainer(candidate);
+      if (parsed.ok) {
+        return parsed;
+      }
+    }
+  }
+  return { ok: false };
+}
+
+export function extractJsonPayload(raw: string): unknown {
+  if (typeof raw !== 'string') {
+    throw new AiProviderException(
+      'AI_INVALID_OUTPUT',
+      'Live AI provider content is not valid JSON',
+    );
+  }
+  const withoutBom = raw.replace(/^\uFEFF/, '');
+  let cleaned = withoutBom.replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '').trim();
+  if (!cleaned) {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider content is empty');
+  }
+
+  const direct = tryParseJsonContainer(cleaned);
+  if (direct.ok) {
+    return direct.value;
+  }
+
+  // Strip any truncated/unclosed <think> block so partial reasoning tokens are never parsed as JSON.
+  cleaned = cleaned.replace(/<think\b[^>]*>[\s\S]*$/i, '').trim();
+  if (!cleaned) {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider content is empty');
+  }
+
+  // Handle providers that strip the opening <think> tag and emit a lone closing </think>.
+  const closeThinkMatch = /<\/think>/gi;
+  let lastCloseEnd = -1;
+  let match: RegExpExecArray | null;
+  while ((match = closeThinkMatch.exec(cleaned)) !== null) {
+    lastCloseEnd = match.index + match[0].length;
+  }
+  if (lastCloseEnd !== -1) {
+    const afterCloseThink = cleaned.slice(lastCloseEnd).trim();
+    if (afterCloseThink) {
+      const parsedAfterThink = tryParseJsonContainer(afterCloseThink);
+      if (parsedAfterThink.ok) {
+        return parsedAfterThink.value;
+      }
+      cleaned = afterCloseThink;
+    }
+  }
+
+  const fencePattern = /```(?:json|JSON)?\s*([\s\S]*?)```/g;
+  let fenceMatch: RegExpExecArray | null;
+  while ((fenceMatch = fencePattern.exec(cleaned)) !== null) {
+    const fencedBody = (fenceMatch[1] ?? '').trim();
+    const parsedFence = tryParseJsonContainer(fencedBody);
+    if (parsedFence.ok) {
+      return parsedFence.value;
+    }
+    const balancedFence = extractBalancedJsonContainer(fencedBody);
+    if (balancedFence.ok) {
+      return balancedFence.value;
+    }
+  }
+
+  const balanced = extractBalancedJsonContainer(cleaned);
+  if (balanced.ok) {
+    return balanced.value;
+  }
+
+  throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider content is not valid JSON');
+}
+
+function isUnsupportedResponseFormatError(errorBodyText: string): boolean {
+  return /(response_format|json_schema|structured_outputs?|json_object)/i.test(errorBodyText);
 }
 
 export function buildGeminiGenerateContentUrl(baseUrl: string, model: string): string {
@@ -91,13 +268,17 @@ async function performAiProviderFetchWithRetry(params: {
   dispatch?: OutboundDispatch | undefined;
   maxRetries?: number | undefined;
   retryDelayMs?: number | undefined;
+  retryOnTimeout?: boolean | undefined;
+  returnResponseOnStatuses?: readonly number[] | undefined;
 }): Promise<Response> {
   // Dispatch hooks acquire a single-use audio/quota lock; do not retry blindly when dispatch is attached.
   const maxRetries = params.dispatch ? 0 : Math.max(0, params.maxRetries ?? DEFAULT_AI_MAX_RETRIES);
   const baseDelayMs = Math.max(0, params.retryDelayMs ?? DEFAULT_AI_RETRY_DELAY_MS);
+  const maxDelayMs = Math.min(MAX_RETRY_BACKOFF_MS, Math.max(0, params.timeoutMs));
 
   for (let attempt = 0; ; attempt += 1) {
     let mappedError: AiProviderException | null = null;
+    let retryAfterHeader: string | null = null;
     try {
       const response = await performSafeRuntimeFetch(params.url, params.init, {
         fetchFn: params.fetchFn,
@@ -105,9 +286,11 @@ async function performAiProviderFetchWithRetry(params: {
         timeoutMs: params.timeoutMs,
         dispatch: params.dispatch,
       });
-      if (response.ok) {
+      if (response.ok || params.returnResponseOnStatuses?.includes(response.status)) {
         return response;
       }
+      retryAfterHeader = response.headers.get('retry-after');
+      await response.body?.cancel().catch(() => undefined);
       mappedError = new AiProviderException(
         'AI_PROVIDER_ERROR',
         `${params.httpStatusLabel} returned HTTP ${response.status}`,
@@ -137,11 +320,16 @@ async function performAiProviderFetchWithRetry(params: {
       }
     }
 
-    if (!mappedError.retryable || attempt >= maxRetries) {
+    const effectiveMaxRetries =
+      mappedError.code === 'AI_PROVIDER_TIMEOUT' && params.retryOnTimeout === false
+        ? 0
+        : maxRetries;
+    if (!mappedError.retryable || attempt >= effectiveMaxRetries) {
       throw mappedError;
     }
-    if (baseDelayMs > 0) {
-      await sleepMs(baseDelayMs * (attempt + 1));
+    const waitMs = computeRetryBackoffMs(attempt, baseDelayMs, retryAfterHeader, maxDelayMs);
+    if (waitMs > 0) {
+      await sleepMs(waitMs);
     }
   }
 }
@@ -582,6 +770,41 @@ async function performSafeRuntimeFetch(
   }
 }
 
+function isStreamAbortOrTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (
+    error.name === 'AbortError' ||
+    error.name === 'TimeoutError' ||
+    /\baborted\b/i.test(error.message)
+  ) {
+    return true;
+  }
+  const code = Reflect.get(error, 'code');
+  if (code === 'ABORT_ERR' || code === 'ECONNRESET' || code === 'UND_ERR_BODY_TIMEOUT') {
+    return true;
+  }
+  const cause = Reflect.get(error, 'cause');
+  return cause instanceof Error && isStreamAbortOrTimeoutError(cause);
+}
+
+function mapBodyReadError(error: unknown): AiProviderException {
+  if (error instanceof AiProviderException) {
+    return error;
+  }
+  if (isStreamAbortOrTimeoutError(error)) {
+    return new AiProviderException(
+      'AI_PROVIDER_TIMEOUT',
+      'Live AI provider timed out while reading response body',
+      true,
+    );
+  }
+  return new AiProviderException(
+    'AI_PROVIDER_ERROR',
+    'Live AI provider failed while reading response body',
+    true,
+  );
+}
+
 async function readResponseBytesWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
   const contentLengthHeader = response.headers.get('content-length');
   if (contentLengthHeader) {
@@ -595,7 +818,12 @@ async function readResponseBytesWithLimit(response: Response, maxBytes: number):
     }
   }
   if (!response.body) {
-    const buf = Buffer.from(await response.arrayBuffer());
+    let buf: Buffer;
+    try {
+      buf = Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      throw mapBodyReadError(error);
+    }
     if (buf.byteLength > maxBytes) {
       throw new AiProviderException(
         'AI_INVALID_OUTPUT',
@@ -622,6 +850,8 @@ async function readResponseBytesWithLimit(response: Response, maxBytes: number):
       }
       chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
     }
+  } catch (error) {
+    throw mapBodyReadError(error);
   } finally {
     reader.releaseLock();
   }
@@ -659,8 +889,11 @@ export interface StructuredJsonTransportParams {
   schemaName: string;
   jsonSchema: Record<string, unknown>;
   temperature?: number;
+  maxTokens?: number | undefined;
   audioInput?: AiAudioInput;
 }
+
+export type StructuredJsonPrompt = StructuredJsonTransportParams;
 
 export interface ListeningAudioSynthesisResult {
   buffer: Buffer;
@@ -701,10 +934,22 @@ function attachUsage(parsedContent: unknown, usage: AiUsageMetrics): unknown {
   return parsedContent;
 }
 
+async function readErrorBodySnippet(response: Response): Promise<string> {
+  try {
+    const bytes = await readResponseBytesWithLimit(response, MAX_ERROR_BODY_BYTES);
+    return bytes.toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
 export async function executeOpenAiStructuredJson(params: {
   apiUrl: string;
   apiKey: string;
   model: string;
+  fallbackModel?: string | null | undefined;
+  reasoningEffort?: AiReasoningEffort | undefined;
+  skipJsonSchema?: boolean | undefined;
   timeoutMs: number;
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
@@ -712,11 +957,18 @@ export async function executeOpenAiStructuredJson(params: {
   maxRetries?: number | undefined;
   retryDelayMs?: number | undefined;
   prompt: StructuredJsonTransportParams;
-}): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
+}): Promise<{ parsedContent: unknown; usage: AiUsageMetrics; model: string }> {
   const startedAt = Date.now();
+  const isOpenRouter = isOpenRouterUrl(params.apiUrl);
 
   let userContent: unknown = params.prompt.user;
   if (params.prompt.audioInput) {
+    if (isOpenRouter) {
+      throw new AiProviderException(
+        'AI_DISABLED',
+        'OpenRouter text-only endpoint does not support audio input',
+      );
+    }
     const audioMime = params.prompt.audioInput.mimeType.toLowerCase();
     const format = audioMime === 'audio/wav' ? 'wav' : audioMime === 'audio/mpeg' ? 'mp3' : null;
     if (!format) {
@@ -737,93 +989,197 @@ export async function executeOpenAiStructuredJson(params: {
     ];
   }
 
-  const response = await performAiProviderFetchWithRetry({
-    providerLabel: 'Live AI provider',
-    httpStatusLabel: 'Live AI provider',
-    url: params.apiUrl,
-    init: {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: params.model,
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${params.apiKey}`,
+    ...(isOpenRouter
+      ? {
+          'HTTP-Referer': OPENROUTER_HTTP_REFERER,
+          'X-Title': OPENROUTER_X_TITLE,
+        }
+      : {}),
+  };
+
+  const includeReasoning = isOpenRouter || params.reasoningEffort !== undefined;
+  const effectiveReasoningEffort: AiReasoningEffort = params.reasoningEffort ?? 'low';
+  const skipJsonSchema = params.skipJsonSchema ?? isOpenRouter;
+  const effectiveMaxTokens =
+    params.prompt.maxTokens ?? (isOpenRouter ? OPENROUTER_DEFAULT_MAX_TOKENS : undefined);
+  const defaultRetryDelay =
+    params.retryDelayMs ??
+    (isOpenRouter ? OPENROUTER_DEFAULT_RETRY_DELAY_MS : DEFAULT_AI_RETRY_DELAY_MS);
+
+  const executeForModel = async (
+    targetModel: string,
+    maxRetriesForModel: number,
+    requestTimeoutMs: number,
+    retryOnTimeout = true,
+  ): Promise<{ parsedContent: unknown; usage: AiUsageMetrics; model: string }> => {
+    const formatModes: ReadonlyArray<'json_schema' | 'json_object' | 'prompt_only'> = skipJsonSchema
+      ? ['json_object', 'prompt_only']
+      : ['json_schema', 'json_object', 'prompt_only'];
+    let okResponse: Response | null = null;
+
+    for (let modeIdx = 0; modeIdx < formatModes.length; modeIdx += 1) {
+      const mode = formatModes[modeIdx] ?? 'prompt_only';
+      const systemContent =
+        mode === 'json_schema'
+          ? params.prompt.system
+          : `${params.prompt.system}\n\nReturn ONLY a single valid JSON object matching this JSON Schema:\n${JSON.stringify(params.prompt.jsonSchema)}`;
+
+      const requestBody: Record<string, unknown> = {
+        model: targetModel,
         temperature: params.prompt.temperature ?? 0.2,
         messages: [
-          { role: 'system', content: params.prompt.system },
+          { role: 'system', content: systemContent },
           { role: 'user', content: userContent },
         ],
-        response_format: {
+        ...(effectiveMaxTokens !== undefined ? { max_tokens: effectiveMaxTokens } : {}),
+        ...(includeReasoning ? { reasoning: { effort: effectiveReasoningEffort } } : {}),
+      };
+
+      if (mode === 'json_schema') {
+        requestBody['response_format'] = {
           type: 'json_schema',
           json_schema: {
             name: params.prompt.schemaName,
             strict: true,
             schema: params.prompt.jsonSchema,
           },
+        };
+      } else if (mode === 'json_object') {
+        requestBody['response_format'] = { type: 'json_object' };
+      }
+
+      const response = await performAiProviderFetchWithRetry({
+        providerLabel: 'Live AI provider',
+        httpStatusLabel: 'Live AI provider',
+        url: params.apiUrl,
+        init: {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(requestBody),
         },
-      }),
-    },
-    fetchFn: params.fetchFn,
-    dnsLookup: params.dnsLookup,
-    timeoutMs: params.timeoutMs,
-    dispatch: params.dispatch,
-    maxRetries: params.maxRetries,
-    retryDelayMs: params.retryDelayMs,
-  });
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: requestTimeoutMs,
+        dispatch: params.dispatch,
+        maxRetries: maxRetriesForModel,
+        retryDelayMs: defaultRetryDelay,
+        retryOnTimeout,
+        returnResponseOnStatuses: params.dispatch ? undefined : [400, 422],
+      });
 
-  const body = await readJsonResponseWithLimit(
-    response,
-    MAX_JSON_RESPONSE_BYTES,
-    'Live AI provider returned invalid JSON',
-  );
+      if (response.ok) {
+        okResponse = response;
+        break;
+      }
 
-  const latencyMs = Math.max(0, Date.now() - startedAt);
-  const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
-  const choices = Array.isArray(record['choices']) ? record['choices'] : [];
-  const firstChoice =
-    choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
-  const message =
-    firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
-      ? (firstChoice['message'] as Record<string, unknown>)
-      : null;
-  const rawContent = message?.['content'];
-  if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
-    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live AI provider response lacked content');
-  }
+      const errorText = await readErrorBodySnippet(response);
+      if (
+        (response.status === 400 || response.status === 422) &&
+        modeIdx < formatModes.length - 1 &&
+        isUnsupportedResponseFormatError(errorText)
+      ) {
+        continue;
+      }
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        `Live AI provider returned HTTP ${response.status}`,
+        false,
+      );
+    }
 
-  let parsedContent: unknown;
-  try {
-    parsedContent = JSON.parse(rawContent);
-  } catch {
-    throw new AiProviderException(
-      'AI_INVALID_OUTPUT',
-      'Live AI provider content is not valid JSON',
+    if (!okResponse) {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live AI provider rejected all JSON response formats',
+        false,
+      );
+    }
+
+    const body = await readJsonResponseWithLimit(
+      okResponse,
+      MAX_JSON_RESPONSE_BYTES,
+      'Live AI provider returned invalid JSON',
     );
-  }
 
-  const usageObj =
-    typeof record['usage'] === 'object' && record['usage'] !== null
-      ? (record['usage'] as Record<string, unknown>)
-      : {};
-  const inputTokens =
-    typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
-      ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
-      : 0;
-  const outputTokens =
-    typeof usageObj['completion_tokens'] === 'number' &&
-    Number.isFinite(usageObj['completion_tokens'])
-      ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
-      : 0;
+    const latencyMs = Math.max(0, Date.now() - startedAt);
+    const record =
+      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    const choices = Array.isArray(record['choices']) ? record['choices'] : [];
+    const firstChoice =
+      choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
+    const message =
+      firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
+        ? (firstChoice['message'] as Record<string, unknown>)
+        : null;
+    const rawContent = message?.['content'];
+    if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
+      throw new AiProviderException(
+        'AI_INVALID_OUTPUT',
+        'Live AI provider response lacked content',
+      );
+    }
 
-  return {
-    parsedContent,
-    usage: {
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-      latency_ms: latencyMs,
-    },
+    const parsedContent = extractJsonPayload(rawContent);
+
+    const usageObj =
+      typeof record['usage'] === 'object' && record['usage'] !== null
+        ? (record['usage'] as Record<string, unknown>)
+        : {};
+    const inputTokens =
+      typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
+        ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
+        : 0;
+    const outputTokens =
+      typeof usageObj['completion_tokens'] === 'number' &&
+      Number.isFinite(usageObj['completion_tokens'])
+        ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
+        : 0;
+
+    return {
+      parsedContent,
+      model: targetModel,
+      usage: {
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+        latency_ms: latencyMs,
+      },
+    };
   };
+
+  const fallback = params.fallbackModel?.trim() || null;
+  const hasDistinctFallback =
+    Boolean(fallback) && fallback !== params.model.trim() && !params.dispatch;
+  const useFastPrimaryTimeout = isOpenRouter && hasDistinctFallback;
+  const primaryTimeoutMs = useFastPrimaryTimeout
+    ? Math.min(params.timeoutMs, OPENROUTER_PRIMARY_WITH_FALLBACK_TIMEOUT_MS)
+    : params.timeoutMs;
+  const primaryRetries = params.maxRetries ?? DEFAULT_AI_MAX_RETRIES;
+  try {
+    return await executeForModel(
+      params.model,
+      primaryRetries,
+      primaryTimeoutMs,
+      !useFastPrimaryTimeout,
+    );
+  } catch (error) {
+    const canFallback =
+      hasDistinctFallback &&
+      error instanceof AiProviderException &&
+      (error.code === 'AI_PROVIDER_TIMEOUT' ||
+        (error.code === 'AI_PROVIDER_ERROR' && error.retryable));
+    if (canFallback && fallback) {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const remainingMs = Math.max(0, params.timeoutMs - elapsedMs);
+      const fallbackTimeoutMs = useFastPrimaryTimeout
+        ? Math.min(params.timeoutMs, Math.max(OPENROUTER_FALLBACK_MIN_TIMEOUT_MS, remainingMs))
+        : params.timeoutMs;
+      return await executeForModel(fallback, 0, fallbackTimeoutMs, false);
+    }
+    throw error;
+  }
 }
 
 export async function executeGeminiStructuredJson(params: {
@@ -865,6 +1221,9 @@ export async function executeGeminiStructuredJson(params: {
         contents: [{ role: 'user', parts: userParts }],
         generationConfig: {
           temperature: params.prompt.temperature ?? 0.2,
+          ...(params.prompt.maxTokens !== undefined
+            ? { maxOutputTokens: params.prompt.maxTokens }
+            : {}),
           responseMimeType: 'application/json',
           responseSchema: toGeminiSchema(params.prompt.jsonSchema),
         },
@@ -1346,6 +1705,14 @@ export async function executeOpenAiTtsAudio(params: {
   }
 }
 
+export interface OpenAiAdapterOptions {
+  fallbackModel?: string | null | undefined;
+  reasoningEffort?: AiReasoningEffort | undefined;
+  skipJsonSchema?: boolean | undefined;
+  maxRetries?: number | undefined;
+  retryDelayMs?: number | undefined;
+}
+
 export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
   readonly provider: AiProviderName = 'openai_compatible';
   constructor(
@@ -1355,7 +1722,28 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
     private readonly timeoutMs: number,
     private readonly fetchFn: FetchLike = fetch,
     private readonly dnsLookup?: DnsLookupLike,
+    private readonly options?: OpenAiAdapterOptions,
   ) {}
+
+  async generateStructuredJson(
+    prompt: StructuredJsonTransportParams,
+  ): Promise<{ parsedContent: unknown; usage: AiUsageMetrics; model: string }> {
+    const defaultRetries = isOpenRouterUrl(this.apiUrl) ? DEFAULT_AI_MAX_RETRIES : 0;
+    return executeOpenAiStructuredJson({
+      apiUrl: this.apiUrl,
+      apiKey: this.apiKey,
+      model: this.model,
+      fallbackModel: this.options?.fallbackModel,
+      reasoningEffort: this.options?.reasoningEffort,
+      skipJsonSchema: this.options?.skipJsonSchema,
+      timeoutMs: this.timeoutMs,
+      fetchFn: this.fetchFn,
+      dnsLookup: this.dnsLookup,
+      maxRetries: this.options?.maxRetries ?? defaultRetries,
+      retryDelayMs: this.options?.retryDelayMs,
+      prompt,
+    });
+  }
 
   async generate(context: SanitizedAiContext): Promise<AiJobOutputPayload> {
     if (hasMissingTaskContext(context)) {
@@ -1365,16 +1753,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
       );
     }
     const prompt = buildAiPromptMessages(context);
-    const { parsedContent, usage } = await executeOpenAiStructuredJson({
-      apiUrl: this.apiUrl,
-      apiKey: this.apiKey,
-      model: this.model,
-      timeoutMs: this.timeoutMs,
-      fetchFn: this.fetchFn,
-      dnsLookup: this.dnsLookup,
-      maxRetries: 0,
-      prompt,
-    });
+    const { parsedContent, usage } = await this.generateStructuredJson(prompt);
     const checked = validateAiStructuredOutput(
       context.task_kind,
       context,
@@ -1480,14 +1859,86 @@ export function selectAiAdapter(
       dnsLookup,
     );
   }
+  const openAiApiUrl = resolved.api_url ?? 'https://api.openai.com/v1/chat/completions';
   return new LiveOpenAiCompatibleAdapter(
-    resolved.api_url ?? 'https://api.openai.com/v1/chat/completions',
+    openAiApiUrl,
     apiKey,
     resolved.model,
     resolved.timeout_ms,
     fetchFn,
     dnsLookup,
+    {
+      fallbackModel: resolved.fallback_model,
+      reasoningEffort:
+        isOpenRouterUrl(openAiApiUrl) || resolved.reasoning_effort_configured
+          ? resolved.reasoning_effort
+          : undefined,
+    },
   );
+}
+
+interface EffectiveAudioChannelTarget {
+  provider: 'openai_compatible' | 'gemini_rest';
+  apiUrl: string;
+  ttsApiUrl: string | null;
+  apiKey: string | null;
+  model: string;
+  ttsModel: string | null;
+}
+
+function resolveEffectiveAudioChannel(cfg: ResolvedAiConfig): EffectiveAudioChannelTarget | null {
+  if (cfg.audio_provider === 'gemini_rest' || cfg.audio_provider === 'openai_compatible') {
+    const provider = cfg.audio_provider;
+    const defaultUrl =
+      provider === 'gemini_rest'
+        ? 'https://generativelanguage.googleapis.com'
+        : 'https://api.openai.com/v1/chat/completions';
+    const sameNonOpenRouterMain = !isOpenRouterUrl(cfg.api_url) && cfg.provider === provider;
+    const apiUrl = cfg.audio_api_url ?? (sameNonOpenRouterMain ? cfg.api_url : null) ?? defaultUrl;
+    if (isOpenRouterUrl(apiUrl)) {
+      return null;
+    }
+    const apiKey = cfg.audio_api_key ?? (sameNonOpenRouterMain ? cfg.api_key : null);
+    const defaultModel = provider === 'gemini_rest' ? 'gemini-2.5-flash' : 'gpt-4o-audio-preview';
+    const model = cfg.audio_model ?? (sameNonOpenRouterMain ? cfg.model : null) ?? defaultModel;
+    const ttsApiUrl =
+      cfg.audio_api_url ??
+      (cfg.tts_api_url && !isOpenRouterUrl(cfg.tts_api_url) ? cfg.tts_api_url : null);
+    return {
+      provider,
+      apiUrl,
+      ttsApiUrl,
+      apiKey,
+      model,
+      ttsModel: cfg.audio_tts_model ?? cfg.tts_model,
+    };
+  }
+
+  // audio_provider === 'disabled': strictly disabled if explicitly configured or main text endpoint is OpenRouter.
+  if (cfg.audio_provider_explicit === true || isOpenRouterUrl(cfg.api_url)) {
+    return null;
+  }
+
+  // Legacy single-provider fallback for non-OpenRouter deployments without explicit split audio settings.
+  if (cfg.provider !== 'gemini_rest' && cfg.provider !== 'openai_compatible') {
+    return null;
+  }
+  const defaultUrl =
+    cfg.provider === 'gemini_rest'
+      ? 'https://generativelanguage.googleapis.com'
+      : 'https://api.openai.com/v1/chat/completions';
+  const apiUrl = cfg.api_url ?? defaultUrl;
+  if (isOpenRouterUrl(apiUrl)) {
+    return null;
+  }
+  return {
+    provider: cfg.provider,
+    apiUrl,
+    ttsApiUrl: cfg.tts_api_url,
+    apiKey: cfg.api_key,
+    model: cfg.audio_model ?? cfg.model,
+    ttsModel: cfg.audio_tts_model ?? cfg.tts_model,
+  };
 }
 
 @Injectable()
@@ -1520,10 +1971,35 @@ export class AiProviderRegistry {
     return Math.max(60, Math.ceil(this.currentConfig().timeout_ms / 1000) + 15);
   }
 
+  speakingMode(): 'live' | 'fixture' | 'unavailable' {
+    const cfg = this.currentConfig();
+    if (
+      cfg.ai_enabled &&
+      cfg.execution_mode === 'fixture' &&
+      this.config.env.NODE_ENV !== 'production'
+    ) {
+      return 'fixture';
+    }
+    if (cfg.ai_enabled && cfg.execution_mode === 'live' && cfg.audio_mode === 'provider_audio') {
+      const audioTarget = resolveEffectiveAudioChannel(cfg);
+      if (audioTarget && audioTarget.apiKey) {
+        return 'live';
+      }
+    }
+    return 'unavailable';
+  }
+
   supportedAudioUploadMimes(): CanonicalAudioMime[] {
     const cfg = this.currentConfig();
-    if (cfg.execution_mode === 'live' && cfg.provider === 'openai_compatible') {
-      return ['audio/wav', 'audio/mpeg'];
+    if (cfg.execution_mode === 'live') {
+      const audioTarget = resolveEffectiveAudioChannel(cfg);
+      if (!audioTarget) {
+        return [];
+      }
+      if (audioTarget.provider === 'openai_compatible') {
+        return ['audio/wav', 'audio/mpeg'];
+      }
+      return ['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4'];
     }
     return ['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4'];
   }
@@ -1534,18 +2010,21 @@ export class AiProviderRegistry {
 
   private providerAudioDispatch(
     prepared: ResolvedAiConfig,
+    preparedTarget: EffectiveAudioChannelTarget,
     authorize: StructuredJsonRequest<unknown>['authorizeAudioDispatch'],
   ): OutboundDispatch {
     const checkSettings = (current: ResolvedAiConfig) => {
+      const currentTarget = resolveEffectiveAudioChannel(current);
       if (
         !current.ai_enabled ||
         current.execution_mode !== 'live' ||
         current.audio_mode !== 'provider_audio' ||
         current.version !== prepared.version ||
-        current.provider !== prepared.provider ||
-        current.api_url !== prepared.api_url ||
-        current.api_key !== prepared.api_key ||
-        current.model !== prepared.model
+        !currentTarget ||
+        currentTarget.provider !== preparedTarget.provider ||
+        currentTarget.apiUrl !== preparedTarget.apiUrl ||
+        currentTarget.apiKey !== preparedTarget.apiKey ||
+        currentTarget.model !== preparedTarget.model
       ) {
         throw new AiProviderException('AI_DISABLED', 'Provider audio settings changed');
       }
@@ -1598,10 +2077,63 @@ export class AiProviderRegistry {
       };
     }
 
-    const provider = cfg.provider;
-    if (request.audioInput && cfg.audio_mode !== 'provider_audio') {
-      throw new AiProviderException('AI_DISABLED', 'Provider audio is disabled');
+    const fetchImpl = this.fetchFn ?? fetch;
+
+    if (request.audioInput) {
+      if (cfg.audio_mode !== 'provider_audio') {
+        throw new AiProviderException('AI_DISABLED', 'Provider audio is disabled');
+      }
+      const audioTarget = resolveEffectiveAudioChannel(cfg);
+      if (!audioTarget) {
+        throw new AiProviderException(
+          'AI_DISABLED',
+          'Audio provider is disabled or unavailable for text-only endpoint',
+        );
+      }
+      if (!audioTarget.apiKey) {
+        throw new AiProviderException(
+          'AI_PROVIDER_ERROR',
+          'Missing API key for live audio provider',
+        );
+      }
+      const dispatch = this.providerAudioDispatch(cfg, audioTarget, request.authorizeAudioDispatch);
+      const { parsedContent, usage } =
+        audioTarget.provider === 'gemini_rest'
+          ? await executeGeminiStructuredJson({
+              baseUrl: audioTarget.apiUrl,
+              apiKey: audioTarget.apiKey,
+              model: audioTarget.model,
+              timeoutMs: cfg.timeout_ms,
+              fetchFn: fetchImpl,
+              dnsLookup: this.dnsLookup,
+              dispatch,
+              maxRetries: request.maxRetries,
+              prompt: request,
+            })
+          : await executeOpenAiStructuredJson({
+              apiUrl: audioTarget.apiUrl,
+              apiKey: audioTarget.apiKey,
+              model: audioTarget.model,
+              timeoutMs: cfg.timeout_ms,
+              fetchFn: fetchImpl,
+              dnsLookup: this.dnsLookup,
+              dispatch,
+              maxRetries: request.maxRetries,
+              prompt: request,
+            });
+      const checked = request.validate(attachUsage(parsedContent, usage));
+      if (!checked.ok) {
+        throw new AiProviderException(checked.errorCode, checked.reason);
+      }
+      return {
+        data: checked.data,
+        provider: audioTarget.provider,
+        model: audioTarget.model,
+        usage,
+      };
     }
+
+    const provider = cfg.provider;
     if (provider === 'deterministic_fixture') {
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
@@ -1613,34 +2145,43 @@ export class AiProviderRegistry {
       throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live provider');
     }
 
-    const fetchImpl = this.fetchFn ?? fetch;
-    const dispatch = request.audioInput
-      ? this.providerAudioDispatch(cfg, request.authorizeAudioDispatch)
-      : undefined;
-    const { parsedContent, usage } =
-      provider === 'gemini_rest'
-        ? await executeGeminiStructuredJson({
-            baseUrl: cfg.api_url ?? 'https://generativelanguage.googleapis.com',
-            apiKey,
-            model,
-            timeoutMs: cfg.timeout_ms,
-            fetchFn: fetchImpl,
-            dnsLookup: this.dnsLookup,
-            dispatch,
-            maxRetries: request.maxRetries,
-            prompt: request,
-          })
-        : await executeOpenAiStructuredJson({
-            apiUrl: cfg.api_url ?? 'https://api.openai.com/v1/chat/completions',
-            apiKey,
-            model,
-            timeoutMs: cfg.timeout_ms,
-            fetchFn: fetchImpl,
-            dnsLookup: this.dnsLookup,
-            dispatch,
-            maxRetries: request.maxRetries,
-            prompt: request,
-          });
+    let parsedContent: unknown;
+    let usage: AiUsageMetrics;
+    let resolvedModel = model;
+    if (provider === 'gemini_rest') {
+      const res = await executeGeminiStructuredJson({
+        baseUrl: cfg.api_url ?? 'https://generativelanguage.googleapis.com',
+        apiKey,
+        model,
+        timeoutMs: cfg.timeout_ms,
+        fetchFn: fetchImpl,
+        dnsLookup: this.dnsLookup,
+        maxRetries: request.maxRetries,
+        prompt: request,
+      });
+      parsedContent = res.parsedContent;
+      usage = res.usage;
+    } else {
+      const apiUrl = cfg.api_url ?? 'https://api.openai.com/v1/chat/completions';
+      const res = await executeOpenAiStructuredJson({
+        apiUrl,
+        apiKey,
+        model,
+        fallbackModel: cfg.fallback_model,
+        reasoningEffort:
+          isOpenRouterUrl(apiUrl) || cfg.reasoning_effort_configured
+            ? cfg.reasoning_effort
+            : undefined,
+        timeoutMs: cfg.timeout_ms,
+        fetchFn: fetchImpl,
+        dnsLookup: this.dnsLookup,
+        maxRetries: request.maxRetries,
+        prompt: request,
+      });
+      parsedContent = res.parsedContent;
+      usage = res.usage;
+      resolvedModel = res.model;
+    }
 
     const checked = request.validate(attachUsage(parsedContent, usage));
     if (!checked.ok) {
@@ -1649,7 +2190,7 @@ export class AiProviderRegistry {
     return {
       data: checked.data,
       provider,
-      model,
+      model: resolvedModel,
       usage,
     };
   }
@@ -1679,27 +2220,34 @@ export class AiProviderRegistry {
       };
     }
 
-    const provider = cfg.provider;
-    if (provider === 'deterministic_fixture') {
+    const audioTarget = resolveEffectiveAudioChannel(cfg);
+    if (!audioTarget) {
       throw new AiProviderException(
-        'AI_PROVIDER_ERROR',
-        'Live AI execution mode cannot use deterministic_fixture provider for TTS',
+        'AI_DISABLED',
+        'Audio/TTS provider is disabled or unavailable for text-only endpoint',
       );
     }
-    const apiKey = cfg.api_key;
-    if (!apiKey) {
-      throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live TTS');
+    if (!audioTarget.apiKey) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing API key for live TTS');
     }
 
     const scriptText = formatListeningScriptForTts(params.segments, params.audioScript);
     const fetchImpl = this.fetchFn ?? fetch;
 
-    if (provider === 'gemini_rest') {
-      const ttsModel = cfg.tts_model ?? 'gemini-2.5-flash-preview-tts';
+    if (audioTarget.provider === 'gemini_rest') {
+      const ttsModel = audioTarget.ttsModel ?? 'gemini-2.5-flash-preview-tts';
       const voiceName = cfg.tts_voice ?? 'Kore';
+      const baseUrl =
+        audioTarget.ttsApiUrl ?? audioTarget.apiUrl ?? 'https://generativelanguage.googleapis.com';
+      if (isOpenRouterUrl(baseUrl)) {
+        throw new AiProviderException(
+          'AI_DISABLED',
+          'OpenRouter text-only endpoint does not support TTS',
+        );
+      }
       const synthesized = await executeGeminiTtsAudio({
-        baseUrl: cfg.tts_api_url ?? cfg.api_url ?? 'https://generativelanguage.googleapis.com',
-        apiKey,
+        baseUrl,
+        apiKey: audioTarget.apiKey,
         model: ttsModel,
         voiceName,
         scriptText,
@@ -1712,21 +2260,30 @@ export class AiProviderRegistry {
         buffer: synthesized.buffer,
         mimeType: 'audio/wav',
         durationSeconds: synthesized.durationSeconds,
-        provider,
+        provider: audioTarget.provider,
         model: ttsModel,
       };
     }
 
-    const ttsModel = cfg.tts_model ?? 'gpt-4o-mini-tts';
+    const ttsModel = audioTarget.ttsModel ?? 'gpt-4o-mini-tts';
     const voice = cfg.tts_voice ?? 'alloy';
-    const defaultOpenAiTtsUrl = cfg.api_url
-      ? new URL('/v1/audio/speech', new URL(cfg.api_url).origin).href
+    const defaultOpenAiTtsUrl = audioTarget.apiUrl
+      ? new URL('/v1/audio/speech', new URL(audioTarget.apiUrl).origin).href
       : 'https://api.openai.com/v1/audio/speech';
-    const ttsApiUrl = cfg.tts_api_url ?? defaultOpenAiTtsUrl;
+    const ttsApiUrl =
+      audioTarget.ttsApiUrl && audioTarget.ttsApiUrl !== audioTarget.apiUrl
+        ? audioTarget.ttsApiUrl
+        : defaultOpenAiTtsUrl;
+    if (isOpenRouterUrl(ttsApiUrl)) {
+      throw new AiProviderException(
+        'AI_DISABLED',
+        'OpenRouter text-only endpoint does not support TTS',
+      );
+    }
 
     const synthesized = await executeOpenAiTtsAudio({
       ttsApiUrl,
-      apiKey,
+      apiKey: audioTarget.apiKey,
       model: ttsModel,
       voice,
       scriptText,
@@ -1739,7 +2296,7 @@ export class AiProviderRegistry {
       buffer: synthesized.buffer,
       mimeType: 'audio/wav',
       durationSeconds: synthesized.durationSeconds,
-      provider,
+      provider: audioTarget.provider,
       model: ttsModel,
     };
   }

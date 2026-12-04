@@ -4,7 +4,7 @@ import {
   type PermissionAwareUser,
 } from './admin-permissions';
 
-export type AdminNavGroupId = 'overview' | 'finance' | 'academics' | 'operations' | 'system';
+export type AdminNavGroupId = 'overview' | 'academics' | 'operations';
 
 export type AdminNavItem = {
   id: string;
@@ -42,56 +42,8 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     ],
   },
   {
-    id: 'finance',
-    label: 'Tài chính',
-    items: [
-      {
-        id: 'payments',
-        to: '/admin/thanh-toan',
-        label: 'Thanh toán',
-        shortLabel: 'Thanh toán',
-        group: 'finance',
-        matchPrefixes: ['/admin/thanh-toan'],
-        keywords: ['thanh toan', 'vietqr', 'hoan tien', 'doi soat', 'so buoi', 'bien lai'],
-        requiredPermissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
-      },
-      {
-        id: 'payroll',
-        to: '/admin/thanh-toan/cong-giang-vien',
-        label: 'Thù lao giảng viên',
-        shortLabel: 'Thù lao GV',
-        group: 'finance',
-        matchPrefixes: ['/admin/thanh-toan/cong-giang-vien'],
-        keywords: ['thu lao', 'luong', 'payroll', 'giang vien', 'chi tra', 'cong day'],
-        requiredPermissions: ['payroll.manage', 'billing.view', 'billing.manage'],
-      },
-      {
-        id: 'analytics',
-        to: '/admin/bao-cao-tai-chinh',
-        label: 'Báo cáo tài chính & BI',
-        shortLabel: 'Tài chính BI',
-        group: 'finance',
-        matchPrefixes: ['/admin/bao-cao-tai-chinh'],
-        keywords: [
-          'bao cao',
-          'tai chinh',
-          'deferred',
-          'recognized',
-          'gross margin',
-          'bien loi nhuan',
-          'utilization',
-          'retention',
-          'cohort',
-          'csv',
-          'bi',
-        ],
-        requiredPermissions: ['billing.view', 'dashboard.view'],
-      },
-    ],
-  },
-  {
     id: 'academics',
-    label: 'Học vụ',
+    label: 'Đào tạo & Lịch 1-1',
     items: [
       {
         id: 'enrollments',
@@ -122,71 +74,21 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {
         id: 'courses',
         to: '/admin/khoa-hoc',
-        label: 'Khóa học',
+        label: 'Khóa học & Giáo trình',
         shortLabel: 'Khóa học',
         group: 'academics',
         matchPrefixes: ['/admin/khoa-hoc'],
-        keywords: ['khoa hoc', 'hoc phi', 'goi hoc', 'catalog'],
+        keywords: ['khoa hoc', 'giao trinh', 'hoc phi', 'goi hoc', 'catalog'],
         requiredPermissions: ['academics.view', 'academics.manage'],
       },
-      {
-        id: 'academics-detail',
-        to: '/admin/lo-trinh',
-        label: 'Lộ trình & bài tập',
-        shortLabel: 'Học vụ',
-        group: 'academics',
-        matchPrefixes: [
-          '/admin/lo-trinh',
-          '/admin/danh-gia',
-          '/admin/bai-tap',
-          '/admin/thang-danh-gia',
-        ],
-        keywords: ['lo trinh', 'bai tap', 'thang danh gia', 'rubric', 'hoc vu'],
-        requiredPermissions: ['academics.view', 'academics.manage'],
-      },
-      {
-        id: 'practice-bank',
-        to: '/admin/ngan-hang-cau-hoi',
-        label: 'Ngân hàng câu hỏi',
-        shortLabel: 'Ngân hàng đề',
-        group: 'academics',
-        keywords: ['ngan hang cau hoi', 'nhap de', 'de thi', 'kho luyen de', 'json'],
-        requiredPermissions: ['academics.manage'],
-      },
-    ],
-  },
-  {
-    id: 'operations',
-    label: 'Vận hành',
-    items: [
       {
         id: 'schedule',
         to: '/admin/lich-hoc',
-        label: 'Lịch học',
+        label: 'Lịch học 1-1',
         shortLabel: 'Lịch học',
-        group: 'operations',
+        group: 'academics',
         matchPrefixes: ['/admin/lich-hoc', '/admin/buoi-hoc'],
-        keywords: ['lich hoc', 'buoi hoc', 'diem danh', 'phong hoc'],
-        requiredPermissions: ['scheduling.view', 'scheduling.manage'],
-      },
-      {
-        id: 'lesson-disputes',
-        to: '/admin/lich-hoc/khieu-nai',
-        label: 'Khiếu nại buổi học',
-        shortLabel: 'Khiếu nại',
-        group: 'operations',
-        matchPrefixes: ['/admin/lich-hoc/khieu-nai'],
-        keywords: ['khieu nai', 'tranh chap', 'giao vien vang', 'hoan buoi', 'dispute'],
-        requiredPermissions: ['scheduling.view', 'scheduling.manage'],
-      },
-      {
-        id: 'lesson-substitutes',
-        to: '/admin/lich-hoc/day-thay',
-        label: 'Dạy thay buổi học',
-        shortLabel: 'Dạy thay',
-        group: 'operations',
-        matchPrefixes: ['/admin/lich-hoc/day-thay'],
-        keywords: ['day thay', 'substitute', 'nho day'],
+        keywords: ['lich hoc', 'buoi hoc', 'diem danh', 'phong hoc', 'hoc bu'],
         requiredPermissions: ['scheduling.view', 'scheduling.manage'],
       },
       {
@@ -194,105 +96,36 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         to: '/admin/gio-ranh',
         label: 'Giờ rảnh GV',
         shortLabel: 'Giờ rảnh',
-        group: 'operations',
+        group: 'academics',
         matchPrefixes: ['/admin/gio-ranh'],
         keywords: ['gio ranh', 'lich trong', 'giao vien', 'slot', 'ca day'],
         requiredPermissions: ['scheduling.view', 'scheduling.manage'],
       },
-      {
-        id: 'quality',
-        to: '/admin/chat-luong',
-        label: 'Chất lượng dạy',
-        shortLabel: 'Chất lượng',
-        group: 'operations',
-        matchPrefixes: ['/admin/chat-luong', '/admin/hoc-vu/giao-vien'],
-        keywords: ['chat luong', 'nhan xet', 'giao vien', 'ky danh gia'],
-        requiredPermissions: ['quality.view'],
-      },
-      {
-        id: 'support',
-        to: '/admin/ho-tro',
-        label: 'Hỗ trợ & Ticket',
-        shortLabel: 'Hỗ trợ',
-        group: 'operations',
-        matchPrefixes: ['/admin/ho-tro'],
-        keywords: ['ho tro', 'support', 'ticket', 'cskh', 'khieu nai'],
-        requiredPermissions: ['support.view', 'support.manage'],
-      },
     ],
   },
   {
-    id: 'system',
-    label: 'Hệ thống',
+    id: 'operations',
+    label: 'Thanh toán & Tài khoản',
     items: [
+      {
+        id: 'payments',
+        to: '/admin/thanh-toan',
+        label: 'Thanh toán',
+        shortLabel: 'Thanh toán',
+        group: 'operations',
+        matchPrefixes: ['/admin/thanh-toan'],
+        keywords: ['thanh toan', 'vietqr', 'so buoi', 'bien lai', 'hoc phi'],
+        requiredPermissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+      },
       {
         id: 'accounts',
         to: '/admin/tai-khoan',
         label: 'Tài khoản',
         shortLabel: 'Tài khoản',
-        group: 'system',
+        group: 'operations',
         matchPrefixes: ['/admin/tai-khoan'],
         keywords: ['tai khoan', 'nguoi dung', 'mat khau', 'phan quyen'],
         requiredPermissions: ['users.view', 'users.manage', 'rbac.manage'],
-      },
-      {
-        id: 'ai-jobs',
-        to: '/admin/tac-vu-ai',
-        label: 'Tác vụ AI',
-        shortLabel: 'Tác vụ AI',
-        group: 'system',
-        matchPrefixes: ['/admin/tac-vu-ai'],
-        keywords: [
-          'ai',
-          'tac vu ai',
-          'hang doi',
-          'cham diem',
-          'cau hinh ai',
-          'api key',
-          'gemini',
-          'openai',
-        ],
-        requiredPermissions: ['ai.view', 'ai.manage', 'ai.settings.manage'],
-      },
-      {
-        id: 'audit',
-        to: '/admin/kiem-toan',
-        label: 'Nhật ký kiểm toán',
-        shortLabel: 'Kiểm toán',
-        group: 'system',
-        matchPrefixes: ['/admin/kiem-toan'],
-        keywords: ['kiem toan', 'audit', 'nhat ky', 'log', 'lich su'],
-        requiredPermissions: ['audit.view'],
-      },
-      {
-        id: 'email-outbox',
-        to: '/admin/email-outbox',
-        label: 'Hàng đợi Email',
-        shortLabel: 'Email Outbox',
-        group: 'system',
-        matchPrefixes: ['/admin/email-outbox'],
-        keywords: ['email', 'outbox', 'thu dien tu', 'dead letter', 'retry', 'gui lai'],
-        requiredPermissions: ['audit.view', 'users.manage'],
-      },
-      {
-        id: 'broadcasts',
-        to: '/admin/thong-bao/gui-hang-loat',
-        label: 'Thông báo hàng loạt',
-        shortLabel: 'Broadcast',
-        group: 'system',
-        matchPrefixes: ['/admin/thong-bao/gui-hang-loat'],
-        keywords: ['thong bao', 'broadcast', 'gui hang loat', 'email', 'hoc vien', 'giao vien'],
-        requiredPermissions: ['notifications.broadcast'],
-      },
-      {
-        id: 'platform-settings',
-        to: '/admin/cai-dat',
-        label: 'Cấu hình vận hành',
-        shortLabel: 'Cấu hình',
-        group: 'system',
-        matchPrefixes: ['/admin/cai-dat'],
-        keywords: ['cai dat', 'cau hinh', 'chinh sach', 'lich hoc', 'vietqr', 'meeting'],
-        requiredPermissions: ['settings.manage'],
       },
     ],
   },
@@ -512,6 +345,34 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
       groupLabel: 'Hệ thống',
       pageLabel: 'Cấu hình vận hành',
       groupHref: '/admin/cai-dat',
+    };
+  }
+  if (normalized === '/admin/ho-tro' || normalized.startsWith('/admin/ho-tro/')) {
+    return {
+      groupLabel: 'Vận hành',
+      pageLabel: 'Hỗ trợ & Ticket',
+      groupHref: '/admin/ho-tro',
+    };
+  }
+  if (normalized === '/admin/ngan-hang-cau-hoi') {
+    return {
+      groupLabel: 'Học vụ',
+      pageLabel: 'Ngân hàng câu hỏi',
+      groupHref: '/admin/ngan-hang-cau-hoi',
+    };
+  }
+  if (normalized === '/admin/chat-luong') {
+    return {
+      groupLabel: 'Vận hành',
+      pageLabel: 'Chất lượng dạy',
+      groupHref: '/admin/chat-luong',
+    };
+  }
+  if (normalized === '/admin/kiem-toan') {
+    return {
+      groupLabel: 'Hệ thống',
+      pageLabel: 'Nhật ký kiểm toán',
+      groupHref: '/admin/kiem-toan',
     };
   }
   if (normalized.startsWith('/admin/tac-vu-ai/')) {

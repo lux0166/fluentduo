@@ -166,12 +166,9 @@ test('learners verify their own email while admin reviews teacher applications',
     await applicant.getByRole('button', { name: 'Gửi lại email', exact: true }).click();
     await expect(applicant.getByText(/Nếu thông tin khớp/)).toBeVisible();
     await openSignupEmail(applicant, receiptCode);
-    await secret(applicant, 'Mật khẩu', randomUUID());
-    await applicant.getByRole('button', { name: 'Xác minh và bắt đầu', exact: true }).click();
-    await expect(
-      applicant.getByText('Mật khẩu chưa đúng. Hãy nhập mật khẩu đã đặt khi đăng ký.'),
-    ).toBeVisible();
-    await confirmSignup(applicant, studentPassword);
+    await expect(applicant.getByLabel('Mật khẩu', { exact: true })).toHaveCount(0);
+    await confirmSignup(applicant);
+    await expect(applicant).toHaveURL(/\/student\/bat-dau$/);
     const account = await applicant.request.get('/api/v1/auth/me');
     expect(account.status()).toBe(200);
     expect(await account.json()).toMatchObject({ roles: ['student'], must_change_password: false });

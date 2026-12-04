@@ -15,6 +15,7 @@ import {
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { enrollmentFor } from '../academics/academics.public';
 import { AiProviderException, AiProviderRegistry } from '../ai/infrastructure/ai-provider';
+import { AiSettingsService, type ResolvedAiConfig } from '../ai/application/ai-settings.service';
 import { KnowledgeGraphService } from '../ai/application/knowledge-graph.service';
 import type { KnowledgeGraphAiSnapshot } from '../ai/knowledge-graph.dto';
 import { appendAudit } from '../audit/audit.public';
@@ -22,27 +23,31 @@ import type { Skill } from '../learning/learning.public';
 import type { UploadedFileInput } from '../learning/application/attachments.service';
 import { deliverNotification } from '../notifications/notifications.public';
 import { ExamContentStore } from './exam-content.store';
-import type {
-  assignExamPaperInput,
-  createTeacherPaperInput,
-  generateAiExamInput,
-  saveAttemptAnswersInput,
-  startExamAttemptInput,
-  submitExamAttemptInput,
-  teacherAttemptsQuery,
-  teacherGradeAttemptInput,
-  updateTeacherPaperInput,
+import {
+  learningPackageMetaOutputSchema,
+  type assignExamPaperInput,
+  type createTeacherPaperInput,
+  type generateAiExamInput,
+  type saveAttemptAnswersInput,
+  type startExamAttemptInput,
+  type submitExamAttemptInput,
+  type teacherAttemptsQuery,
+  type teacherGradeAttemptInput,
+  type updateTeacherPaperInput,
 } from './exams.dto';
 import {
   applyTeacherManualGrades,
+  buildAiExamGapPrompt,
   buildAiExamPrompt,
   buildFixtureAiExamDraft,
   buildFixtureEssayGrade,
+  buildFixtureGapQuestions,
   computePercentScore,
   gradeAttemptObjective,
   maskQuestionForStudent,
   roundScore,
   validateAiExamDraft,
+  type AiExamDraftQuestion,
   type ExamQuestionRecord,
   type QuestionGradingDetail,
 } from './exams.policy';
@@ -53,8 +58,26 @@ import {
   type ExamAttemptRow,
   type ExamPaperRow,
 } from './exams.repository';
+import { syncExamPaperToLearningContentIndex } from './learning-content-index-sync';
+import {
+  assembleLearningPackage,
+  retrieveBankQuestionsForLearner,
+  type BankCandidatePaper,
+} from './retrieval-first.policy';
 
 export const MAX_EXAM_ATTACHMENTS_PER_PAPER = 10;
+
+const VN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function startOfVnDayIso(now: Date): string {
+  const day = VN_DATE_FORMAT.format(now);
+  return new Date(`${day}T00:00:00+07:00`).toISOString();
+}
 
 function mapAiError(error: unknown): never {
   if (error instanceof AiProviderException) {
@@ -150,6 +173,36 @@ function summarizePaperAttempts(
   };
 }
 
+function extractLearningPackageMeta(aiMetadata: Record<string, unknown> | null) {
+  if (!aiMetadata || typeof aiMetadata !== 'object') return null;
+  const candidate = aiMetadata.learning_package;
+  if (!candidate || typeof candidate !== 'object') return null;
+  const parsed = learningPackageMetaOutputSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
+}
+
+function extractSourceAttribution(paper: ExamPaperRow): string {
+  const meta = paper.source_metadata;
+  if (meta && typeof meta === 'object') {
+    const src = meta.source as Record<string, unknown> | undefined;
+    if (src && typeof src === 'object') {
+      const publisher = typeof src.publisher === 'string' ? src.publisher.trim() : '';
+      const license = typeof src.license === 'string' ? src.license.trim() : '';
+      if (publisher && license) return `${publisher} (${license})`;
+      if (publisher) return publisher;
+    }
+  }
+  return 'FluentDuo Practice Bank';
+}
+
+function extractPaperTopics(paper: ExamPaperRow): string[] {
+  const meta = paper.source_metadata;
+  if (meta && typeof meta === 'object' && Array.isArray(meta.topics)) {
+    return meta.topics.filter((t): t is string => typeof t === 'string' && t.trim().length > 0);
+  }
+  return [];
+}
+
 function toPaperSummaryDto(
   row: ExamPaperRow,
   attempts: readonly ExamAttemptRow[] = [],
@@ -189,6 +242,7 @@ function toPaperSummaryDto(
           note: assignment.note,
         }
       : null,
+    learning_package: extractLearningPackageMeta(row.ai_metadata),
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
     version: row.version,
@@ -276,7 +330,74 @@ export class ExamsService {
     @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
     @Optional() @Inject(KnowledgeGraphService) private readonly kg?: KnowledgeGraphService,
     @Optional() @Inject(AiProviderRegistry) private readonly ai?: AiProviderRegistry,
+    @Optional() @Inject(AiSettingsService) private readonly aiSettings?: AiSettingsService,
   ) {}
+
+  private async resolveLiveAiConfig(): Promise<ResolvedAiConfig | null> {
+    if (this.aiSettings) {
+      const cfg = await this.aiSettings.refreshConfig();
+      if (this.ai) {
+        await this.ai.refreshConfig();
+      }
+      return cfg;
+    }
+    if (this.ai) {
+      return this.ai.refreshConfig();
+    }
+    return null;
+  }
+
+  private async assertAiConsentAndDailyQuota(
+    sql: SqlClient,
+    actor: Actor,
+    enrollmentId: string,
+    aiCfg: ResolvedAiConfig,
+    now: Date,
+    options?: { lockQuota?: boolean; additionalInFlight?: number },
+  ): Promise<void> {
+    if (!aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled') {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    const consentRow = (
+      await sql.query<{ allowed: boolean }>(
+        `SELECT allowed FROM ai_consents WHERE enrollment_id = $1${options?.lockQuota ? ' FOR SHARE' : ''}`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    const consentDefault = this.aiSettings
+      ? await this.aiSettings.resolveConsentDefault(sql)
+      : aiCfg.consent_default;
+    const consentAllowed = consentRow ? consentRow.allowed : consentDefault === 'allowed';
+    if (!consentAllowed) {
+      throw new AppError(409, 'AI_CONSENT_REQUIRED');
+    }
+
+    if (options?.lockQuota) {
+      await sql.query("SELECT pg_advisory_xact_lock(hashtext('ai_exam_quota:' || $1))", [actor.id]);
+    }
+
+    const isLearnerActor =
+      actor.roles.includes('student') && !isAdminWithPermission(actor, 'academics.manage');
+    const dailyLimit = isLearnerActor ? aiCfg.learner_daily_limit : aiCfg.daily_user_limit;
+    const dayStart = startOfVnDayIso(now);
+    const usageSql = isLearnerActor
+      ? `SELECT (
+           (SELECT COUNT(*)::int FROM ai_practice_sessions WHERE student_id = $1 AND created_at >= $2::timestamptz) +
+           (SELECT COUNT(*)::int FROM ai_practice_conversations WHERE student_id = $1 AND created_at >= $2::timestamptz) +
+           (SELECT COUNT(*)::int FROM exam_papers p JOIN enrollments e ON e.id = p.enrollment_id WHERE p.source_type = 'ai' AND e.student_id = $1 AND p.created_at >= $2::timestamptz) +
+           (SELECT COUNT(*)::int FROM audit_events WHERE actor_id = $1 AND action = 'exam.attempt_submitted' AND COALESCE((safe_metadata->>'ai_essay_graded')::boolean, FALSE) = TRUE AND created_at >= $2::timestamptz)
+         )::int AS count`
+      : `SELECT (
+           (SELECT COUNT(*)::int FROM ai_jobs WHERE requested_by = $1 AND created_at >= $2::timestamptz) +
+           (SELECT COUNT(*)::int FROM audit_events WHERE actor_id = $1 AND action IN ('exam.ai_generated', 'exam.attempt_submitted') AND (action = 'exam.ai_generated' OR COALESCE((safe_metadata->>'ai_essay_graded')::boolean, FALSE) = TRUE) AND created_at >= $2::timestamptz)
+         )::int AS count`;
+    const usedRow = (await sql.query<{ count: number }>(usageSql, [actor.id, dayStart])).rows[0];
+    const usedToday = Number(usedRow?.count ?? 0) + (options?.additionalInFlight ?? 0);
+    if (usedToday >= dailyLimit) {
+      throw new AppError(429, 'AI_DAILY_LIMIT');
+    }
+  }
 
   private async authorizePaperRead(sql: SqlClient, actor: Actor, paper: ExamPaperRow) {
     const isStaffAuthor =
@@ -367,80 +488,301 @@ export class ExamsService {
       throw new AppError(403, 'FORBIDDEN');
     }
     const now = this.clock.now();
-    const { enrollmentId, weakTopics } = await this.db.transaction(async (tx) => {
+    const strategy = input.generation_mode ?? 'retrieval_first';
+    const aiCfg = await this.resolveLiveAiConfig();
+    if (
+      (this.ai || this.aiSettings) &&
+      (!aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled')
+    ) {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    // Phase 1: Read learner context, Knowledge Graph weak topics, and published R2 bank candidates.
+    const prep = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'read');
       if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+      if (aiCfg) {
+        await this.assertAiConsentAndDailyQuota(tx, actor, enrollment.id, aiCfg, now);
+      }
       const snapshot = this.kg ? await this.kg.loadAiSnapshot(tx, enrollment.id, now) : null;
+      const attempts = await this.repo.listAttemptsForEnrollment(tx, enrollment.id);
+      const recentAiPapers = await this.repo.listAiPapersForEnrollment(tx, enrollment.id);
+      const recentQuestionIds = new Set<string>();
+      for (const att of attempts.slice(0, 10)) {
+        for (const qId of att.question_ids) recentQuestionIds.add(qId);
+      }
+      for (const aiPaper of recentAiPapers.slice(0, 10)) {
+        const srcIds = aiPaper.ai_metadata?.source_question_ids;
+        if (Array.isArray(srcIds)) {
+          for (const qId of srcIds) {
+            if (typeof qId === 'string') recentQuestionIds.add(qId);
+          }
+        }
+      }
+
+      if (strategy === 'generate_only') {
+        return {
+          enrollmentId: enrollment.id,
+          weakTopics: extractKgFocusTopics(snapshot),
+          recentQuestionIds,
+          candidatePapers: [] as ExamPaperRow[],
+          questionsByPaper: new Map<string, ExamQuestionRecord[]>(),
+          attachmentsByPaper: new Map<string, ExamAttachmentRow[]>(),
+        };
+      }
+
+      const candidatePapers = await this.repo.listPublishedBankPapersForRetrieval(
+        tx,
+        input.exam_track,
+        input.focus_skills,
+        input.cefr_level,
+      );
+      const paperIds = candidatePapers.map((p) => p.id);
+      const [questionsByPaper, attachmentsByPaper] = await Promise.all([
+        this.repo.listQuestionsForPapers(tx, paperIds),
+        this.repo.listAttachmentsForPapers(tx, paperIds),
+      ]);
+
       return {
         enrollmentId: enrollment.id,
         weakTopics: extractKgFocusTopics(snapshot),
+        recentQuestionIds,
+        candidatePapers,
+        questionsByPaper,
+        attachmentsByPaper,
       };
     });
 
-    let draft = buildFixtureAiExamDraft({
-      exam_track: input.exam_track,
-      cefr_level: input.cefr_level,
-      focus_skills: input.focus_skills,
-      duration_minutes: input.duration_minutes,
-      topic_hint: input.topic_hint,
-      weak_topics: weakTopics,
-    });
-    let providerLabel = 'deterministic_fixture';
-    let modelLabel = 'fluentduo-fixture-v1';
+    // Phase 2: Hydrate R2 practice bank candidates outside DB transaction in bounded batches.
+    const hydratedCandidates: BankCandidatePaper[] = [];
+    for (let i = 0; i < prep.candidatePapers.length; i += 8) {
+      const batch = await Promise.all(
+        prep.candidatePapers.slice(i, i + 8).map(async (paper) => {
+          const inlineQs = prep.questionsByPaper.get(paper.id) ?? [];
+          const fullQs = await this.contentStore.readPaperQuestionsOrFallback(
+            inlineQs,
+            paper.content_r2_key,
+          );
+          const atts = (prep.attachmentsByPaper.get(paper.id) ?? []).map((a) => ({
+            id: a.id,
+            paper_id: a.paper_id,
+            question_id: a.question_id,
+            file_name: a.file_name,
+            mime_type: a.mime_type,
+            size_bytes: a.size_bytes,
+            sha256: a.sha256,
+            r2_key: a.r2_key,
+          }));
+          return {
+            id: paper.id,
+            title: paper.title,
+            summary: paper.summary,
+            exam_track: paper.exam_track,
+            cefr_level: paper.cefr_level,
+            focus_skills: paper.focus_skills,
+            content_r2_key: paper.content_r2_key,
+            topics: extractPaperTopics(paper),
+            source_attribution: extractSourceAttribution(paper),
+            questions: fullQs,
+            attachments: atts,
+          };
+        }),
+      );
+      hydratedCandidates.push(...batch);
+    }
 
-    if (this.ai) {
-      if (!this.ai.isEnabled()) {
-        throw new AppError(503, 'AI_DISABLED');
+    const retrieval =
+      strategy === 'generate_only'
+        ? null
+        : retrieveBankQuestionsForLearner({
+            exam_track: input.exam_track,
+            cefr_level: input.cefr_level,
+            focus_skills: input.focus_skills,
+            duration_minutes: input.duration_minutes,
+            topic_hint: input.topic_hint,
+            weak_topics: prep.weakTopics,
+            candidates: hydratedCandidates,
+            recently_answered_question_ids: prep.recentQuestionIds,
+          });
+
+    const retrievedItems = retrieval?.retrieved ?? [];
+    const needsGeneration = strategy === 'generate_only' || (retrieval?.missingTotal ?? 1) > 0;
+
+    // Phase 3: Generation Second — only invoke AI Generator when verified R2 bank has gaps.
+    let generatedQuestions: AiExamDraftQuestion[] = [];
+    let generatedTitle: string | undefined;
+    let generatedSummary: string | undefined;
+    let providerLabel = 'r2_practice_bank';
+    let modelLabel = 'retrieval-first-v1';
+
+    if (needsGeneration) {
+      const isHybridGap = retrievedItems.length > 0 && retrieval && retrieval.missingTotal > 0;
+      const existingPrompts = retrievedItems.map((r) => r.question.prompt);
+      const fallbackDraft = isHybridGap
+        ? buildFixtureGapQuestions({
+            exam_track: input.exam_track,
+            cefr_level: input.cefr_level,
+            missing_by_skill: retrieval.missingBySkill,
+            topic_hint: input.topic_hint,
+            weak_topics: prep.weakTopics,
+            existing_prompts: existingPrompts,
+          })
+        : buildFixtureAiExamDraft({
+            exam_track: input.exam_track,
+            cefr_level: input.cefr_level,
+            focus_skills: input.focus_skills,
+            duration_minutes: input.duration_minutes,
+            topic_hint: input.topic_hint,
+            weak_topics: prep.weakTopics,
+          });
+
+      providerLabel = 'deterministic_fixture';
+      modelLabel = 'fluentduo-fixture-v1';
+      let aiDraft = fallbackDraft;
+
+      if (this.ai) {
+        if (!aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled') {
+          throw new AppError(503, 'AI_DISABLED');
+        }
+        const prompt = isHybridGap
+          ? buildAiExamGapPrompt({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              missing_by_skill: retrieval.missingBySkill,
+              duration_minutes: input.duration_minutes,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+              existing_prompts: existingPrompts,
+            })
+          : buildAiExamPrompt({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              focus_skills: input.focus_skills,
+              duration_minutes: input.duration_minutes,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+            });
+        try {
+          const result = await this.ai.generateStructuredJson({
+            modelTier: 'deep',
+            system: prompt.system,
+            user: prompt.user,
+            schemaName: isHybridGap ? 'fluentduo_ai_exam_gap' : 'fluentduo_ai_exam',
+            jsonSchema: prompt.jsonSchema,
+            temperature: 0.35,
+            fixtureOutput: () => fallbackDraft,
+            validate: (raw) => {
+              const checked = validateAiExamDraft(raw);
+              if (!checked.ok) {
+                return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: checked.reason };
+              }
+              return { ok: true, data: checked.data };
+            },
+          });
+          aiDraft = result.data;
+          providerLabel = result.provider;
+          modelLabel = result.model;
+        } catch (error) {
+          mapAiError(error);
+        }
       }
-      const prompt = buildAiExamPrompt({
-        exam_track: input.exam_track,
-        cefr_level: input.cefr_level,
-        focus_skills: input.focus_skills,
-        duration_minutes: input.duration_minutes,
-        topic_hint: input.topic_hint,
-        weak_topics: weakTopics,
-      });
-      try {
-        const result = await this.ai.generateStructuredJson({
-          modelTier: 'deep',
-          system: prompt.system,
-          user: prompt.user,
-          schemaName: 'fluentduo_ai_exam',
-          jsonSchema: prompt.jsonSchema,
-          temperature: 0.35,
-          fixtureOutput: () => draft,
-          validate: (raw) => {
-            const checked = validateAiExamDraft(raw);
-            if (!checked.ok) {
-              return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: checked.reason };
-            }
-            return { ok: true, data: checked.data };
-          },
-        });
-        draft = result.data;
-        providerLabel = result.provider;
-        modelLabel = result.model;
-      } catch (error) {
-        mapAiError(error);
+
+      // Filter out any LLM-hallucinated audio-less listening questions before assembly.
+      generatedQuestions = aiDraft.questions.filter((q) => q.skill !== 'listening');
+      if (generatedQuestions.length === 0) {
+        generatedQuestions = fallbackDraft.questions.filter((q) => q.skill !== 'listening');
+        providerLabel = 'deterministic_fixture';
+        modelLabel = 'fluentduo-fixture-v1';
+      }
+      if (!isHybridGap) {
+        generatedTitle = aiDraft.title;
+        generatedSummary = aiDraft.summary;
       }
     }
 
+    // Phase 4: Assemble Personalized Learning Package and run 4-axis Content Validation.
+    let assembled = assembleLearningPackage({
+      strategy,
+      exam_track: input.exam_track,
+      cefr_level: input.cefr_level,
+      duration_minutes: input.duration_minutes,
+      topic_hint: input.topic_hint,
+      weak_topics: prep.weakTopics,
+      retrieved: retrievedItems,
+      generatedQuestions,
+      generatedTitle,
+      generatedSummary,
+      nowIso: now.toISOString(),
+    });
+
+    // If any AI-generated item caused a validation issue, fall back to deterministic validated gap items.
+    if (!assembled.validation.passed && generatedQuestions.length > 0) {
+      const safeFallback =
+        retrievedItems.length > 0 && retrieval
+          ? buildFixtureGapQuestions({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              missing_by_skill: retrieval.missingBySkill,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+              existing_prompts: retrievedItems.map((r) => r.question.prompt),
+            })
+          : buildFixtureAiExamDraft({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              focus_skills: input.focus_skills,
+              duration_minutes: input.duration_minutes,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+            });
+      providerLabel = 'deterministic_fixture';
+      modelLabel = 'fluentduo-fixture-v1';
+      assembled = assembleLearningPackage({
+        strategy,
+        exam_track: input.exam_track,
+        cefr_level: input.cefr_level,
+        duration_minutes: input.duration_minutes,
+        topic_hint: input.topic_hint,
+        weak_topics: prep.weakTopics,
+        retrieved: retrievedItems,
+        generatedQuestions: safeFallback.questions.filter((q) => q.skill !== 'listening'),
+        nowIso: now.toISOString(),
+      });
+    }
+
+    if (!assembled.validation.passed || assembled.questions.length === 0) {
+      throw new AppError(
+        422,
+        'CONTENT_VALIDATION_FAILED',
+        assembled.validation.issues[0]?.message ?? 'Generated exam failed content validation',
+      );
+    }
+
+    // Phase 5: Persist Personalized Learning Package to R2 + PostgreSQL + link verified bank attachments.
     const paperId = randomUUID();
-    const totalPoints = draft.questions.reduce((acc, q) => acc + q.points, 0);
-    const stored = await this.contentStore.writePaperQuestions(paperId, draft.questions);
+    const totalPoints = assembled.questions.reduce((acc, q) => acc + q.points, 0);
+    const stored = await this.contentStore.writePaperQuestions(paperId, assembled.questions, {
+      paper: { learning_package: assembled.learningPackage },
+      validation: assembled.validation,
+    });
     try {
       return await this.db.transaction(async (tx) => {
-        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'read', true);
+        const enrollment = await enrollmentFor(tx, actor, prep.enrollmentId, 'read', true);
         if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
-        const focusSkills = Array.from(new Set<Skill>(draft.questions.map((q) => q.skill)));
+        if (aiCfg) {
+          await this.assertAiConsentAndDailyQuota(tx, actor, enrollment.id, aiCfg, now, {
+            lockQuota: true,
+          });
+        }
+        const focusSkills = Array.from(new Set<Skill>(assembled.questions.map((q) => q.skill)));
         const paper = await this.repo.insertPaperWithQuestions(tx, {
           id: paperId,
           source_type: 'ai',
           status: 'published',
           visibility: 'private',
-          title: draft.title,
-          summary: draft.summary,
+          title: assembled.title,
+          summary: assembled.summary,
           exam_track: input.exam_track,
           cefr_level: input.cefr_level,
           focus_skills: focusSkills,
@@ -452,24 +794,49 @@ export class ExamsService {
           ai_metadata: {
             provider: providerLabel,
             model: modelLabel,
-            weak_topics: weakTopics,
+            weak_topics: prep.weakTopics,
+            source_question_ids: retrievedItems.map((r) => r.originalQuestionId),
+            learning_package: assembled.learningPackage,
           },
           content_r2_key: stored.r2Key,
           content_sha256: stored.sha256,
           total_points: totalPoints,
           questions: stored.inlineQuestions,
         });
+
+        const linkedAttachments: ExamAttachmentRow[] = [];
+        for (const link of assembled.attachmentsToLink) {
+          const insertedAtt = await this.repo.insertAttachment(tx, {
+            id: link.attachmentId,
+            paper_id: paper.id,
+            question_id: link.targetQuestionId,
+            uploaded_by: null,
+            file_name: link.sourceAttachment.file_name,
+            mime_type: link.sourceAttachment.mime_type,
+            size_bytes: link.sourceAttachment.size_bytes,
+            sha256: link.sourceAttachment.sha256,
+            r2_key: link.sourceAttachment.r2_key,
+          });
+          linkedAttachments.push(insertedAtt);
+        }
+
         await appendAudit(tx, actor, 'exam.ai_generated', 'exam_paper', paper.id, {
           enrollment_id: enrollment.id,
           exam_track: input.exam_track,
+          provenance: assembled.provenance,
+          retrieved_count: assembled.retrievedCount,
+          generated_count: assembled.generatedCount,
+          source_paper_count: assembled.sourcePaperIds.length,
           question_count: paper.question_count,
+          attachment_count: linkedAttachments.length,
           stored_in_r2: Boolean(stored.r2Key),
+          content_validation_passed: assembled.validation.passed,
         });
         const masked = stored.fullQuestions.map((q) => maskQuestionForStudent(q, false));
         return {
-          ...toPaperSummaryDto(paper),
+          ...toPaperSummaryDto({ ...paper, attachment_count: linkedAttachments.length }),
           questions: masked,
-          attachments: [],
+          attachments: linkedAttachments.map((a) => toAttachmentDto(a, false)),
         };
       });
     } catch (error) {
@@ -526,6 +893,9 @@ export class ExamsService {
           total_points: totalPoints,
           questions: stored.inlineQuestions,
         });
+        if (paper.status === 'published' && paper.visibility === 'library') {
+          await syncExamPaperToLearningContentIndex(tx, paper.id);
+        }
         await appendAudit(tx, actor, 'exam.created', 'exam_paper', paper.id, {
           question_count: paper.question_count,
           visibility: paper.visibility,
@@ -611,6 +981,9 @@ export class ExamsService {
               : {}),
           }),
         );
+        if (existing.visibility === 'library' || updated.visibility === 'library') {
+          await syncExamPaperToLearningContentIndex(tx, paperId);
+        }
         await appendAudit(tx, actor, 'exam.updated', 'exam_paper', paperId, {
           version: updated.version,
         });
@@ -981,10 +1354,17 @@ export class ExamsService {
       ...(input.answers ?? {}),
     };
     const objectiveResult = gradeAttemptObjective(activeQuestions, mergedAnswers);
-    const needsAiEssayGrade =
+    const shouldTryAiEssayGrade =
       objectiveResult.needsManualReview &&
       (raw.paper.source_type === 'ai' || raw.paper.source_type === 'bank') &&
-      Boolean(this.ai?.isEnabled());
+      Boolean(this.ai);
+    const liveAiCfg = shouldTryAiEssayGrade ? await this.resolveLiveAiConfig() : null;
+    const needsAiEssayGrade = Boolean(
+      shouldTryAiEssayGrade &&
+      liveAiCfg &&
+      liveAiCfg.ai_enabled &&
+      liveAiCfg.execution_mode !== 'disabled',
+    );
 
     const finalDetails: Record<string, QuestionGradingDetail> = { ...objectiveResult.details };
     let manualScore: number | null = objectiveResult.needsManualReview ? null : 0;
@@ -996,6 +1376,7 @@ export class ExamsService {
     if (needsAiEssayGrade) {
       let summedEssay = 0;
       let stillNeedsManual = false;
+      let gradedEssaysCount = 0;
       for (const q of activeQuestions) {
         if (q.question_type !== 'essay') continue;
         const studentAnswer = (mergedAnswers[q.id] ?? '').trim();
@@ -1009,8 +1390,29 @@ export class ExamsService {
           };
           continue;
         }
-        const aiGrade = await this.gradeEssayWithAi(q, studentAnswer);
+        let aiGrade: { awarded_points: number; comment: string } | null = null;
+        try {
+          aiGrade = await this.gradeEssayWithAi(
+            actor,
+            raw.enrollment.id,
+            q,
+            studentAnswer,
+            gradedEssaysCount,
+          );
+        } catch (err) {
+          if (
+            err instanceof AppError &&
+            (err.code === 'AI_DISABLED' ||
+              err.code === 'AI_CONSENT_REQUIRED' ||
+              err.code === 'AI_DAILY_LIMIT')
+          ) {
+            stillNeedsManual = true;
+            break;
+          }
+          throw err;
+        }
         if (aiGrade) {
+          gradedEssaysCount += 1;
           const clamped = Math.min(q.points, Math.max(0, roundScore(aiGrade.awarded_points)));
           summedEssay += clamped;
           finalDetails[q.id] = {
@@ -1120,11 +1522,24 @@ export class ExamsService {
     };
   }
 
-  private async gradeEssayWithAi(
+  async gradeEssayWithAi(
+    actor: Actor,
+    enrollmentId: string,
     question: ExamQuestionRecord,
     answer: string,
+    additionalUsageInFlight = 0,
   ): Promise<{ awarded_points: number; comment: string } | null> {
-    if (!this.ai || !this.ai.isEnabled()) return null;
+    const aiCfg = await this.resolveLiveAiConfig();
+    if (!this.ai || !aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled') {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+    const now = this.clock.now();
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      await this.assertAiConsentAndDailyQuota(tx, actor, enrollmentId, aiCfg, now, {
+        additionalInFlight: additionalUsageInFlight,
+      });
+    });
     try {
       const result = await this.ai.generateStructuredJson({
         modelTier: 'fast',
@@ -1132,7 +1547,16 @@ export class ExamsService {
           'You are an English writing examiner. Grade the student paragraph fairly from 0 to max_points and provide concise actionable feedback in Vietnamese.',
         user: JSON.stringify({
           prompt: question.prompt,
+          skill: question.skill,
           rubric_notes: question.explanation,
+          structured_rubric: question.rubric
+            ? {
+                scale: question.rubric.scale,
+                min_words: question.rubric.min_words,
+                max_words: question.rubric.max_words,
+                criteria: question.rubric.criteria,
+              }
+            : null,
           max_points: question.points,
           student_answer: answer,
         }),
@@ -1375,6 +1799,9 @@ export class ExamsService {
           sha256: stored.sha256,
           r2_key: stored.key,
         });
+        if (paper.status === 'published' && paper.visibility === 'library') {
+          await syncExamPaperToLearningContentIndex(tx, paper.id);
+        }
         await appendAudit(tx, actor, 'exam.attachment.uploaded', 'exam_attachment', row.id, {
           paper_id: paper.id,
           file_name: row.file_name,
@@ -1439,11 +1866,15 @@ export class ExamsService {
         throw new AppError(404, 'NOT_FOUND');
       }
       await this.repo.softDeleteAttachment(tx, att.id, actor.id);
+      if (paper.status === 'published' && paper.visibility === 'library') {
+        await syncExamPaperToLearningContentIndex(tx, paper.id);
+      }
       await appendAudit(tx, actor, 'exam.attachment.deleted', 'exam_attachment', att.id, {
         paper_id: paper.id,
         file_name: att.file_name,
       });
-      return att.r2_key;
+      const remainingRefs = await this.repo.countActiveAttachmentsByR2Key(tx, att.r2_key);
+      return remainingRefs === 0 ? att.r2_key : null;
     });
     await this.contentStore.deleteBestEffort(r2Key);
   }

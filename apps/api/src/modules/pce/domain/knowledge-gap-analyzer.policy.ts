@@ -1,0 +1,1374 @@
+import type { DeepPartNumber } from '../../first-conversation/deep-assessment.types';
+import {
+  SKILLS,
+  mapGeneralScoreToCefr,
+  mapIeltsBandToCefr,
+  type Skill,
+} from '../../learning/learning.public';
+import {
+  CEFR_BAND_RANK,
+  cefrBandFromRank,
+  type CefrBand,
+  type KgSeedNode,
+  type LearnerEvidenceInput,
+  type LearnerGapProfile,
+  type LearnerGoalSynthesis,
+  type LearnerPriorityGap,
+  type LessonErrorSignal,
+  type PceErrorCategory,
+  type Stage4ErrorFocus,
+  type Stage6SkillDelta,
+} from './pce.types';
+
+const CEFR_BASE_SCORE: Readonly<Record<CefrBand, number>> = {
+  A1: 25,
+  A2: 42,
+  B1: 57,
+  B2: 72,
+  C1: 84,
+  C2: 94,
+};
+
+interface DeepPartTopicMeta {
+  skill: Skill;
+  topic: string;
+  category: string;
+  label: string;
+  strengthLabel: string;
+}
+
+const DEEP_PART_TOPIC_META: Readonly<Record<DeepPartNumber, DeepPartTopicMeta>> = {
+  1: {
+    skill: 'listening',
+    topic: 'listening_photo_description',
+    category: 'comprehension',
+    label: 'Part 1 · Nghe mô tả tranh (động từ hành động & giới từ vị trí)',
+    strengthLabel: 'Nghe mô tả tranh (Part 1)',
+  },
+  2: {
+    skill: 'listening',
+    topic: 'listening_question_response',
+    category: 'comprehension',
+    label: 'Part 2 · Nghe hỏi – đáp (phản xạ Wh- & câu trả lời gián tiếp)',
+    strengthLabel: 'Nghe phản xạ hỏi – đáp (Part 2)',
+  },
+  3: {
+    skill: 'listening',
+    topic: 'listening_short_conversations',
+    category: 'comprehension',
+    label: 'Part 3 · Nghe hội thoại ngắn (lý do & hành động tiếp theo)',
+    strengthLabel: 'Nghe hội thoại ngắn (Part 3)',
+  },
+  4: {
+    skill: 'listening',
+    topic: 'listening_short_talks',
+    category: 'comprehension',
+    label: 'Part 4 · Nghe bài nói ngắn (thông báo & thông tin điều kiện)',
+    strengthLabel: 'Nghe bài nói ngắn (Part 4)',
+  },
+  5: {
+    skill: 'reading',
+    topic: 'reading_grammar_collocations',
+    category: 'grammar',
+    label: 'Part 5 · Ngữ pháp lõi (từ loại, thì động từ & collocation)',
+    strengthLabel: 'Ngữ pháp & từ loại (Part 5)',
+  },
+  6: {
+    skill: 'reading',
+    topic: 'reading_text_cohesion',
+    category: 'coherence',
+    label: 'Part 6 · Liên kết đoạn văn & câu nối ngữ cảnh email/thông báo',
+    strengthLabel: 'Liên kết đoạn văn (Part 6)',
+  },
+  7: {
+    skill: 'reading',
+    topic: 'reading_comprehension_cross_doc',
+    category: 'comprehension',
+    label: 'Part 7 · Đọc hiểu văn bản đơn & kép (suy luận và đối chiếu dẫn chứng)',
+    strengthLabel: 'Đọc hiểu suy luận (Part 7)',
+  },
+};
+
+const SKILL_LABEL_VI: Readonly<Record<Skill, string>> = {
+  listening: 'Nghe',
+  speaking: 'Nói',
+  reading: 'Đọc',
+  writing: 'Viết',
+};
+
+const SEVERITY_ORDER: Readonly<Record<LearnerPriorityGap['severity'], number>> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+function clampScore(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function clampToCefrBand(raw: string): CefrBand {
+  switch (raw.toUpperCase()) {
+    case 'A1':
+    case 'PRE-A1':
+      return 'A1';
+    case 'A2':
+      return 'A2';
+    case 'B1':
+      return 'B1';
+    case 'B2':
+      return 'B2';
+    case 'C1':
+      return 'C1';
+    case 'C2':
+      return 'C2';
+    default:
+      return 'A2';
+  }
+}
+
+export function scoreToCefrBand(score: number): CefrBand {
+  return clampToCefrBand(mapGeneralScoreToCefr(clampScore(score)));
+}
+
+function parseCefrFromCertificate(certificate: string | null | undefined): CefrBand | null {
+  if (!certificate) return null;
+  const trimmed = certificate.trim();
+  if (!trimmed) return null;
+
+  const ieltsMatch = /\bielts\b[^0-9]{0,24}(\d(?:\.\d)?)/i.exec(trimmed);
+  if (ieltsMatch?.[1]) {
+    const band = Number.parseFloat(ieltsMatch[1]);
+    if (Number.isFinite(band) && band >= 1 && band <= 9) {
+      return clampToCefrBand(mapIeltsBandToCefr(band));
+    }
+  }
+
+  const toeicMatch = /\btoeic\b[^0-9]{0,24}(\d{3,4})/i.exec(trimmed);
+  if (toeicMatch?.[1]) {
+    const score = Number.parseInt(toeicMatch[1], 10);
+    if (Number.isFinite(score)) {
+      if (score >= 945) return 'C1';
+      if (score >= 785) return 'B2';
+      if (score >= 550) return 'B1';
+      if (score >= 225) return 'A2';
+      return 'A1';
+    }
+  }
+
+  const cefrMatch = /\b(A1|A2|B1|B2|C1|C2)\b/i.exec(trimmed);
+  if (cefrMatch?.[1]) {
+    return clampToCefrBand(cefrMatch[1]);
+  }
+
+  return null;
+}
+
+function defaultSkillForErrorCategory(
+  category: NonNullable<LearnerEvidenceInput['kg_errors']>[number]['category'],
+): Skill {
+  switch (category) {
+    case 'pronunciation':
+    case 'fluency':
+      return 'speaking';
+    case 'comprehension':
+      return 'listening';
+    case 'coherence':
+    case 'grammar':
+    case 'vocabulary':
+      return 'writing';
+  }
+}
+
+function slugifyKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+}
+
+function masteryStateForScore(score: number): KgSeedNode['mastery_state'] {
+  if (score >= 75) return 'mastered';
+  if (score < 60) return 'weak';
+  return 'in_progress';
+}
+
+function computeSpeakingScoreFromQuickCheck(
+  speaking: NonNullable<NonNullable<LearnerEvidenceInput['quick_check']>['speaking_result']>,
+): number {
+  const signalScore = (signal: 'observed' | 'needs_practice' | 'insufficient'): number => {
+    if (signal === 'observed') return 78;
+    if (signal === 'needs_practice') return 42;
+    return 28;
+  };
+  const { task, organization, intelligibility } = speaking.criteria;
+  return clampScore(
+    (signalScore(task) + signalScore(organization) + signalScore(intelligibility)) / 3,
+  );
+}
+
+function deriveFocusSkills(
+  interview: LearnerEvidenceInput['interview'],
+  skillScores: Readonly<Record<Skill, number>>,
+): Skill[] {
+  const weights: Record<Skill, number> = {
+    listening: 100 - skillScores.listening,
+    speaking: 100 - skillScores.speaking,
+    reading: 100 - skillScores.reading,
+    writing: 100 - skillScores.writing,
+  };
+
+  const goal = interview?.goal ?? null;
+  if (goal === 'communication' || goal === 'travel') {
+    weights.speaking += 18;
+    weights.listening += 14;
+  } else if (goal === 'work') {
+    weights.speaking += 12;
+    weights.writing += 10;
+    weights.reading += 8;
+  } else if (goal === 'study' || goal === 'ielts') {
+    weights.reading += 12;
+    weights.writing += 12;
+    weights.listening += 8;
+  }
+
+  const scenario = interview?.scenario_choice ?? null;
+  if (scenario === 'work_email' || scenario === 'ielts_writing') weights.writing += 18;
+  if (scenario === 'study_materials' || scenario === 'ielts_reading') weights.reading += 18;
+  if (scenario === 'ielts_listening') weights.listening += 18;
+  if (
+    scenario === 'work_interview' ||
+    scenario === 'work_meeting' ||
+    scenario === 'work_presentation' ||
+    scenario === 'ielts_speaking' ||
+    scenario === 'communication_small_talk'
+  ) {
+    weights.speaking += 16;
+  }
+
+  const barrier = interview?.barrier ?? null;
+  if (barrier === 'finding_words' || barrier === 'confidence') weights.speaking += 15;
+  if (barrier === 'listening') weights.listening += 18;
+  if (barrier === 'organizing') {
+    weights.writing += 14;
+    weights.speaking += 10;
+  }
+
+  return [...SKILLS].sort((a, b) => weights[b] - weights[a] || a.localeCompare(b));
+}
+
+function buildGoalSynthesis(
+  interview: LearnerEvidenceInput['interview'],
+  skillScores: Readonly<Record<Skill, number>>,
+): LearnerGoalSynthesis {
+  const cap = interview?.capacity;
+  const knownDays =
+    cap && cap.mode === 'known' && typeof cap.days === 'number' && cap.days > 0 ? cap.days : 3;
+  const knownMinutes =
+    cap && cap.mode === 'known' && typeof cap.minutes === 'number' && cap.minutes >= 15
+      ? cap.minutes
+      : 45;
+  const weeklyMinutes = Math.max(30, Math.min(1680, knownDays * knownMinutes));
+  const scenarioText = interview?.scenario?.trim() || null;
+
+  return {
+    primary_goal: interview?.goal ?? 'general_english',
+    focus_skills: deriveFocusSkills(interview, skillScores),
+    weekly_minutes: weeklyMinutes,
+    weekly_days: Math.max(1, Math.min(7, knownDays)),
+    session_minutes: Math.max(15, Math.min(180, knownMinutes)),
+    barrier: interview?.barrier ?? null,
+    deadline: interview?.deadline ?? null,
+    scenario_summary: scenarioText ? scenarioText.slice(0, 300) : null,
+  };
+}
+
+/**
+ * Pure domain policy unifying Deep 7-Part breakdown, Quick Check signals, Policy Skip level,
+ * onboarding interview context, and Knowledge Graph error items into a normalized LearnerGapProfile.
+ */
+export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfile {
+  const interview = input.interview ?? null;
+  const deep = input.deep_diagnostic ?? null;
+  const quick = input.quick_check ?? null;
+  const skip = input.policy_skip ?? null;
+  const barrier = interview?.barrier ?? null;
+
+  const skillScores: Record<Skill, number> = {
+    listening: CEFR_BASE_SCORE.A2,
+    speaking: CEFR_BASE_SCORE.A2,
+    reading: CEFR_BASE_SCORE.A2,
+    writing: CEFR_BASE_SCORE.A2,
+  };
+
+  let entryCefr: CefrBand = 'A2';
+  let confidence: LearnerGapProfile['confidence'] = 'low';
+  const strengths: string[] = [];
+  const gaps: LearnerPriorityGap[] = [];
+  const leafSeedNodes: KgSeedNode[] = [];
+
+  // 1. Primary diagnostic mode scoring
+  if (input.assessment_mode === 'full' && deep) {
+    entryCefr = deep.indicative_band;
+    confidence = 'high';
+    const baseScore = CEFR_BASE_SCORE[entryCefr];
+
+    const listeningPct =
+      deep.listening_total > 0
+        ? Math.round((deep.listening_correct / deep.listening_total) * 100)
+        : baseScore;
+    const readingPct =
+      deep.reading_total > 0
+        ? Math.round((deep.reading_correct / deep.reading_total) * 100)
+        : baseScore;
+
+    const part5 = deep.part_breakdown.find((p) => p.part === 5);
+    const part6 = deep.part_breakdown.find((p) => p.part === 6);
+    const grammarCohesionPct =
+      part5 && part6 && part5.total + part6.total > 0
+        ? Math.round(((part5.correct + part6.correct) / (part5.total + part6.total)) * 100)
+        : readingPct;
+
+    const speakingEstimate = quick?.speaking_result
+      ? computeSpeakingScoreFromQuickCheck(quick.speaking_result)
+      : clampScore(
+          listeningPct * 0.55 +
+            baseScore * 0.45 -
+            5 -
+            (barrier === 'confidence' || barrier === 'finding_words' ? 6 : 0),
+        );
+    const writingEstimate = clampScore(
+      grammarCohesionPct * 0.6 + baseScore * 0.4 - 5 - (barrier === 'organizing' ? 6 : 0),
+    );
+
+    skillScores.listening = clampScore(listeningPct);
+    skillScores.reading = clampScore(readingPct);
+    skillScores.speaking = speakingEstimate;
+    skillScores.writing = writingEstimate;
+
+    const priorityPartSet = new Set<DeepPartNumber>(deep.priority_gaps);
+    const strengthPartSet = new Set<DeepPartNumber>(deep.strengths);
+
+    for (const partRow of deep.part_breakdown) {
+      if (partRow.total <= 0) continue;
+      const meta = DEEP_PART_TOPIC_META[partRow.part];
+      const isPriorityGap = priorityPartSet.has(partRow.part) || partRow.percent < 65;
+      const isStrength = strengthPartSet.has(partRow.part) || partRow.percent >= 80;
+
+      if (isPriorityGap) {
+        const severity: LearnerPriorityGap['severity'] =
+          partRow.percent < 45 || priorityPartSet.has(partRow.part)
+            ? partRow.percent < 55
+              ? 'high'
+              : 'medium'
+            : 'low';
+        gaps.push({
+          id: `deep_part_${partRow.part}`,
+          skill: meta.skill,
+          topic: meta.topic,
+          label: meta.label,
+          severity,
+          score: clampScore(partRow.percent),
+          source: 'deep_7part',
+        });
+        leafSeedNodes.push({
+          node_key: `seed:deep:part_${partRow.part}`,
+          skill: meta.skill,
+          category: meta.category,
+          label: meta.label,
+          mastery_state: partRow.percent < 60 ? 'weak' : 'in_progress',
+          mastery_score: clampScore(partRow.percent),
+          priority: severity === 'high' ? 1 : severity === 'medium' ? 2 : 3,
+          evidence_source: 'deep_7part',
+        });
+      } else if (isStrength) {
+        strengths.push(`${meta.strengthLabel} (${partRow.percent}%)`);
+        leafSeedNodes.push({
+          node_key: `seed:deep:part_${partRow.part}`,
+          skill: meta.skill,
+          category: meta.category,
+          label: meta.strengthLabel,
+          mastery_state: 'mastered',
+          mastery_score: clampScore(partRow.percent),
+          priority: 8,
+          evidence_source: 'deep_7part',
+        });
+      }
+    }
+
+    for (const cefrRow of deep.cefr_breakdown) {
+      if (cefrRow.total <= 0) continue;
+      if (cefrRow.band === 'A1_A2' && cefrRow.percent < 60) {
+        gaps.push({
+          id: 'deep_cefr_foundation',
+          skill: skillScores.reading <= skillScores.listening ? 'reading' : 'listening',
+          topic: 'cefr_a1_a2_foundation',
+          label: 'Củng cố nền tảng từ vựng & cấu trúc câu cốt lõi A1–A2',
+          severity: 'high',
+          score: clampScore(cefrRow.percent),
+          source: 'deep_7part',
+        });
+      }
+    }
+  } else if (input.assessment_mode === 'quick' && quick) {
+    confidence = 'moderate';
+    const listeningRes = quick.listening_result ?? null;
+    const speakingRes = quick.speaking_result ?? null;
+
+    const listeningScore = listeningRes
+      ? clampScore(25 + ((listeningRes.gist + listeningRes.details) / 4) * 63)
+      : CEFR_BASE_SCORE.A2;
+    const speakingScore = speakingRes
+      ? computeSpeakingScoreFromQuickCheck(speakingRes)
+      : clampScore(listeningScore - 8);
+    const anchor = Math.round((listeningScore + speakingScore) / 2);
+
+    skillScores.listening = listeningScore;
+    skillScores.speaking = speakingScore;
+    skillScores.reading = clampScore(anchor - 2);
+    skillScores.writing = clampScore(anchor - 4 - (barrier === 'organizing' ? 6 : 0));
+    entryCefr = scoreToCefrBand(anchor);
+
+    if (listeningRes) {
+      if (listeningRes.gist < 2) {
+        gaps.push({
+          id: 'quick_listening_gist',
+          skill: 'listening',
+          topic: 'listening_gist_comprehension',
+          label: 'Nghe nắm ý chính hội thoại ngắn',
+          severity: listeningRes.gist === 0 ? 'high' : 'medium',
+          score: listeningRes.gist * 50,
+          source: 'quick_check',
+        });
+      } else {
+        strengths.push('Nghe nắm ý chính hội thoại (Quick Check)');
+      }
+      if (listeningRes.details < 2) {
+        gaps.push({
+          id: 'quick_listening_details',
+          skill: 'listening',
+          topic: 'listening_key_details',
+          label: 'Nghe bắt chi tiết thời gian, số liệu và điều kiện',
+          severity: listeningRes.details === 0 ? 'high' : 'medium',
+          score: listeningRes.details * 50,
+          source: 'quick_check',
+        });
+      } else {
+        strengths.push('Nghe bắt thông tin chi tiết (Quick Check)');
+      }
+    }
+
+    if (speakingRes) {
+      const criterionMeta: ReadonlyArray<{
+        key: 'task' | 'organization' | 'intelligibility';
+        topic: string;
+        category: string;
+        label: string;
+        strengthLabel: string;
+      }> = [
+        {
+          key: 'task',
+          topic: 'speaking_task_response',
+          category: 'fluency',
+          label: 'Trả lời trực tiếp và bám sát trọng tâm câu hỏi nói',
+          strengthLabel: 'Phản hồi nói đúng trọng tâm',
+        },
+        {
+          key: 'organization',
+          topic: 'speaking_idea_organization',
+          category: 'coherence',
+          label: 'Sắp xếp ý nói theo khung Ý chính → Ví dụ → Kết luận',
+          strengthLabel: 'Bố cục trình bày ý nói rõ ràng',
+        },
+        {
+          key: 'intelligibility',
+          topic: 'speaking_pronunciation_clarity',
+          category: 'pronunciation',
+          label: 'Cải thiện độ rõ phát âm, trọng âm và ngắt nghỉ cụm câu',
+          strengthLabel: 'Độ rõ ràng khi phát âm',
+        },
+      ];
+      for (const meta of criterionMeta) {
+        const val = speakingRes.criteria[meta.key];
+        if (val === 'observed') {
+          strengths.push(meta.strengthLabel);
+          leafSeedNodes.push({
+            node_key: `seed:quick:${meta.topic}`,
+            skill: 'speaking',
+            category: meta.category,
+            label: meta.strengthLabel,
+            mastery_state: 'mastered',
+            mastery_score: 78,
+            priority: 8,
+            evidence_source: 'quick_check',
+          });
+        } else {
+          const score = val === 'needs_practice' ? 42 : 28;
+          gaps.push({
+            id: `quick_${meta.topic}`,
+            skill: 'speaking',
+            topic: meta.topic,
+            label: meta.label,
+            severity: val === 'insufficient' ? 'high' : 'medium',
+            score,
+            source: 'quick_check',
+          });
+          leafSeedNodes.push({
+            node_key: `seed:quick:${meta.topic}`,
+            skill: 'speaking',
+            category: meta.category,
+            label: meta.label,
+            mastery_state: 'weak',
+            mastery_score: score,
+            priority: val === 'insufficient' ? 1 : 2,
+            evidence_source: 'quick_check',
+          });
+        }
+      }
+    }
+  } else {
+    // Policy skip (or fallback when diagnostic payload is omitted)
+    const fromDeclaredCefr = skip?.declared_cefr ?? null;
+    const fromDeclaredIelts =
+      typeof skip?.declared_ielts_band === 'number'
+        ? clampToCefrBand(mapIeltsBandToCefr(skip.declared_ielts_band))
+        : null;
+    const fromCertificate = parseCefrFromCertificate(skip?.declared_certificate);
+
+    entryCefr = fromDeclaredCefr ?? fromDeclaredIelts ?? fromCertificate ?? 'A2';
+    confidence =
+      fromDeclaredCefr || fromDeclaredIelts || fromCertificate || skip?.skip_reason
+        ? 'moderate'
+        : 'low';
+
+    const base = CEFR_BASE_SCORE[entryCefr];
+    skillScores.listening = clampScore(base - (barrier === 'listening' ? 6 : 0));
+    skillScores.speaking = clampScore(
+      base - (barrier === 'finding_words' || barrier === 'confidence' ? 6 : 0),
+    );
+    skillScores.reading = clampScore(base);
+    skillScores.writing = clampScore(base - (barrier === 'organizing' ? 6 : 0));
+
+    if (fromDeclaredCefr || fromDeclaredIelts || fromCertificate) {
+      strengths.push(
+        `Nền tảng đầu vào ước tính ${entryCefr} (${skip?.declared_certificate ?? 'kê khai theo chính sách'})`,
+      );
+    }
+  }
+
+  // 2. Blend existing explicit skill scores & recent exam history
+  if (input.existing_skill_scores) {
+    for (const skill of SKILLS) {
+      const existing = input.existing_skill_scores[skill];
+      if (typeof existing === 'number' && Number.isFinite(existing)) {
+        skillScores[skill] = clampScore(existing * 0.7 + skillScores[skill] * 0.3);
+      }
+    }
+  }
+
+  if (input.recent_exam_scores && input.recent_exam_scores.length > 0) {
+    const sums: Partial<Record<Skill, { sum: number; count: number }>> = {};
+    for (const item of input.recent_exam_scores) {
+      const acc = sums[item.skill] ?? { sum: 0, count: 0 };
+      acc.sum += item.percent;
+      acc.count += 1;
+      sums[item.skill] = acc;
+    }
+    for (const skill of SKILLS) {
+      const acc = sums[skill];
+      if (acc && acc.count > 0) {
+        const avg = acc.sum / acc.count;
+        skillScores[skill] = clampScore(skillScores[skill] * 0.65 + avg * 0.35);
+        if (avg < 60) {
+          gaps.push({
+            id: `exam_history_${skill}`,
+            skill,
+            topic: `exam_remediation_${skill}`,
+            label: `Củng cố kỹ năng ${SKILL_LABEL_VI[skill]} từ kết quả bài kiểm tra gần nhất`,
+            severity: avg < 45 ? 'high' : 'medium',
+            score: clampScore(avg),
+            source: 'exam_history',
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Merge interview barrier into gaps & seed nodes
+  if (barrier === 'finding_words') {
+    gaps.push({
+      id: 'barrier_finding_words',
+      skill: 'speaking',
+      topic: 'lexical_retrieval_speaking',
+      label: 'Phản xạ gọi từ vựng & diễn đạt thay thế khi nói',
+      severity: 'medium',
+      score: skillScores.speaking,
+      source: 'interview_barrier',
+    });
+    leafSeedNodes.push({
+      node_key: 'seed:barrier:finding_words',
+      skill: 'speaking',
+      category: 'vocabulary',
+      label: 'Phản xạ gọi từ vựng khi nói',
+      mastery_state: 'weak',
+      mastery_score: skillScores.speaking,
+      priority: 2,
+      evidence_source: 'interview_barrier',
+    });
+  } else if (barrier === 'confidence') {
+    gaps.push({
+      id: 'barrier_confidence',
+      skill: 'speaking',
+      topic: 'speaking_fluency_confidence',
+      label: 'Tự tin phản xạ giao tiếp trong buổi học 1-1',
+      severity: 'medium',
+      score: skillScores.speaking,
+      source: 'interview_barrier',
+    });
+    leafSeedNodes.push({
+      node_key: 'seed:barrier:confidence',
+      skill: 'speaking',
+      category: 'fluency',
+      label: 'Tự tin phản xạ giao tiếp 1-1',
+      mastery_state: 'weak',
+      mastery_score: skillScores.speaking,
+      priority: 2,
+      evidence_source: 'interview_barrier',
+    });
+  } else if (barrier === 'listening') {
+    gaps.push({
+      id: 'barrier_listening',
+      skill: 'listening',
+      topic: 'listening_natural_speed',
+      label: 'Nghe hiểu tốc độ tự nhiên và nối âm trong hội thoại',
+      severity: 'medium',
+      score: skillScores.listening,
+      source: 'interview_barrier',
+    });
+    leafSeedNodes.push({
+      node_key: 'seed:barrier:listening',
+      skill: 'listening',
+      category: 'comprehension',
+      label: 'Nghe tốc độ tự nhiên & nối âm',
+      mastery_state: 'weak',
+      mastery_score: skillScores.listening,
+      priority: 2,
+      evidence_source: 'interview_barrier',
+    });
+  } else if (barrier === 'organizing') {
+    gaps.push({
+      id: 'barrier_organizing',
+      skill: 'writing',
+      topic: 'discourse_organization',
+      label: 'Sắp xếp bố cục đoạn văn và lập luận mạch lạc',
+      severity: 'medium',
+      score: skillScores.writing,
+      source: 'interview_barrier',
+    });
+    leafSeedNodes.push({
+      node_key: 'seed:barrier:organizing',
+      skill: 'writing',
+      category: 'coherence',
+      label: 'Cấu trúc hóa ý tưởng mạch lạc',
+      mastery_state: 'weak',
+      mastery_score: skillScores.writing,
+      priority: 2,
+      evidence_source: 'interview_barrier',
+    });
+  }
+
+  // 4. Merge KG recurring errors & FSRS retention risk
+  if (input.kg_errors && input.kg_errors.length > 0) {
+    const errorPenaltyBySkill: Record<Skill, number> = {
+      listening: 0,
+      speaking: 0,
+      reading: 0,
+      writing: 0,
+    };
+    for (const [idx, err] of input.kg_errors.entries()) {
+      const skill = err.skill ?? defaultSkillForErrorCategory(err.category);
+      const count = err.count ?? 1;
+      errorPenaltyBySkill[skill] = Math.min(
+        18,
+        errorPenaltyBySkill[skill] + Math.min(4, count) * 3,
+      );
+      const severity: LearnerPriorityGap['severity'] =
+        err.severity ?? (count >= 3 ? 'high' : count >= 2 ? 'medium' : 'low');
+      const slug = slugifyKey(err.pattern) || `error_${idx + 1}`;
+      gaps.push({
+        id: `kg_err_${slug}`,
+        skill,
+        topic: err.pattern.trim(),
+        label: `Khắc phục lỗi lặp (${err.category}): ${err.pattern.trim()}`,
+        severity,
+        score: clampScore(Math.max(20, skillScores[skill] - count * 8)),
+        source: 'kg_error',
+      });
+      leafSeedNodes.push({
+        node_key: `seed:kg:${slug}`,
+        skill,
+        category: err.category,
+        label: err.pattern.trim().slice(0, 200),
+        mastery_state: 'weak',
+        mastery_score: clampScore(Math.max(20, skillScores[skill] - count * 8)),
+        priority: severity === 'high' ? 0 : 1,
+        evidence_source: 'kg_error',
+      });
+    }
+    for (const skill of SKILLS) {
+      if (errorPenaltyBySkill[skill] > 0) {
+        skillScores[skill] = clampScore(skillScores[skill] - errorPenaltyBySkill[skill]);
+      }
+    }
+  }
+
+  if (input.fsrs_summary) {
+    const riskCount = (input.fsrs_summary.at_risk_count ?? 0) + (input.fsrs_summary.due_count ?? 0);
+    if (riskCount > 0) {
+      const penalty = Math.min(6, Math.ceil(riskCount / 3));
+      for (const skill of SKILLS) {
+        skillScores[skill] = clampScore(skillScores[skill] - penalty);
+      }
+    }
+    for (const topic of input.fsrs_summary.weak_topics ?? []) {
+      const slug = slugifyKey(topic);
+      if (!slug) continue;
+      leafSeedNodes.push({
+        node_key: `seed:fsrs:${slug}`,
+        skill: 'reading',
+        category: 'vocabulary',
+        label: topic,
+        mastery_state: 'weak',
+        mastery_score: 45,
+        priority: 2,
+        evidence_source: 'fsrs_review',
+      });
+    }
+  }
+
+  // Ensure policy_skip or minimal inputs always have at least one constructive starter gap
+  if (gaps.length === 0) {
+    const goalFocus = deriveFocusSkills(interview, skillScores)[0] ?? 'speaking';
+    const goalLabel = interview?.goal ?? 'general_english';
+    const starterSeverity: LearnerPriorityGap['severity'] =
+      CEFR_BAND_RANK[entryCefr] >= 5 ? 'low' : 'medium';
+    gaps.push({
+      id: `starter_${goalFocus}_${goalLabel}`,
+      skill: goalFocus,
+      topic: `${goalLabel}_${goalFocus}_calibration`,
+      label: `Hiệu chỉnh kỹ năng ${SKILL_LABEL_VI[goalFocus]} theo mục tiêu ${goalLabel} (${entryCefr})`,
+      severity: starterSeverity,
+      score: skillScores[goalFocus],
+      source: 'policy_skip',
+    });
+  }
+
+  // 5. Compute per-skill CEFR and target CEFR
+  const skillCefr: Record<Skill, CefrBand> = {
+    listening: scoreToCefrBand(skillScores.listening),
+    speaking: scoreToCefrBand(skillScores.speaking),
+    reading: scoreToCefrBand(skillScores.reading),
+    writing: scoreToCefrBand(skillScores.writing),
+  };
+
+  const entryRank = CEFR_BAND_RANK[entryCefr];
+  let desiredTargetRank = Math.min(6, entryRank + 1);
+  if (interview?.target_cefr) {
+    desiredTargetRank = Math.max(desiredTargetRank, CEFR_BAND_RANK[interview.target_cefr]);
+  } else if (typeof interview?.target_band === 'number') {
+    const mapped = clampToCefrBand(mapIeltsBandToCefr(interview.target_band));
+    desiredTargetRank = Math.max(desiredTargetRank, CEFR_BAND_RANK[mapped]);
+  }
+  const targetCefr = cefrBandFromRank(Math.min(6, desiredTargetRank));
+
+  // 6. Deterministic sort of gaps, weak topics, and KG seed nodes
+  const sortedGaps = [...gaps].sort(
+    (a, b) =>
+      SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+      a.score - b.score ||
+      a.id.localeCompare(b.id),
+  );
+
+  const weakTopicSet = new Set<string>();
+  const weakTopics: string[] = [];
+  for (const gap of sortedGaps) {
+    if (!weakTopicSet.has(gap.topic)) {
+      weakTopicSet.add(gap.topic);
+      weakTopics.push(gap.topic);
+    }
+  }
+  for (const fsrsTopic of input.fsrs_summary?.weak_topics ?? []) {
+    if (!weakTopicSet.has(fsrsTopic)) {
+      weakTopicSet.add(fsrsTopic);
+      weakTopics.push(fsrsTopic);
+    }
+  }
+
+  // Always emit 4 skill hub seed nodes + deduplicated leaf seed nodes
+  const seedNodeMap = new Map<string, KgSeedNode>();
+  for (const skill of SKILLS) {
+    const score = skillScores[skill];
+    const state: KgSeedNode['mastery_state'] =
+      input.assessment_mode === 'policy_skip' && confidence === 'low'
+        ? 'unassessed'
+        : masteryStateForScore(score);
+    seedNodeMap.set(`seed:skill:${skill}`, {
+      node_key: `seed:skill:${skill}`,
+      skill,
+      category: skill,
+      label: `Kỹ năng ${SKILL_LABEL_VI[skill]} (${skillCefr[skill]})`,
+      mastery_state: state,
+      mastery_score: score,
+      priority: state === 'weak' ? 1 : state === 'in_progress' ? 4 : 7,
+      evidence_source: input.assessment_mode,
+    });
+  }
+  for (const node of leafSeedNodes) {
+    if (!seedNodeMap.has(node.node_key)) {
+      seedNodeMap.set(node.node_key, node);
+    }
+  }
+  const kgSeedNodes = Array.from(seedNodeMap.values()).sort(
+    (a, b) => a.priority - b.priority || a.node_key.localeCompare(b.node_key),
+  );
+
+  const goalSynthesis = buildGoalSynthesis(interview, skillScores);
+
+  if (strengths.length === 0) {
+    const strongestSkill = [...SKILLS].sort(
+      (a, b) => skillScores[b] - skillScores[a] || a.localeCompare(b),
+    )[0];
+    if (strongestSkill) {
+      strengths.push(
+        `Kỹ năng nổi trội nhất: ${SKILL_LABEL_VI[strongestSkill]} (${skillScores[strongestSkill]}/100 · ${skillCefr[strongestSkill]})`,
+      );
+    }
+  }
+
+  const modeLabel =
+    input.assessment_mode === 'full'
+      ? 'Đánh giá đầu vào 7 Part'
+      : input.assessment_mode === 'quick'
+        ? 'Kiểm tra nhanh đầu vào'
+        : 'Miễn kiểm tra theo chính sách';
+  const topGapLabels = sortedGaps
+    .slice(0, 2)
+    .map((g) => g.label)
+    .join('; ');
+  const evidenceSummary =
+    `${modeLabel} · Trình độ đầu vào ${entryCefr} → mục tiêu ${targetCefr}. ` +
+    `Điểm chuẩn hóa (Nghe ${skillScores.listening}, Nói ${skillScores.speaking}, Đọc ${skillScores.reading}, Viết ${skillScores.writing}). ` +
+    `Trọng tâm ưu tiên: ${topGapLabels}.`;
+
+  return {
+    assessment_mode: input.assessment_mode,
+    entry_cefr: entryCefr,
+    target_cefr: targetCefr,
+    confidence,
+    skill_scores: skillScores,
+    skill_cefr: skillCefr,
+    strengths: Array.from(new Set(strengths)),
+    priority_gaps: sortedGaps,
+    weak_topics: weakTopics,
+    kg_seed_nodes: kgSeedNodes,
+    goal_synthesis: goalSynthesis,
+    evidence_summary: evidenceSummary.slice(0, 800),
+  };
+}
+
+export interface ExtractRemedialTargetsInput {
+  errors: readonly LessonErrorSignal[];
+  fallbackGaps?: readonly LearnerPriorityGap[] | undefined;
+  entryCefr: CefrBand;
+  targetCefr?: CefrBand | undefined;
+  maxTargets?: number | undefined;
+}
+
+export interface RemedialTargetItem {
+  id: string;
+  skill: Skill;
+  category: PceErrorCategory;
+  pattern: string;
+  severity: 'high' | 'medium' | 'low';
+  count: number;
+  notes: string | null;
+  source: 'lesson_error' | 'learner_priority_gap';
+}
+
+export interface RemedialTargetPlan {
+  source: 'lesson_errors' | 'fallback_gaps' | 'empty';
+  target_cefr: CefrBand;
+  focus_skills: Skill[];
+  targets: RemedialTargetItem[];
+  error_focus: Stage4ErrorFocus[];
+  weak_topics: string[];
+}
+
+function normalizeErrorPatternKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s/]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function higherSeverity(
+  a: RemedialTargetItem['severity'],
+  b: RemedialTargetItem['severity'],
+): RemedialTargetItem['severity'] {
+  return SEVERITY_ORDER[a] <= SEVERITY_ORDER[b] ? a : b;
+}
+
+function inferCategoryFromGap(gap: LearnerPriorityGap): PceErrorCategory {
+  const haystack = `${gap.topic} ${gap.label}`.toLowerCase();
+  if (
+    haystack.includes('grammar') ||
+    haystack.includes('ngu phap') ||
+    haystack.includes('ngữ pháp')
+  ) {
+    return 'grammar';
+  }
+  if (
+    haystack.includes('vocab') ||
+    haystack.includes('lexical') ||
+    haystack.includes('collocation') ||
+    haystack.includes('từ vựng') ||
+    haystack.includes('tu vung')
+  ) {
+    return 'vocabulary';
+  }
+  if (
+    haystack.includes('pronunc') ||
+    haystack.includes('intelligib') ||
+    haystack.includes('phát âm') ||
+    haystack.includes('phat am')
+  ) {
+    return 'pronunciation';
+  }
+  if (
+    haystack.includes('cohes') ||
+    haystack.includes('coher') ||
+    haystack.includes('organiz') ||
+    haystack.includes('mạch lạc') ||
+    haystack.includes('liên kết')
+  ) {
+    return 'coherence';
+  }
+  if (
+    haystack.includes('fluen') ||
+    haystack.includes('confiden') ||
+    haystack.includes('phản xạ') ||
+    haystack.includes('trôi chảy')
+  ) {
+    return 'fluency';
+  }
+  if (gap.skill === 'listening' || gap.skill === 'reading') {
+    return 'comprehension';
+  }
+  return gap.skill === 'speaking' ? 'fluency' : 'coherence';
+}
+
+function resolveRemedialTargetCefr(
+  entryCefr: CefrBand,
+  targetCefr: CefrBand | undefined,
+  targets: readonly RemedialTargetItem[],
+): CefrBand {
+  const entryRank = CEFR_BAND_RANK[entryCefr];
+  const hasHighSeverity = targets.some((t) => t.severity === 'high');
+  if (hasHighSeverity || !targetCefr) {
+    return entryCefr;
+  }
+  const desiredRank = CEFR_BAND_RANK[targetCefr];
+  const clampedRank = Math.max(entryRank, Math.min(6, Math.min(entryRank + 1, desiredRank)));
+  return cefrBandFromRank(clampedRank);
+}
+
+function orderFocusSkillsFromTargets(targets: readonly RemedialTargetItem[]): Skill[] {
+  const weights = new Map<Skill, number>();
+  for (const target of targets) {
+    const severityBoost = target.severity === 'high' ? 3 : target.severity === 'medium' ? 2 : 1;
+    weights.set(target.skill, (weights.get(target.skill) ?? 0) + severityBoost * target.count);
+  }
+  return Array.from(weights.keys()).sort(
+    (a, b) => (weights.get(b) ?? 0) - (weights.get(a) ?? 0) || a.localeCompare(b),
+  );
+}
+
+/**
+ * Pure deterministic helper extracting prioritized Stage 4 remedial targets from structured
+ * lesson errors, falling back cleanly to the learner's real priority_gaps when a lesson has
+ * zero recorded errors — emitting ZERO hardcoded filler topics.
+ */
+export function extractRemedialTargetsFromLessonErrors(
+  input: ExtractRemedialTargetsInput,
+): RemedialTargetPlan {
+  const limit = Math.max(1, Math.min(5, Math.floor(input.maxTargets ?? 5)));
+
+  // 1. Deduplicate and merge real structured lesson errors
+  const mergedErrors = new Map<string, RemedialTargetItem>();
+  for (const [idx, err] of input.errors.entries()) {
+    const cleanPattern = err.pattern.trim().replace(/\s+/g, ' ');
+    const normPattern = normalizeErrorPatternKey(cleanPattern);
+    if (!cleanPattern || !normPattern) continue;
+
+    const skill: Skill = err.skill ?? defaultSkillForErrorCategory(err.category);
+    const dedupKey = `${skill}|${err.category}|${normPattern}`;
+    const incomingCount = Math.max(1, Math.floor(err.count ?? 1));
+    const incomingSeverity: RemedialTargetItem['severity'] =
+      err.severity ?? (incomingCount >= 3 ? 'high' : incomingCount >= 2 ? 'medium' : 'low');
+    const cleanNotes = err.notes?.trim() || null;
+
+    const existing = mergedErrors.get(dedupKey);
+    if (existing) {
+      const nextCount = existing.count + incomingCount;
+      let nextSeverity = higherSeverity(existing.severity, incomingSeverity);
+      if (nextCount >= 3) {
+        nextSeverity = 'high';
+      } else if (nextCount >= 2 && nextSeverity === 'low') {
+        nextSeverity = 'medium';
+      }
+      existing.count = nextCount;
+      existing.severity = nextSeverity;
+      if (!existing.notes && cleanNotes) {
+        existing.notes = cleanNotes;
+      }
+    } else {
+      const slug = slugifyKey(cleanPattern) || `err_${idx + 1}`;
+      mergedErrors.set(dedupKey, {
+        id: err.id?.trim() || `lesson_error_${slug}`,
+        skill,
+        category: err.category,
+        pattern: cleanPattern.slice(0, 240),
+        severity: incomingSeverity,
+        count: incomingCount,
+        notes: cleanNotes,
+        source: 'lesson_error',
+      });
+    }
+  }
+
+  if (mergedErrors.size > 0) {
+    const sortedTargets = Array.from(mergedErrors.values())
+      .sort(
+        (a, b) =>
+          SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+          b.count - a.count ||
+          a.skill.localeCompare(b.skill) ||
+          a.category.localeCompare(b.category) ||
+          a.pattern.localeCompare(b.pattern),
+      )
+      .slice(0, limit);
+
+    return {
+      source: 'lesson_errors',
+      target_cefr: resolveRemedialTargetCefr(input.entryCefr, input.targetCefr, sortedTargets),
+      focus_skills: orderFocusSkillsFromTargets(sortedTargets),
+      targets: sortedTargets,
+      error_focus: sortedTargets.map((t) => ({
+        skill: t.skill,
+        category: t.category,
+        pattern: t.pattern,
+      })),
+      weak_topics: sortedTargets.map((t) => t.pattern),
+    };
+  }
+
+  // 2. Fallback cleanly to real learner priority_gaps (ZERO hardcoded filler topics)
+  const fallbackList = input.fallbackGaps ?? [];
+  const mergedFallbacks = new Map<string, { item: RemedialTargetItem; score: number }>();
+  for (const gap of fallbackList) {
+    const cleanPattern = (gap.label.trim() || gap.topic.trim()).replace(/\s+/g, ' ');
+    const normPattern = normalizeErrorPatternKey(cleanPattern);
+    if (!cleanPattern || !normPattern) continue;
+
+    const category = inferCategoryFromGap(gap);
+    const dedupKey = `${gap.skill}|${category}|${normPattern}`;
+    if (mergedFallbacks.has(dedupKey)) continue;
+
+    mergedFallbacks.set(dedupKey, {
+      score: gap.score,
+      item: {
+        id: gap.id,
+        skill: gap.skill,
+        category,
+        pattern: cleanPattern.slice(0, 240),
+        severity: gap.severity,
+        count: 1,
+        notes: null,
+        source: 'learner_priority_gap',
+      },
+    });
+  }
+
+  if (mergedFallbacks.size > 0) {
+    const sortedTargets = Array.from(mergedFallbacks.values())
+      .sort(
+        (a, b) =>
+          SEVERITY_ORDER[a.item.severity] - SEVERITY_ORDER[b.item.severity] ||
+          a.score - b.score ||
+          a.item.id.localeCompare(b.item.id),
+      )
+      .slice(0, limit)
+      .map((entry) => entry.item);
+
+    return {
+      source: 'fallback_gaps',
+      target_cefr: resolveRemedialTargetCefr(input.entryCefr, input.targetCefr, sortedTargets),
+      focus_skills: orderFocusSkillsFromTargets(sortedTargets),
+      targets: sortedTargets,
+      error_focus: sortedTargets.map((t) => ({
+        skill: t.skill,
+        category: t.category,
+        pattern: t.pattern,
+      })),
+      weak_topics: sortedTargets.map((t) => t.pattern),
+    };
+  }
+
+  return {
+    source: 'empty',
+    target_cefr: resolveRemedialTargetCefr(input.entryCefr, input.targetCefr, []),
+    focus_skills: [],
+    targets: [],
+    error_focus: [],
+    weak_topics: [],
+  };
+}
+
+export interface Stage6ModuleEvalEvidence {
+  module_index: number;
+  module_title?: string | undefined;
+  overall_score: number;
+  achieved_cefr: CefrBand;
+  skill_scores?: Partial<Record<Skill, number | undefined>> | undefined;
+  mastered_topics?: readonly string[] | undefined;
+  weak_remaining_topics?: readonly string[] | undefined;
+}
+
+export interface BuildStage6CompetencyDeltaInput {
+  entryProfile: Pick<
+    LearnerGapProfile,
+    'entry_cefr' | 'target_cefr' | 'skill_scores' | 'weak_topics' | 'goal_synthesis'
+  >;
+  moduleEvaluations: readonly Stage6ModuleEvalEvidence[];
+  latestSkillScores?: Partial<Record<Skill, number | undefined>> | undefined;
+  completedModulesCount?: number | undefined;
+  totalLessonsCompleted?: number | undefined;
+}
+
+export interface Stage6CompetencyDeltaResult {
+  entry_cefr: CefrBand;
+  exit_cefr: CefrBand;
+  cefr_gain_steps: number;
+  entry_skill_scores: Record<Skill, number>;
+  exit_skill_scores: Record<Skill, number>;
+  skill_deltas: Record<Skill, Stage6SkillDelta>;
+  completed_modules_count: number;
+  total_lessons_completed: number;
+  key_achievements: string[];
+  remaining_focus: string[];
+  recommended_next_cefr: CefrBand;
+  focus_skills: Skill[];
+  summary_vi: string;
+}
+
+function roundTwoDecimals(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value * 100) / 100));
+}
+
+/**
+ * Pure deterministic Stage 6 competency delta builder computing entry-vs-exit skill scores,
+ * exact deltas, CEFR progression, achievements, and remaining focus strictly from real
+ * evaluation & profile evidence (ZERO hardcoded filler).
+ */
+export function buildStage6CompetencyDelta(
+  input: BuildStage6CompetencyDeltaInput,
+): Stage6CompetencyDeltaResult {
+  const sortedEvals = [...input.moduleEvaluations].sort((a, b) => a.module_index - b.module_index);
+
+  const entrySkillScores: Record<Skill, number> = {
+    listening: roundTwoDecimals(input.entryProfile.skill_scores.listening),
+    speaking: roundTwoDecimals(input.entryProfile.skill_scores.speaking),
+    reading: roundTwoDecimals(input.entryProfile.skill_scores.reading),
+    writing: roundTwoDecimals(input.entryProfile.skill_scores.writing),
+  };
+
+  const exitSkillScores: Record<Skill, number> = { ...entrySkillScores };
+  for (const ev of sortedEvals) {
+    if (!ev.skill_scores) continue;
+    for (const skill of SKILLS) {
+      const score = ev.skill_scores[skill];
+      if (typeof score === 'number' && Number.isFinite(score)) {
+        exitSkillScores[skill] = roundTwoDecimals(score);
+      }
+    }
+  }
+  if (input.latestSkillScores) {
+    for (const skill of SKILLS) {
+      const score = input.latestSkillScores[skill];
+      if (typeof score === 'number' && Number.isFinite(score)) {
+        exitSkillScores[skill] = roundTwoDecimals(score);
+      }
+    }
+  }
+
+  const skillDeltas: Record<Skill, Stage6SkillDelta> = {
+    listening: {
+      entry: entrySkillScores.listening,
+      exit: exitSkillScores.listening,
+      delta: Math.round((exitSkillScores.listening - entrySkillScores.listening) * 100) / 100,
+    },
+    speaking: {
+      entry: entrySkillScores.speaking,
+      exit: exitSkillScores.speaking,
+      delta: Math.round((exitSkillScores.speaking - entrySkillScores.speaking) * 100) / 100,
+    },
+    reading: {
+      entry: entrySkillScores.reading,
+      exit: exitSkillScores.reading,
+      delta: Math.round((exitSkillScores.reading - entrySkillScores.reading) * 100) / 100,
+    },
+    writing: {
+      entry: entrySkillScores.writing,
+      exit: exitSkillScores.writing,
+      delta: Math.round((exitSkillScores.writing - entrySkillScores.writing) * 100) / 100,
+    },
+  };
+
+  const avgExitScore =
+    SKILLS.reduce((sum, skill) => sum + exitSkillScores[skill], 0) / SKILLS.length;
+  const latestEval = sortedEvals.at(-1);
+  const entryCefr = input.entryProfile.entry_cefr;
+  const exitCefr: CefrBand = latestEval ? latestEval.achieved_cefr : scoreToCefrBand(avgExitScore);
+  const cefrGainSteps = CEFR_BAND_RANK[exitCefr] - CEFR_BAND_RANK[entryCefr];
+
+  const completedModulesCount = Math.max(
+    0,
+    Math.floor(input.completedModulesCount ?? sortedEvals.length),
+  );
+  const totalLessonsCompleted = Math.max(0, Math.floor(input.totalLessonsCompleted ?? 0));
+
+  // Track mastered vs still-weak topics strictly across chronological evaluations
+  const masteredTopicOrder: string[] = [];
+  const masteredTopicSet = new Set<string>();
+  const activeWeakTopicMap = new Map<string, string>();
+  for (const ev of sortedEvals) {
+    for (const topic of ev.mastered_topics ?? []) {
+      const clean = topic.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      activeWeakTopicMap.delete(key);
+      if (!masteredTopicSet.has(key)) {
+        masteredTopicSet.add(key);
+        masteredTopicOrder.push(clean);
+      }
+    }
+    for (const topic of ev.weak_remaining_topics ?? []) {
+      const clean = topic.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!masteredTopicSet.has(key)) {
+        activeWeakTopicMap.set(key, clean);
+      }
+    }
+  }
+
+  // Derive 1..4 real achievements from CEFR gain, top positive skill deltas, and mastered topics
+  const achievements: string[] = [];
+  if (cefrGainSteps > 0) {
+    achievements.push(`Nâng trình độ từ ${entryCefr} lên ${exitCefr} (+${cefrGainSteps} bậc CEFR)`);
+  }
+
+  const positiveSkillGains = [...SKILLS]
+    .filter((s) => skillDeltas[s].delta > 0)
+    .sort((a, b) => skillDeltas[b].delta - skillDeltas[a].delta || a.localeCompare(b));
+  for (const skill of positiveSkillGains.slice(0, 2)) {
+    const d = skillDeltas[skill];
+    achievements.push(
+      `Kỹ năng ${SKILL_LABEL_VI[skill]} tăng +${Math.round(d.delta)} điểm (${Math.round(d.entry)} → ${Math.round(d.exit)})`,
+    );
+  }
+
+  for (const topic of masteredTopicOrder) {
+    if (achievements.length >= 4) break;
+    achievements.push(`Làm chủ: ${topic.slice(0, 160)}`);
+  }
+
+  if (achievements.length === 0) {
+    const topSkill = [...SKILLS].sort(
+      (a, b) => exitSkillScores[b] - exitSkillScores[a] || a.localeCompare(b),
+    )[0];
+    if (topSkill) {
+      achievements.push(
+        `Duy trì ổn định kỹ năng ${SKILL_LABEL_VI[topSkill]} ở mức ${Math.round(exitSkillScores[topSkill])}/100`,
+      );
+    }
+  }
+
+  // Derive 0..3 remaining focus areas strictly from unresolved eval weak topics & skills < 70
+  const remainingFocus: string[] = [];
+  const seenFocus = new Set<string>();
+  for (const topic of activeWeakTopicMap.values()) {
+    if (remainingFocus.length >= 3) break;
+    const clean = topic.slice(0, 180);
+    seenFocus.add(clean.toLowerCase());
+    remainingFocus.push(clean);
+  }
+  const weakExitSkills = [...SKILLS]
+    .filter((s) => exitSkillScores[s] < 70)
+    .sort((a, b) => exitSkillScores[a] - exitSkillScores[b] || a.localeCompare(b));
+  for (const skill of weakExitSkills) {
+    if (remainingFocus.length >= 3) break;
+    const item = `Củng cố ${SKILL_LABEL_VI[skill]} (${Math.round(exitSkillScores[skill])}/100)`;
+    if (!seenFocus.has(item.toLowerCase())) {
+      seenFocus.add(item.toLowerCase());
+      remainingFocus.push(item);
+    }
+  }
+
+  const recommendedNextCefr = cefrBandFromRank(Math.min(6, CEFR_BAND_RANK[exitCefr] + 1));
+  const goalPriorityOrder = new Map<Skill, number>(
+    input.entryProfile.goal_synthesis.focus_skills.map((skill, idx) => [skill, idx]),
+  );
+  const focusSkills = [...SKILLS]
+    .sort(
+      (a, b) =>
+        exitSkillScores[a] - exitSkillScores[b] ||
+        (goalPriorityOrder.get(a) ?? 9) - (goalPriorityOrder.get(b) ?? 9) ||
+        a.localeCompare(b),
+    )
+    .slice(0, 3);
+
+  const topGainSkill = positiveSkillGains[0];
+  const gainPhrase = topGainSkill
+    ? `, nổi bật ở ${SKILL_LABEL_VI[topGainSkill]} (+${Math.round(skillDeltas[topGainSkill].delta)} điểm)`
+    : '';
+  const summaryVi =
+    `Hoàn thành ${completedModulesCount} chặng (${totalLessonsCompleted} buổi), trình độ ${entryCefr} → ${exitCefr}${gainPhrase}.`.slice(
+      0,
+      200,
+    );
+
+  return {
+    entry_cefr: entryCefr,
+    exit_cefr: exitCefr,
+    cefr_gain_steps: cefrGainSteps,
+    entry_skill_scores: entrySkillScores,
+    exit_skill_scores: exitSkillScores,
+    skill_deltas: skillDeltas,
+    completed_modules_count: completedModulesCount,
+    total_lessons_completed: totalLessonsCompleted,
+    key_achievements: achievements.slice(0, 4),
+    remaining_focus: remainingFocus.slice(0, 3),
+    recommended_next_cefr: recommendedNextCefr,
+    focus_skills: focusSkills,
+    summary_vi: summaryVi,
+  };
+}

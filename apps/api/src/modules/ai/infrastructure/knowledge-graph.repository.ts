@@ -2,11 +2,27 @@ import { Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
 import type { SqlClient } from '../../../shared/database/database';
+import type { ListeningResult, SpeakingResult } from '../../first-conversation/assessment.schemas';
+import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
+import { SKILLS } from '../../learning/learning.public';
 import type { AttainmentLevel, RubricMetadata, Skill } from '../../learning/learning.public';
+import { analyzeLearnerGaps } from '../../pce/domain/knowledge-gap-analyzer.policy';
+import type { KgSeedNode } from '../../pce/domain/pce.types';
 import type { ReviewCardSourceType, ReviewCardStatus } from '../ai-practice.dto';
 import type { FsrsState } from '../domain/fsrs-policy';
 import type { KnowledgeGraphSignalsInput } from '../domain/knowledge-graph-policy';
 import { resolveAnalyticRubricVersion } from '../domain/practice-policy';
+
+const SKILL_SET = new Set<string>(SKILLS);
+
+function scalePercentToRubric(
+  percent: number,
+  rubric: Pick<RubricMetadata, 'scale_min' | 'scale_max'>,
+): number {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const scaled = rubric.scale_min + ((rubric.scale_max - rubric.scale_min) * clamped) / 100;
+  return Math.round(scaled * 100) / 100;
+}
 
 const TS = (column: string, alias: string) =>
   `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ${alias}`;
@@ -90,8 +106,9 @@ export class KnowledgeGraphRepository {
       await sql.query<{
         id: string;
         rubric_version: string;
+        assessed_at: Date | string | null;
       }>(
-        `SELECT a.id,a.rubric_version
+        `SELECT a.id,a.rubric_version,a.assessed_at
          FROM assessment_details a
          WHERE a.enrollment_id=$1 AND a.status='published'
            AND NOT EXISTS (
@@ -168,6 +185,241 @@ export class KnowledgeGraphRepository {
           )
         ).rows
       : [];
+
+    const latestPceEval = (
+      await sql.query<{
+        id: string;
+        skill_scores_json: Record<string, unknown> | null;
+        adaptation_summary_json: Record<string, unknown> | null;
+        achieved_cefr: string | null;
+        graded_at: Date | string | null;
+        module_index: number;
+        module_title: string;
+      }>(
+        `SELECT ev.id, ev.skill_scores_json, ev.adaptation_summary_json, ev.achieved_cefr,
+                ev.graded_at, m.module_index, m.title AS module_title
+         FROM pce_module_evaluations ev
+         JOIN curriculum_modules m ON m.id = ev.module_id
+         WHERE ev.enrollment_id = $1 AND ev.status = 'graded'
+         ORDER BY ev.graded_at DESC NULLS LAST, ev.created_at DESC, ev.id DESC
+         LIMIT 1`,
+        [enrollment.id],
+      )
+    ).rows[0];
+
+    if (latestPceEval) {
+      const assessmentTime = latestAssessment?.assessed_at
+        ? new Date(latestAssessment.assessed_at).getTime()
+        : Number.NEGATIVE_INFINITY;
+      const evalTime = latestPceEval.graded_at
+        ? new Date(latestPceEval.graded_at).getTime()
+        : Number.POSITIVE_INFINITY;
+      const evalIsPrimary =
+        !latestAssessment ||
+        skillScores.length === 0 ||
+        (Number.isFinite(evalTime) && evalTime >= assessmentTime);
+
+      if (
+        evalIsPrimary &&
+        latestPceEval.skill_scores_json &&
+        typeof latestPceEval.skill_scores_json === 'object' &&
+        !Array.isArray(latestPceEval.skill_scores_json)
+      ) {
+        const scoreMap = new Map(skillScores.map((entry) => [entry.skill, entry]));
+        const cefrSuffix = latestPceEval.achieved_cefr ? ` (${latestPceEval.achieved_cefr})` : '';
+        for (const skill of SKILLS) {
+          const rawVal = latestPceEval.skill_scores_json[skill];
+          if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+            scoreMap.set(skill, {
+              skill,
+              score: scalePercentToRubric(rawVal, rubricRow),
+              rationale: `Cập nhật từ đánh giá Module ${Number(latestPceEval.module_index)}${cefrSuffix}`,
+            });
+          }
+        }
+        skillScores.splice(0, skillScores.length, ...scoreMap.values());
+      }
+
+      if (
+        latestPceEval.adaptation_summary_json &&
+        typeof latestPceEval.adaptation_summary_json === 'object' &&
+        !Array.isArray(latestPceEval.adaptation_summary_json)
+      ) {
+        const inferSkillFromTopic = (topic: string): Skill => {
+          const lower = topic.toLowerCase();
+          if (/(listen|nghe|audio|hội thoại)/u.test(lower)) return 'listening';
+          if (/(speak|nói|pronunc|phát âm|fluen)/u.test(lower)) return 'speaking';
+          if (/(writ|viết|essay|summary|cohes|email|grammar|passive)/u.test(lower))
+            return 'writing';
+          if (/(read|đọc|vocab|colloc)/u.test(lower)) return 'reading';
+          const weakest = [...skillScores].sort((a, b) => a.score - b.score)[0];
+          return weakest?.skill ?? 'speaking';
+        };
+
+        const seenCriteria = new Set(criterionScores.map((c) => c.criterion_id));
+        const weakTopics = Array.isArray(
+          latestPceEval.adaptation_summary_json['weak_remaining_topics'],
+        )
+          ? (latestPceEval.adaptation_summary_json['weak_remaining_topics'] as unknown[]).filter(
+              (t): t is string => typeof t === 'string' && t.trim().length > 0,
+            )
+          : [];
+        for (const [idx, topic] of weakTopics.slice(0, 6).entries()) {
+          const cid = `pce:eval:${latestPceEval.id}:weak:${idx + 1}`;
+          if (seenCriteria.has(cid)) continue;
+          seenCriteria.add(cid);
+          criterionScores.push({
+            criterion_id: cid,
+            skill: inferSkillFromTopic(topic),
+            task_code: 'pce_module_eval',
+            criterion_code: 'weak_topic',
+            title: topic.trim().slice(0, 180),
+            score: scalePercentToRubric(42, rubricRow),
+            rationale: `Cần củng cố sau đánh giá Module ${Number(latestPceEval.module_index)}`,
+          });
+        }
+
+        const masteredTopics = Array.isArray(
+          latestPceEval.adaptation_summary_json['mastered_topics'],
+        )
+          ? (latestPceEval.adaptation_summary_json['mastered_topics'] as unknown[]).filter(
+              (t): t is string => typeof t === 'string' && t.trim().length > 0,
+            )
+          : [];
+        for (const [idx, topic] of masteredTopics.slice(0, 6).entries()) {
+          const cid = `pce:eval:${latestPceEval.id}:mastered:${idx + 1}`;
+          if (seenCriteria.has(cid)) continue;
+          seenCriteria.add(cid);
+          criterionScores.push({
+            criterion_id: cid,
+            skill: inferSkillFromTopic(topic),
+            task_code: 'pce_module_eval',
+            criterion_code: 'mastered_topic',
+            title: topic.trim().slice(0, 180),
+            score: scalePercentToRubric(86, rubricRow),
+            rationale: `Đã làm chủ qua đánh giá Module ${Number(latestPceEval.module_index)}`,
+          });
+        }
+      }
+    }
+
+    if (skillScores.length === 0 || criterionScores.length === 0) {
+      const [frameworkSeedRes, entryAssessmentRes] = await Promise.all([
+        sql.query<{
+          id: string;
+          entry_cefr: string;
+          target_cefr: string;
+          assessment_mode: string;
+          learner_profile_json: Record<string, unknown> | null;
+        }>(
+          `SELECT id, entry_cefr, target_cefr, assessment_mode, learner_profile_json
+           FROM curriculum_frameworks
+           WHERE student_id=$1 AND status <> 'superseded'
+           ORDER BY (enrollment_id = $2) DESC, created_at DESC, id DESC
+           LIMIT 1`,
+          [enrollment.student_id, enrollment.id],
+        ),
+        sql.query<{
+          blueprint: string;
+          listening_result: ListeningResult | null;
+          speaking_result: SpeakingResult | null;
+          diagnostic_result: DeepDiagnosticResult | null;
+        }>(
+          `SELECT blueprint, listening_result, speaking_result, diagnostic_result
+           FROM first_conversation_assessments
+           WHERE student_id=$1`,
+          [enrollment.student_id],
+        ),
+      ]);
+
+      const fwProfile = frameworkSeedRes.rows[0]?.learner_profile_json ?? null;
+      const entryRow = entryAssessmentRes.rows[0] ?? null;
+
+      let seededSkillScores: Partial<Record<Skill, number>> | null = null;
+      let seededNodes: KgSeedNode[] = [];
+
+      if (fwProfile && typeof fwProfile === 'object') {
+        const rawScores = fwProfile['skill_scores'];
+        if (rawScores && typeof rawScores === 'object' && !Array.isArray(rawScores)) {
+          const parsedScores: Partial<Record<Skill, number>> = {};
+          for (const skill of SKILLS) {
+            const val = (rawScores as Record<string, unknown>)[skill];
+            if (typeof val === 'number' && Number.isFinite(val)) {
+              parsedScores[skill] = val;
+            }
+          }
+          if (Object.keys(parsedScores).length > 0) {
+            seededSkillScores = parsedScores;
+          }
+        }
+        const rawNodes = fwProfile['kg_seed_nodes'];
+        if (Array.isArray(rawNodes)) {
+          seededNodes = rawNodes.filter(
+            (n): n is KgSeedNode =>
+              Boolean(n) &&
+              typeof n === 'object' &&
+              typeof (n as Record<string, unknown>)['node_key'] === 'string' &&
+              typeof (n as Record<string, unknown>)['skill'] === 'string' &&
+              SKILL_SET.has(String((n as Record<string, unknown>)['skill'])) &&
+              typeof (n as Record<string, unknown>)['label'] === 'string' &&
+              typeof (n as Record<string, unknown>)['mastery_score'] === 'number',
+          );
+        }
+      }
+
+      if (
+        (!seededSkillScores || seededNodes.length === 0) &&
+        entryRow &&
+        (entryRow.diagnostic_result || entryRow.listening_result || entryRow.speaking_result)
+      ) {
+        const derivedProfile = analyzeLearnerGaps({
+          student_id: enrollment.student_id,
+          assessment_mode: entryRow.diagnostic_result ? 'full' : 'quick',
+          deep_diagnostic: entryRow.diagnostic_result,
+          quick_check:
+            entryRow.listening_result || entryRow.speaking_result
+              ? {
+                  listening_result: entryRow.listening_result,
+                  speaking_result: entryRow.speaking_result,
+                }
+              : null,
+        });
+        seededSkillScores ??= derivedProfile.skill_scores;
+        if (seededNodes.length === 0) {
+          seededNodes = derivedProfile.kg_seed_nodes;
+        }
+      }
+
+      if (skillScores.length === 0 && seededSkillScores) {
+        for (const skill of SKILLS) {
+          const pct = seededSkillScores[skill];
+          if (typeof pct === 'number' && Number.isFinite(pct)) {
+            skillScores.push({
+              skill,
+              score: scalePercentToRubric(pct, rubricRow),
+              rationale: 'Khởi tạo từ chẩn đoán đầu vào & hồ sơ PCE (sơ bộ)',
+            });
+          }
+        }
+      }
+
+      if (criterionScores.length === 0 && seededNodes.length > 0) {
+        const seenKeys = new Set<string>();
+        for (const node of seededNodes.slice(0, 16)) {
+          if (seenKeys.has(node.node_key)) continue;
+          seenKeys.add(node.node_key);
+          criterionScores.push({
+            criterion_id: node.node_key,
+            skill: node.skill,
+            task_code: 'pce_seed',
+            criterion_code: node.category,
+            title: node.label,
+            score: scalePercentToRubric(node.mastery_score, rubricRow),
+            rationale: `Khởi tạo từ đánh giá đầu vào (${node.evidence_source})`,
+          });
+        }
+      }
+    }
 
     const planItems = planRow
       ? (

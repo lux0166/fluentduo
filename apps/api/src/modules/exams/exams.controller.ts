@@ -26,7 +26,7 @@ import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
-import { R2StorageService } from '../../shared/storage/r2-storage.service';
+import { parseHttpByteRange, R2StorageService } from '../../shared/storage/r2-storage.service';
 import { parseExamFile } from './exam-upload';
 import {
   assignExamPaperInput,
@@ -196,6 +196,19 @@ export class ExamsController {
       },
     },
   })
+  @ApiResponse({
+    status: 206,
+    description: 'Partial exam attachment byte range from Cloudflare R2',
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 416,
+    description: 'Requested byte range is not satisfiable',
+  })
   async downloadAttachmentContent(
     @Req() req: AuthRequest,
     @Param('id') rawId: string,
@@ -209,11 +222,39 @@ export class ExamsController {
       parse(id, rawId),
       forceDownload,
     );
-    response.setHeader('Content-Type', result.mimeType);
-    response.setHeader('Content-Length', String(result.sizeBytes));
-    response.setHeader('Content-Disposition', result.contentDisposition);
+    const totalBytes = result.body.length;
+    const rawRange = Array.isArray(req.headers.range)
+      ? req.headers.range.join(', ')
+      : req.headers.range;
+
+    response.setHeader('Accept-Ranges', 'bytes');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'private, max-age=300');
+
+    if (rawRange !== undefined && rawRange.trim() !== '') {
+      const parsedRange = parseHttpByteRange(rawRange, totalBytes);
+      if (parsedRange === 'unsatisfiable') {
+        response.setHeader('Content-Range', `bytes */${totalBytes}`);
+        response.status(416).end();
+        return;
+      }
+      if (parsedRange !== null) {
+        const slice = result.body.subarray(parsedRange.start, parsedRange.end + 1);
+        response.setHeader('Content-Type', result.mimeType);
+        response.setHeader('Content-Length', String(slice.length));
+        response.setHeader(
+          'Content-Range',
+          `bytes ${parsedRange.start}-${parsedRange.end}/${totalBytes}`,
+        );
+        response.setHeader('Content-Disposition', result.contentDisposition);
+        response.status(206).send(slice);
+        return;
+      }
+    }
+
+    response.setHeader('Content-Type', result.mimeType);
+    response.setHeader('Content-Length', String(totalBytes));
+    response.setHeader('Content-Disposition', result.contentDisposition);
     response.status(200).send(result.body);
   }
 

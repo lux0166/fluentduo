@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
-import type { ExamOption } from './exams.dto';
+import type { ContentValidationReport, ExamQuestionRubric } from './content-validation.policy';
+import type { CefrLevel, ExamOption, ExamQuestionProvenance } from './exams.dto';
 import type { ExamQuestionRecord, QuestionGradingDetail } from './exams.policy';
 import type { ExamAttemptRow } from './exams.repository';
 
@@ -25,30 +26,47 @@ export interface StoredAttemptGradingResult {
   sha256: string | null;
 }
 
+export interface SerializedPaperQuestion {
+  id: string;
+  order_index: number;
+  skill: ExamQuestionRecord['skill'];
+  question_type: ExamQuestionRecord['question_type'];
+  passage: string | null;
+  prompt: string;
+  options: ExamOption[];
+  correct_answer: string | null;
+  accepted_answers?: string[] | undefined;
+  explanation: string;
+  points: number;
+  rubric?: ExamQuestionRubric | null | undefined;
+  cefr_level?: CefrLevel | undefined;
+  topics?: string[] | undefined;
+  transcript?: string | null | undefined;
+  audio_attachment_id?: string | null | undefined;
+  provenance?: ExamQuestionProvenance | undefined;
+  source_paper_id?: string | null | undefined;
+  source_attribution?: string | null | undefined;
+}
+
 export interface SerializedPaperPayload {
-  version: 1;
-  questions: Array<{
-    id: string;
-    order_index: number;
-    skill: ExamQuestionRecord['skill'];
-    question_type: ExamQuestionRecord['question_type'];
-    passage: string | null;
-    prompt: string;
-    options: ExamOption[];
-    correct_answer: string | null;
-    explanation: string;
-    points: number;
-  }>;
+  version: 1 | 2;
+  paper?: Record<string, unknown> | undefined;
+  validation?: ContentValidationReport | undefined;
+  questions: SerializedPaperQuestion[];
 }
 
 export function toR2QuestionIndex(question: ExamQuestionRecord): ExamQuestionRecord {
   return {
-    ...question,
+    id: question.id,
+    order_index: question.order_index,
+    skill: question.skill,
+    question_type: question.question_type,
     passage: null,
     prompt: '[R2]',
     options: [],
     correct_answer: null,
     explanation: '',
+    points: question.points,
   };
 }
 
@@ -81,9 +99,22 @@ export class ExamContentStore {
       prompt: string;
       options: ExamOption[];
       correct_answer: string | null;
+      accepted_answers?: string[] | undefined;
       explanation: string;
       points: number;
+      rubric?: ExamQuestionRubric | null | undefined;
+      cefr_level?: CefrLevel | undefined;
+      topics?: string[] | undefined;
+      transcript?: string | null | undefined;
+      audio_attachment_id?: string | null | undefined;
+      provenance?: ExamQuestionProvenance | undefined;
+      source_paper_id?: string | null | undefined;
+      source_attribution?: string | null | undefined;
     }>,
+    extra?: {
+      paper?: Record<string, unknown> | undefined;
+      validation?: ContentValidationReport | undefined;
+    },
   ): Promise<StoredPaperQuestionsResult> {
     const withIds: Array<ExamQuestionRecord & { id: string }> = questions.map((q, idx) => ({
       id: q.id ?? randomUUID(),
@@ -94,8 +125,21 @@ export class ExamContentStore {
       prompt: q.prompt,
       options: q.options,
       correct_answer: q.correct_answer,
+      ...(Array.isArray(q.accepted_answers) && q.accepted_answers.length > 0
+        ? { accepted_answers: q.accepted_answers }
+        : {}),
       explanation: q.explanation,
       points: q.points,
+      ...(q.rubric !== undefined ? { rubric: q.rubric } : {}),
+      ...(q.cefr_level !== undefined ? { cefr_level: q.cefr_level } : {}),
+      ...(q.topics !== undefined ? { topics: q.topics } : {}),
+      ...(q.transcript !== undefined ? { transcript: q.transcript } : {}),
+      ...(q.audio_attachment_id !== undefined
+        ? { audio_attachment_id: q.audio_attachment_id }
+        : {}),
+      ...(q.provenance !== undefined ? { provenance: q.provenance } : {}),
+      ...(q.source_paper_id !== undefined ? { source_paper_id: q.source_paper_id } : {}),
+      ...(q.source_attribution !== undefined ? { source_attribution: q.source_attribution } : {}),
     }));
 
     if (!this.storage?.isEnabled()) {
@@ -108,7 +152,9 @@ export class ExamContentStore {
     }
 
     const payload: SerializedPaperPayload = {
-      version: 1,
+      version: extra?.validation ? 2 : 1,
+      ...(extra?.paper ? { paper: extra.paper } : {}),
+      ...(extra?.validation ? { validation: extra.validation } : {}),
       questions: withIds,
     };
     const body = Buffer.from(JSON.stringify(payload), 'utf8');
@@ -126,38 +172,59 @@ export class ExamContentStore {
     };
   }
 
+  async readPaperPayload(
+    contentR2Key: string | null | undefined,
+  ): Promise<Partial<SerializedPaperPayload> | null> {
+    if (!contentR2Key || !this.storage?.isEnabled()) return null;
+    try {
+      const obj = await this.storage.getObject(contentR2Key);
+      const parsed = JSON.parse(obj.body.toString('utf8')) as Partial<SerializedPaperPayload>;
+      if (!parsed || typeof parsed !== 'object') return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
   async readPaperQuestionsOrFallback(
     inlineQuestions: readonly ExamQuestionRecord[],
     contentR2Key: string | null | undefined,
   ): Promise<ExamQuestionRecord[]> {
-    if (!contentR2Key || !this.storage?.isEnabled()) {
+    const parsed = await this.readPaperPayload(contentR2Key);
+    if (!parsed || !Array.isArray(parsed.questions)) {
       return [...inlineQuestions];
     }
-    try {
-      const obj = await this.storage.getObject(contentR2Key);
-      const parsed = JSON.parse(obj.body.toString('utf8')) as Partial<SerializedPaperPayload>;
-      if (!parsed || !Array.isArray(parsed.questions)) {
-        return [...inlineQuestions];
-      }
-      const byId = new Map(parsed.questions.map((q) => [q.id, q]));
-      if (inlineQuestions.length === 0) {
-        return [...parsed.questions];
-      }
-      return inlineQuestions.map((row) => {
-        const hit = byId.get(row.id);
-        if (!hit) return row;
-        return {
-          ...row,
-          passage: hit.passage ?? null,
-          prompt: typeof hit.prompt === 'string' && hit.prompt ? hit.prompt : row.prompt,
-          options: Array.isArray(hit.options) ? hit.options : row.options,
-          correct_answer: hit.correct_answer ?? null,
-          explanation: typeof hit.explanation === 'string' ? hit.explanation : row.explanation,
-        };
-      });
-    } catch {
-      return [...inlineQuestions];
+    const byId = new Map(parsed.questions.map((q) => [q.id, q]));
+    if (inlineQuestions.length === 0) {
+      return [...parsed.questions];
     }
+    return inlineQuestions.map((row) => {
+      const hit = byId.get(row.id);
+      if (!hit) return row;
+      return {
+        ...row,
+        passage: hit.passage ?? null,
+        prompt: typeof hit.prompt === 'string' && hit.prompt ? hit.prompt : row.prompt,
+        options: Array.isArray(hit.options) ? hit.options : row.options,
+        correct_answer: hit.correct_answer ?? null,
+        ...(Array.isArray(hit.accepted_answers) && hit.accepted_answers.length > 0
+          ? { accepted_answers: hit.accepted_answers }
+          : {}),
+        explanation: typeof hit.explanation === 'string' ? hit.explanation : row.explanation,
+        ...(hit.rubric !== undefined ? { rubric: hit.rubric } : {}),
+        ...(hit.cefr_level !== undefined ? { cefr_level: hit.cefr_level } : {}),
+        ...(Array.isArray(hit.topics) ? { topics: hit.topics } : {}),
+        ...(hit.transcript !== undefined ? { transcript: hit.transcript } : {}),
+        ...(hit.audio_attachment_id !== undefined
+          ? { audio_attachment_id: hit.audio_attachment_id }
+          : {}),
+        ...(hit.provenance !== undefined ? { provenance: hit.provenance } : {}),
+        ...(hit.source_paper_id !== undefined ? { source_paper_id: hit.source_paper_id } : {}),
+        ...(hit.source_attribution !== undefined
+          ? { source_attribution: hit.source_attribution }
+          : {}),
+      };
+    });
   }
 
   async writeAttemptAnswers(

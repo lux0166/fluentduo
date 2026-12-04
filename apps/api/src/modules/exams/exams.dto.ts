@@ -1,9 +1,22 @@
 import { z } from 'zod';
 import { id, instant, text, version } from '../../bootstrap/input';
 import { SKILLS } from '../learning/learning.public';
+import { examQuestionRubricSchema, examRubricCriterionSchema } from './content-validation.policy';
+
+export { examQuestionRubricSchema, examRubricCriterionSchema };
+export type { ExamQuestionRubric, ExamRubricCriterion } from './content-validation.policy';
 
 export const EXAM_SOURCES = ['teacher', 'ai', 'bank'] as const;
 export type ExamSourceType = (typeof EXAM_SOURCES)[number];
+
+export const EXAM_PROVENANCE_MODES = ['retrieved', 'hybrid', 'generated'] as const;
+export type ExamProvenanceMode = (typeof EXAM_PROVENANCE_MODES)[number];
+
+export const EXAM_GENERATION_MODES = ['retrieval_first', 'generate_only'] as const;
+export type ExamGenerationMode = (typeof EXAM_GENERATION_MODES)[number];
+
+export const EXAM_QUESTION_PROVENANCES = ['retrieved', 'generated', 'bank', 'teacher'] as const;
+export type ExamQuestionProvenance = (typeof EXAM_QUESTION_PROVENANCES)[number];
 
 export const EXAM_STATUSES = ['draft', 'published', 'archived'] as const;
 export type ExamStatus = (typeof EXAM_STATUSES)[number];
@@ -98,6 +111,7 @@ export const generateAiExamInput = z
     focus_skills: z.array(skillSchema).min(1).max(4).default(['reading', 'writing']),
     duration_minutes: z.coerce.number().int().min(5).max(90).default(15),
     topic_hint: z.string().trim().max(120).optional(),
+    generation_mode: z.enum(EXAM_GENERATION_MODES).default('retrieval_first'),
   })
   .strict();
 
@@ -178,7 +192,7 @@ export const examAttachmentOutputSchema = z
     mime_type: z.string(),
     size_bytes: z.number().int().min(1),
     sha256: z.string(),
-    uploaded_by: id,
+    uploaded_by: id.nullable(),
     created_at: z.string(),
     content_url: z.string(),
     download_url: z.string(),
@@ -204,6 +218,34 @@ export const examQuestionOutputSchema = z
     correct_answer: z.string().nullable(),
     explanation: z.string().nullable(),
     points: z.number().int().min(1),
+    rubric: examQuestionRubricSchema.nullable().optional(),
+    transcript: z.string().nullable().optional(),
+    audio_attachment_id: id.nullable().optional(),
+    provenance: z.enum(EXAM_QUESTION_PROVENANCES).optional(),
+    source_paper_id: id.nullable().optional(),
+  })
+  .strict();
+
+export const contentValidationSummaryOutputSchema = z
+  .object({
+    passed: z.boolean(),
+    difficulty_ok: z.boolean(),
+    accuracy_ok: z.boolean(),
+    copyright_ok: z.boolean(),
+    rubric_ok: z.boolean(),
+    summary: z.string(),
+  })
+  .strict();
+
+export const learningPackageMetaOutputSchema = z
+  .object({
+    strategy: z.enum(EXAM_GENERATION_MODES),
+    provenance: z.enum(EXAM_PROVENANCE_MODES),
+    retrieved_count: z.number().int().min(0),
+    generated_count: z.number().int().min(0),
+    source_paper_ids: z.array(id),
+    weak_topics_targeted: z.array(z.string()),
+    validation: contentValidationSummaryOutputSchema,
   })
   .strict();
 
@@ -243,6 +285,7 @@ export const examPaperSummaryOutputSchema = z
     latest_attempt_id: id.nullable(),
     latest_attempt_status: z.enum(EXAM_ATTEMPT_STATUSES).nullable(),
     assignment: examAssignmentSummaryOutputSchema.nullable(),
+    learning_package: learningPackageMetaOutputSchema.nullable().optional(),
     created_at: z.string(),
     updated_at: z.string(),
     version,

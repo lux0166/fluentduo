@@ -247,7 +247,7 @@ export function renderSignupVerificationEmail(input: {
   const expires = input.expiresLabel ?? '1 giờ';
   const appOrigin = input.appOrigin ?? input.verifyUrl;
   const text = [
-    'Mở liên kết dưới đây và nhập mật khẩu bạn đã chọn để kích hoạt tài khoản học viên FluentDuo.',
+    'Mở liên kết dưới đây để kích hoạt tài khoản học viên FluentDuo và bắt đầu phỏng vấn đầu vào.',
     input.verifyUrl,
     `Liên kết có hiệu lực trong ${expires}. Nếu bạn không đăng ký FluentDuo, hãy bỏ qua email này.`,
   ].join('\n\n');
@@ -258,7 +258,7 @@ export function renderSignupVerificationEmail(input: {
     title: subject,
     greeting: 'Chào mừng bạn đến với FluentDuo!',
     paragraphs: [
-      'Nhấn nút bên dưới và nhập mật khẩu bạn đã chọn để hoàn tất kích hoạt tài khoản học viên.',
+      'Nhấn nút bên dưới để xác minh email, kích hoạt tài khoản học viên và bắt đầu phỏng vấn đầu vào.',
     ],
     facts: [{ label: 'Thời hạn liên kết', value: expires }],
     cta: { label: 'Xác minh email & kích hoạt', href: input.verifyUrl },

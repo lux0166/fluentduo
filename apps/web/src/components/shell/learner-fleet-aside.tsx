@@ -11,6 +11,7 @@ import {
   IconMicrophoneOff,
   IconPlus,
   IconSparkles,
+  IconX,
 } from '@tabler/icons-react';
 import { ApiError, request, useLoad } from '@/api';
 import type { Enrollment, Output, Plan } from '@/api';
@@ -21,7 +22,6 @@ import { Notice } from '@/ui';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   askLearnerCoach,
@@ -39,6 +39,9 @@ interface LearnerAsideContextValue {
   setAsideHost: (node: HTMLDivElement | null) => void;
   hasCustomAside: boolean;
   setHasCustomAside: (active: boolean) => void;
+  aiOpen: boolean;
+  setAiOpen: (open: boolean) => void;
+  toggleAiOpen: () => void;
   openTour?: (() => void) | undefined;
 }
 
@@ -50,23 +53,38 @@ export function useLearnerAside() {
 
 export function LearnerAsideProvider({
   children,
+  aiOpen,
+  setAiOpen,
+  toggleAiOpen,
   onOpenTour,
 }: {
   children: ReactNode;
+  aiOpen: boolean;
+  setAiOpen: (open: boolean) => void;
+  toggleAiOpen: () => void;
   onOpenTour?: (() => void) | undefined;
 }) {
   const [asideHost, setAsideHost] = useState<HTMLDivElement | null>(null);
   const [hasCustomAside, setHasCustomAside] = useState(false);
   return (
     <LearnerAsideContext.Provider
-      value={{ asideHost, setAsideHost, hasCustomAside, setHasCustomAside, openTour: onOpenTour }}
+      value={{
+        asideHost,
+        setAsideHost,
+        hasCustomAside,
+        setHasCustomAside,
+        aiOpen,
+        setAiOpen,
+        toggleAiOpen,
+        openTour: onOpenTour,
+      }}
     >
       {children}
     </LearnerAsideContext.Provider>
   );
 }
 
-export function LearnerAsidePortal({ isXl, children }: { isXl: boolean; children: ReactNode }) {
+export function LearnerAsidePortal({ children }: { children: ReactNode }) {
   const ctx = useContext(LearnerAsideContext);
   const setHasCustomAside = ctx?.setHasCustomAside;
 
@@ -76,10 +94,7 @@ export function LearnerAsidePortal({ isXl, children }: { isXl: boolean; children
     return () => setHasCustomAside(false);
   }, [setHasCustomAside]);
 
-  if (isXl && ctx?.asideHost) {
-    return createPortal(children, ctx.asideHost);
-  }
-  return <>{children}</>;
+  return ctx?.aiOpen && ctx?.asideHost ? createPortal(children, ctx.asideHost) : null;
 }
 
 interface BrowserSpeechRecognitionResult {
@@ -314,6 +329,8 @@ export function LearnerCoachInlineReplies({
   );
 }
 
+type CoachSubmitResult = boolean | void;
+
 export function LearnerCoachComposer({
   inputId,
   value,
@@ -325,7 +342,7 @@ export function LearnerCoachComposer({
   inputId: string;
   value: string;
   onChange: (next: string) => void;
-  onSubmitQuery: (query: string) => boolean | void | Promise<boolean | void>;
+  onSubmitQuery: (query: string) => CoachSubmitResult | Promise<CoachSubmitResult>;
   convoBaseHref: string;
   busy?: boolean;
 }) {
@@ -424,7 +441,7 @@ export function LearnerCoachComposer({
       onSubmit={(ev) => {
         void handleSubmit(ev);
       }}
-      className="mt-auto flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-2.5"
+      className="mt-auto flex shrink-0 flex-col gap-1.5 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-2"
     >
       {listening && (
         <div
@@ -432,12 +449,8 @@ export function LearnerCoachComposer({
           role="status"
           data-testid="learner-coach-listening"
         >
-          <span className="inline-flex items-center gap-2 font-medium">
-            <span className="flex h-3 items-end gap-0.5" aria-hidden="true">
-              <span className="h-2 w-0.5 animate-pulse rounded-full bg-primary" />
-              <span className="h-3 w-0.5 animate-pulse rounded-full bg-primary" />
-              <span className="h-1.5 w-0.5 animate-pulse rounded-full bg-primary" />
-            </span>
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <IconMicrophone size={14} stroke={1.9} aria-hidden="true" />
             <span>Đang nghe giọng nói…</span>
           </span>
           <button
@@ -619,26 +632,12 @@ export function LearnerDefaultCoachPanel() {
     stageItems.filter((item) => item.status === 'completed').length;
   const currentRatio =
     planTotal > 0 ? Math.min(100, Math.round((completedStages / planTotal) * 100)) : 0;
-  const dailyPlanCompleted = studySummary?.daily_plan?.completed_steps ?? 0;
-  const dailyPlanTotal = studySummary?.daily_plan?.total_steps ?? 0;
-  const dailyPlanRatio =
-    dailyPlanTotal > 0 ? Math.min(100, Math.round((dailyPlanCompleted / dailyPlanTotal) * 100)) : 0;
   const dailyUsed = typeof recs?.daily_used === 'number' ? recs.daily_used : 0;
   const dailyLimit =
     typeof recs?.daily_limit === 'number' && recs.daily_limit > 0 ? recs.daily_limit : null;
-  const dailyRatio =
-    dailyLimit !== null ? Math.min(100, Math.round((dailyUsed / dailyLimit) * 100)) : 0;
   const dueReviewCount =
     studySummary?.vocab_deck?.due_count ??
     (typeof recs?.due_review_count === 'number' ? recs.due_review_count : 0);
-  const activeCardCount =
-    typeof studySummary?.vocab_deck?.active_count === 'number'
-      ? studySummary.vocab_deck.active_count
-      : null;
-  const fsrsRatio =
-    activeCardCount !== null && activeCardCount > 0
-      ? Math.min(100, Math.round((dueReviewCount / activeCardCount) * 100))
-      : 0;
 
   const coachSnapshot: CoachSnapshot = {
     pathname,
@@ -666,15 +665,11 @@ export function LearnerDefaultCoachPanel() {
   }
 
   return (
-    <Card
-      role="region"
-      aria-label="Gia sư AI"
-      className="learner-fleet-aside-panel flex h-full min-h-0 flex-col justify-between gap-3 rounded-[20px] border border-border p-4"
-    >
+    <div className="flex h-full min-h-0 flex-1 flex-col justify-between gap-2 p-3">
       <Tabs
         value={coachTab}
         onValueChange={(value) => setCoachTab(value === 'feed' ? 'feed' : 'chat')}
-        className="flex min-h-0 flex-1 flex-col gap-3"
+        className="flex min-h-0 flex-1 flex-col gap-2"
       >
         <div className="flex shrink-0 items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -683,102 +678,53 @@ export function LearnerDefaultCoachPanel() {
             </span>
             <h2 className="text-base font-semibold tracking-tight text-foreground">Gia sư AI</h2>
           </div>
-          <TabsList aria-label="Chế độ Gia sư AI">
-            <TabsTrigger value="chat">Chat</TabsTrigger>
-            <TabsTrigger value="feed">
-              {hasRealRecs ? `Gợi ý ${recList.length}` : 'Gợi ý'}
-            </TabsTrigger>
-          </TabsList>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <TabsList aria-label="Chế độ Gia sư AI">
+              <TabsTrigger value="chat">Chat</TabsTrigger>
+              <TabsTrigger value="feed">
+                {hasRealRecs ? `Gợi ý ${recList.length}` : 'Gợi ý'}
+              </TabsTrigger>
+            </TabsList>
+            {asideCtx && (
+              <button
+                type="button"
+                data-testid="learner-ai-close"
+                aria-label="Ẩn Gia sư AI"
+                title="Ẩn Gia sư AI"
+                onClick={() => asideCtx.setAiOpen(false)}
+                className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <IconX size={16} stroke={1.9} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
         <TabsContent
           value="chat"
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pt-0.5"
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-0.5"
         >
-          <p className="shrink-0 text-xs leading-relaxed text-muted-foreground">
-            {activeRec
-              ? activeRec.rationale
-              : 'Hỏi Gia sư AI về bài tập, lộ trình mục tiêu hoặc mở nhanh phiên luyện nói 1-1.'}
-          </p>
-
-          <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <strong className="text-xs font-semibold text-foreground">Tiến độ mục tiêu</strong>
-              <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
-                {planTotal > 0
-                  ? `${completedStages}/${planTotal} chặng`
-                  : `${dueReviewCount} thẻ đến hạn`}
-              </span>
+          {(planTotal > 0 || dueReviewCount > 0 || dailyLimit !== null) && (
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {planTotal > 0 && (
+                <Badge variant="outline">
+                  {completedStages}/{planTotal} chặng
+                </Badge>
+              )}
+              {dueReviewCount > 0 && <Badge variant="info">{dueReviewCount} thẻ đến hạn</Badge>}
+              {dailyLimit !== null && (
+                <Badge variant="secondary">
+                  {dailyUsed}/{dailyLimit} lượt AI
+                </Badge>
+              )}
             </div>
-            {planTotal > 0 ? (
-              <>
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>Lộ trình hiện tại</span>
-                    <span className="font-semibold text-foreground tabular-nums">
-                      {completedStages}/{planTotal}
-                    </span>
-                  </div>
-                  <div className="learner-bar-track" aria-hidden="true">
-                    <div className="learner-bar-fill-amber" style={{ width: `${currentRatio}%` }} />
-                  </div>
-                </div>
-                {dailyPlanTotal > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>Kế hoạch hôm nay</span>
-                      <span className="font-semibold text-learner-teal tabular-nums">
-                        {dailyPlanCompleted}/{dailyPlanTotal} bước
-                      </span>
-                    </div>
-                    <div className="learner-bar-track" aria-hidden="true">
-                      <div
-                        className="learner-bar-fill-teal"
-                        style={{ width: `${dailyPlanRatio}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>Lượt tự luyện AI hôm nay</span>
-                    <span className="font-semibold text-foreground tabular-nums">
-                      {dailyLimit !== null ? `${dailyUsed}/${dailyLimit}` : `${dailyUsed} lượt`}
-                    </span>
-                  </div>
-                  {dailyLimit !== null && (
-                    <div className="learner-bar-track" aria-hidden="true">
-                      <div className="learner-bar-fill-amber" style={{ width: `${dailyRatio}%` }} />
-                    </div>
-                  )}
-                </div>
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>Sổ từ FSRS cần ôn</span>
-                    <span className="font-semibold text-learner-teal tabular-nums">
-                      {activeCardCount !== null
-                        ? `${dueReviewCount}/${activeCardCount} thẻ`
-                        : `${dueReviewCount} thẻ`}
-                    </span>
-                  </div>
-                  {activeCardCount !== null && activeCardCount > 0 && (
-                    <div className="learner-bar-track" aria-hidden="true">
-                      <div className="learner-bar-fill-teal" style={{ width: `${fsrsRatio}%` }} />
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+          )}
 
           <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
             <div className="flex items-center justify-between gap-2">
-              <strong className="text-xs font-semibold text-foreground">
-                {activeRec ? activeRec.topic_title : 'Ưu tiên tự luyện hôm nay'}
-              </strong>
+              <span className="text-xs font-semibold text-foreground">
+                {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+              </span>
               <Badge variant="info">
                 {activeRec
                   ? (skillNames[activeRec.skill] ?? activeRec.skill)
@@ -787,12 +733,12 @@ export function LearnerDefaultCoachPanel() {
                     : 'Tự luyện AI'}
               </Badge>
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {recs && typeof recs.daily_used === 'number' && typeof recs.daily_limit === 'number'
-                ? `Đã dùng ${recs.daily_used}/${recs.daily_limit} lượt AI hôm nay · ${dueReviewCount} thẻ đến hạn.`
-                : 'Chọn trực tiếp một kỹ năng bên dưới để bắt đầu phiên luyện.'}
-            </p>
-            <div className="flex flex-wrap gap-2 pt-0.5">
+            {activeRec?.rationale && (
+              <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                {activeRec.rationale}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -895,14 +841,11 @@ export function LearnerDefaultCoachPanel() {
           {dueReviewCount > 0 && (
             <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
               <div className="flex items-start justify-between gap-2">
-                <strong className="text-xs font-semibold text-foreground">
-                  {dueReviewCount} thẻ từ vựng FSRS đến hạn
-                </strong>
+                <span className="text-xs font-semibold text-foreground">
+                  {dueReviewCount} thẻ FSRS đến hạn
+                </span>
                 <Badge variant="info">FSRS</Badge>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Ôn lại thẻ ghi nhớ ngắt quãng ngay hôm nay để giữ nhịp ghi nhớ.
-              </p>
               <div>
                 <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
                   <Link to={reviewHref}>Mở Sổ từ</Link>
@@ -937,6 +880,6 @@ export function LearnerDefaultCoachPanel() {
         convoBaseHref={convoBaseHref}
         busy={coachChat.asking}
       />
-    </Card>
+    </div>
   );
 }

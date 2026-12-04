@@ -1,16 +1,19 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/admin/ui/card';
+import { Badge } from '@/admin/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/admin/ui/card';
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
 } from '@/admin/ui/chart';
-import { Badge } from '@/admin/ui/badge';
+import { Empty, EmptyDescription } from '@/admin/ui/empty';
 import { Progress } from '@/admin/ui/progress';
+import { Separator } from '@/admin/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/admin/ui/toggle-group';
+import { cn } from '@/lib/utils';
 import { useAdminUser } from './admin-permissions';
 import {
   aggregateDashboardSeries,
@@ -64,16 +67,11 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
   }
 
   return (
-    <section aria-label="Biểu đồ và vận hành" className="grid gap-4 lg:grid-cols-3">
+    <section aria-label="Biểu đồ và vận hành" className="grid items-stretch gap-4 lg:grid-cols-3">
       {visibility.billing && (
-        <Card className="lg:col-span-2 gap-4 py-4">
-          <CardHeader className="flex flex-col gap-3 px-4 pb-0 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-col gap-0.5">
-              <CardTitle className="text-base font-semibold">Dòng tiền trong kỳ</CardTitle>
-              <CardDescription className="text-xs">
-                So sánh thực thu và hoàn tiền từ {data.from} đến {data.to}
-              </CardDescription>
-            </div>
+        <Card className="flex h-full flex-col gap-4 p-5 lg:col-span-2">
+          <CardHeader className="flex flex-col gap-3 p-0 sm:flex-row sm:items-center sm:justify-between">
+            <CardTitle className="text-base font-semibold">Dòng tiền trong kỳ</CardTitle>
             <ToggleGroup
               type="single"
               value={granularity}
@@ -98,25 +96,24 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
             </ToggleGroup>
           </CardHeader>
 
-          <CardContent className="px-4">
+          <CardContent className="flex flex-1 flex-col p-0">
             {chartData.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-                Chưa có dữ liệu chuỗi ngày cho kỳ này.
-              </div>
+              <Empty className="min-h-[220px] border border-border p-6 md:p-6">
+                <EmptyDescription>Chưa có dữ liệu cho kỳ này.</EmptyDescription>
+              </Empty>
             ) : !hasFinancialActivity ? (
-              <div className="flex h-[220px] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border text-center">
-                <span className="text-sm font-medium text-foreground">
-                  Chưa phát sinh thu chi trong kỳ
-                </span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  Thực thu {formatVnd(data.receipts.amount_vnd)} · Hoàn tiền{' '}
-                  {formatVnd(data.refunds.amount_vnd)}
-                </span>
-              </div>
+              <Empty className="min-h-[220px] border border-border p-6 md:p-6">
+                <EmptyDescription>Chưa có thu chi trong kỳ.</EmptyDescription>
+              </Empty>
             ) : (
               <ChartContainer config={chartConfig} className="h-[230px] w-full aspect-auto">
                 <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid
+                    vertical={false}
+                    stroke="var(--border)"
+                    strokeOpacity={0.6}
+                    strokeDasharray="3 3"
+                  />
                   <XAxis
                     dataKey="label"
                     tickLine={false}
@@ -163,18 +160,17 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
         </Card>
       )}
 
-      <Card className={visibility.billing ? 'gap-4 py-4' : 'lg:col-span-3 gap-4 py-4'}>
-        <CardHeader className="px-4 pb-0">
-          <CardTitle className="text-base font-semibold">Vận hành & hàng đợi</CardTitle>
-          <CardDescription className="text-xs">
-            Tình trạng buổi học và các mục cần đối soát nhanh
-          </CardDescription>
+      <Card
+        className={cn('flex h-full flex-col gap-4 p-5', !visibility.billing && 'lg:col-span-3')}
+      >
+        <CardHeader className="p-0">
+          <CardTitle className="text-base font-semibold">Vận hành &amp; hàng đợi</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4 px-4">
+        <CardContent className="flex flex-1 flex-col gap-4 p-0">
           {visibility.scheduling &&
             (summary ? (
-              <div className="flex flex-col gap-2.5">
-                <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground">Hoàn thành</span>
                     <span className="font-medium tabular-nums">
@@ -183,7 +179,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
                   </div>
                   <Progress value={pct(summary.completed)} className="h-1.5" />
                 </div>
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground">Đã lên lịch</span>
                     <span className="font-medium tabular-nums">
@@ -192,7 +188,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
                   </div>
                   <Progress value={pct(summary.scheduled)} className="h-1.5" />
                 </div>
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground">Vắng mặt / Hủy</span>
                     <span className="font-medium tabular-nums">
@@ -201,88 +197,58 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
                   </div>
                   <Progress
                     value={pct(summary.no_show + summary.cancelled)}
-                    className="h-1.5 [&>div]:bg-amber-500"
+                    className="h-1.5 [&>div]:bg-chart-4"
                   />
                 </div>
               </div>
             ) : (
-              <div className="text-xs text-muted-foreground">
-                Hôm nay có <strong className="text-foreground">{data.lessons_today.count}</strong>{' '}
-                buổi học trong lịch.
+              <div className="text-sm text-muted-foreground tabular-nums">
+                Hôm nay có{' '}
+                <strong className="font-medium text-foreground">{data.lessons_today.count}</strong>{' '}
+                buổi học.
               </div>
             ))}
 
-          {(visibility.billing || visibility.admissions) && (
-            <div
-              className={
-                visibility.scheduling
-                  ? 'flex flex-col gap-2 border-t border-border pt-3 text-sm'
-                  : 'flex flex-col gap-2 text-sm'
-              }
-            >
-              {visibility.billing && (
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-medium text-muted-foreground">
-                    {data.bank_exceptions > 0
-                      ? `Chuyển khoản cần rà soát · ${data.bank_exceptions}`
-                      : 'Đối soát chuyển khoản'}
-                  </h3>
-                  <div className="flex items-center gap-2">
+          {visibility.admissions && (
+            <div className="flex flex-col gap-3">
+              {visibility.scheduling && <Separator />}
+              <div className="flex flex-col gap-2.5 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Đăng ký chờ duyệt</span>
+                  <div className="flex items-center gap-2.5 whitespace-nowrap">
                     <Badge
-                      variant={data.bank_exceptions > 0 ? 'danger' : 'secondary'}
+                      variant={data.admissions.pending > 0 ? 'warning' : 'secondary'}
                       className="tabular-nums"
                     >
-                      {data.bank_exceptions}
+                      {data.admissions.pending}
                     </Badge>
                     <Link
-                      to="/admin/thanh-toan/doi-soat"
-                      className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
+                      to="/admin/dang-ky?trang-thai=pending"
+                      className="min-w-[84px] text-right text-xs font-medium text-foreground underline-offset-4 hover:underline"
                     >
-                      Mở hộp thư đối soát
+                      Xem hàng đợi
                     </Link>
                   </div>
                 </div>
-              )}
 
-              {visibility.admissions && (
-                <>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Đăng ký chờ duyệt</span>
-                    <div className="flex items-center gap-2">
-                      <Badge
-                        variant={data.admissions.pending > 0 ? 'warning' : 'secondary'}
-                        className="tabular-nums"
-                      >
-                        {data.admissions.pending}
-                      </Badge>
-                      <Link
-                        to="/admin/dang-ky?trang-thai=pending"
-                        className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
-                      >
-                        Xem hàng đợi
-                      </Link>
-                    </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Thiếu thông tin</span>
+                  <div className="flex items-center gap-2.5 whitespace-nowrap">
+                    <Badge
+                      variant={data.admissions.needs_information > 0 ? 'warning' : 'secondary'}
+                      className="tabular-nums"
+                    >
+                      {data.admissions.needs_information}
+                    </Badge>
+                    <Link
+                      to="/admin/dang-ky?trang-thai=needs_information"
+                      className="min-w-[84px] text-right text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                    >
+                      Kiểm tra
+                    </Link>
                   </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Thiếu thông tin</span>
-                    <div className="flex items-center gap-2">
-                      <Badge
-                        variant={data.admissions.needs_information > 0 ? 'warning' : 'secondary'}
-                        className="tabular-nums"
-                      >
-                        {data.admissions.needs_information}
-                      </Badge>
-                      <Link
-                        to="/admin/dang-ky?trang-thai=needs_information"
-                        className="text-xs font-normal text-foreground underline-offset-4 hover:underline"
-                      >
-                        Kiểm tra
-                      </Link>
-                    </div>
-                  </div>
-                </>
-              )}
+                </div>
+              </div>
             </div>
           )}
         </CardContent>

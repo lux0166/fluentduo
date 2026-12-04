@@ -31,7 +31,12 @@ import { Clock } from '../../shared/clock/clock';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import { CsrfService } from '../identity/application/csrf.service';
 import { SessionService } from '../identity/application/session.service';
-import { hashToken } from '../identity/domain/session-tokens';
+import {
+  hashToken,
+  PRELOGIN_COOKIE,
+  secureCookieOptions,
+  SESSION_COOKIE,
+} from '../identity/domain/session-tokens';
 import { AdmissionsService } from './admissions.service';
 import {
   admissionInput,
@@ -150,9 +155,26 @@ export class AdmissionsController {
   ) {
     const { now, ip } = await this.verifyPublicMutation(request, response);
     await this.verificationRequests.hit(`admissions:verify:ip:${ip}`, now);
-    const { token, password } = parse(verifyEmailInput, body);
+    const { token } = parse(verifyEmailInput, body);
     await this.verificationAttempts.hit(`admissions:verify:token:${hashToken(token)}`, now);
-    return this.admissions.verifyEmail(token, password);
+    const verified = await this.admissions.verifyEmail(token);
+    const session = await this.sessions.issueSessionForVerifiedUser(
+      verified.userId,
+      ip,
+      this.sessions.sessionTokenHash(request),
+      request.get('user-agent'),
+    );
+    response.cookie(SESSION_COOKIE, session.token, {
+      ...secureCookieOptions,
+      expires: session.expires,
+    });
+    response.clearCookie(PRELOGIN_COOKIE, { ...secureCookieOptions, sameSite: 'strict' });
+    return {
+      email: verified.email,
+      user: session.user,
+      csrf_token: session.csrf_token,
+      mfa_required: session.mfa_required,
+    };
   }
 
   @PublicRoute()

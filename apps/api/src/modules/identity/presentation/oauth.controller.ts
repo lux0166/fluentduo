@@ -6,6 +6,7 @@ import { oauthCallbackOutput } from '../../../bootstrap/output-schemas';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { PublicRoute } from '../../../shared/authorization/route-metadata';
 import { AppConfig } from '../../../shared/config/app-config';
+import { AppError } from '../../../shared/errors/app-error';
 import { OAUTH_STATE_COOKIE, OAuthService } from '../application/oauth.service';
 import { SessionService } from '../application/session.service';
 import {
@@ -35,7 +36,7 @@ export class OAuthController {
   @ApiResponse({ status: 302, description: 'Redirect to Google OAuth authorization endpoint' })
   start(@Query() query: unknown, @Res() res: Response): void {
     const parsed = parse(oauthStartQuery, query);
-    const { authUrl, stateCookieValue } = this.oauth.startGoogle(parsed.redirect_to);
+    const { authUrl, stateCookieValue } = this.oauth.startGoogle(parsed.redirect_to, parsed.intent);
     res.cookie(OAUTH_STATE_COOKIE, stateCookieValue, {
       ...secureCookieOptions,
       path: '/api/v1/auth/oauth/google',
@@ -62,6 +63,18 @@ export class OAuthController {
     @Res() res: Response,
   ): Promise<void> {
     const parsed = parse(oauthCallbackQuery, query);
+    const acceptsJson = (req.get('accept') ?? '').toLowerCase().includes('application/json');
+    if (parsed.error || !parsed.code) {
+      res.clearCookie(OAUTH_STATE_COOKIE, {
+        ...secureCookieOptions,
+        path: '/api/v1/auth/oauth/google',
+      });
+      if (acceptsJson) {
+        throw new AppError(401, 'OAUTH_STATE_INVALID');
+      }
+      res.redirect(302, `${this.config.env.APP_ORIGIN}/dang-nhap`);
+      return;
+    }
     const stateCookie = cookieValue(req, OAUTH_STATE_COOKIE);
     const result = await this.oauth.completeGoogleCallback({
       code: parsed.code,
@@ -79,7 +92,6 @@ export class OAuthController {
       ...secureCookieOptions,
       expires: result.expires,
     });
-    const acceptsJson = (req.get('accept') ?? '').toLowerCase().includes('application/json');
     if (acceptsJson) {
       const payload = oauthCallbackOutput.parse({
         user: result.user,

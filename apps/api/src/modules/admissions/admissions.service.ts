@@ -278,7 +278,7 @@ export class AdmissionsService {
     if (refreshed) await this.sendVerification(row, refreshed, randomUUID());
   }
 
-  async verifyEmail(token: string, password: string) {
+  async verifyEmail(token: string) {
     const admissionId = token.slice(0, 36);
     const row = (
       await this.db.query<Submission>(
@@ -291,8 +291,7 @@ export class AdmissionsService {
       throw new AppError(422, 'SIGNUP_VERIFICATION_INVALID');
     if (expires <= this.clock.now()) throw new AppError(422, 'SIGNUP_VERIFICATION_EXPIRED');
     const hash = row.applicant_password_hash;
-    if (!hash || !(await this.passwords.verify(hash, password)))
-      throw new AppError(422, 'SIGNUP_VERIFICATION_PASSWORD_INVALID');
+    if (!hash) throw new AppError(422, 'SIGNUP_VERIFICATION_INVALID');
 
     try {
       return await this.db.transaction(async (tx) => {
@@ -322,7 +321,7 @@ export class AdmissionsService {
           await inviteFirstConversation(tx, userId, current.id);
         await appendAudit(tx, null, 'admission_email_verified', 'admission', current.id);
         await appendAudit(tx, null, 'user_created', 'user', userId, { roles: 'student' });
-        return { email: current.email };
+        return { email: current.email, userId };
       });
     } catch (error) {
       if (isExistingUserEmail(error)) throw new AppError(409, 'EMAIL_EXISTS');

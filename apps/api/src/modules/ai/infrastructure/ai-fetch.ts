@@ -178,10 +178,12 @@ export async function resolveAndAssertSafeOutboundUrl(
     );
   }
 
-  const pinnedAddresses: PinnedOutboundAddress[] = addresses.map((entry) => ({
-    address: entry.address,
-    family: entry.family === 6 ? 6 : 4,
-  }));
+  const pinnedAddresses: PinnedOutboundAddress[] = addresses
+    .map((entry): PinnedOutboundAddress => ({
+      address: entry.address,
+      family: entry.family === 6 ? 6 : 4,
+    }))
+    .sort((a, b) => a.family - b.family);
 
   return {
     url: parsed,
@@ -452,11 +454,30 @@ export async function safeOutboundFetch(
               return;
             }
             try {
+              const onBodyAbort = () => {
+                if (!res.destroyed) {
+                  res.destroy(createAbortError(combinedSignal));
+                }
+              };
+              const cleanupBodyAbort = () => {
+                combinedSignal.removeEventListener('abort', onBodyAbort);
+              };
               const response = incomingMessageToResponse(res, method);
+              if (response.body !== null) {
+                if (combinedSignal.aborted) {
+                  onBodyAbort();
+                } else {
+                  combinedSignal.addEventListener('abort', onBodyAbort, { once: true });
+                  res.once('end', cleanupBodyAbort);
+                  res.once('close', cleanupBodyAbort);
+                  res.once('error', cleanupBodyAbort);
+                }
+              }
               if (!settled) {
                 settled = true;
                 resolve(response);
               } else {
+                cleanupBodyAbort();
                 res.destroy();
               }
             } catch (err) {

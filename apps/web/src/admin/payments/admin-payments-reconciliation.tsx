@@ -54,9 +54,11 @@ const SELECT_CLASS =
 export function AdminReconciliationCard({
   enrollment,
   onChanged,
+  hideWhenEmpty = false,
 }: {
   enrollment?: Enrollment | undefined;
   onChanged?: (() => void) | undefined;
+  hideWhenEmpty?: boolean | undefined;
 }) {
   const adminUser = useAdminUser();
   const canManageBilling =
@@ -101,7 +103,7 @@ export function AdminReconciliationCard({
   });
 
   const legacyLots =
-    result.state === 'ready' && result.data.lotsResponse
+    result.state === 'ready' && Array.isArray(result.data.lotsResponse?.lots)
       ? result.data.lotsResponse.lots.filter((lot) => lot.lot_source === 'legacy_unreconciled')
       : [];
 
@@ -227,6 +229,14 @@ export function AdminReconciliationCard({
       },
       (caught) => billingErrorMessage(caught, errorMessage),
     );
+  }
+
+  if (
+    hideWhenEmpty &&
+    !notice &&
+    (result.state !== 'ready' || (result.data.events.length === 0 && legacyLots.length === 0))
+  ) {
+    return null;
   }
 
   return (

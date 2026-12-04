@@ -16,8 +16,14 @@ import { notifyUnreadNotificationsChanged } from './components/shell/notificatio
 import { useRealtimeStream } from './realtime';
 import { AccountMenu, Brand, Empty, LoadState, Notice } from './ui';
 import { PublicStatus } from './public-page';
-import { firstConversationAssessmentPath, firstConversationPath } from './first-conversation-data';
+import {
+  firstConversationAssessmentPath,
+  firstConversationPath,
+  loadFirstConversation,
+  resolveStudentGateDestination,
+} from './first-conversation-data';
 import { WorkspaceArea } from './workspace-area';
+import './pce/pce.css';
 
 let LoadedLanding: ComponentType | undefined;
 const LazyLanding = lazy(() =>
@@ -54,6 +60,9 @@ const AdmissionResubmitPage = lazy(() =>
 const PublicCoursesPage = lazy(() =>
   import('./public-catalog').then((module) => ({ default: module.PublicCoursesPage })),
 );
+const TrialLessonPage = lazy(() =>
+  import('./trial-lesson').then((module) => ({ default: module.TrialLessonPage })),
+);
 const PublicTeachersPage = lazy(() =>
   import('./public-catalog').then((module) => ({ default: module.PublicTeachersPage })),
 );
@@ -71,6 +80,9 @@ const FirstConversationPage = lazy(() =>
 );
 const QuickCheckPage = lazy(() =>
   import('./quick-check').then((module) => ({ default: module.QuickCheckPage })),
+);
+const TeacherReviewQueue = lazy(() =>
+  import('./pce/teacher-review-queue').then((module) => ({ default: module.TeacherReviewQueue })),
 );
 const Notifications = lazy(() =>
   import('./notifications').then((module) => ({ default: module.Notifications })),
@@ -189,6 +201,24 @@ function Workspace({
   const role = user.roles.find((value) => pathname.split('/')[1] === value);
   const defaultRole = user.roles[0] ?? 'student';
   const isAdminWorkspace = role === 'admin';
+  const isStudentWorkspace = role === 'student';
+  const studentGate = useLoad(
+    isStudentWorkspace
+      ? 'student-onboarding-gate:' + user.id
+      : 'student-onboarding-gate:skip:' + user.id,
+    async (signal) => {
+      if (!isStudentWorkspace) return { available: false } as const;
+      try {
+        return await loadFirstConversation(signal);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return { available: false } as const;
+        }
+        throw error;
+      }
+    },
+    { retainOnReload: true },
+  );
   const notifications = useLoad(
     isAdminWorkspace ? 'unread-notifications:' + user.id : 'unread-notifications:skip:' + user.id,
     async (signal) =>
@@ -378,6 +408,34 @@ function Workspace({
     );
   }
 
+  if (isStudentWorkspace) {
+    if (studentGate.result.state === 'loading') {
+      return <PublicStatus title="Đang kiểm tra trạng thái đánh giá đầu vào…" loading />;
+    }
+    if (studentGate.result.state === 'error') {
+      return (
+        <PublicStatus
+          title="Chưa kiểm tra được trạng thái đánh giá đầu vào"
+          actions={
+            <button
+              type="button"
+              className="journey-button button-primary"
+              onClick={studentGate.reload}
+            >
+              Thử lại
+            </button>
+          }
+        >
+          <p>{studentGate.result.message}</p>
+        </PublicStatus>
+      );
+    }
+    if (studentGate.result.data.available === true) {
+      const destination = resolveStudentGateDestination(studentGate.result.data);
+      if (destination) return <Navigate to={destination} replace />;
+    }
+  }
+
   const accountItemClass =
     role === 'teacher'
       ? 'button secondary'
@@ -494,6 +552,12 @@ function Workspace({
                     element={<Navigate to="/student/ho-so" replace />}
                   />
                 )}
+                {role === 'teacher' && (
+                  <Route
+                    path="/teacher/kiem-duyet-noi-dung"
+                    element={<TeacherReviewQueue key={user.id} user={user} />}
+                  />
+                )}
                 {role !== 'student' && (
                   <Route
                     path={'/' + role + '/thong-tin'}
@@ -576,6 +640,7 @@ export function App() {
   const resetPassword = pathname === '/dat-lai-mat-khau';
   const admissionResubmit = pathname === '/bo-sung-ho-so';
   const publicCourses = pathname === '/khoa-hoc';
+  const trialLesson = pathname === '/hoc-thu' || pathname === '/hoc-thu/';
   const publicTeachers = pathname === '/giao-vien';
   const publicTeacherDetail = /^\/giao-vien\/[^/]+$/.test(pathname);
   const publicCertificate = /^\/chung-chi\/[^/]+$/.test(pathname);
@@ -595,6 +660,7 @@ export function App() {
     resetPassword ||
     admissionResubmit ||
     publicCourses ||
+    trialLesson ||
     publicTeachers ||
     publicTeacherDetail ||
     publicCertificate ||
@@ -655,7 +721,7 @@ export function App() {
               setSession(next);
               setExpired(false);
               setAuthNotice('');
-              navigate('/student', { replace: true });
+              navigate(firstConversationPath, { replace: true });
             }}
           />
         </Suspense>
@@ -690,6 +756,14 @@ export function App() {
       <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>
           <PublicCoursesPage />
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (trialLesson)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <TrialLessonPage />
         </Suspense>
       </ChunkErrorBoundary>
     );
@@ -825,6 +899,11 @@ export function App() {
   const assessmentPage =
     pathname === firstConversationAssessmentPath ||
     pathname === firstConversationAssessmentPath + '/';
+  const onboardingAssessmentPage =
+    pathname === '/student/khoi-dong' || pathname === '/student/khoi-dong/';
+  if (user.roles.includes('student') && onboardingAssessmentPage) {
+    return <Navigate to={firstConversationPath} replace />;
+  }
   if (
     user.roles.includes('student') &&
     (assessmentPage ||

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import type { Transaction } from '../../../shared/database/database';
@@ -20,19 +20,43 @@ type PutNoteInput = Omit<NoteInput, 'error_items' | 'takeaways'> & {
   takeaways?: NoteInput['takeaways'] | undefined;
 };
 
+export const PCE_STAGE4_TRIGGER = Symbol('PCE_STAGE4_TRIGGER');
+
+export interface Stage4RemedialTrigger {
+  triggerStage4Remedial(bookedLessonId: string): Promise<unknown>;
+}
+
 @Injectable()
 export class LessonNotesService {
+  private readonly logger = new Logger(LessonNotesService.name);
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(NotesRepository) private readonly notes: NotesRepository,
+    @Optional()
+    @Inject(PCE_STAGE4_TRIGGER)
+    private readonly stage4Trigger?: Stage4RemedialTrigger,
   ) {}
+
+  private async enqueueStage4Remedial(bookedLessonId: string): Promise<void> {
+    if (!this.stage4Trigger) return;
+    try {
+      await this.stage4Trigger.triggerStage4Remedial(bookedLessonId);
+    } catch (error) {
+      this.logger.warn(
+        `Non-blocking Stage 4 remedial trigger failed for lesson ${bookedLessonId}: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+    }
+  }
+
   async get(actor: Actor, lessonId: string) {
     await lessonFor(this.db, actor, lessonId, 'read');
     return required(await this.notes.find(this.db, lessonId));
   }
   async put(actor: Actor, lessonId: string, input: PutNoteInput) {
-    return this.db.transaction(async (tx) => {
+    let shouldTriggerStage4 = false;
+    const savedNote = await this.db.transaction(async (tx) => {
       const prior = await lessonFor(tx, actor, lessonId, 'teach');
       const enrollment = required(
         (
@@ -64,6 +88,9 @@ export class LessonNotesService {
       ) {
         await syncLessonNoteReviewCards(tx, lesson.enrollment_id, lesson.student_id, now);
       }
+      if (enrollment.status === 'active') {
+        shouldTriggerStage4 = true;
+      }
       if (lesson.status === 'completed') {
         if (note.error_items.length > 0 || note.takeaways.length > 0)
           await scheduleSpacedReview(tx, lesson);
@@ -75,6 +102,10 @@ export class LessonNotesService {
       });
       return note;
     });
+    if (shouldTriggerStage4) {
+      await this.enqueueStage4Remedial(lessonId);
+    }
+    return savedNote;
   }
   async complete(
     tx: Transaction,

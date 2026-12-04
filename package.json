@@ -32,6 +32,7 @@
     "db:bootstrap-admin": "node --env-file-if-exists=.env --import tsx database/bootstrap-admin.ts",
     "db:provision-local": "node --env-file-if-exists=.env --import tsx scripts/provision-local.ts",
     "db:seed-demo": "node --env-file-if-exists=.env --import tsx scripts/seed-demo.ts",
+    "practice:crawl": "node --env-file-if-exists=.env --import tsx scripts/crawl-practice-bank.ts",
     "practice:import": "node --env-file-if-exists=.env --import tsx scripts/import-practice-bank.ts",
     "handover:journey": "node --env-file-if-exists=.env --import tsx scripts/handover-journey.ts",
     "contracts:export": "node --env-file-if-exists=.env --import tsx scripts/export-contracts.ts",

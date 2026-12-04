@@ -195,7 +195,7 @@ test('admin records 0 VND complimentary payment and views monthly teacher payrol
       reference: 'GIFT-S5-01',
     });
 
-  await page.getByRole('link', { name: 'Thù lao giảng viên' }).click();
+  await page.goto('/admin/thanh-toan/cong-giang-vien');
   await expect(page.getByText('GV Minh S57')).toBeVisible();
   await expect(page.getByText('250.000')).toBeVisible();
   await expect(page.getByText('1.000.000')).toBeVisible();

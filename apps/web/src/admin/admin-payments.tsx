@@ -314,7 +314,9 @@ export function AdminPaymentsHub({
   }
 
   const show = (section: Exclude<PaymentTab, 'all'>) =>
-    activeTab === 'all' || activeTab === section;
+    activeTab === 'all'
+      ? section !== 'hoan-tien' && section !== 'khuyen-mai'
+      : activeTab === section;
 
   const payments = result.state === 'ready' ? result.data.payments : [];
   const credits = result.state === 'ready' ? result.data.credits : undefined;
@@ -419,11 +421,8 @@ export function AdminPaymentsHub({
           <TabsList className="h-auto flex-wrap">
             <TabsTrigger value="all">Tổng quan</TabsTrigger>
             <TabsTrigger value="giao-dich">Giao dịch</TabsTrigger>
-            <TabsTrigger value="doi-soat">Đối soát</TabsTrigger>
-            <TabsTrigger value="hoan-tien">Hoàn tiền</TabsTrigger>
-            <TabsTrigger value="vietqr">VietQR</TabsTrigger>
-            <TabsTrigger value="so-buoi">Sổ buổi</TabsTrigger>
-            <TabsTrigger value="khuyen-mai">Voucher &amp; Chuyển buổi</TabsTrigger>
+            <TabsTrigger value="vietqr">Thanh toán QR</TabsTrigger>
+            <TabsTrigger value="so-buoi">Số buổi học</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -625,6 +624,7 @@ export function AdminPaymentsHub({
                 <AdminReconciliationCard
                   key={`${enrollment.id}:${inboxSync}`}
                   enrollment={enrollment}
+                  hideWhenEmpty={activeTab === 'all'}
                   onChanged={() => {
                     reload();
                     setRefundSync((n) => n + 1);
@@ -885,22 +885,13 @@ export function AdminPaymentsPage() {
           <p className="text-sm text-muted-foreground">
             {current
               ? [headerStudentName, current.course_title_snapshot].filter(Boolean).join(' · ')
-              : 'Ghi nhận giao dịch, đối soát chuyển khoản và xử lý hoàn tiền.'}
+              : 'Ghi nhận thanh toán, tạo mã VietQR và theo dõi số buổi học.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm">
             <Link to="/admin/thanh-toan/cho-xu-ly">Học phí cần xử lý</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/thanh-toan/doi-soat">Đối soát chuyển khoản</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/thanh-toan/cong-giang-vien">Kỳ lương giảng viên</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/thanh-toan/khuyen-mai">Voucher &amp; Chuyển buổi</Link>
           </Button>
           {current &&
             canManageBilling &&

@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { IconSearch } from '@tabler/icons-react';
@@ -396,13 +396,24 @@ export function EnrollmentArea({
         <LoadState message={listError.message} retry={listError.retry} />
       ) : selected ? (
         <Empty>Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.</Empty>
+      ) : scope.startsWith('student:') ? (
+        <Empty>
+          <div className="flex flex-col gap-3">
+            <p>
+              Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" asChild>
+                <Link to="/student/khoa-hoc">Khóa học &amp; Học thử 1-1</Link>
+              </Button>
+            </div>
+          </div>
+        </Empty>
       ) : (
         <Empty>
-          {scope.startsWith('student:')
-            ? 'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.'
-            : scope.startsWith('teacher:')
-              ? 'Bạn chưa được phân công học viên. Liên hệ quản trị để kiểm tra danh sách phụ trách.'
-              : 'Chưa có hồ sơ học. Các đăng ký mới nằm trong mục Hồ sơ đăng ký.'}
+          {scope.startsWith('teacher:')
+            ? 'Bạn chưa được phân công học viên. Liên hệ quản trị để kiểm tra danh sách phụ trách.'
+            : 'Chưa có hồ sơ học. Các đăng ký mới nằm trong mục Hồ sơ đăng ký.'}
         </Empty>
       )}
     </>

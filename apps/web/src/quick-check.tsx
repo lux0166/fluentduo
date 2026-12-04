@@ -1,7 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router';
+import {
+  IconBook2,
+  IconChevronDown,
+  IconCircleCheckFilled,
+  IconCircleDashed,
+  IconClock,
+  IconHeadphones,
+  IconMicrophone,
+} from '@tabler/icons-react';
 import { ApiError, useAction, useLoad } from './api';
+import { DeepAssessmentWorkspace } from './assessment/deep-assessment-workspace';
+import { DeepResultsView } from './assessment/deep-results-view';
+import type { SaveSyncState } from './assessment/deep-assessment-state';
+import { WaveformAudioPlayer } from './components/waveform-audio-player';
 import { errorMessage } from './copy';
+import { applyLearnerThemeToDocument, useLearnerTheme } from './learner-theme';
 import {
   firstConversationApi,
   firstConversationAssessmentApi,
@@ -12,13 +26,18 @@ import {
   type QuickCheckUpdate,
   type QuickCheckView,
 } from './first-conversation-data';
-import { PublicPage, PublicStatus } from './public-page';
+import { PublicStatus } from './public-page';
 import { QuickCheckRecording } from './quick-check-recording';
+import './public-foundation.css';
+import './public-page.css';
 import './first-conversation.css';
+import './assessment-workspace.css';
 
 type Session = NonNullable<QuickCheckView['session']>;
+type LegacyListeningView = NonNullable<QuickCheckView['listening']>;
 type Answers = Session['listening_answers'];
 type ConsentMode = Extract<QuickCheckUpdate, { action: 'set_consent' }>['mode'];
+const optionLetters = { a: 'A', b: 'B', c: 'C' } as const;
 const skillLabels = {
   task: 'Trả lời đúng trọng tâm',
   organization: 'Sắp xếp ý',
@@ -30,7 +49,7 @@ const signalLabels = {
   insufficient: 'Chưa đủ dữ liệu',
 };
 const skillTips = {
-  task: 'Mở đầu bằng điều đã thay đổi, rồi nêu lý do và việc làm tiếp theo.',
+  task: 'Mở đầu bằng ý chính của tình huống, nêu lý do rõ ràng và kết lại bằng hành động tiếp theo.',
   organization: 'Thử nói theo ba ý: ý chính, ví dụ, kết luận.',
   intelligibility: 'Nói theo cụm ngắn và ngắt nghỉ giữa các ý.',
 };
@@ -39,79 +58,220 @@ function Listening({
   listening,
   session,
   busy,
+  exitSaveRef,
   onSave,
   onSubmit,
 }: {
-  listening: QuickCheckView['listening'];
+  listening: LegacyListeningView;
   session: Session;
   busy: boolean;
-  onSave: (answers: Answers, destination?: 'home' | 'proposal') => void;
+  exitSaveRef: MutableRefObject<(() => void) | null>;
+  onSave: (answers: Answers) => void;
   onSubmit: (answers: Extract<QuickCheckUpdate, { action: 'submit_listening' }>['answers']) => void;
 }) {
   const [answers, setAnswers] = useState(session.listening_answers);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  useEffect(() => {
+    exitSaveRef.current = () => onSave(answersRef.current);
+    return () => {
+      exitSaveRef.current = null;
+    };
+  }, [exitSaveRef, onSave]);
+
+  const questions = listening.questions;
+  const total = questions.length;
+  const safeIndex = Math.min(activeIndex, Math.max(0, total - 1));
+  const currentQuestion = questions[safeIndex];
+  const answeredCount = questions.filter((q) => Boolean(answers[q.id])).length;
+  const firstUnansweredIndex = questions.findIndex((q) => !answers[q.id]);
   const { purpose, category, time, preparation } = answers;
-  const complete = purpose && category && time && preparation;
+  const complete = Boolean(purpose && category && time && preparation);
+  const progressPercent = total > 0 ? Math.round((answeredCount / total) * 100) : 0;
+
   return (
-    <form
-      className="first-conversation-form quick-check-listening"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (purpose && category && time && preparation)
-          onSubmit({ purpose, category, time, preparation });
-      }}
-    >
-      <p>Nghe đoạn hội thoại tiếng Anh và chọn một đáp án cho mỗi câu. Bạn có thể nghe lại.</p>
-      <audio
-        controls
-        preload="metadata"
-        src={listening.audio_path}
-        aria-label="Đoạn hội thoại dùng cho bài Nghe"
-      />
-      {listening.questions.map((question, index) => (
-        <fieldset key={question.id} disabled={busy} className="first-conversation-choices">
-          <legend>
-            {index + 1}. {question.title}
-          </legend>
-          {(['a', 'b', 'c'] as const).map((option) => (
-            <label key={option}>
-              <input
-                type="radio"
-                name={question.id}
-                value={option}
-                checked={answers[question.id] === option}
-                onChange={() => setAnswers({ ...answers, [question.id]: option })}
-              />
-              {question.options[option]}
-            </label>
-          ))}
-        </fieldset>
-      ))}
-      <div className="first-conversation-actions">
-        <button
-          type="submit"
-          className="journey-button button-primary"
-          disabled={busy || !complete}
-        >
-          Nộp phần Nghe
-        </button>
-        <button
-          type="button"
-          className="link-button"
-          disabled={busy}
-          onClick={() => onSave(answers, 'home')}
-        >
-          Lưu và thoát
-        </button>
-        <button
-          type="button"
-          className="link-button"
-          disabled={busy}
-          onClick={() => onSave(answers, 'proposal')}
-        >
-          Xem đề xuất trước
-        </button>
-      </div>
-    </form>
+    <div className="aw-grid">
+      <form
+        className="aw-card flex flex-col gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (purpose && category && time && preparation)
+            onSubmit({ purpose, category, time, preparation });
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <span className="aw-section-eyebrow">SECTION 01 / LISTENING</span>
+          <p className="text-sm text-[color:var(--aw-muted)]">
+            Nghe đoạn hội thoại tiếng Anh và chọn một đáp án cho mỗi câu. Bạn có thể nghe lại.
+          </p>
+        </div>
+
+        <WaveformAudioPlayer
+          src={listening.audio_path}
+          label="Đoạn hội thoại · Bạn có thể nghe lại"
+          ariaLabel="Đoạn hội thoại dùng cho bài Nghe"
+        />
+
+        {currentQuestion && (
+          <fieldset disabled={busy} className="aw-choice-list">
+            <div className="mb-1 text-xs font-semibold tracking-wide text-[color:var(--aw-muted)] uppercase">
+              Câu hỏi 0{safeIndex + 1} / 0{total}
+            </div>
+            <legend>
+              {safeIndex + 1}. {currentQuestion.title}
+            </legend>
+            {(['a', 'b', 'c'] as const).map((option) => (
+              <label key={option} className="aw-choice-item">
+                <input
+                  type="radio"
+                  name={currentQuestion.id}
+                  value={option}
+                  checked={answers[currentQuestion.id] === option}
+                  onChange={() => setAnswers({ ...answers, [currentQuestion.id]: option })}
+                />
+                <span>
+                  <strong className="mr-1.5 font-semibold">{optionLetters[option]}.</strong>
+                  {currentQuestion.options[option]}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+
+        {!complete && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-surface-subtle)] px-3.5 py-2.5 text-xs text-[color:var(--aw-muted)]">
+            {safeIndex === total - 1 && firstUnansweredIndex >= 0 ? (
+              <>
+                <span>
+                  Còn {total - answeredCount} câu chưa trả lời. Hoàn thành đủ {total} câu để nộp
+                  phần Nghe.
+                </span>
+                <button
+                  type="button"
+                  className="link-button font-semibold"
+                  onClick={() => setActiveIndex(firstUnansweredIndex)}
+                >
+                  Đến câu chưa trả lời
+                </button>
+              </>
+            ) : (
+              <span>
+                Còn {total - answeredCount} câu chưa trả lời — bấm{' '}
+                <strong className="font-semibold text-[color:var(--aw-text)]">Câu tiếp theo</strong>{' '}
+                để hoàn thành đủ {total}/{total} câu trước khi nộp.
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="aw-footer-actions">
+          <div className="flex flex-wrap items-center gap-3">
+            {safeIndex > 0 && (
+              <button
+                type="button"
+                className="journey-button button-outline"
+                disabled={busy}
+                onClick={() => setActiveIndex((idx) => Math.max(0, idx - 1))}
+              >
+                Câu trước
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {safeIndex < total - 1 && (
+              <button
+                type="button"
+                className={
+                  complete ? 'journey-button button-outline' : 'journey-button button-primary'
+                }
+                disabled={busy}
+                onClick={() => setActiveIndex((idx) => Math.min(total - 1, idx + 1))}
+              >
+                Câu tiếp theo
+              </button>
+            )}
+            <button
+              type="submit"
+              className={
+                complete ? 'journey-button button-primary' : 'journey-button button-outline'
+              }
+              disabled={busy || !complete}
+              aria-busy={busy || undefined}
+              title={!complete ? 'Hoàn thành đủ 4 câu hỏi để nộp phần Nghe' : undefined}
+            >
+              Nộp phần Nghe
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <aside className="flex flex-col gap-4" aria-label="Tiến độ phần Nghe">
+        <div className="aw-card flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-sm font-bold text-[color:var(--aw-text)]">Tiến độ phần Nghe</h2>
+            <span className="text-sm font-bold text-[color:var(--aw-text)] tabular-nums">
+              0{answeredCount} / 0{total}
+            </span>
+          </div>
+          <p className="text-xs text-[color:var(--aw-muted)]">Đã trả lời {answeredCount} câu hỏi</p>
+          <div className="aw-progress-track" aria-hidden="true">
+            <div className="aw-progress-fill" style={{ width: `${progressPercent}%` }} />
+          </div>
+
+          <div className="aw-qnav-grid" role="navigation" aria-label="Chọn câu hỏi phần Nghe">
+            {questions.map((q, idx) => {
+              const answered = Boolean(answers[q.id]);
+              const active = idx === safeIndex;
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  className="aw-qnav-btn"
+                  data-state={answered ? 'answered' : 'unanswered'}
+                  aria-current={active ? 'step' : undefined}
+                  aria-label={`Câu ${idx + 1}${answered ? ' (đã trả lời)' : ' (chưa trả lời)'}`}
+                  onClick={() => setActiveIndex(idx)}
+                >
+                  <span>0{idx + 1}</span>
+                  {answered ? (
+                    <IconCircleCheckFilled size={15} aria-hidden="true" className="aw-qnav-icon" />
+                  ) : (
+                    <IconCircleDashed
+                      size={15}
+                      stroke={1.9}
+                      aria-hidden="true"
+                      className="aw-qnav-icon"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="aw-qnav-legend">
+            <span className="aw-qnav-legend-item" data-state="answered">
+              <IconCircleCheckFilled size={14} aria-hidden="true" />
+              <span>Đã trả lời</span>
+            </span>
+            <span className="aw-qnav-legend-item" data-state="unanswered">
+              <IconCircleDashed size={14} stroke={1.9} aria-hidden="true" />
+              <span>Chưa trả lời</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="aw-card flex flex-col gap-2 text-xs leading-relaxed text-[color:var(--aw-muted)]">
+          <p className="font-semibold text-[color:var(--aw-text)]">Không cần trả lời hoàn hảo.</p>
+          <p>
+            Kết quả giúp chúng tôi hiểu cách bạn sử dụng tiếng Anh và chọn nội dung phù hợp với mục
+            tiêu học 1–1.
+          </p>
+          <p>Bạn có thể nghe lại đoạn hội thoại và sửa đáp án trước khi nộp phần Nghe.</p>
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -121,89 +281,219 @@ function Results({
   busy,
   onConsent,
   onUpload,
+  onOpenProposal,
 }: {
   view: QuickCheckView;
   session: Session;
   busy: boolean;
   onConsent: (mode: ConsentMode | null) => void;
   onUpload: (blob: Blob, fingerprint: string) => void;
+  onOpenProposal: () => void;
 }) {
+  const [replayOpen, setReplayOpen] = useState(false);
   const pending = session.speaking_status === 'queued' || session.speaking_status === 'grading';
   const grade = session.speaking_result;
   const speakingMode = view.speaking_mode;
+  const gist = session.listening_result?.gist ?? 0;
+  const details = session.listening_result?.details ?? 0;
+  const listeningTotal = gist + details;
+  const ringCircumference = 2 * Math.PI * 22;
+  const ringOffset = ringCircumference * (1 - listeningTotal / 4);
+
+  const speakingBadgeState = grade ? 'done' : pending ? 'pending' : 'idle';
+  const speakingBadgeText = grade
+    ? grade.source === 'fixture'
+      ? 'Minh họa'
+      : 'Đã chấm'
+    : pending
+      ? 'Đang chấm…'
+      : 'Buổi 1–1';
+
   return (
-    <>
-      <section className="quick-check-panel" aria-labelledby="quick-listening-result">
-        <h2 id="quick-listening-result">Kết quả Nghe</h2>
-        <dl className="quick-check-score">
-          <div>
-            <dt>Hiểu ý chính</dt>
-            <dd>{session.listening_result?.gist} / 2</dd>
+    <div className="flex flex-col gap-5">
+      <div className="aw-card aw-result-sheet">
+        <section className="aw-result-section" aria-labelledby="quick-listening-result">
+          <div className="aw-result-score-header">
+            <div className="flex items-center gap-3.5">
+              <div className="aw-score-ring" aria-label={`Đúng ${listeningTotal} trên 4 câu`}>
+                <svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
+                  <circle className="aw-score-ring-track" cx="28" cy="28" r="22" />
+                  <circle
+                    className="aw-score-ring-fill"
+                    cx="28"
+                    cy="28"
+                    r="22"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringOffset}
+                  />
+                </svg>
+                <span className="aw-score-ring-label">{listeningTotal}/4</span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <h2 id="quick-listening-result" className="aw-result-title">
+                  Nghe
+                </h2>
+                <span className="text-xs font-semibold text-[color:var(--aw-muted)]">
+                  {listeningTotal} / 4 câu đúng
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="aw-replay-chip"
+              aria-expanded={replayOpen}
+              onClick={() => setReplayOpen((open) => !open)}
+            >
+              <IconHeadphones size={15} stroke={1.9} aria-hidden="true" />
+              <span>Nghe lại</span>
+              <IconChevronDown
+                size={14}
+                stroke={2}
+                aria-hidden="true"
+                className="aw-replay-chevron"
+                data-open={replayOpen ? 'true' : 'false'}
+              />
+            </button>
           </div>
-          <div>
-            <dt>Nắm chi tiết</dt>
-            <dd>{session.listening_result?.details} / 2</dd>
+
+          <dl className="aw-metric-grid">
+            <div className="aw-metric-compact">
+              <div className="aw-metric-top">
+                <dt className="aw-metric-label">Hiểu ý chính</dt>
+                <dd className="aw-metric-value">{gist} / 2</dd>
+              </div>
+              <div className="aw-segments" aria-hidden="true">
+                {[0, 1].map((slot) => (
+                  <span
+                    key={slot}
+                    className="aw-segment"
+                    data-filled={slot < gist ? 'true' : 'false'}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="aw-metric-compact">
+              <div className="aw-metric-top">
+                <dt className="aw-metric-label">Nắm chi tiết</dt>
+                <dd className="aw-metric-value">{details} / 2</dd>
+              </div>
+              <div className="aw-segments" aria-hidden="true">
+                {[0, 1].map((slot) => (
+                  <span
+                    key={slot}
+                    className="aw-segment"
+                    data-filled={slot < details ? 'true' : 'false'}
+                  />
+                ))}
+              </div>
+            </div>
+          </dl>
+
+          {replayOpen && view.listening && (
+            <div className="pt-1">
+              <WaveformAudioPlayer
+                compact
+                src={view.listening.audio_path}
+                label="Đoạn hội thoại"
+                ariaLabel="Nghe lại đoạn hội thoại"
+              />
+            </div>
+          )}
+        </section>
+
+        <hr className="aw-result-divider" />
+
+        <section className="aw-result-section" aria-labelledby="quick-speaking-result">
+          <div className="aw-result-score-header">
+            <div className="flex items-center gap-3.5">
+              <span
+                className="aw-speaking-avatar"
+                data-state={speakingBadgeState}
+                aria-hidden="true"
+              >
+                <IconMicrophone size={20} stroke={1.85} />
+              </span>
+              <div className="flex flex-col gap-0.5">
+                <h2 id="quick-speaking-result" className="aw-result-title">
+                  Nói
+                </h2>
+                {grade ? (
+                  <span
+                    className="text-xs font-semibold text-[color:var(--aw-muted)]"
+                    role="status"
+                  >
+                    {grade.source === 'fixture'
+                      ? 'Kết quả Nói minh họa.'
+                      : 'Đã có kết quả phần Nói.'}
+                  </span>
+                ) : pending ? (
+                  <span
+                    className="text-xs font-semibold text-[color:var(--aw-muted)]"
+                    role="status"
+                  >
+                    Đang xử lý bản ghi…
+                  </span>
+                ) : session.speaking_status === 'failed' ? (
+                  <span
+                    className="text-xs font-semibold text-[color:var(--aw-muted)]"
+                    role="status"
+                  >
+                    Chưa chấm được bản ghi.
+                  </span>
+                ) : session.speaking_status === 'insufficient' ? (
+                  <span
+                    className="text-xs font-semibold text-[color:var(--aw-muted)]"
+                    role="status"
+                  >
+                    Bản ghi chưa đủ dữ liệu.
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-[color:var(--aw-muted)]">
+                    Nói chưa đánh giá.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <span className="aw-status-badge" data-state={speakingBadgeState}>
+              {grade ? (
+                <IconCircleCheckFilled size={14} aria-hidden="true" />
+              ) : (
+                <IconCircleDashed size={14} stroke={1.9} aria-hidden="true" />
+              )}
+              <span>{speakingBadgeText}</span>
+            </span>
           </div>
-        </dl>
-        <details>
-          <summary>Nghe lại đoạn hội thoại</summary>
-          <audio
-            controls
-            preload="none"
-            src={view.listening.audio_path}
-            aria-label="Nghe lại đoạn hội thoại"
-          />
-        </details>
-      </section>
-      <section className="quick-check-panel" aria-labelledby="quick-speaking-result">
-        <h2 id="quick-speaking-result">Phần Nói</h2>
-        {speakingMode === 'fixture' && (
-          <p className="quick-check-note">
-            Chế độ demo. Kết quả Nói minh họa cách hiển thị; đề xuất chỉ áp dụng điểm Nghe đã chấm.
-          </p>
-        )}
-        {grade ? (
-          <>
-            <p className="quick-check-note" role="status">
-              {grade.source === 'fixture' ? 'Kết quả Nói minh họa.' : 'Đã có kết quả phần Nói.'}
-            </p>
-            <dl className="quick-check-criteria">
+
+          {grade ? (
+            <dl className="aw-rubric-list">
               {(['task', 'organization', 'intelligibility'] as const).map((criterion) => (
-                <div key={criterion}>
-                  <dt>{skillLabels[criterion]}</dt>
-                  <dd>{signalLabels[grade.criteria[criterion]]}</dd>
+                <div key={criterion} className="aw-rubric-row">
+                  <div className="aw-metric-top">
+                    <dt className="aw-metric-label">{skillLabels[criterion]}</dt>
+                    <dd className="aw-rubric-pill" data-signal={grade.criteria[criterion]}>
+                      {signalLabels[grade.criteria[criterion]]}
+                    </dd>
+                  </div>
                   {grade.criteria[criterion] === 'needs_practice' && (
-                    <dd>{skillTips[criterion]}</dd>
+                    <p className="aw-metric-desc">{skillTips[criterion]}</p>
                   )}
                 </div>
               ))}
             </dl>
-          </>
-        ) : pending ? (
-          <p role="status">
-            Đang xử lý bản ghi. Bạn có thể xem đề xuất theo phần Nghe và quay lại khi có kết quả.
-          </p>
-        ) : (
-          <>
-            {session.speaking_status === 'failed' ? (
-              <p role="status">Chưa chấm được bản ghi. Kết quả Nghe đã được lưu.</p>
-            ) : session.speaking_status === 'insufficient' ? (
-              <p role="status">Bản ghi chưa đủ dữ liệu để đánh giá Nói.</p>
-            ) : (
-              <p>Nói chưa đánh giá.</p>
-            )}
-            {speakingMode === 'unavailable' ? (
-              <p>Chấm Nói đang tạm thời chưa sẵn sàng. Bạn có thể xem đề xuất theo phần Nghe.</p>
-            ) : !session.consent_matches_mode ? (
-              <>
-                <p>
+          ) : !pending && speakingMode !== 'unavailable' ? (
+            !session.consent_matches_mode ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span className="text-xs text-[color:var(--aw-muted)]">
                   {speakingMode === 'fixture'
-                    ? 'Bản ghi trong chế độ demo được xử lý trong môi trường này.'
-                    : 'Nếu bạn đồng ý, bản ghi sẽ được gửi đến nhà cung cấp AI để đánh giá Nói. Bạn có thể rút lại sự đồng ý.'}
-                </p>
+                    ? 'Chế độ demo · chỉ minh họa hiển thị.'
+                    : 'Cần đồng ý gửi bản ghi AI để chấm Nói.'}
+                </span>
                 <button
                   type="button"
-                  className="journey-button button-outline quick-check-fit"
+                  className="journey-button button-outline"
                   disabled={busy}
                   onClick={() => onConsent(speakingMode)}
                 >
@@ -211,48 +501,90 @@ function Results({
                     ? 'Đồng ý gửi bản ghi demo'
                     : 'Đồng ý gửi bản ghi cho AI'}
                 </button>
-              </>
+              </div>
             ) : session.can_upload ? (
-              <>
-                <p>
-                  Trả lời bằng tiếng Anh trong khoảng 45–90 giây. Bạn có thể dùng một ví dụ tưởng
-                  tượng.
-                </p>
-                <blockquote className="quick-check-prompt" lang="en">
+              <div className="flex flex-col gap-3 pt-1">
+                <blockquote className="quick-check-prompt rounded-lg text-sm" lang="en">
                   {view.speaking_prompt}
                 </blockquote>
                 <QuickCheckRecording busy={busy} onUpload={onUpload} />
-              </>
+              </div>
             ) : (
-              <p>Bạn đã dùng hết số lượt gửi lại cho bài này.</p>
-            )}
-          </>
-        )}
-        {session.consent && (
-          <button
-            type="button"
-            className="link-button quick-check-fit"
-            disabled={busy}
-            onClick={() => onConsent(null)}
-          >
-            Rút lại đồng ý dùng bản ghi
-          </button>
-        )}
-      </section>
-    </>
+              <p className="text-xs text-[color:var(--aw-muted)]">Đã hết lượt gửi lại.</p>
+            )
+          ) : null}
+
+          {session.consent && (
+            <button
+              type="button"
+              className="link-button quick-check-fit"
+              disabled={busy}
+              onClick={() => onConsent(null)}
+            >
+              Rút lại đồng ý dùng bản ghi
+            </button>
+          )}
+        </section>
+      </div>
+
+      <div className="aw-result-cta-bar">
+        <button
+          type="button"
+          className="journey-button button-primary"
+          disabled={busy}
+          aria-busy={busy || undefined}
+          onClick={onOpenProposal}
+        >
+          <span>
+            {view.onboarding_step !== 'portrait'
+              ? 'Cập nhật đề xuất'
+              : session.speaking_result?.source === 'ai'
+                ? 'Xem đề xuất tuần đầu'
+                : 'Xem đề xuất theo phần Nghe'}
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <span className="text-xs text-[color:var(--aw-muted)]">
+          Kỹ năng chưa làm không tính 0 điểm.
+        </span>
+      </div>
+    </div>
   );
 }
 
 export function QuickCheckPage({ userId }: { userId: string }) {
   const navigate = useNavigate();
-  const { result, reload, refreshing } = useLoad('quick-check:' + userId, loadQuickCheck, {
-    retainOnReload: true,
-  });
+  const { theme: learnerTheme } = useLearnerTheme();
+  useEffect(() => {
+    if (learnerTheme !== 'dark') return;
+    applyLearnerThemeToDocument('dark');
+    return () => applyLearnerThemeToDocument(null);
+  }, [learnerTheme]);
+  const logoSrc =
+    learnerTheme === 'dark' ? '/brand/fluentduo-logo-dark.svg' : '/brand/fluentduo-logo.svg';
+  const { result, reload, refreshing } = useLoad(
+    'quick-check:' + userId,
+    async (signal) => {
+      try {
+        return await loadQuickCheck(signal);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'INVALID_STATE') return null;
+        throw error;
+      }
+    },
+    { retainOnReload: true },
+  );
   const action = useAction();
   const title = useRef<HTMLHeadingElement>(null);
+  const exitSaveRef = useRef<(() => void) | null>(null);
+  const deepSaveRef = useRef<(() => void) | null>(null);
+  const [saveState, setSaveState] = useState<SaveSyncState>('idle');
+  const [resultsTab, setResultsTab] = useState<'overview' | 'review'>('overview');
   const view = result.state === 'ready' ? result.data : null;
   const session = view?.session;
-  const phase = session?.listening_result ? 'results' : session ? 'listening' : 'gateway';
+  const isDeep = view?.mode === 'deep';
+  const hasSubmitted = Boolean(session?.diagnostic_result ?? session?.listening_result);
+  const phase = hasSubmitted ? 'results' : session ? (isDeep ? 'active' : 'listening') : 'gateway';
   const ready = view !== null;
   const pending = session?.speaking_status === 'queued' || session?.speaking_status === 'grading';
   useEffect(() => {
@@ -261,6 +593,9 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   useAssessmentPolling(pending, refreshing, reload);
 
   if (result.state === 'loading') return <PublicStatus title="Đang mở bài đánh giá…" loading />;
+  if (result.state === 'ready' && result.data === null) {
+    return <Navigate to={firstConversationPath} replace />;
+  }
   if (result.state === 'error' || !view) {
     return (
       <PublicStatus
@@ -285,9 +620,11 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   const heading =
     phase === 'gateway'
       ? 'Đánh giá đầu vào'
-      : phase === 'listening'
-        ? 'Bài Nghe'
-        : 'Kết quả đánh giá';
+      : phase === 'active'
+        ? 'Đánh giá năng lực 7 Part'
+        : phase === 'listening'
+          ? 'Bài Nghe'
+          : 'Kết quả đánh giá';
   function update(body: QuickCheckUpdate) {
     return action.send<void>(firstConversationAssessmentApi, { method: 'PATCH', body }, true);
   }
@@ -309,6 +646,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
 
   function run(work: () => Promise<void>) {
     void action.run(work, (error) => {
+      if (phase !== 'results') setSaveState('error');
       if (error instanceof ApiError && error.code === 'QUICK_CHECK_CONSENT_MODE_CHANGED') {
         reload();
         return 'Chế độ chấm Nói vừa thay đổi. Hãy đọc thông tin mới trước khi đồng ý.';
@@ -318,133 +656,393 @@ export function QuickCheckPage({ userId }: { userId: string }) {
     });
   }
 
+  const listeningStepStatus =
+    phase === 'results'
+      ? 'done'
+      : phase === 'listening' || phase === 'active'
+        ? 'active'
+        : 'pending';
+  const speakingStepStatus = session?.speaking_result
+    ? 'done'
+    : phase === 'results'
+      ? 'active'
+      : 'pending';
+  const speakingStepText = session?.speaking_result
+    ? 'Đã hoàn thành'
+    : pending
+      ? 'Đang phân tích bản ghi'
+      : phase === 'results'
+        ? 'Chưa đánh giá'
+        : 'Chưa bắt đầu';
+
+  const statusPillState =
+    action.busy || saveState === 'saving'
+      ? 'saving'
+      : saveState === 'error'
+        ? 'error'
+        : saveState === 'saved' || Boolean(session)
+          ? 'saved'
+          : 'idle';
+  const statusPillText =
+    action.busy || saveState === 'saving'
+      ? 'Đang lưu…'
+      : saveState === 'error'
+        ? 'Chưa lưu được. Bài làm của bạn vẫn còn ở đây.'
+        : saveState === 'saved' || Boolean(session)
+          ? 'Đã lưu tiến độ'
+          : 'Sẵn sàng';
+
   return (
-    <PublicPage id="quick-check" layout="first-conversation">
-      <ol className="first-conversation-progress" aria-label="Tiến trình onboarding">
-        <li>Trò chuyện</li>
-        <li aria-current="step">Đánh giá</li>
-        <li>Đề xuất</li>
-      </ol>
-      <div className="first-conversation-content quick-check">
-        <h1 ref={title} tabIndex={-1} className="public-title">
-          {heading}
-        </h1>
-        {!session && (
-          <>
-            <p>
-              Làm bài Nghe và Nói ngắn để FluentDuo chọn hoạt động tuần đầu phù hợp hơn. Bạn có thể
-              dừng sau phần Nghe.
-            </p>
-            {view.speaking_mode === 'unavailable' && (
-              <p>Phần Nghe đã sẵn sàng. Phần Nói có thể làm sau.</p>
+    <div className="fd-public public-page aw-shell">
+      <a className="journey-skip-link" href="#quick-check">
+        Đến nội dung chính
+      </a>
+
+      <header className="aw-header" data-mode={isDeep ? 'deep' : 'legacy_quick'}>
+        <div className="aw-header-inner">
+          <div className="aw-header-brand">
+            {phase === 'results' && currentView.onboarding_step === 'completed' ? (
+              <Link to="/student" aria-label="Về không gian học FluentDuo">
+                <img src={logoSrc} width={148} height={34} alt="FluentDuo" />
+              </Link>
+            ) : (
+              <span>
+                <img src={logoSrc} width={148} height={34} alt="FluentDuo" />
+              </span>
             )}
-            <div className="first-conversation-actions">
+            <span className="aw-header-divider" aria-hidden="true" />
+            <div className="aw-header-meta">
+              <span className="aw-header-title">Đánh giá năng lực</span>
+              <span
+                className="aw-save-pill"
+                data-state={statusPillState}
+                role="status"
+                aria-live="polite"
+              >
+                {statusPillText}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {phase === 'active' ? (
+              <button
+                type="button"
+                className="link-button"
+                disabled={saveState === 'saving'}
+                onClick={() => void deepSaveRef.current?.()}
+              >
+                Lưu tiến độ
+              </button>
+            ) : phase === 'listening' ? (
+              <button
+                type="button"
+                className="link-button"
+                disabled={action.busy}
+                onClick={() => exitSaveRef.current?.()}
+              >
+                Lưu tiến độ
+              </button>
+            ) : phase === 'results' ? (
+              currentView.onboarding_step === 'completed' ? (
+                <Link className="link-button" to="/student">
+                  Về không gian học
+                </Link>
+              ) : null
+            ) : (
+              <Link className="link-button" to={firstConversationPath}>
+                ← Về phỏng vấn
+              </Link>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main
+        className="aw-main quick-check"
+        id="quick-check"
+        data-mode={isDeep ? 'deep' : 'legacy_quick'}
+        data-phase={phase}
+        data-tab={phase === 'results' ? resultsTab : undefined}
+        tabIndex={-1}
+      >
+        {!isDeep && (
+          <nav className="aw-skill-nav" aria-label="Các phần đánh giá">
+            <div className="aw-skill-step" data-status={listeningStepStatus}>
+              <span className="aw-skill-step-title">01 Listening · Nghe</span>
+              <span className="aw-skill-step-meta">
+                {phase === 'results'
+                  ? 'Đã nộp'
+                  : phase === 'listening'
+                    ? 'Đang thực hiện'
+                    : 'Chưa bắt đầu'}
+              </span>
+            </div>
+            <div className="aw-skill-step" data-status={speakingStepStatus}>
+              <span className="aw-skill-step-title">02 Speaking · Nói</span>
+              <span className="aw-skill-step-meta">{speakingStepText}</span>
+            </div>
+          </nav>
+        )}
+
+        <div className="aw-page-header">
+          <h1 ref={title} tabIndex={-1} className="aw-page-title">
+            {heading}
+          </h1>
+        </div>
+
+        {!session && isDeep && (
+          <section
+            className="flex flex-col gap-5"
+            aria-label="Giới thiệu bài đánh giá đầu vào chuyên sâu"
+          >
+            <div className="aw-gateway-meta-strip">
+              <span className="aw-gateway-meta-pill">40 câu · 7 Part</span>
+              <span className="aw-gateway-meta-pill">
+                <IconClock size={14} stroke={1.9} aria-hidden="true" />
+                <span>~20–25 phút</span>
+              </span>
+              <span className="aw-gateway-meta-pill">Tự động lưu</span>
+            </div>
+
+            <div className="aw-card aw-gateway-sheet">
+              <div className="aw-gateway-row">
+                <span className="aw-gateway-icon" aria-hidden="true">
+                  <IconHeadphones size={18} stroke={1.9} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
+                    Listening · Part 1–4
+                  </span>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    Tranh · Hỏi–Đáp · Hội thoại · Bài nói
+                  </span>
+                </div>
+                <span className="aw-gateway-count-pill">20 câu</span>
+              </div>
+
+              <div className="aw-gateway-row">
+                <span className="aw-gateway-icon" aria-hidden="true">
+                  <IconBook2 size={18} stroke={1.9} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
+                    Reading · Part 5–7
+                  </span>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    Ngữ pháp · Điền đoạn · Đọc hiểu đơn &amp; kép
+                  </span>
+                </div>
+                <span className="aw-gateway-count-pill">20 câu</span>
+              </div>
+
+              <div className="aw-gateway-row">
+                <span className="aw-gateway-icon" aria-hidden="true">
+                  <IconMicrophone size={18} stroke={1.9} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
+                    Speaking · 45–90s
+                  </span>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    Mở sau khi nộp · Không tính 0 nếu để buổi 1–1
+                  </span>
+                </div>
+                <span className="aw-gateway-count-pill" data-tone="muted">
+                  Tùy chọn
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 className="journey-button button-primary"
                 disabled={action.busy}
                 onClick={() =>
                   run(async () => {
-                    await update({ action: 'start' });
+                    await update({ action: 'start', mode: 'deep' });
+                    setSaveState('saved');
                     reload();
                   })
                 }
               >
-                Bắt đầu đánh giá nhanh
+                Bắt đầu đánh giá đầu vào <span aria-hidden="true">→</span>
               </button>
+              <span className="text-xs text-[color:var(--aw-muted)]">
+                Xem đáp án &amp; transcript sau khi nộp.
+              </span>
+            </div>
+          </section>
+        )}
+
+        {!session && !isDeep && (
+          <section className="flex flex-col gap-5" aria-label="Giới thiệu bài đánh giá đầu vào">
+            <div className="flex flex-col gap-2">
+              <span className="aw-section-eyebrow">ĐÁNH GIÁ ĐẦU VÀO · 2 KỸ NĂNG</span>
+              <p className="aw-gateway-lead">
+                Kết quả giúp chúng tôi chọn nội dung học phù hợp với bạn. Bạn có thể dừng sau phần
+                Nghe hoặc bổ sung phần Nói bất kỳ lúc nào.
+              </p>
+              {view.speaking_mode === 'unavailable' && (
+                <p className="text-sm text-[color:var(--aw-muted)]">
+                  Phần Nghe đã sẵn sàng. Phần Nói có thể làm sau.
+                </p>
+              )}
+            </div>
+            <div className="aw-gateway-skills">
+              <div className="aw-gateway-skill-tile">
+                <div className="text-sm font-bold text-[color:var(--aw-text)]">
+                  01 · Listening (Nghe hiểu)
+                </div>
+                <p className="mt-1 text-sm leading-relaxed text-[color:var(--aw-muted)]">
+                  4 câu trắc nghiệm từ hội thoại công sở ngắn. Được nghe lại và tự do chỉnh đáp án
+                  trước khi nộp.
+                </p>
+              </div>
+              <div className="aw-gateway-skill-tile">
+                <div className="text-sm font-bold text-[color:var(--aw-text)]">
+                  02 · Speaking (Tùy chọn)
+                </div>
+                <p className="mt-1 text-sm leading-relaxed text-[color:var(--aw-muted)]">
+                  Trả lời 45–90 giây về một tình huống giao tiếp thực tế. Cần đồng ý rõ ràng trước
+                  khi gửi bản ghi.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                className="link-button"
+                className="journey-button button-primary"
                 disabled={action.busy}
-                onClick={() => run(() => openProposal(false))}
+                onClick={() =>
+                  run(async () => {
+                    await update({ action: 'start', mode: 'quick' });
+                    setSaveState('saved');
+                    reload();
+                  })
+                }
               >
-                Xem đề xuất trước, đánh giá sau
+                Bắt đầu đánh giá nhanh <span aria-hidden="true">→</span>
               </button>
             </div>
-          </>
+          </section>
         )}
-        {session && !session.listening_result && (
+
+        {isDeep && session && !hasSubmitted && view.deep_exam && (
+          <DeepAssessmentWorkspace
+            key={session.started_at ?? view.blueprint}
+            exam={view.deep_exam}
+            session={session}
+            saveNowRef={deepSaveRef}
+            onSaveStateChange={setSaveState}
+            onSubmitted={() => {
+              setResultsTab('overview');
+              reload();
+            }}
+          />
+        )}
+
+        {isDeep && session?.diagnostic_result && view.deep_exam && (
+          <DeepResultsView
+            view={view}
+            exam={view.deep_exam}
+            session={session}
+            diagnostic={session.diagnostic_result}
+            activeTab={resultsTab}
+            busy={action.busy}
+            onTabChange={setResultsTab}
+            onConsent={(mode) =>
+              run(async () => {
+                await update(
+                  mode === null
+                    ? { action: 'revoke_consent' }
+                    : { action: 'set_consent', version: session.version, allowed: true, mode },
+                );
+                setSaveState('saved');
+                reload();
+              })
+            }
+            onUpload={(blob, fingerprint) =>
+              run(async () => {
+                const data = new FormData();
+                data.append('audio', blob, 'speaking.wav');
+                await action.sendFormData<void>(
+                  firstConversationAssessmentApi + '/speaking?version=' + session.version,
+                  data,
+                  fingerprint,
+                );
+                setSaveState('saved');
+                reload();
+              })
+            }
+            onOpenProposal={() => run(() => openProposal(true))}
+          />
+        )}
+
+        {!isDeep && session && !session.listening_result && view.listening && (
           <Listening
             key={session.version}
             listening={view.listening}
             session={session}
             busy={action.busy}
-            onSave={(answers, destination) =>
+            exitSaveRef={exitSaveRef}
+            onSave={(answers) =>
               run(async () => {
                 await update({ action: 'save_listening', version: session.version, answers });
-                if (destination === 'proposal') await openProposal(false);
-                else if (destination === 'home') navigate('/student');
-                else reload();
+                setSaveState('saved');
+                reload();
               })
             }
             onSubmit={(answers) =>
               run(async () => {
                 await update({ action: 'submit_listening', version: session.version, answers });
+                setSaveState('saved');
                 reload();
               })
             }
           />
         )}
-        {session?.listening_result && (
-          <>
-            <Results
-              view={view}
-              session={session}
-              busy={action.busy}
-              onConsent={(mode) =>
-                run(async () => {
-                  await update(
-                    mode === null
-                      ? { action: 'revoke_consent' }
-                      : { action: 'set_consent', version: session.version, allowed: true, mode },
-                  );
-                  reload();
-                })
-              }
-              onUpload={(blob, fingerprint) =>
-                run(async () => {
-                  const data = new FormData();
-                  data.append('audio', blob, 'speaking.wav');
-                  await action.sendFormData<void>(
-                    firstConversationAssessmentApi + '/speaking?version=' + session.version,
-                    data,
-                    fingerprint,
-                  );
-                  reload();
-                })
-              }
-            />
-            <div className="first-conversation-actions">
-              <button
-                type="button"
-                className="journey-button button-primary"
-                disabled={action.busy}
-                onClick={() => run(() => openProposal(true))}
-              >
-                {view.onboarding_step !== 'portrait'
-                  ? 'Cập nhật đề xuất'
-                  : session.speaking_result?.source === 'ai'
-                    ? 'Xem đề xuất tuần đầu'
-                    : 'Xem đề xuất theo phần Nghe'}
-              </button>
-              <Link className="journey-text-link" to="/student">
-                Lưu và thoát
-              </Link>
-            </div>
-          </>
+
+        {!isDeep && session?.listening_result && (
+          <Results
+            view={view}
+            session={session}
+            busy={action.busy}
+            onConsent={(mode) =>
+              run(async () => {
+                await update(
+                  mode === null
+                    ? { action: 'revoke_consent' }
+                    : { action: 'set_consent', version: session.version, allowed: true, mode },
+                );
+                setSaveState('saved');
+                reload();
+              })
+            }
+            onUpload={(blob, fingerprint) =>
+              run(async () => {
+                const data = new FormData();
+                data.append('audio', blob, 'speaking.wav');
+                await action.sendFormData<void>(
+                  firstConversationAssessmentApi + '/speaking?version=' + session.version,
+                  data,
+                  fingerprint,
+                );
+                setSaveState('saved');
+                reload();
+              })
+            }
+            onOpenProposal={() => run(() => openProposal(true))}
+          />
         )}
-        {action.busy && <p role="status">Đang lưu…</p>}
+
         {action.error && (
-          <div className="first-conversation-error" role="alert">
+          <div className="first-conversation-error mt-4 rounded-lg" role="alert">
             <p>{action.error}</p>
           </div>
         )}
-        {phase !== 'listening' && (
-          <Link className="journey-text-link quick-check-fit" to={firstConversationPath}>
-            Về cuộc trò chuyện
-          </Link>
-        )}
-      </div>
-    </PublicPage>
+      </main>
+    </div>
   );
 }

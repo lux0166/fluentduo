@@ -8,6 +8,7 @@ import {
   text,
   version,
 } from '../../bootstrap/input';
+import { sessionOutput } from '../../bootstrap/output-schemas';
 
 const common = {
   display_name: text(120),
@@ -71,13 +72,12 @@ export const verifyEmailInput = z
       .string()
       .regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[a-f0-9]{64}$/)
       .meta({ writeOnly: true }),
-    password: newPassword.meta({ writeOnly: true }),
   })
   .strict();
 export const resendEmailInput = z
   .object({ email: emailInput, password: newPassword.meta({ writeOnly: true }) })
   .strict();
-export const verifyEmailOutput = z.object({ email: z.email() }).strict();
+export const verifyEmailOutput = sessionOutput.extend({ email: z.email() }).strict();
 export const resubmitTokenHex = z
   .string()
   .regex(/^[a-f0-9]{64}$/)

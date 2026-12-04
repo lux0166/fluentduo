@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { activateSignup, fillCustomStudyPreferences, secret } from './personalized-flow';
 
-test('email-verified learner can skip, resume Listening, and submit a labeled demo Speaking sample before enrollment', async ({
+test('email-verified learner completes Deep 7-Part entry assessment, reviews transcript, submits optional demo Speaking, and unlocks /student', async ({
   browser,
   baseURL,
 }) => {
@@ -15,14 +15,13 @@ test('email-verified learner can skip, resume Listening, and submit a labeled de
   ) {
     throw new Error('An isolated enabled Quick Check demo is required');
   }
-  test.setTimeout(160_000);
+  test.setTimeout(180_000);
   const learnerContext = await browser.newContext({
     baseURL: origin.origin,
-    viewport: { width: 390, height: 844 },
+    viewport: { width: 1440, height: 900 },
   });
   try {
     await learnerContext.addInitScript(() => {
-      // Supply an audio stream without depending on a physical microphone.
       navigator.mediaDevices.getUserMedia = async () => {
         const context = new AudioContext();
         const oscillator = context.createOscillator();
@@ -35,64 +34,178 @@ test('email-verified learner can skip, resume Listening, and submit a labeled de
     });
     const learner = await learnerContext.newPage();
     const suffix = randomUUID().slice(0, 8);
-    const name = 'Học viên đánh giá ' + suffix;
-    const email = 'quick-check-' + suffix + '@example.invalid';
+    const name = 'Học viên đánh giá sâu ' + suffix;
+    const email = 'deep-check-' + suffix + '@example.invalid';
     const password = randomUUID();
+
     await learner.goto('/dang-ky');
     await learner.getByLabel('Họ và tên *', { exact: true }).fill(name);
     await learner.getByLabel('Email liên hệ *', { exact: true }).fill(email);
     await secret(learner, 'Mật khẩu *', password);
     await fillCustomStudyPreferences(
       learner,
-      'Mình muốn thuyết trình ở công sở.',
+      'Mình muốn thuyết trình và họp công việc bằng tiếng Anh.',
       'Hai buổi tối mỗi tuần.',
     );
     await learner.getByRole('checkbox').check();
     await learner.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
     await expect(learner.getByRole('heading', { name: 'Đã nhận đăng ký của bạn' })).toBeVisible();
     await activateSignup(learner, password);
+
+    // Complete first-conversation interview to reach portrait
+    await learner.goto('/student');
+    await expect(learner).toHaveURL(/\/student\/bat-dau$/);
     await learner.getByRole('radio', { name: 'Công việc' }).check();
     await learner.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
     await learner.getByRole('radio', { name: 'Thuyết trình' }).check();
     await learner.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
     await learner.getByRole('radio', { name: 'Mình biết thời gian rảnh' }).check();
-    await learner.getByLabel('Số ngày mỗi tuần').selectOption('2');
-    await learner.getByLabel('Số phút mỗi ngày').selectOption('5');
+    await learner.getByLabel('Số ngày mỗi tuần').selectOption('3');
+    await learner.getByLabel('Số phút mỗi ngày').selectOption('15');
     await learner.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
     await learner.getByRole('button', { name: 'Đến tóm tắt' }).click();
-    await learner.getByRole('link', { name: 'Chọn đánh giá đầu vào' }).click();
-    await expect(learner.getByRole('heading', { name: 'Đánh giá đầu vào' })).toBeFocused();
-    await learner.getByRole('button', { name: 'Xem đề xuất trước, đánh giá sau' }).click();
-    await expect(learner.getByText(/Năng lực chưa đánh giá/)).toBeVisible();
-    await learner.getByRole('link', { name: 'Làm bài đánh giá đầu vào' }).click();
-    await learner.getByRole('button', { name: 'Bắt đầu đánh giá nhanh' }).click();
-    await expect(learner.getByRole('heading', { name: 'Bài Nghe' })).toBeFocused();
+
+    // Hard gate: /student redirects to mandatory /student/bat-dau/danh-gia before submission
+    await learner.goto('/student');
+    await expect(learner).toHaveURL(/\/student\/bat-dau\/danh-gia$/);
+    await expect(learner.getByRole('heading', { name: 'Đánh giá đầu vào' })).toBeVisible();
+
+    // Intercept pre-submit GET after start to verify ZERO answer/transcript/Part-2-prompt leak
+    let preSubmitPayloadText = '';
+    const inspectPreSubmit = async (response: {
+      url: () => string;
+      request: () => { method: () => string };
+      text: () => Promise<string>;
+    }) => {
+      if (
+        response.url().includes('/api/v1/student/first-conversation/assessment') &&
+        response.request().method() === 'GET'
+      ) {
+        const text = await response.text();
+        if (text.includes('"deep_exam"') && text.includes('"submitted_at":null')) {
+          preSubmitPayloadText = text;
+        }
+      }
+    };
+    learner.on('response', inspectPreSubmit);
+
+    await learner.getByRole('button', { name: /Bắt đầu đánh giá đầu vào/ }).click();
+    await expect(learner.getByRole('heading', { name: 'Đánh giá năng lực 7 Part' })).toBeVisible();
+
+    // Verify zero pre-submit leak
+    await expect.poll(() => preSubmitPayloadText.length).toBeGreaterThan(200);
+    expect(preSubmitPayloadText.includes('correct_answer')).toBe(false);
+    expect(preSubmitPayloadText.includes('transcript_en')).toBe(false);
+    expect(preSubmitPayloadText.includes('translation_vi')).toBe(false);
+    expect(preSubmitPayloadText.includes('explanation_vi')).toBe(false);
+    expect(preSubmitPayloadText.includes('spoken_prompt_en')).toBe(false);
+    learner.off('response', inspectPreSubmit);
+
+    // Part 1 editorial photograph (neutral non-spoiler alt before submit) + WaveformAudioPlayer + 40-question Part matrix
+    const photo = learner.locator('.aw-photo-frame img');
+    await expect(photo).toBeVisible();
+    await expect(photo).toHaveAttribute('alt', /^Ảnh minh họa /);
+    await expect
+      .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(200);
     const audio = learner.locator('audio').first();
     await expect
-      .poll(() => audio.evaluate((element: HTMLAudioElement) => element.duration))
-      .toBeGreaterThan(20);
-    const first = learner.getByRole('radio', { name: 'Đổi lịch buổi trao đổi của nhóm' });
-    await first.check();
-    await learner.getByRole('button', { name: 'Lưu và thoát', exact: true }).click();
-    await expect(learner).toHaveURL(/\/student$/);
-    await learner.getByRole('link', { name: 'Đánh giá đầu vào', exact: true }).click();
-    await expect(first).toBeChecked();
-    await learner.getByRole('radio', { name: 'Phòng họp đã được đặt cho việc khác' }).check();
-    await learner.getByRole('radio', { name: 'Thứ Năm lúc 2 giờ chiều' }).check();
-    await learner.getByRole('radio', { name: 'Một bản cập nhật ngắn' }).check();
-    await learner.getByRole('button', { name: 'Nộp phần Nghe' }).click();
+      .poll(() => audio.evaluate((el: HTMLAudioElement) => el.duration))
+      .toBeGreaterThan(5);
+    await expect(learner.locator('.aw-deep-aside-desktop .aw-matrix-tile')).toHaveCount(40);
+
+    // Answer Part 1 Q1, Part 5 Q21, Part 7 Q33 + flag Q21 + save progress + reload resume
+    await learner.locator('input[type="radio"][value="a"]').first().check();
+    await learner
+      .locator('.aw-part-bar')
+      .getByRole('button', { name: /^Part 5/ })
+      .click();
+    await learner.locator('input[type="radio"][value="b"]').first().check();
+    await learner.getByRole('button', { name: 'Đánh dấu xem lại' }).first().click();
+    await learner
+      .locator('.aw-part-bar')
+      .getByRole('button', { name: /^Part 7/ })
+      .click();
+    await learner.locator('input[type="radio"][value="a"]').first().check();
+
+    await learner.getByRole('button', { name: 'Lưu tiến độ', exact: true }).click();
+    await expect(learner.getByText('Đã lưu tiến độ')).toBeVisible();
+
+    await learner.reload();
+    await expect(learner.getByRole('heading', { name: 'Đánh giá năng lực 7 Part' })).toBeVisible();
+    await expect(learner.locator('.aw-deep-aside-desktop')).toContainText('03 / 40');
+
+    // Multi-tab concurrency check: Tab 2 answers Q2 and saves (bumping server version behind Tab 1);
+    // Tab 1 then answers Q3 locally and submits -> must hit 409 VERSION_CONFLICT, merge Tab 2's Q2, and preserve BOTH!
+    const tab2 = await learnerContext.newPage();
+    try {
+      await tab2.goto('/student/bat-dau/danh-gia');
+      await expect(tab2.getByRole('heading', { name: 'Đánh giá năng lực 7 Part' })).toBeVisible();
+      await tab2.locator('.aw-deep-aside-desktop .aw-matrix-tile').nth(1).click();
+      await tab2.locator('input[type="radio"][value="b"]').first().check();
+      await tab2.getByRole('button', { name: 'Lưu tiến độ', exact: true }).click();
+      await expect(tab2.getByText('Đã lưu tiến độ')).toBeVisible();
+    } finally {
+      await tab2.close();
+    }
+
+    // Back in Tab 1 (still holding stale version without Q2), answer Q3 locally and submit immediately
+    await learner.locator('.aw-deep-aside-desktop .aw-matrix-tile').nth(2).click();
+    await learner.locator('input[type="radio"][value="c"]').first().check();
+
+    // Submit with unanswered items -> verify warm .aw-dialog with ZERO Navy rgb(13, 28, 77)
+    await learner
+      .locator('.aw-deep-aside-desktop')
+      .getByRole('button', { name: 'Nộp bài đánh giá' })
+      .click();
+    const dialog = learner.getByRole('alertdialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Bạn còn 36 câu chưa trả lời');
+
+    const navyColors = await learner.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll('.aw-dialog, .aw-dialog *, .aw-dialog-overlay'),
+      );
+      return nodes.filter((el) => {
+        const s = getComputedStyle(el);
+        return (
+          s.color.includes('13, 28, 77') ||
+          s.backgroundColor.includes('13, 28, 77') ||
+          s.borderTopColor.includes('13, 28, 77')
+        );
+      }).length;
+    });
+    expect(navyColors).toBe(0);
+
+    await dialog.getByRole('button', { name: 'Vẫn nộp bài' }).click();
     await expect(
       learner.getByRole('heading', { name: 'Kết quả đánh giá', exact: true }),
-    ).toBeFocused();
-    await expect(learner.getByText('1 / 2', { exact: true })).toBeVisible();
-    await expect(learner.getByText('Nói chưa đánh giá.', { exact: true })).toBeVisible();
-    await learner.getByRole('button', { name: 'Cập nhật đề xuất' }).click();
-    await expect(learner.getByText(/Đề xuất theo kết quả Nghe/).first()).toBeVisible();
-    await expect(
-      learner.getByRole('list', { name: 'Hoạt động được đề xuất' }).getByText(/ghi giờ/),
     ).toBeVisible();
-    await learner.getByRole('link', { name: 'Xem kết quả đánh giá' }).click();
-    await expect(learner.getByRole('button', { name: 'Bắt đầu thu âm' })).toHaveCount(0);
+    await expect(
+      learner.getByText(
+        'Ước lượng sơ bộ từ 40 câu Nghe–Đọc · Giáo viên sẽ xác nhận lại trong buổi 1–1',
+      ),
+    ).toBeVisible();
+
+    // Review tab: green/coral matrix + verify multi-tab Q2 (Tab 2) & Q3 (Tab 1) were BOTH merged & preserved
+    await learner.getByRole('tab', { name: 'Xem lại đáp án & Transcript' }).click();
+    await expect(learner.locator('.aw-deep-aside-desktop .aw-matrix-tile')).toHaveCount(40);
+    await learner.locator('.aw-deep-aside-desktop .aw-matrix-tile').nth(1).click();
+    await expect(learner.locator('.aw-review-choice[data-selected="true"]')).toHaveCount(1);
+    await learner.locator('.aw-deep-aside-desktop .aw-matrix-tile').nth(2).click();
+    await expect(learner.locator('.aw-review-choice[data-selected="true"]')).toHaveCount(1);
+    await learner
+      .locator('.aw-part-bar')
+      .getByRole('button', { name: /^Part 2/ })
+      .click();
+    await learner.getByRole('button', { name: 'Hiện dịch & transcript' }).click();
+    await expect(learner.getByText('Câu hỏi đọc (Part 2):')).toBeVisible();
+    await expect(learner.getByText('Transcript (English)')).toBeVisible();
+    await expect(learner.getByText('Bản dịch tiếng Việt')).toBeVisible();
+    await expect(learner.getByText('Giải thích:').first()).toBeVisible();
+
+    // Optional Speaking demo consent + upload + polling
+    await learner.getByRole('tab', { name: 'Tổng quan & Lộ trình' }).click();
     await learner.getByRole('button', { name: 'Đồng ý gửi bản ghi demo' }).click();
     await learner.getByRole('button', { name: 'Bắt đầu thu âm' }).click();
     await expect(learner.getByRole('timer')).toHaveText('1 / 90 giây');
@@ -124,31 +237,34 @@ test('email-verified learner can skip, resume Listening, and submit a labeled de
           },
         });
       }
-      await delay(3_300);
+      await delay(3_000);
       return route.fulfill({ response });
     });
     await learner.getByRole('button', { name: 'Nộp bản ghi' }).click();
     await expect(learner.getByText(/Đang xử lý bản ghi/)).toBeVisible();
     await expect(learner.getByText('Kết quả Nói minh họa.', { exact: true })).toBeVisible({
-      timeout: 13_000,
+      timeout: 15_000,
     });
-    expect(assessmentReads).toBe(2);
     await learner.unroute(assessmentRoute);
-    expect(await learner.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
-    await learner.getByRole('link', { name: 'Về cuộc trò chuyện' }).click();
-    await learner.getByRole('button', { name: 'Điều chỉnh đề xuất' }).click();
+
+    // Zero horizontal overflow on desktop 1440x900 and mobile 390x844
+    expect(
+      await learner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await learner.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await learner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+
+    // Open personalized roadmap proposal -> verify deep_diagnostic label & unlock /student
+    await learner.getByRole('button', { name: /Xem đề xuất lộ trình cá nhân/ }).click();
     await expect(
-      learner.getByRole('heading', { name: 'Mình đã hiểu đúng về bạn chưa?' }),
+      learner.getByText(/Đề xuất theo kết quả đánh giá chuyên sâu 7 Part/).first(),
     ).toBeVisible();
-    await learner.getByRole('button', { name: 'Rút lại đồng ý dùng bản ghi' }).click();
-    await expect(learner.getByRole('button', { name: 'Rút lại đồng ý dùng bản ghi' })).toHaveCount(
-      0,
-    );
-    await learner.getByRole('link', { name: 'Chọn đánh giá đầu vào' }).click();
-    await expect(learner.getByText('Nói chưa đánh giá.', { exact: true })).toBeVisible();
-    await expect(learner.getByText('1 / 2', { exact: true })).toBeVisible();
+    await learner
+      .getByRole('button', { name: /Vào không gian học|Bắt đầu lộ trình|Hoàn tất/ })
+      .click();
+    await expect(learner).toHaveURL(/\/student$/);
   } finally {
     await learnerContext.close();
   }
