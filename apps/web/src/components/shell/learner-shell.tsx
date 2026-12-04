@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+  IconBook2,
   IconCalendar,
   IconCards,
   IconChartBar,
@@ -42,6 +43,7 @@ const learnerDesktopNavigation = [
   ['/student/nang-luc', 'Năng lực', IconChartBar],
   ['/student/on-tap', 'Ôn tập', IconCards],
   ['/student/tu-luyen', 'Tự luyện AI', IconMessageChatbot],
+  ['/student/khoa-hoc', 'Khóa học', IconBook2],
 ] as const;
 
 const learnerMobileNavigation = [
@@ -444,7 +446,7 @@ function LearnerShellInner({
                 ) : (
                   <NavLink
                     key={to}
-                    to={appendEnrollmentQuery(to, enrollmentId)}
+                    to={to === '/student/khoa-hoc' ? to : appendEnrollmentQuery(to, enrollmentId)}
                     end={to === '/student'}
                     data-tip={title}
                     aria-label={title}

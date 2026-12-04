@@ -522,7 +522,7 @@ function AdminShellInner({
             data-admin-topbar=""
             className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-border bg-card px-2.5 sm:px-5"
           >
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -559,28 +559,35 @@ function AdminShellInner({
                 </TooltipContent>
               </Tooltip>
 
-              <span aria-hidden="true" className="hidden md:block h-4 w-px bg-border" />
+              <span aria-hidden="true" className="hidden md:block h-4 w-px shrink-0 bg-border" />
 
-              <Breadcrumb className="min-w-0">
-                <BreadcrumbList className="flex-nowrap truncate">
-                  <BreadcrumbItem className="hidden sm:inline-flex">
+              <Breadcrumb className="min-w-0 flex-1">
+                <BreadcrumbList className="flex-nowrap">
+                  <BreadcrumbItem className="hidden min-w-0 sm:inline-flex">
                     <BreadcrumbLink asChild>
-                      <Link to={homeHref}>Quản trị</Link>
+                      <Link to={homeHref} className="max-w-[100px] truncate whitespace-nowrap">
+                        Quản trị
+                      </Link>
                     </BreadcrumbLink>
                   </BreadcrumbItem>
                   {breadcrumb.groupLabel !== breadcrumb.pageLabel && (
                     <>
-                      <BreadcrumbSeparator className="hidden sm:inline-flex" />
-                      <BreadcrumbItem className="hidden md:inline-flex">
+                      <BreadcrumbSeparator className="hidden shrink-0 sm:inline-flex" />
+                      <BreadcrumbItem className="hidden min-w-0 md:inline-flex">
                         <BreadcrumbLink asChild>
-                          <Link to={breadcrumb.groupHref}>{breadcrumb.groupLabel}</Link>
+                          <Link
+                            to={breadcrumb.groupHref}
+                            className="max-w-[140px] truncate whitespace-nowrap"
+                          >
+                            {breadcrumb.groupLabel}
+                          </Link>
                         </BreadcrumbLink>
                       </BreadcrumbItem>
                     </>
                   )}
-                  <BreadcrumbSeparator className="hidden sm:inline-flex" />
-                  <BreadcrumbItem className="min-w-0">
-                    <BreadcrumbPage className="truncate font-medium">
+                  <BreadcrumbSeparator className="hidden shrink-0 sm:inline-flex" />
+                  <BreadcrumbItem className="min-w-0 flex-1">
+                    <BreadcrumbPage className="block truncate font-medium">
                       {breadcrumb.pageLabel}
                     </BreadcrumbPage>
                   </BreadcrumbItem>

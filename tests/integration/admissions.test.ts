@@ -480,6 +480,7 @@ test('login revokes active previous session by token hash and tolerates fake ses
     assert.equal(lockedRes.status, 429);
   } finally {
     await sql.query("DELETE FROM throttle_hits WHERE key LIKE 'login:%'");
+    await sql.query('DELETE FROM audit_events WHERE actor_id=$1', [userId]);
     await sql.query('DELETE FROM sessions WHERE user_id=$1', [userId]);
     await sql.query('DELETE FROM user_roles WHERE user_id=$1', [userId]);
     await sql.query('DELETE FROM users WHERE id=$1', [userId]);

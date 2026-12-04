@@ -688,7 +688,7 @@ export function TeacherShell({
                 <IconLayoutSidebar size={18} stroke={1.75} aria-hidden="true" />
               </button>
               <nav className="teacher-breadcrumb" aria-label="Vị trí trang">
-                <Link to="/teacher" className="teacher-breadcrumb-root">
+                <Link to={breadcrumb.sectionHref} className="teacher-breadcrumb-root">
                   {breadcrumb.section}
                 </Link>
                 <IconChevronRight size={14} className="teacher-breadcrumb-sep" aria-hidden="true" />

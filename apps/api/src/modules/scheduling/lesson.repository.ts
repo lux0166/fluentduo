@@ -31,6 +31,16 @@ export class LessonRepository {
     ).rows[0];
     return row?.lesson_duration_minutes ?? 60;
   }
+  async lockScheduleParticipants(tx: SqlClient, userIds: readonly string[]): Promise<void> {
+    const lockKeys = [
+      ...new Set(userIds.map((id) => id.trim().toLowerCase()).filter((id) => id.length > 0)),
+    ]
+      .map((id) => `user:${id}`)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const key of lockKeys) {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 672911))', [key]);
+    }
+  }
   async checkTeacherBufferAndDailyCap(
     tx: SqlClient,
     teacherId: string,

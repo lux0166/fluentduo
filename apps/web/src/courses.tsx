@@ -43,6 +43,9 @@ const FIELD_COPY = {
 const CLOSE_ICON_CLASS =
   'absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none';
 
+const COURSES_GRID_COLS =
+  'md:grid-cols-[minmax(0,2fr)_80px_minmax(112px,1fr)_minmax(0,1.5fr)_152px]';
+
 function SyllabusEditor({
   items,
   onChange,
@@ -1050,68 +1053,78 @@ export function Courses() {
               </Empty>
             </div>
           ) : (
-            <div>
-              <div className="hidden border-b bg-muted/35 px-5 py-2.5 text-xs font-medium text-muted-foreground md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto] md:items-center md:gap-4">
-                <div>Khóa học</div>
-                <div>Số buổi</div>
-                <div>Học phí</div>
-                <div>Trạng thái & Đầu vào</div>
-                <div className="text-right">Thao tác</div>
-              </div>
+            <div className="overflow-x-auto">
+              <div className="md:min-w-[720px]">
+                <div
+                  className={`hidden border-b bg-muted/35 px-5 py-2.5 text-xs font-medium text-muted-foreground md:grid ${COURSES_GRID_COLS} md:items-center md:gap-4`}
+                >
+                  <div>Khóa học</div>
+                  <div>Số buổi</div>
+                  <div>Học phí</div>
+                  <div>Trạng thái &amp; Đầu vào</div>
+                  <div className="text-right">Thao tác</div>
+                </div>
 
-              <div className="divide-y divide-border">
-                {result.data.items.map((course) => (
-                  <article
-                    key={course.id}
-                    aria-label={'Khóa học ' + course.title}
-                    className="grid grid-cols-1 gap-3 px-4 py-3.5 sm:px-5 md:grid-cols-[minmax(0,2fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto] md:items-center md:gap-4"
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="font-medium text-foreground break-words">
-                        {course.title}
-                      </span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {course.code} · {course.lesson_duration_minutes ?? 60} phút/buổi
-                        {course.cefr_from || course.cefr_to
-                          ? ` · ${course.cefr_from ?? 'Pre-A1'}–${course.cefr_to ?? 'C2'}`
-                          : ''}
-                      </span>
-                    </div>
+                <div className="divide-y divide-border">
+                  {result.data.items.map((course) => (
+                    <article
+                      key={course.id}
+                      aria-label={'Khóa học ' + course.title}
+                      className={`grid grid-cols-1 gap-3 px-4 py-3.5 sm:px-5 md:grid ${COURSES_GRID_COLS} md:items-center md:gap-4`}
+                    >
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="font-medium text-foreground break-words">
+                          {course.title}
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {course.code} · {course.lesson_duration_minutes ?? 60} phút/buổi
+                          {course.cefr_from || course.cefr_to
+                            ? ` · ${course.cefr_from ?? 'Pre-A1'}–${course.cefr_to ?? 'C2'}`
+                            : ''}
+                        </span>
+                      </div>
 
-                    <div className="text-sm tabular-nums">{course.package_units} buổi</div>
+                      <div className="min-w-0 text-sm whitespace-nowrap tabular-nums">
+                        {course.package_units} buổi
+                      </div>
 
-                    <div className="text-sm tabular-nums">{vnd.format(course.price_vnd)}</div>
+                      <div className="min-w-0 text-sm whitespace-nowrap tabular-nums">
+                        {vnd.format(course.price_vnd)}
+                      </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={course.active ? 'success' : 'secondary'}>
-                        {course.active ? 'Đang áp dụng' : 'Ngừng áp dụng'}
-                      </Badge>
-                      {course.is_public === false && <Badge variant="outline">Ẩn công khai</Badge>}
-                      {course.is_trial_eligible && <Badge variant="secondary">Học thử</Badge>}
-                      <span className="text-xs text-muted-foreground">
-                        {onboardingPolicies[course.onboarding_policy]}
-                      </span>
-                    </div>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <Badge variant={course.active ? 'success' : 'secondary'}>
+                          {course.active ? 'Đang áp dụng' : 'Ngừng áp dụng'}
+                        </Badge>
+                        {course.is_public === false && (
+                          <Badge variant="outline">Ẩn công khai</Badge>
+                        )}
+                        {course.is_trial_eligible && <Badge variant="secondary">Học thử</Badge>}
+                        <span className="text-xs text-muted-foreground">
+                          {onboardingPolicies[course.onboarding_policy]}
+                        </span>
+                      </div>
 
-                    <div className="flex md:justify-end">
-                      {canManageAcademics ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setMessage('');
-                            setEditing(course);
-                          }}
-                        >
-                          Cập nhật khóa học
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </div>
-                  </article>
-                ))}
+                      <div className="flex md:justify-end">
+                        {canManageAcademics ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setMessage('');
+                              setEditing(course);
+                            }}
+                          >
+                            Cập nhật khóa học
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
               </div>
             </div>
           )}

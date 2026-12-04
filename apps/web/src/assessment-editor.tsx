@@ -12,6 +12,8 @@ import {
   formatNumberVi,
   formatScaleSubtitle,
   formatScoreWithUnit,
+  localizeRubricCriterionDescription,
+  localizeRubricCriterionTitle,
   parseScoreText,
   resolveRubricMetadata,
   scoreValidationMessage,
@@ -423,7 +425,7 @@ export function AssessmentEditor({
                 </NativeSelect>
               </Field>
               {rubricMeta.review_status === 'pending_specialist_review' && (
-                <Notice>
+                <Notice variant="warning">
                   Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính
                   thức.
                 </Notice>
@@ -432,7 +434,7 @@ export function AssessmentEditor({
           )}
           <p className="muted">{formatScaleSubtitle(rubricMeta)}</p>
           {initial && rubricMeta.review_status === 'pending_specialist_review' && (
-            <Notice>
+            <Notice variant="warning">
               Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính thức.
             </Notice>
           )}
@@ -575,12 +577,22 @@ export function AssessmentEditor({
                       const entry = values.criteria[criterion.id] ?? { score: '', rationale: '' };
                       const scoreErr = errors['criterion-score-' + criterion.id];
                       const rationaleErr = errors['criterion-rationale-' + criterion.id];
+                      const criterionTitle = localizeRubricCriterionTitle(
+                        criterion.criterion_code,
+                        criterion.title,
+                        rubricVersion,
+                      );
+                      const criterionDescription = localizeRubricCriterionDescription(
+                        criterion.criterion_code,
+                        criterion.description,
+                        rubricVersion,
+                      );
                       return (
                         <div className="rubric-criterion-row" key={criterion.id}>
                           <Field
                             id={'assessment-criterion-score-' + criterion.id}
-                            label={criterion.title}
-                            help={criterion.description}
+                            label={criterionTitle}
+                            help={criterionDescription}
                             error={scoreErr}
                           >
                             <TextInput
@@ -607,7 +619,7 @@ export function AssessmentEditor({
                           </Field>
                           <Field
                             id={'assessment-criterion-rationale-' + criterion.id}
-                            label={'Ghi chú · ' + criterion.title}
+                            label={'Ghi chú · ' + criterionTitle}
                             error={rationaleErr}
                           >
                             <Textarea

@@ -54,9 +54,15 @@ export function PublicStatus({
   return (
     <PublicPage id="public-status" layout="public-status">
       <section role={loading ? 'status' : undefined} aria-labelledby="public-status-title">
-        <h1 className="public-title" id="public-status-title">
-          {title}
-        </h1>
+        {loading ? (
+          <p className="public-title" id="public-status-title">
+            {title}
+          </p>
+        ) : (
+          <h1 className="public-title" id="public-status-title">
+            {title}
+          </h1>
+        )}
         {children}
         {actions && <div className="public-status-actions">{actions}</div>}
       </section>

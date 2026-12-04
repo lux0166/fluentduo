@@ -11,6 +11,7 @@ import {
 } from '../../shared/email/transactional-email';
 import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { AppError } from '../../shared/errors/app-error';
 import {
   canBookRegularLesson,
@@ -57,6 +58,7 @@ export class BookingService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
   async options(actor: Actor, enrollmentId: string, teacherId: string) {
     if (
@@ -143,7 +145,8 @@ export class BookingService {
         meetingUrl: string | null;
         participants: LessonEmailParticipants;
       } | null;
-    } = { context: null, email: null };
+      realtimeEvents: Array<{ userId: string; payload: Record<string, unknown> }>;
+    } = { context: null, email: null, realtimeEvents: [] };
     const result = await this.idem.execute(
       actor,
       'POST /lessons',
@@ -175,6 +178,10 @@ export class BookingService {
           new Date(availability.ends_at),
           durationMinutes,
         );
+        await this.lessons.lockScheduleParticipants(tx, [
+          enrollment.student_id,
+          availability.teacher_id,
+        ]);
         await this.lessons.checkTeacherBufferAndDailyCap(
           tx,
           availability.teacher_id,
@@ -226,6 +233,14 @@ export class BookingService {
             payload: { starts_at: lesson.starts_at },
             now,
           });
+          postCommit.realtimeEvents.push({
+            userId: lesson.teacher_id,
+            payload: {
+              lesson_id: lesson.id,
+              kind: 'lesson.booked',
+              starts_at: lesson.starts_at,
+            },
+          });
         }
         if (actor.id !== lesson.student_id) {
           const studentTz = await recipientTimezone(tx, lesson.student_id, 'student');
@@ -240,6 +255,14 @@ export class BookingService {
             category: 'booking',
             payload: { starts_at: lesson.starts_at },
             now,
+          });
+          postCommit.realtimeEvents.push({
+            userId: lesson.student_id,
+            payload: {
+              lesson_id: lesson.id,
+              kind: 'lesson.booked',
+              starts_at: lesson.starts_at,
+            },
           });
         }
         await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
@@ -311,6 +334,11 @@ export class BookingService {
           postCommit.email.meetingUrl = updatedBody.meeting_url ?? provisioned.meetingUrl;
         }
         finalResult = { status: result.status, body: updatedBody };
+      }
+    }
+    if (this.realtime && postCommit.realtimeEvents.length > 0) {
+      for (const evt of postCommit.realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
       }
     }
     if (postCommit.email && isTransactionalEmailEnabled(this.config)) {

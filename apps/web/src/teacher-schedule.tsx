@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   IconAlertCircle,
   IconCalendar,
@@ -42,6 +42,7 @@ import { CompletionForm } from './lesson-completion';
 import { MeetingForm } from './lesson-meeting';
 import { RescheduleModal } from './lesson-reschedule';
 import { ReassessmentReminder } from './reassessment';
+import { nextReconnectRefreshState, useRealtimeStream } from './realtime';
 import { formatSummaryHours } from './teacher-monthly-summary';
 import {
   availabilitiesForDays,
@@ -66,7 +67,52 @@ import type { ScheduleStatusFilter, ScheduleUrlState } from './teacher-schedule-
 import { LessonDetailPopover } from './teacher-schedule-popover';
 import { ScheduleTrackCanvas } from './teacher-schedule-track';
 import { useTeacherWorkspace } from './teacher-shell';
-import { Empty, Field, Heading, LessonRow, LoadState, Modal, Notice, TextLink } from './ui';
+import {
+  Empty,
+  Field,
+  Heading,
+  LessonRow,
+  lessonStatus,
+  LoadState,
+  Modal,
+  Notice,
+  TextLink,
+} from './ui';
+import type { LessonRowStatusOverride } from './ui';
+
+export function isScheduleRefreshPayload(payload: Record<string, unknown>): boolean {
+  if (typeof payload.lesson_id === 'string' && payload.lesson_id.trim().length > 0) return true;
+  return (
+    typeof payload.kind === 'string' &&
+    (payload.kind.startsWith('lesson') || payload.kind.startsWith('substitute'))
+  );
+}
+
+export function resolveScheduleRowStatus(
+  lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at' | 'meeting_url'>,
+  nowMs: number,
+): LessonRowStatusOverride {
+  if (lesson.status === 'scheduled') {
+    const timeline = classifyLessonStatus(lesson, nowMs);
+    if (timeline === 'needs_attention') {
+      return { label: timelineStatusLabels.needs_attention, tone: 'warning' };
+    }
+    if (timeline === 'in_progress') {
+      return { label: timelineStatusLabels.in_progress, tone: 'info' };
+    }
+    return { label: timelineStatusLabels.scheduled, tone: 'info' };
+  }
+  if (lesson.status === 'completed') {
+    return { label: lessonStatus.completed, tone: 'success' };
+  }
+  if (lesson.status === 'no_show') {
+    return { label: lessonStatus.no_show, tone: 'warning' };
+  }
+  if (lesson.status === 'teacher_no_show') {
+    return { label: lessonStatus.teacher_no_show, tone: 'destructive' };
+  }
+  return { label: lessonStatus.cancelled, tone: 'secondary' };
+}
 
 const shortWeekdayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
 const fullWeekdayFormatter = new Intl.DateTimeFormat('vi-VN', {
@@ -224,6 +270,48 @@ export function TeachingSchedule({ user }: { user: User }) {
   );
   const openSubstitutes =
     substitutesLoad.result.state === 'ready' ? substitutesLoad.result.data : [];
+
+  const refreshScheduleData = useEffectEvent(() => {
+    reload();
+    summaryLoad.reload();
+    substitutesLoad.reload();
+  });
+
+  const handleRealtimeNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isScheduleRefreshPayload(payload)) {
+      refreshScheduleData();
+    }
+  });
+
+  const { connected: sseConnected } = useRealtimeStream(
+    { 'notification.created': handleRealtimeNotification },
+    { enabled: Boolean(user.id), userId: user.id },
+  );
+
+  const reconnectStateRef = useRef({ hadConnected: sseConnected, disconnected: false });
+  useEffect(() => {
+    if (!user.id) {
+      reconnectStateRef.current = { hadConnected: false, disconnected: false };
+      return;
+    }
+    const next = nextReconnectRefreshState(reconnectStateRef.current, sseConnected);
+    reconnectStateRef.current = {
+      hadConnected: next.hadConnected,
+      disconnected: next.disconnected,
+    };
+    if (next.shouldRefresh) refreshScheduleData();
+  }, [user.id, sseConnected]);
+
+  useEffect(() => {
+    if (!user.id) return;
+    const onVisibility = () => {
+      if (!document.hidden) refreshScheduleData();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user.id]);
 
   const scheduleData = result.state === 'ready' ? result.data : undefined;
 
@@ -1146,6 +1234,9 @@ export function TeachingSchedule({ user }: { user: User }) {
               key={lesson.id}
               lesson={lesson}
               name={names.get(lesson.student_id) ?? 'Buổi học 1–1'}
+              statusOverride={
+                lesson.status === 'scheduled' ? resolveScheduleRowStatus(lesson, nowMs) : undefined
+              }
             >
               <div className="lesson-row-actions">
                 <TextLink to={'/teacher/buoi-hoc/' + lesson.id}>Xem buổi học</TextLink>

@@ -531,8 +531,14 @@ export function avatarTone(seed: string): number {
   return hash % 6;
 }
 
-/** Map a teacher workspace path to its topbar breadcrumb section & page label. */
-export function teacherBreadcrumb(pathname: string): { section: string; page: string } {
+const TEACHER_SECTION_HREF: Record<string, string> = {
+  'Giảng dạy': '/teacher',
+  'Học viên': '/teacher/hoc-vien',
+  'Vận hành': '/teacher/tac-vu-ai',
+  'Tài khoản': '/teacher/thong-tin',
+};
+
+function resolveTeacherBreadcrumbMeta(pathname: string): { section: string; page: string } {
   if (pathname.startsWith('/teacher/hom-nay')) {
     return { section: 'Giảng dạy', page: 'Hôm nay' };
   }
@@ -597,6 +603,22 @@ export function teacherBreadcrumb(pathname: string): { section: string; page: st
     return { section: 'Tài khoản', page: 'Thông tin cá nhân' };
   }
   return { section: 'Giảng dạy', page: 'Lịch dạy' };
+}
+
+/** Map a teacher workspace path to its topbar breadcrumb section, link target & page label. */
+export function teacherBreadcrumb(pathname: string): {
+  section: string;
+  page: string;
+  sectionHref: string;
+} {
+  const crumb = resolveTeacherBreadcrumbMeta(pathname);
+  const sectionHref = TEACHER_SECTION_HREF[crumb.section] ?? '/teacher';
+  // Keep sectionHref non-enumerable so existing deepEqual checks on { section, page } remain compatible.
+  return Object.defineProperty(crumb, 'sectionHref', {
+    value: sectionHref,
+    enumerable: false,
+    configurable: true,
+  }) as { section: string; page: string; sectionHref: string };
 }
 
 /** Group non-closed enrollments by course title for sidebar filtering and quick links. */

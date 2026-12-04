@@ -120,7 +120,11 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
       </Card>
 
       <div className="mt-5 max-w-2xl">
-        <NotificationPreferencesCard key={`${user.id}:email-prefs`} userId={user.id} />
+        <NotificationPreferencesCard
+          key={`${user.id}:email-prefs:${role}`}
+          userId={user.id}
+          role={role}
+        />
       </div>
 
       {hasTeacherProfile && (

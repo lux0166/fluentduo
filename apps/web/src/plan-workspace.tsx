@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { collectPages, useAction, useLoad } from './api';
 import type { Enrollment, Output, Plan, User } from './api';
+import { invalidateLessonLearningGoals } from './activity-goals';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { AssessmentResult } from './competency-profile';
 import { copy, errorCode, errorMessage } from './copy';
@@ -15,6 +16,31 @@ import { Empty, Field, keepFocusedControlVisible, LoadState, Modal, Notice } fro
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/native-select';
+
+/** Merge a freshly saved/created/published plan into retained reload results until the server list catches up. */
+export function reconcilePlansWithRecent<
+  T extends { id: string; enrollment_id: string; version: number; status?: string },
+>(plans: ReadonlyArray<T>, recent: T | undefined, enrollmentId: string): T[] {
+  if (!recent || recent.enrollment_id !== enrollmentId) {
+    return [...plans];
+  }
+  const existing = plans.find((row) => row.id === recent.id);
+  const retirePrevious = (rows: ReadonlyArray<T>) =>
+    recent.status === 'published'
+      ? rows.map((row) =>
+          row.id !== recent.id && row.status === 'published'
+            ? ({ ...row, status: 'retired' } as T)
+            : row,
+        )
+      : [...rows];
+  if (!existing) {
+    return [recent, ...retirePrevious(plans)];
+  }
+  if (recent.version > existing.version) {
+    return retirePrevious(plans).map((row) => (row.id === recent.id ? recent : row));
+  }
+  return [...plans];
+}
 
 export function TeacherPlans({
   enrollment,
@@ -35,20 +61,25 @@ export function TeacherPlans({
     edit: boolean;
   }>();
   const [publishing, setPublishing] = useState<Plan>();
+  const [recentPlan, setRecentPlan] = useState<Plan>();
   const [message, setMessage] = useState('');
   const returnFocus = useRef(false);
   const action = useAction();
-  const { result, reload } = useLoad(enrollment.id + ':plans', async (signal) => {
-    const [plans, assessments] = await Promise.all([
-      collectPages<Plan>('/enrollments/' + enrollment.id + '/learning-plans', {}, signal),
-      loadAssessments(enrollment.id, signal),
-    ]);
-    return {
-      plans,
-      assessment:
-        latestAssessment(assessments) ?? assessments.find((row) => row.status === 'draft'),
-    };
-  });
+  const { result, reload } = useLoad(
+    enrollment.id + ':plans',
+    async (signal) => {
+      const [plans, assessments] = await Promise.all([
+        collectPages<Plan>('/enrollments/' + enrollment.id + '/learning-plans', {}, signal),
+        loadAssessments(enrollment.id, signal),
+      ]);
+      return {
+        plans,
+        assessment:
+          latestAssessment(assessments) ?? assessments.find((row) => row.status === 'draft'),
+      };
+    },
+    { retainOnReload: true },
+  );
   useEffect(() => {
     if (returnFocus.current && result.state === 'ready' && !editing) {
       const heading = document.getElementById('plan-section-title');
@@ -73,13 +104,17 @@ export function TeacherPlans({
         )
       : undefined;
   const selected = params.get('lo-trinh');
-  const latest = result.state === 'ready' ? result.data.plans[0] : undefined;
+  const plans =
+    result.state === 'ready'
+      ? reconcilePlansWithRecent(result.data.plans, recentPlan, enrollment.id)
+      : [];
+  const latest = plans[0];
   const current =
     result.state === 'ready'
       ? selected
-        ? result.data.plans.find((row) => row.id === selected)
-        : (result.data.plans.find((row) => row.status === 'draft') ??
-          result.data.plans.find((row) => row.status === 'published') ??
+        ? plans.find((row) => row.id === selected)
+        : (plans.find((row) => row.status === 'draft') ??
+          plans.find((row) => row.status === 'published') ??
           latest)
       : undefined;
   function choose(id: string) {
@@ -146,6 +181,7 @@ export function TeacherPlans({
             {...editing}
             close={finish}
             saved={(row, confirmation) => {
+              setRecentPlan(row);
               choose(row.id);
               setMessage(confirmation);
               finish();
@@ -155,7 +191,7 @@ export function TeacherPlans({
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            {result.data.plans.length > 0 && (
+            {plans.length > 0 && (
               <div className="w-full max-w-sm">
                 <Field id="plan-revision" label="Phiên bản lộ trình">
                   <NativeSelect
@@ -168,7 +204,7 @@ export function TeacherPlans({
                         Chọn phiên bản
                       </option>
                     )}
-                    {result.data.plans.map((row) => (
+                    {plans.map((row) => (
                       <option key={row.id} value={row.id}>
                         Phiên bản {row.revision} ·{' '}
                         {row.status === 'draft'
@@ -201,6 +237,7 @@ export function TeacherPlans({
                               `/enrollments/${encodeURIComponent(enrollment.id)}/plans/starter-draft`,
                               { method: 'POST' },
                             );
+                            setRecentPlan(draft);
                             choose(draft.id);
                             setMessage('Đã tạo bản nháp lộ trình gợi ý từ kết quả đánh giá.');
                             returnFocus.current = true;
@@ -258,6 +295,7 @@ export function TeacherPlans({
                 }}
                 allowAdapt={writable && latest?.id === current.id && current.status === 'published'}
                 onDraftCreated={(row, confirmation) => {
+                  setRecentPlan(row);
                   choose(row.id);
                   setMessage(confirmation);
                   returnFocus.current = true;
@@ -279,6 +317,7 @@ export function TeacherPlans({
           enrollmentId={enrollment.id}
           planId={current?.status === 'published' ? current.id : undefined}
           onDraftCreated={(row, msg) => {
+            setRecentPlan(row);
             choose(row.id);
             setMessage(msg ?? 'Đã tạo bản nháp lộ trình từ gợi ý AI.');
             returnFocus.current = true;
@@ -315,11 +354,14 @@ export function TeacherPlans({
               onClick={() =>
                 void action.run(
                   async () => {
-                    await action.send(
+                    const published = await action.send<Plan>(
                       '/learning-plans/' + publishing.id + '/publications',
                       { method: 'POST', body: { version: publishing.version } },
                       true,
                     );
+                    invalidateLessonLearningGoals();
+                    setRecentPlan(published);
+                    choose(published.id);
                     setPublishing(undefined);
                     returnFocus.current = true;
                     setMessage(copy.planPublished);

@@ -80,6 +80,33 @@ const title: Record<View, string> = {
 
 const noopPermissions = () => undefined;
 
+/** Resolve subnav enrollment ID, falling back to `?ho-so=` before the selector finishes loading. */
+export function resolveSubnavEnrollmentId(
+  resolvedId?: string | null,
+  queryParam?: string | null,
+): string | null {
+  const direct = resolvedId?.trim();
+  if (direct) return direct;
+  const fromQuery = queryParam?.trim();
+  return fromQuery ? fromQuery : null;
+}
+
+/** Subnav variant that preserves `?ho-so=` from the URL until the resolved enrollment arrives. */
+export function AdminSectionAcademicSubnav({ enrollmentId }: { enrollmentId?: string | null }) {
+  const [params] = useSearchParams();
+  return (
+    <AdminAcademicSubnav
+      enrollmentId={resolveSubnavEnrollmentId(enrollmentId, params.get('ho-so'))}
+    />
+  );
+}
+
+/** Builds an Admin Academic subnav URL, preserving `?ho-so=<id>` when present. */
+export function buildAcademicSubnavHref(basePath: string, enrollmentId?: string | null): string {
+  const normalized = enrollmentId?.trim();
+  return normalized ? `${basePath}?ho-so=${encodeURIComponent(normalized)}` : basePath;
+}
+
 /** Crisp borderless shadcn Link tab strip shared across Admin Academic pages. */
 export function AdminAcademicSubnav({ enrollmentId }: { enrollmentId?: string | null }) {
   return (
@@ -88,10 +115,7 @@ export function AdminAcademicSubnav({ enrollmentId }: { enrollmentId?: string | 
       className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border"
     >
       {ACADEMIC_TABS.map((tab) => {
-        const to =
-          tab.withEnrollment && enrollmentId
-            ? `${tab.to}?ho-so=${encodeURIComponent(enrollmentId)}`
-            : tab.to;
+        const to = tab.withEnrollment ? buildAcademicSubnavHref(tab.to, enrollmentId) : tab.to;
         return (
           <NavLink
             key={tab.to}
@@ -119,26 +143,26 @@ export function AdminAcademics({ view, actor }: { view: View; actor: User }) {
   const selectedEnrollmentId = params.get('ho-so');
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <AdminAcademicSubnav enrollmentId={selectedEnrollmentId} />
-      <AdminEnrollmentSection
-        scope={'admin:' + view}
-        heading={{ title: title[view], description: 'Chọn hồ sơ học để tra cứu.' }}
-        resetParamsOnEnrollmentChange={view === 'plans' ? ['lo-trinh'] : undefined}
-      >
-        {(enrollment) =>
-          view === 'assessments' ? (
-            <div className="flex min-w-0 flex-col gap-5">
-              <Assessments enrollment={enrollment} user={actor} role="admin" />
-            </div>
-          ) : view === 'plans' ? (
-            <AdminPlans enrollment={enrollment} />
-          ) : (
-            <AdminAssignments enrollment={enrollment} />
-          )
-        }
-      </AdminEnrollmentSection>
-    </div>
+    <AdminEnrollmentSection
+      scope={'admin:' + view}
+      heading={{ title: title[view], description: 'Chọn hồ sơ học để tra cứu.' }}
+      resetParamsOnEnrollmentChange={view === 'plans' ? ['lo-trinh'] : undefined}
+      beforeToolbar={(enrollment) => (
+        <AdminAcademicSubnav enrollmentId={enrollment?.id ?? selectedEnrollmentId} />
+      )}
+    >
+      {(enrollment) =>
+        view === 'assessments' ? (
+          <div className="flex min-w-0 flex-col gap-5">
+            <Assessments enrollment={enrollment} user={actor} role="admin" hideLinks />
+          </div>
+        ) : view === 'plans' ? (
+          <AdminPlans enrollment={enrollment} />
+        ) : (
+          <AdminAssignments enrollment={enrollment} />
+        )
+      }
+    </AdminEnrollmentSection>
   );
 }
 

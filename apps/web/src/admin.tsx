@@ -11,7 +11,11 @@ import { LearningHistory } from './learning-history';
 import { AccountsEntry } from './accounts-entry';
 import { AdminDashboard } from './admin-dashboard';
 import { AdminAudit } from './admin-audit';
-import { AdminAcademicSubnav, AdminAcademics, AdminAssignmentDetail } from './admin-academics';
+import {
+  AdminAcademics,
+  AdminAssignmentDetail,
+  AdminSectionAcademicSubnav,
+} from './admin-academics';
 import { AdminAiJobDetail, AdminAiJobs } from './admin-ai-jobs';
 import { AdminAiSettingsPage } from './admin/admin-ai-settings';
 import { AdminBroadcastsPage } from './admin/admin-broadcasts';
@@ -197,13 +201,11 @@ export function AdminArea(props: AccountsProps) {
               title: 'Nhật ký thay đổi',
               description: 'Lịch sử lộ trình, đánh giá và bài tập.',
             }}
-          >
-            {(enrollment) => (
-              <div className="flex flex-col gap-5">
-                <AdminAcademicSubnav enrollmentId={enrollment.id} />
-                <LearningHistory enrollment={enrollment} role="admin" />
-              </div>
+            beforeToolbar={(enrollment) => (
+              <AdminSectionAcademicSubnav enrollmentId={enrollment?.id ?? null} />
             )}
+          >
+            {(enrollment) => <LearningHistory enrollment={enrollment} role="admin" hideLinks />}
           </AdminEnrollmentSection>,
         )}
       />
@@ -217,13 +219,11 @@ export function AdminArea(props: AccountsProps) {
               title: 'Tiến bộ học tập',
               description: 'Kết quả đánh giá và thay đổi theo giai đoạn.',
             }}
-          >
-            {(enrollment) => (
-              <div className="flex flex-col gap-5">
-                <AdminAcademicSubnav enrollmentId={enrollment.id} />
-                <LearningProgress enrollment={enrollment} role="admin" />
-              </div>
+            beforeToolbar={(enrollment) => (
+              <AdminSectionAcademicSubnav enrollmentId={enrollment?.id ?? null} />
             )}
+          >
+            {(enrollment) => <LearningProgress enrollment={enrollment} role="admin" hideLinks />}
           </AdminEnrollmentSection>,
         )}
       />

@@ -13,6 +13,7 @@ import { Database, type SqlClient, type Transaction } from '../../shared/databas
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { appendAudit } from '../audit/audit.public';
 import {
   deliverAdminNotification,
@@ -112,6 +113,7 @@ export class SubstitutesService {
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Optional() @Inject(Idempotency) private readonly idem?: Idempotency,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
 
   private async detailById(sql: SqlClient, id: string): Promise<SubstituteRequestView> {
@@ -144,7 +146,7 @@ export class SubstitutesService {
   ): Promise<boolean> {
     const conflict = await tx.query(
       `SELECT 1 FROM lesson_details
-       WHERE teacher_id = $1
+       WHERE (teacher_id = $1 OR student_id = $1)
          AND status <> 'cancelled'
          AND id <> $4
          AND tstzrange(starts_at, ends_at, '[)') && tstzrange($2::timestamptz, $3::timestamptz, '[)')
@@ -271,7 +273,8 @@ export class SubstitutesService {
     if (!this.idem) throw new Error('Idempotency provider is required');
     requireRole(actor, 'teacher');
 
-    return this.idem.execute(
+    const realtimeEvents: Array<{ userId: string; payload: Record<string, unknown> }> = [];
+    const result = await this.idem.execute(
       actor,
       `POST /substitute-requests/${requestId}/claim`,
       key,
@@ -324,6 +327,13 @@ export class SubstitutesService {
         ) {
           throw new AppError(409, 'SLOT_CONFLICT');
         }
+        await this.lessons.checkTeacherBufferAndDailyCap(
+          tx,
+          actor.id,
+          new Date(lessonRow.starts_at),
+          new Date(lessonRow.ends_at),
+          lessonRow.id,
+        );
 
         await tx.query(
           `UPDATE lesson_substitute_requests
@@ -357,6 +367,14 @@ export class SubstitutesService {
           payload: { substitute_request_id: req.id },
           now,
         });
+        realtimeEvents.push({
+          userId: req.requested_by_teacher_id,
+          payload: {
+            lesson_id: req.lesson_id,
+            substitute_request_id: req.id,
+            kind: 'substitute.claimed',
+          },
+        });
 
         await deliverAdminNotification(tx, {
           lessonId: req.lesson_id,
@@ -376,6 +394,12 @@ export class SubstitutesService {
         }
       },
     );
+    if (this.realtime && realtimeEvents.length > 0) {
+      for (const evt of realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
+      }
+    }
+    return result;
   }
 
   async cancel(
@@ -443,7 +467,8 @@ export class SubstitutesService {
     if (!this.idem) throw new Error('Idempotency provider is required');
     requirePermission(actor, 'scheduling.manage');
 
-    return this.idem.execute(
+    const realtimeEvents: Array<{ userId: string; payload: Record<string, unknown> }> = [];
+    const result = await this.idem.execute(
       actor,
       `POST /admin/substitute-requests/${requestId}/approve`,
       key,
@@ -475,7 +500,7 @@ export class SubstitutesService {
 
         const ref = await this.lessons.reference(tx, actor, req.lesson_id, 'manage');
         await tx.query('SELECT id FROM enrollments WHERE id = $1 FOR UPDATE', [ref.enrollment_id]);
-        await this.availabilities.lock(tx, ref.availability_id);
+        const availability = await this.availabilities.lock(tx, ref.availability_id);
         const lesson = await lessonFor(tx, actor, req.lesson_id, 'manage', true);
 
         if (lesson.status !== 'scheduled') {
@@ -484,6 +509,12 @@ export class SubstitutesService {
         if (candidateId === lesson.student_id) {
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
         }
+        await this.lessons.lockScheduleParticipants(tx, [
+          lesson.student_id,
+          availability.teacher_id,
+          req.requested_by_teacher_id,
+          candidateId,
+        ]);
         if (
           await this.hasTeacherLessonConflict(
             tx,
@@ -495,6 +526,13 @@ export class SubstitutesService {
         ) {
           throw new AppError(409, 'SLOT_CONFLICT');
         }
+        await this.lessons.checkTeacherBufferAndDailyCap(
+          tx,
+          candidateId,
+          new Date(lesson.starts_at),
+          new Date(lesson.ends_at),
+          lesson.id,
+        );
 
         const candidateDefaultUrl = await this.lessons.teacherDefaultMeetingUrl(tx, candidateId);
         await tx.query(
@@ -567,6 +605,15 @@ export class SubstitutesService {
           payload: { substitute_request_id: req.id, candidate_teacher_id: candidateId },
           now,
         });
+        realtimeEvents.push({
+          userId: lesson.student_id,
+          payload: {
+            lesson_id: lesson.id,
+            substitute_request_id: req.id,
+            candidate_teacher_id: candidateId,
+            kind: 'substitute.approved',
+          },
+        });
 
         await deliverNotificationAndEmail(tx, {
           userId: req.requested_by_teacher_id,
@@ -578,6 +625,15 @@ export class SubstitutesService {
           category: 'booking',
           payload: { substitute_request_id: req.id, candidate_teacher_id: candidateId },
           now,
+        });
+        realtimeEvents.push({
+          userId: req.requested_by_teacher_id,
+          payload: {
+            lesson_id: lesson.id,
+            substitute_request_id: req.id,
+            candidate_teacher_id: candidateId,
+            kind: 'substitute.approved',
+          },
         });
 
         await deliverNotificationAndEmail(tx, {
@@ -591,11 +647,26 @@ export class SubstitutesService {
           payload: { substitute_request_id: req.id, candidate_teacher_id: candidateId },
           now,
         });
+        realtimeEvents.push({
+          userId: candidateId,
+          payload: {
+            lesson_id: lesson.id,
+            substitute_request_id: req.id,
+            candidate_teacher_id: candidateId,
+            kind: 'substitute.approved',
+          },
+        });
 
         return { status: 200, body: updated };
       },
       () => requirePermission(actor, 'scheduling.manage'),
     );
+    if (this.realtime && realtimeEvents.length > 0) {
+      for (const evt of realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
+      }
+    }
+    return result;
   }
 
   async reject(
@@ -607,7 +678,8 @@ export class SubstitutesService {
     if (!this.idem) throw new Error('Idempotency provider is required');
     requirePermission(actor, 'scheduling.manage');
 
-    return this.idem.execute(
+    const realtimeEvents: Array<{ userId: string; payload: Record<string, unknown> }> = [];
+    const result = await this.idem.execute(
       actor,
       `POST /admin/substitute-requests/${requestId}/reject`,
       key,
@@ -654,10 +726,24 @@ export class SubstitutesService {
           payload: { substitute_request_id: req.id },
           now,
         });
+        realtimeEvents.push({
+          userId: req.requested_by_teacher_id,
+          payload: {
+            lesson_id: req.lesson_id,
+            substitute_request_id: req.id,
+            kind: 'substitute.rejected',
+          },
+        });
 
         return { status: 200, body: updated };
       },
       () => requirePermission(actor, 'scheduling.manage'),
     );
+    if (this.realtime && realtimeEvents.length > 0) {
+      for (const evt of realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
+      }
+    }
+    return result;
   }
 }

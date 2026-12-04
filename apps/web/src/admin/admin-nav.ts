@@ -99,13 +99,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         label: 'Hồ sơ học',
         shortLabel: 'Hồ sơ',
         group: 'academics',
-        matchPrefixes: [
-          '/admin/ho-so',
-          '/admin/ho-so-moi',
-          '/admin/yeu-cau-ghi-danh',
-          '/admin/tien-bo',
-          '/admin/lich-su',
-        ],
+        matchPrefixes: ['/admin/ho-so', '/admin/ho-so-moi', '/admin/yeu-cau-ghi-danh'],
         keywords: ['ho so', 'ghi danh', 'hoc vien', 'lo trinh', 'mentor'],
         requiredPermissions: ['academics.view', 'academics.manage'],
       },
@@ -139,6 +133,8 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
           '/admin/lo-trinh',
           '/admin/danh-gia',
           '/admin/bai-tap',
+          '/admin/tien-bo',
+          '/admin/lich-su',
           '/admin/thang-danh-gia',
         ],
         keywords: ['lo trinh', 'bai tap', 'thang danh gia', 'rubric', 'hoc vu'],
@@ -376,6 +372,11 @@ export function isNavItemActive(item: AdminNavItem, pathname: string, search = '
     return true;
   }
   return false;
+}
+
+/** Return the active admin sidebar navigation item id for a route. */
+export function resolveActiveAdminNavId(pathname: string, search = ''): string | undefined {
+  return ADMIN_NAV_ITEMS.find((item) => isNavItemActive(item, pathname, search))?.id;
 }
 
 export type AdminBreadcrumbInfo = {

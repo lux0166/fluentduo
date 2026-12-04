@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { IconSearch } from '@tabler/icons-react';
@@ -397,7 +397,15 @@ export function EnrollmentArea({
       ) : selected ? (
         <Empty>Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.</Empty>
       ) : (
-        <Empty>
+        <Empty
+          action={
+            scope.startsWith('student:') ? (
+              <Button asChild size="sm">
+                <Link to="/student/khoa-hoc">Khám phá & đăng ký khóa học</Link>
+              </Button>
+            ) : undefined
+          }
+        >
           {scope.startsWith('student:')
             ? 'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.'
             : scope.startsWith('teacher:')

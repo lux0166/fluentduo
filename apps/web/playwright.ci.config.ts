@@ -20,6 +20,7 @@ export default defineConfig(baseConfig, {
     '**/learner-study-loop.spec.ts',
     '**/messaging-support.spec.ts',
     '**/public-design.spec.ts',
+    '**/qa-teacher-admin-fixes.spec.ts',
     '**/quality-period.spec.ts',
     '**/remaining-workflows.spec.ts',
     '**/resubmit-and-refund.spec.ts',

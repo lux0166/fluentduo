@@ -19,6 +19,29 @@ export function nextReconnectDelayMs(attempt: number): number {
   return Math.min(1000 * 2 ** Math.min(safeAttempt, 5), 30_000);
 }
 
+export interface ReconnectRefreshState {
+  hadConnected: boolean;
+  disconnected: boolean;
+}
+
+export function nextReconnectRefreshState(
+  state: ReconnectRefreshState,
+  connected: boolean,
+): ReconnectRefreshState & { shouldRefresh: boolean } {
+  if (connected) {
+    return {
+      hadConnected: true,
+      disconnected: false,
+      shouldRefresh: state.disconnected,
+    };
+  }
+  return {
+    hadConnected: state.hadConnected,
+    disconnected: state.hadConnected || state.disconnected,
+    shouldRefresh: false,
+  };
+}
+
 export function parseRealtimePayload(raw: unknown): Record<string, unknown> {
   if (typeof raw !== 'string' || raw.trim() === '') return {};
   try {

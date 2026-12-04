@@ -20,10 +20,12 @@ export function Assessments({
   enrollment,
   user,
   role = 'teacher',
+  hideLinks = false,
 }: {
   enrollment: Enrollment;
   user: User;
   role?: 'admin' | 'teacher';
+  hideLinks?: boolean;
 }) {
   const workspace = useTeacherWorkspace();
   const [params, setParams] = useSearchParams();
@@ -112,7 +114,7 @@ export function Assessments({
         }
       />
       {message && <Notice>{message}</Notice>}
-      <LearningLinks role={role} enrollment={enrollment} />
+      {!hideLinks && <LearningLinks role={role} enrollment={enrollment} />}
       {action.error && !publishing && <Notice error>{action.error}</Notice>}
       {editing ? (
         <AssessmentEditor

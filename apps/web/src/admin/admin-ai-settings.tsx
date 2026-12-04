@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { ApiError, request, safeHttpsUrl, useLoad } from '../api';
 import type { Input, Output } from '../api';
+import { invalidateEnrollmentAiConsent } from '../ai-consent';
 import { errorCode, errorMessage } from '../copy';
 import { calendarDate, timeLabel } from '../dates';
 import { LoadState } from '../ui';
@@ -316,6 +317,7 @@ export function AdminAiSettingsPage() {
   }, [loadedData, invalidateProbe]);
 
   function applyServerSettings(next: AiSettings) {
+    invalidateEnrollmentAiConsent(undefined, { abortInFlight: false });
     setOverrideSettings(next);
     setForm(settingsToForm(next));
     setApiKeyInput('');

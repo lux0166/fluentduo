@@ -114,6 +114,9 @@ export class SessionService {
             mfaVerified: !mfaEnabled,
           },
         );
+        await appendAudit(tx, { id: user.id }, 'auth.session_created', 'session', sessionId, {
+          mfa_required: mfaEnabled,
+        });
         const safe = safeUser(current);
         return {
           user: {
@@ -186,6 +189,9 @@ export class SessionService {
           mfaVerified: !mfaEnabled,
         },
       );
+      await appendAudit(tx, { id: userId }, 'auth.session_created', 'session', sessionId, {
+        mfa_required: mfaEnabled,
+      });
       const safe = safeUser(current);
       return {
         user: {
@@ -208,7 +214,10 @@ export class SessionService {
     };
   }
   async logout(actor: Actor): Promise<void> {
-    await this.sessions.revoke(this.db, actor.session_id, this.clock.now());
+    await this.db.transaction(async (tx) => {
+      await this.sessions.revoke(tx, actor.session_id, this.clock.now());
+      await appendAudit(tx, actor, 'auth.session_revoked', 'session', actor.session_id);
+    });
   }
   async listSessions(actor: Actor) {
     const rows = await this.sessions.listForUser(actor.id, actor.session_id, this.clock.now());

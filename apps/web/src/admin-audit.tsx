@@ -248,22 +248,27 @@ export function AdminAudit() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="px-4">Thời gian</TableHead>
-                  <TableHead className="px-4">Người thực hiện</TableHead>
-                  <TableHead className="px-4">Hành động</TableHead>
-                  <TableHead className="px-4">Đối tượng</TableHead>
-                  <TableHead className="px-4 text-right">Chi tiết</TableHead>
+                  <TableHead className="px-3 pl-4">Thời gian</TableHead>
+                  <TableHead className="hidden px-3 lg:table-cell">Người thực hiện</TableHead>
+                  <TableHead className="px-3">Hành động</TableHead>
+                  <TableHead className="px-3">Đối tượng</TableHead>
+                  <TableHead className="px-3 pr-4 text-right">Chi tiết</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredItems.map((event) => (
                   <TableRow key={event.id}>
-                    <TableCell className="px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                      <time dateTime={event.created_at}>
-                        {calendarDate(event.created_at)} · {timeLabel(event.created_at)}
-                      </time>
+                    <TableCell className="px-3 py-2.5 pl-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                      <div className="flex flex-col gap-0.5">
+                        <time dateTime={event.created_at}>
+                          {calendarDate(event.created_at)} · {timeLabel(event.created_at)}
+                        </time>
+                        <span className="font-mono text-[11px] text-muted-foreground lg:hidden">
+                          {event.actor_id ? `${event.actor_id.slice(0, 8)}…` : 'Hệ thống'}
+                        </span>
+                      </div>
                     </TableCell>
-                    <TableCell className="px-4">
+                    <TableCell className="hidden px-3 py-2.5 lg:table-cell">
                       {event.actor_id ? (
                         <span
                           title={event.actor_id}
@@ -275,12 +280,15 @@ export function AdminAudit() {
                         <span className="text-xs text-muted-foreground">Hệ thống</span>
                       )}
                     </TableCell>
-                    <TableCell className="px-4">
-                      <Badge variant={actionBadgeVariant(event.action)}>
+                    <TableCell className="px-3 py-2.5 whitespace-normal">
+                      <Badge
+                        variant={actionBadgeVariant(event.action)}
+                        className="max-w-full whitespace-normal text-left"
+                      >
                         {formatAuditAction(event.action)}
                       </Badge>
                     </TableCell>
-                    <TableCell className="px-4">
+                    <TableCell className="px-3 py-2.5 whitespace-normal">
                       <div className="flex flex-col gap-0.5">
                         <span className="text-sm font-medium text-foreground">
                           {formatAuditEntity(event.entity_type)}
@@ -295,7 +303,7 @@ export function AdminAudit() {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="px-4 text-right">
+                    <TableCell className="px-3 py-2.5 pr-4 text-right">
                       <Button
                         type="button"
                         variant="outline"

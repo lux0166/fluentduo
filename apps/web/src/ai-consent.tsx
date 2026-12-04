@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { IconBan, IconMessageChatbot } from '@tabler/icons-react';
-import { collectPages, request, useAction, useLoad } from './api';
+import { collectPages, registerSessionCacheClearer, request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, timeLabel } from './dates';
@@ -17,9 +17,143 @@ function consentPath(enrollmentId: string) {
   return '/enrollments/' + encodeURIComponent(enrollmentId) + '/ai-consent';
 }
 
+const AI_CONSENT_CACHE_TTL_MS = 2_000;
+const MAX_AI_CONSENT_CACHE = 200;
+const consentCache = new Map<string, { value: Consent; expiresAt: number }>();
+const consentInFlight = new Map<
+  string,
+  {
+    promise: Promise<Consent>;
+    controller: AbortController;
+    callers: number;
+  }
+>();
+const consentActiveControllers = new Set<AbortController>();
+const consentKeyGenerations = new Map<string, number>();
+let consentGlobalGeneration = 0;
+
+function cacheEnrollmentAiConsent(enrollmentId: string, value: Consent) {
+  consentCache.delete(enrollmentId);
+  consentCache.set(enrollmentId, { value, expiresAt: Date.now() + AI_CONSENT_CACHE_TTL_MS });
+  if (consentCache.size > MAX_AI_CONSENT_CACHE) {
+    const oldest = consentCache.keys().next().value;
+    if (oldest) consentCache.delete(oldest);
+  }
+}
+
+/** Clear cached/in-flight AI consent state for one enrollment or across all enrollments. */
+export function invalidateEnrollmentAiConsent(
+  enrollmentId?: string,
+  options?: { abortInFlight?: boolean },
+) {
+  if (enrollmentId === undefined) {
+    consentGlobalGeneration += 1;
+    consentKeyGenerations.clear();
+    consentCache.clear();
+    consentInFlight.clear();
+    if (options?.abortInFlight !== false) {
+      for (const controller of consentActiveControllers) controller.abort();
+      consentActiveControllers.clear();
+    }
+    return;
+  }
+  consentKeyGenerations.set(enrollmentId, (consentKeyGenerations.get(enrollmentId) ?? 0) + 1);
+  consentCache.delete(enrollmentId);
+  // Drop in-flight tracking without aborting so mounted subscribers resolve safely;
+  // generation counters prevent stale responses from repopulating the cache.
+  consentInFlight.delete(enrollmentId);
+}
+
+registerSessionCacheClearer(() => invalidateEnrollmentAiConsent());
+
+/** Deduplicate and briefly cache GET /enrollments/{id}/ai-consent across panels. */
+export function fetchEnrollmentAiConsent(
+  enrollmentId: string,
+  signal?: AbortSignal,
+  options?: { force?: boolean },
+): Promise<Consent> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  if (!options?.force) {
+    const cached = consentCache.get(enrollmentId);
+    if (cached && cached.expiresAt > Date.now()) {
+      consentCache.delete(enrollmentId);
+      consentCache.set(enrollmentId, cached);
+      return Promise.resolve(cached.value);
+    }
+  } else {
+    invalidateEnrollmentAiConsent(enrollmentId);
+  }
+
+  let entry = consentInFlight.get(enrollmentId);
+  if (!entry) {
+    const globalGen = consentGlobalGeneration;
+    const keyGen = consentKeyGenerations.get(enrollmentId) ?? 0;
+    const controller = new AbortController();
+    consentActiveControllers.add(controller);
+    const created = {
+      controller,
+      callers: 0,
+      promise: Promise.resolve(undefined as unknown as Consent),
+    };
+    created.promise = request<Consent>(consentPath(enrollmentId), { signal: controller.signal })
+      .then((value) => {
+        if (
+          consentGlobalGeneration === globalGen &&
+          (consentKeyGenerations.get(enrollmentId) ?? 0) === keyGen
+        ) {
+          cacheEnrollmentAiConsent(enrollmentId, value);
+        }
+        return value;
+      })
+      .finally(() => {
+        consentActiveControllers.delete(controller);
+        if (consentInFlight.get(enrollmentId) === created) consentInFlight.delete(enrollmentId);
+      });
+    entry = created;
+    consentInFlight.set(enrollmentId, entry);
+  }
+
+  entry.callers += 1;
+  const activeEntry = entry;
+  if (!signal) return activeEntry.promise;
+  return new Promise<Consent>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.callers = Math.max(0, activeEntry.callers - 1);
+      if (activeEntry.callers === 0) {
+        activeEntry.controller.abort();
+        if (consentInFlight.get(enrollmentId) === activeEntry) consentInFlight.delete(enrollmentId);
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    activeEntry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function useAiConsent(enrollmentId: string) {
   const path = consentPath(enrollmentId);
-  return useLoad(path, (signal) => request<Consent>(path, { signal }));
+  const loaded = useLoad(path, (signal) => fetchEnrollmentAiConsent(enrollmentId, signal));
+  const reload = useCallback(() => {
+    invalidateEnrollmentAiConsent(enrollmentId);
+    loaded.reload();
+  }, [enrollmentId, loaded.reload]);
+  return { ...loaded, reload };
 }
 
 export function AdminAiConsent({ enrollment }: { enrollment: Enrollment }) {

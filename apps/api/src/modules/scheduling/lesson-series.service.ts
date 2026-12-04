@@ -13,6 +13,7 @@ import {
 import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { AppError, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { canBookRegularLesson, enrollmentFor } from '../academics/academics.public';
 import {
   checkFirstPurchaseBooking,
@@ -35,6 +36,8 @@ import {
   buildWeeklySeriesDates,
   checkAvailabilitySlot,
   dateTimePartsInTimezone,
+  dayBoundsInTimezone,
+  isValidIanaTimezone,
   maxBookableSeriesItems,
   MINUTE_MS,
   resolveSchedulingPolicyMs,
@@ -58,6 +61,7 @@ export class LessonSeriesService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
 
   async preview(actor: Actor, input: z.input<typeof seriesPreviewInput>) {
@@ -69,60 +73,116 @@ export class LessonSeriesService {
     const anchor = new Date(input.anchor_starts_at);
     const weeks = input.weeks ?? SERIES_MAX_WEEKS;
 
-    const { enrollment, durationMinutes, teacherTimezone, credits, availRows, busyRows } =
-      await this.db.transaction(async (tx) => {
-        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
-        const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
-        const dates = buildWeeklySeriesDates(anchor, weeks, durationMinutes);
-        const firstStart = dates[0]?.startsAt ?? anchor;
-        const lastEnd = dates.at(-1)?.endsAt ?? anchor;
-        const purchase = await firstPurchaseBooking(tx, enrollment.id);
-        checkFirstPurchaseBooking(
-          purchase,
-          enrollment,
-          input.teacher_id,
-          purchase?.mentor_required
-            ? await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id)
-            : null,
-          this.meetingLinks?.isAutoProvisionEnabled() ?? false,
-        );
-        if (enrollment.student_id === input.teacher_id)
-          throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
-          throw new AppError(409, 'INVALID_STATE');
+    const {
+      enrollment,
+      durationMinutes,
+      teacherTimezone,
+      bufferMinutes,
+      maxLessonsPerDay,
+      credits,
+      availRows,
+      busyRows,
+      externalBusyRows,
+    } = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', false);
+      const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
+      const dates = buildWeeklySeriesDates(anchor, weeks, durationMinutes);
+      const firstStart = dates[0]?.startsAt ?? anchor;
+      const lastEnd = dates.at(-1)?.endsAt ?? anchor;
+      const purchase = await firstPurchaseBooking(tx, enrollment.id);
+      checkFirstPurchaseBooking(
+        purchase,
+        enrollment,
+        input.teacher_id,
+        purchase?.mentor_required
+          ? await this.lessons.teacherDefaultMeetingUrl(tx, input.teacher_id)
+          : null,
+        this.meetingLinks?.isAutoProvisionEnabled() ?? false,
+      );
+      if (enrollment.student_id === input.teacher_id)
+        throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+      if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+        throw new AppError(409, 'INVALID_STATE');
 
-        const teacherProfile = (
-          await tx.query<{ user_id: string; timezone: string }>(
-            'SELECT user_id, timezone FROM teacher_profiles WHERE user_id=$1',
-            [input.teacher_id],
-          )
-        ).rows[0];
-        if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
-        if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
-          throw new AppError(409, 'TEACHER_UNAVAILABLE');
+      const teacherProfile = (
+        await tx.query<{
+          user_id: string;
+          timezone: string;
+          buffer_minutes: number;
+          max_lessons_per_day: number | null;
+        }>(
+          'SELECT user_id, timezone, buffer_minutes, max_lessons_per_day FROM teacher_profiles WHERE user_id=$1',
+          [input.teacher_id],
+        )
+      ).rows[0];
+      if (!teacherProfile) throw new AppError(404, 'NOT_FOUND');
+      if (!(await this.lessons.activeUserWithRole(tx, input.teacher_id, 'teacher')))
+        throw new AppError(409, 'TEACHER_UNAVAILABLE');
 
-        const credits = await creditBalance(tx, enrollment.id);
-        const availRows = await tx.query<{ id: string; starts_at: Date; ends_at: Date }>(
-          'SELECT id,starts_at,ends_at FROM teacher_availabilities WHERE teacher_id=$1 AND ends_at>$2 AND starts_at<$3 ORDER BY starts_at,id',
-          [input.teacher_id, firstStart, lastEnd],
-        );
-        const busyRows = await tx.query<{ starts_at: Date; ends_at: Date }>(
-          `SELECT starts_at,ends_at FROM lesson_details WHERE status<>'cancelled' AND (teacher_id=$1 OR student_id=$2) AND ends_at>$3 AND starts_at<$4`,
-          [input.teacher_id, enrollment.student_id, firstStart, lastEnd],
-        );
-        return {
-          enrollment,
-          durationMinutes,
-          teacherTimezone: teacherProfile.timezone || 'Asia/Ho_Chi_Minh',
-          credits,
-          availRows,
-          busyRows,
-        };
-      });
+      const teacherTimezone =
+        teacherProfile.timezone && isValidIanaTimezone(teacherProfile.timezone)
+          ? teacherProfile.timezone
+          : 'Asia/Ho_Chi_Minh';
+      const bufferMinutes = teacherProfile.buffer_minutes ?? 0;
+      const bufferMs = bufferMinutes * MINUTE_MS;
+      const firstDayKey = dateTimePartsInTimezone(firstStart, teacherTimezone).dateKey;
+      const lastDayKey = dateTimePartsInTimezone(lastEnd, teacherTimezone).dateKey;
+      const busyQueryStart = new Date(
+        dayBoundsInTimezone(firstDayKey, teacherTimezone).dayStartUtc.getTime() - bufferMs,
+      );
+      const busyQueryEnd = new Date(
+        dayBoundsInTimezone(lastDayKey, teacherTimezone).dayEndUtc.getTime() + bufferMs,
+      );
+
+      const credits = await creditBalance(tx, enrollment.id);
+      const availRows = await tx.query<{ id: string; starts_at: Date; ends_at: Date }>(
+        'SELECT id,starts_at,ends_at FROM teacher_availabilities WHERE teacher_id=$1 AND ends_at>$2 AND starts_at<$3 ORDER BY starts_at,id',
+        [input.teacher_id, firstStart, lastEnd],
+      );
+      const busyRows = await tx.query<{
+        teacher_id: string;
+        student_id: string;
+        starts_at: Date;
+        ends_at: Date;
+      }>(
+        `SELECT teacher_id, student_id, starts_at, ends_at
+         FROM lesson_details
+         WHERE status <> 'cancelled'
+           AND (teacher_id=$1 OR student_id=$1 OR student_id=$2 OR teacher_id=$2)
+           AND ends_at > $3
+           AND starts_at < $4`,
+        [input.teacher_id, enrollment.student_id, busyQueryStart, busyQueryEnd],
+      );
+      const externalBusyRows = await tx.query<{ starts_at: Date; ends_at: Date }>(
+        `SELECT starts_at, ends_at
+         FROM teacher_external_busy_blocks
+         WHERE teacher_id = $1 AND ends_at > $2 AND starts_at < $3`,
+        [input.teacher_id, firstStart, lastEnd],
+      );
+      return {
+        enrollment,
+        durationMinutes,
+        teacherTimezone,
+        bufferMinutes,
+        maxLessonsPerDay: teacherProfile.max_lessons_per_day ?? null,
+        credits,
+        availRows,
+        busyRows,
+        externalBusyRows,
+      };
+    });
 
     const dates = buildWeeklySeriesDates(anchor, weeks, durationMinutes);
     const durationMs = durationMinutes * MINUTE_MS;
+    const bufferMs = bufferMinutes * MINUTE_MS;
+    const teacherDayCount = new Map<string, number>();
+    for (const busy of busyRows.rows) {
+      if (busy.teacher_id === input.teacher_id) {
+        const dayKey = dateTimePartsInTimezone(new Date(busy.starts_at), teacherTimezone).dateKey;
+        teacherDayCount.set(dayKey, (teacherDayCount.get(dayKey) ?? 0) + 1);
+      }
+    }
     const slots = dates.map(({ weekIndex, startsAt, endsAt }) => {
       const delta = startsAt.getTime() - now.getTime();
       if (delta < policy.minAdvanceMs || delta > policy.maxAdvanceMs) {
@@ -154,10 +214,13 @@ export class LessonSeriesService {
           conflict_reason: 'OUTSIDE_AVAILABILITY',
         };
       }
-      const hasOverlap = busyRows.rows.some(
-        (busy) => new Date(busy.starts_at) < endsAt && new Date(busy.ends_at) > startsAt,
-      );
-      if (hasOverlap) {
+      const hasLessonOverlap = busyRows.rows.some((busy) => {
+        const busyStart = new Date(busy.starts_at).getTime();
+        const busyEnd = new Date(busy.ends_at).getTime();
+        const padMs = busy.teacher_id === input.teacher_id ? bufferMs : 0;
+        return busyStart - padMs < endsAt.getTime() && busyEnd + padMs > startsAt.getTime();
+      });
+      if (hasLessonOverlap) {
         return {
           week_index: weekIndex,
           starts_at: startsAt.toISOString(),
@@ -166,6 +229,34 @@ export class LessonSeriesService {
           status: 'conflict' as PreviewStatus,
           conflict_reason: 'SLOT_CONFLICT',
         };
+      }
+      const hasExternalOverlap = externalBusyRows.rows.some(
+        (eb) =>
+          new Date(eb.starts_at).getTime() < endsAt.getTime() &&
+          new Date(eb.ends_at).getTime() > startsAt.getTime(),
+      );
+      if (hasExternalOverlap) {
+        return {
+          week_index: weekIndex,
+          starts_at: startsAt.toISOString(),
+          ends_at: endsAt.toISOString(),
+          availability_id: matchingAvail.id,
+          status: 'conflict' as PreviewStatus,
+          conflict_reason: 'SLOT_CONFLICT',
+        };
+      }
+      if (maxLessonsPerDay !== null) {
+        const slotDayKey = dateTimePartsInTimezone(startsAt, teacherTimezone).dateKey;
+        if ((teacherDayCount.get(slotDayKey) ?? 0) >= maxLessonsPerDay) {
+          return {
+            week_index: weekIndex,
+            starts_at: startsAt.toISOString(),
+            ends_at: endsAt.toISOString(),
+            availability_id: matchingAvail.id,
+            status: 'conflict' as PreviewStatus,
+            conflict_reason: 'DAILY_LESSON_LIMIT_REACHED',
+          };
+        }
       }
       return {
         week_index: weekIndex,
@@ -198,6 +289,7 @@ export class LessonSeriesService {
       throw new AppError(403, 'FORBIDDEN');
     }
     let freshContexts: LessonMeetingContext[] = [];
+    const realtimeEvents: Array<{ userId: string; payload: Record<string, unknown> }> = [];
     let postCommitEmail: {
       seriesId: string;
       participants: LessonEmailParticipants;
@@ -297,6 +389,7 @@ export class LessonSeriesService {
           ).rows[0],
         );
 
+        await this.lessons.lockScheduleParticipants(tx, [enrollment.student_id, input.teacher_id]);
         const lessonIds: string[] = [];
         for (const item of sortedItems) {
           const itemMeetingUrl = this.meetingLinks
@@ -343,6 +436,14 @@ export class LessonSeriesService {
             body: `Bạn có chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt.`,
             now,
           });
+          realtimeEvents.push({
+            userId: input.teacher_id,
+            payload: {
+              lesson_id: lessons[0]?.id ?? null,
+              series_id: seriesId,
+              kind: 'lesson_series.booked',
+            },
+          });
         }
         if (actor.id !== enrollment.student_id) {
           await deliverNotification(tx, {
@@ -352,6 +453,14 @@ export class LessonSeriesService {
             title: 'Chuỗi buổi học hàng tuần mới',
             body: `Chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt cho lịch học của bạn.`,
             now,
+          });
+          realtimeEvents.push({
+            userId: enrollment.student_id,
+            payload: {
+              lesson_id: lessons[0]?.id ?? null,
+              series_id: seriesId,
+              kind: 'lesson_series.booked',
+            },
           });
         }
         await appendAudit(tx, actor, 'lesson_series.booked', 'booking_series', seriesId, {
@@ -471,6 +580,11 @@ export class LessonSeriesService {
           }));
         }
         finalResult = { status: result.status, body: updatedBody };
+      }
+    }
+    if (this.realtime && realtimeEvents.length > 0) {
+      for (const evt of realtimeEvents) {
+        await this.realtime.publishAfterCommit(evt.userId, 'notification.created', evt.payload);
       }
     }
     if (postCommitEmail && isTransactionalEmailEnabled(this.config)) {

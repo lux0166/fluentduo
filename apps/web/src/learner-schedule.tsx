@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconArrowRight,
@@ -74,6 +74,8 @@ import {
 } from '@/components/ui/table';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Heading, LoadState, Notice, TextLink, lessonStatus } from './ui';
+import { nextReconnectRefreshState, useRealtimeStream } from './realtime';
+import { isScheduleRefreshPayload } from './teacher-schedule';
 
 export interface ScheduleWeekData {
   lessons: readonly Lesson[];
@@ -1064,6 +1066,47 @@ export function LearnerScheduleTimetable({
   const availableCredits = booking.state === 'ready' ? booking.data.credits?.available : undefined;
 
   const { result, reload } = lessonsLoad;
+
+  const refreshSchedule = useEffectEvent(() => {
+    reload();
+    retryBooking();
+  });
+
+  const handleRealtimeNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isScheduleRefreshPayload(payload)) {
+      refreshSchedule();
+    }
+  });
+
+  const { connected: sseConnected } = useRealtimeStream(
+    { 'notification.created': handleRealtimeNotification },
+    { enabled: Boolean(enrollment.student_id), userId: enrollment.student_id },
+  );
+
+  const reconnectStateRef = useRef({ hadConnected: sseConnected, disconnected: false });
+  useEffect(() => {
+    if (!enrollment.student_id) {
+      reconnectStateRef.current = { hadConnected: false, disconnected: false };
+      return;
+    }
+    const next = nextReconnectRefreshState(reconnectStateRef.current, sseConnected);
+    reconnectStateRef.current = {
+      hadConnected: next.hadConnected,
+      disconnected: next.disconnected,
+    };
+    if (next.shouldRefresh) refreshSchedule();
+  }, [enrollment.student_id, sseConnected]);
+
+  useEffect(() => {
+    if (!enrollment.student_id) return;
+    const onVisibility = () => {
+      if (!document.hidden) refreshSchedule();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [enrollment.student_id]);
   const model = buildTimetableModel(
     result.state === 'ready' ? result.data.lessons : [],
     start,

@@ -442,7 +442,7 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
   await expect(extLink).toHaveAttribute('rel', 'noopener noreferrer');
 
   // 3. Built-in snippet click appends English feedback text
-  await page.getByRole('button', { name: /Paragraph cohesion/ }).click();
+  await page.getByRole('button', { name: /Liên kết đoạn văn & từ nối/ }).click();
   const feedbackBox = page.getByLabel('Nhận xét', { exact: true });
   await expect(feedbackBox).toHaveValue(/topic sentences|cohesion|linking/i);
 

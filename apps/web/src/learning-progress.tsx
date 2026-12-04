@@ -54,7 +54,15 @@ function Measurement({
   );
 }
 
-export function LearningProgress({ enrollment, role }: { enrollment: Enrollment; role: Role }) {
+export function LearningProgress({
+  enrollment,
+  role,
+  hideLinks = false,
+}: {
+  enrollment: Enrollment;
+  role: Role;
+  hideLinks?: boolean;
+}) {
   const focusResults = useRef(false);
   const [selectedRubric, setSelectedRubric] = useState<string | null>(null);
   const { result, reload } = useLoad(
@@ -148,7 +156,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
           }
         />
       </div>
-      <LearningLinks role={role} enrollment={enrollment} />
+      {!hideLinks && <LearningLinks role={role} enrollment={enrollment} />}
       {result.state !== 'ready' ? (
         <LoadState
           {...(result.state === 'error' && {
@@ -202,7 +210,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
                 </Field>
               </div>
               {rubricMeta?.review_status === 'pending_specialist_review' && (
-                <Notice>
+                <Notice variant="warning">
                   Bộ tiêu chí này đang chờ chuyên gia thẩm định nội dung trước khi áp dụng chính
                   thức.
                 </Notice>
