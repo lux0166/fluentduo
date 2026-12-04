@@ -28609,6 +28609,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -28655,6 +28673,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -28700,6 +28736,24 @@ export interface operations {
                                 due_at: string | null;
                                 max_attempts: number;
                                 note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
                             } | null;
                             created_at: string;
                             updated_at: string;
@@ -28815,6 +28869,11 @@ export interface operations {
                     /** @default 15 */
                     duration_minutes?: number;
                     topic_hint?: string;
+                    /**
+                     * @default retrieval_first
+                     * @enum {string}
+                     */
+                    generation_mode?: "retrieval_first" | "generate_only";
                 };
             };
         };
@@ -28866,6 +28925,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -28886,6 +28963,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -28899,7 +28997,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -28976,6 +29074,24 @@ export interface operations {
                                 due_at: string | null;
                                 max_attempts: number;
                                 note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
                             } | null;
                             created_at: string;
                             updated_at: string;
@@ -29107,6 +29223,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -29127,6 +29261,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -29140,7 +29295,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29258,6 +29413,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -29278,6 +29451,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -29291,7 +29485,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29615,6 +29809,24 @@ export interface operations {
                             max_attempts: number;
                             note: string;
                         } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
                         created_at: string;
                         updated_at: string;
                         version: number;
@@ -29635,6 +29847,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -29648,7 +29881,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29698,7 +29931,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -29758,7 +29991,7 @@ export interface operations {
                         size_bytes: number;
                         sha256: string;
                         /** Format: uuid */
-                        uploaded_by: string;
+                        uploaded_by: string | null;
                         created_at: string;
                         content_url: string;
                         download_url: string;
@@ -29972,6 +30205,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -29993,6 +30244,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -30006,7 +30278,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -30140,6 +30412,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -30161,6 +30451,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -30174,7 +30485,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -30453,6 +30764,24 @@ export interface operations {
                                 max_attempts: number;
                                 note: string;
                             } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
                             created_at: string;
                             updated_at: string;
                             version: number;
@@ -30474,6 +30803,27 @@ export interface operations {
                             correct_answer: string | null;
                             explanation: string | null;
                             points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
                         }[];
                         attachments: {
                             /** Format: uuid */
@@ -30487,7 +30837,7 @@ export interface operations {
                             size_bytes: number;
                             sha256: string;
                             /** Format: uuid */
-                            uploaded_by: string;
+                            uploaded_by: string | null;
                             created_at: string;
                             content_url: string;
                             download_url: string;
@@ -30599,6 +30949,8 @@ export interface operations {
                             path: string;
                             reason: string;
                             message: string;
+                            /** @enum {string} */
+                            axis?: "difficulty" | "accuracy" | "copyright" | "rubric";
                         }[];
                     };
                 };

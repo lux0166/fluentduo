@@ -87353,6 +87353,93 @@
                             ],
                             "additionalProperties": false
                           },
+                          "learning_package": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "strategy": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieval_first",
+                                  "generate_only"
+                                ]
+                              },
+                              "provenance": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieved",
+                                  "hybrid",
+                                  "generated"
+                                ]
+                              },
+                              "retrieved_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "generated_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "source_paper_ids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "weak_topics_targeted": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "validation": {
+                                "type": "object",
+                                "properties": {
+                                  "passed": {
+                                    "type": "boolean"
+                                  },
+                                  "difficulty_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "accuracy_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "copyright_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "rubric_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "summary": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "passed",
+                                  "difficulty_ok",
+                                  "accuracy_ok",
+                                  "copyright_ok",
+                                  "rubric_ok",
+                                  "summary"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "strategy",
+                              "provenance",
+                              "retrieved_count",
+                              "generated_count",
+                              "source_paper_ids",
+                              "weak_topics_targeted",
+                              "validation"
+                            ],
+                            "additionalProperties": false
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -87580,6 +87667,93 @@
                             ],
                             "additionalProperties": false
                           },
+                          "learning_package": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "strategy": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieval_first",
+                                  "generate_only"
+                                ]
+                              },
+                              "provenance": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieved",
+                                  "hybrid",
+                                  "generated"
+                                ]
+                              },
+                              "retrieved_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "generated_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "source_paper_ids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "weak_topics_targeted": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "validation": {
+                                "type": "object",
+                                "properties": {
+                                  "passed": {
+                                    "type": "boolean"
+                                  },
+                                  "difficulty_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "accuracy_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "copyright_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "rubric_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "summary": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "passed",
+                                  "difficulty_ok",
+                                  "accuracy_ok",
+                                  "copyright_ok",
+                                  "rubric_ok",
+                                  "summary"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "strategy",
+                              "provenance",
+                              "retrieved_count",
+                              "generated_count",
+                              "source_paper_ids",
+                              "weak_topics_targeted",
+                              "validation"
+                            ],
+                            "additionalProperties": false
+                          },
                           "created_at": {
                             "type": "string"
                           },
@@ -87804,6 +87978,93 @@
                               "due_at",
                               "max_attempts",
                               "note"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "learning_package": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "strategy": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieval_first",
+                                  "generate_only"
+                                ]
+                              },
+                              "provenance": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieved",
+                                  "hybrid",
+                                  "generated"
+                                ]
+                              },
+                              "retrieved_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "generated_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "source_paper_ids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "weak_topics_targeted": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "validation": {
+                                "type": "object",
+                                "properties": {
+                                  "passed": {
+                                    "type": "boolean"
+                                  },
+                                  "difficulty_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "accuracy_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "copyright_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "rubric_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "summary": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "passed",
+                                  "difficulty_ok",
+                                  "accuracy_ok",
+                                  "copyright_ok",
+                                  "rubric_ok",
+                                  "summary"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "strategy",
+                              "provenance",
+                              "retrieved_count",
+                              "generated_count",
+                              "source_paper_ids",
+                              "weak_topics_targeted",
+                              "validation"
                             ],
                             "additionalProperties": false
                           },
@@ -88258,6 +88519,14 @@
                   "topic_hint": {
                     "type": "string",
                     "maxLength": 120
+                  },
+                  "generation_mode": {
+                    "default": "retrieval_first",
+                    "type": "string",
+                    "enum": [
+                      "retrieval_first",
+                      "generate_only"
+                    ]
                   }
                 },
                 "required": [
@@ -88453,6 +88722,93 @@
                       ],
                       "additionalProperties": false
                     },
+                    "learning_package": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "strategy": {
+                          "type": "string",
+                          "enum": [
+                            "retrieval_first",
+                            "generate_only"
+                          ]
+                        },
+                        "provenance": {
+                          "type": "string",
+                          "enum": [
+                            "retrieved",
+                            "hybrid",
+                            "generated"
+                          ]
+                        },
+                        "retrieved_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "generated_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "source_paper_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "weak_topics_targeted": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "passed": {
+                              "type": "boolean"
+                            },
+                            "difficulty_ok": {
+                              "type": "boolean"
+                            },
+                            "accuracy_ok": {
+                              "type": "boolean"
+                            },
+                            "copyright_ok": {
+                              "type": "boolean"
+                            },
+                            "rubric_ok": {
+                              "type": "boolean"
+                            },
+                            "summary": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "passed",
+                            "difficulty_ok",
+                            "accuracy_ok",
+                            "copyright_ok",
+                            "rubric_ok",
+                            "summary"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "strategy",
+                        "provenance",
+                        "retrieved_count",
+                        "generated_count",
+                        "source_paper_ids",
+                        "weak_topics_targeted",
+                        "validation"
+                      ],
+                      "additionalProperties": false
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -88539,6 +88895,109 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          },
+                          "rubric": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "scale": {
+                                "default": "points",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 5000
+                              },
+                              "sample_answer": {
+                                "type": "string",
+                                "maxLength": 4000
+                              },
+                              "criteria": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 2,
+                                      "maxLength": 120
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 4,
+                                      "maxLength": 500
+                                    },
+                                    "max_points": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 100
+                                    },
+                                    "band_descriptors": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 300
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "title",
+                                    "description",
+                                    "max_points"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "scale",
+                              "criteria"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "transcript": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "audio_attachment_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "provenance": {
+                            "type": "string",
+                            "enum": [
+                              "retrieved",
+                              "generated",
+                              "bank",
+                              "teacher"
+                            ]
+                          },
+                          "source_paper_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
                         "required": [
@@ -88592,6 +89051,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -88896,6 +89356,93 @@
                               "due_at",
                               "max_attempts",
                               "note"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "learning_package": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "strategy": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieval_first",
+                                  "generate_only"
+                                ]
+                              },
+                              "provenance": {
+                                "type": "string",
+                                "enum": [
+                                  "retrieved",
+                                  "hybrid",
+                                  "generated"
+                                ]
+                              },
+                              "retrieved_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "generated_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "source_paper_ids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "weak_topics_targeted": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "validation": {
+                                "type": "object",
+                                "properties": {
+                                  "passed": {
+                                    "type": "boolean"
+                                  },
+                                  "difficulty_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "accuracy_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "copyright_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "rubric_ok": {
+                                    "type": "boolean"
+                                  },
+                                  "summary": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "passed",
+                                  "difficulty_ok",
+                                  "accuracy_ok",
+                                  "copyright_ok",
+                                  "rubric_ok",
+                                  "summary"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "strategy",
+                              "provenance",
+                              "retrieved_count",
+                              "generated_count",
+                              "source_paper_ids",
+                              "weak_topics_targeted",
+                              "validation"
                             ],
                             "additionalProperties": false
                           },
@@ -89364,6 +89911,93 @@
                       ],
                       "additionalProperties": false
                     },
+                    "learning_package": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "strategy": {
+                          "type": "string",
+                          "enum": [
+                            "retrieval_first",
+                            "generate_only"
+                          ]
+                        },
+                        "provenance": {
+                          "type": "string",
+                          "enum": [
+                            "retrieved",
+                            "hybrid",
+                            "generated"
+                          ]
+                        },
+                        "retrieved_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "generated_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "source_paper_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "weak_topics_targeted": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "passed": {
+                              "type": "boolean"
+                            },
+                            "difficulty_ok": {
+                              "type": "boolean"
+                            },
+                            "accuracy_ok": {
+                              "type": "boolean"
+                            },
+                            "copyright_ok": {
+                              "type": "boolean"
+                            },
+                            "rubric_ok": {
+                              "type": "boolean"
+                            },
+                            "summary": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "passed",
+                            "difficulty_ok",
+                            "accuracy_ok",
+                            "copyright_ok",
+                            "rubric_ok",
+                            "summary"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "strategy",
+                        "provenance",
+                        "retrieved_count",
+                        "generated_count",
+                        "source_paper_ids",
+                        "weak_topics_targeted",
+                        "validation"
+                      ],
+                      "additionalProperties": false
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -89450,6 +90084,109 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          },
+                          "rubric": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "scale": {
+                                "default": "points",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 5000
+                              },
+                              "sample_answer": {
+                                "type": "string",
+                                "maxLength": 4000
+                              },
+                              "criteria": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 2,
+                                      "maxLength": 120
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 4,
+                                      "maxLength": 500
+                                    },
+                                    "max_points": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 100
+                                    },
+                                    "band_descriptors": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 300
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "title",
+                                    "description",
+                                    "max_points"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "scale",
+                              "criteria"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "transcript": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "audio_attachment_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "provenance": {
+                            "type": "string",
+                            "enum": [
+                              "retrieved",
+                              "generated",
+                              "bank",
+                              "teacher"
+                            ]
+                          },
+                          "source_paper_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
                         "required": [
@@ -89503,6 +90240,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -89988,6 +90726,93 @@
                       ],
                       "additionalProperties": false
                     },
+                    "learning_package": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "strategy": {
+                          "type": "string",
+                          "enum": [
+                            "retrieval_first",
+                            "generate_only"
+                          ]
+                        },
+                        "provenance": {
+                          "type": "string",
+                          "enum": [
+                            "retrieved",
+                            "hybrid",
+                            "generated"
+                          ]
+                        },
+                        "retrieved_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "generated_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "source_paper_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "weak_topics_targeted": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "passed": {
+                              "type": "boolean"
+                            },
+                            "difficulty_ok": {
+                              "type": "boolean"
+                            },
+                            "accuracy_ok": {
+                              "type": "boolean"
+                            },
+                            "copyright_ok": {
+                              "type": "boolean"
+                            },
+                            "rubric_ok": {
+                              "type": "boolean"
+                            },
+                            "summary": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "passed",
+                            "difficulty_ok",
+                            "accuracy_ok",
+                            "copyright_ok",
+                            "rubric_ok",
+                            "summary"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "strategy",
+                        "provenance",
+                        "retrieved_count",
+                        "generated_count",
+                        "source_paper_ids",
+                        "weak_topics_targeted",
+                        "validation"
+                      ],
+                      "additionalProperties": false
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -90074,6 +90899,109 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          },
+                          "rubric": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "scale": {
+                                "default": "points",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 5000
+                              },
+                              "sample_answer": {
+                                "type": "string",
+                                "maxLength": 4000
+                              },
+                              "criteria": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 2,
+                                      "maxLength": 120
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 4,
+                                      "maxLength": 500
+                                    },
+                                    "max_points": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 100
+                                    },
+                                    "band_descriptors": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 300
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "title",
+                                    "description",
+                                    "max_points"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "scale",
+                              "criteria"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "transcript": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "audio_attachment_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "provenance": {
+                            "type": "string",
+                            "enum": [
+                              "retrieved",
+                              "generated",
+                              "bank",
+                              "teacher"
+                            ]
+                          },
+                          "source_paper_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
                         "required": [
@@ -90127,6 +91055,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -91269,6 +92198,93 @@
                       ],
                       "additionalProperties": false
                     },
+                    "learning_package": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "strategy": {
+                          "type": "string",
+                          "enum": [
+                            "retrieval_first",
+                            "generate_only"
+                          ]
+                        },
+                        "provenance": {
+                          "type": "string",
+                          "enum": [
+                            "retrieved",
+                            "hybrid",
+                            "generated"
+                          ]
+                        },
+                        "retrieved_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "generated_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "source_paper_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "weak_topics_targeted": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "validation": {
+                          "type": "object",
+                          "properties": {
+                            "passed": {
+                              "type": "boolean"
+                            },
+                            "difficulty_ok": {
+                              "type": "boolean"
+                            },
+                            "accuracy_ok": {
+                              "type": "boolean"
+                            },
+                            "copyright_ok": {
+                              "type": "boolean"
+                            },
+                            "rubric_ok": {
+                              "type": "boolean"
+                            },
+                            "summary": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "passed",
+                            "difficulty_ok",
+                            "accuracy_ok",
+                            "copyright_ok",
+                            "rubric_ok",
+                            "summary"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "strategy",
+                        "provenance",
+                        "retrieved_count",
+                        "generated_count",
+                        "source_paper_ids",
+                        "weak_topics_targeted",
+                        "validation"
+                      ],
+                      "additionalProperties": false
+                    },
                     "created_at": {
                       "type": "string"
                     },
@@ -91355,6 +92371,109 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          },
+                          "rubric": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "scale": {
+                                "default": "points",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 5000
+                              },
+                              "sample_answer": {
+                                "type": "string",
+                                "maxLength": 4000
+                              },
+                              "criteria": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 2,
+                                      "maxLength": 120
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 4,
+                                      "maxLength": 500
+                                    },
+                                    "max_points": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 100
+                                    },
+                                    "band_descriptors": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 300
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "title",
+                                    "description",
+                                    "max_points"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "scale",
+                              "criteria"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "transcript": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "audio_attachment_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "provenance": {
+                            "type": "string",
+                            "enum": [
+                              "retrieved",
+                              "generated",
+                              "bank",
+                              "teacher"
+                            ]
+                          },
+                          "source_paper_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
                         "required": [
@@ -91408,6 +92527,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -91579,6 +92699,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -91755,6 +92876,7 @@
                       "type": "string"
                     },
                     "uploaded_by": {
+                      "nullable": true,
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -92466,6 +93588,93 @@
                           ],
                           "additionalProperties": false
                         },
+                        "learning_package": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "strategy": {
+                              "type": "string",
+                              "enum": [
+                                "retrieval_first",
+                                "generate_only"
+                              ]
+                            },
+                            "provenance": {
+                              "type": "string",
+                              "enum": [
+                                "retrieved",
+                                "hybrid",
+                                "generated"
+                              ]
+                            },
+                            "retrieved_count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "generated_count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "source_paper_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "weak_topics_targeted": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "validation": {
+                              "type": "object",
+                              "properties": {
+                                "passed": {
+                                  "type": "boolean"
+                                },
+                                "difficulty_ok": {
+                                  "type": "boolean"
+                                },
+                                "accuracy_ok": {
+                                  "type": "boolean"
+                                },
+                                "copyright_ok": {
+                                  "type": "boolean"
+                                },
+                                "rubric_ok": {
+                                  "type": "boolean"
+                                },
+                                "summary": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "passed",
+                                "difficulty_ok",
+                                "accuracy_ok",
+                                "copyright_ok",
+                                "rubric_ok",
+                                "summary"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "strategy",
+                            "provenance",
+                            "retrieved_count",
+                            "generated_count",
+                            "source_paper_ids",
+                            "weak_topics_targeted",
+                            "validation"
+                          ],
+                          "additionalProperties": false
+                        },
                         "created_at": {
                           "type": "string"
                         },
@@ -92585,6 +93794,109 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          },
+                          "rubric": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "scale": {
+                                "default": "points",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 5000
+                              },
+                              "sample_answer": {
+                                "type": "string",
+                                "maxLength": 4000
+                              },
+                              "criteria": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 2,
+                                      "maxLength": 120
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 4,
+                                      "maxLength": 500
+                                    },
+                                    "max_points": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 100
+                                    },
+                                    "band_descriptors": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 300
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "title",
+                                    "description",
+                                    "max_points"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "scale",
+                              "criteria"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "transcript": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "audio_attachment_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "provenance": {
+                            "type": "string",
+                            "enum": [
+                              "retrieved",
+                              "generated",
+                              "bank",
+                              "teacher"
+                            ]
+                          },
+                          "source_paper_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
                         "required": [
@@ -92638,6 +93950,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -93160,6 +94473,93 @@
                           ],
                           "additionalProperties": false
                         },
+                        "learning_package": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "strategy": {
+                              "type": "string",
+                              "enum": [
+                                "retrieval_first",
+                                "generate_only"
+                              ]
+                            },
+                            "provenance": {
+                              "type": "string",
+                              "enum": [
+                                "retrieved",
+                                "hybrid",
+                                "generated"
+                              ]
+                            },
+                            "retrieved_count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "generated_count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "source_paper_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "weak_topics_targeted": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "validation": {
+                              "type": "object",
+                              "properties": {
+                                "passed": {
+                                  "type": "boolean"
+                                },
+                                "difficulty_ok": {
+                                  "type": "boolean"
+                                },
+                                "accuracy_ok": {
+                                  "type": "boolean"
+                                },
+                                "copyright_ok": {
+                                  "type": "boolean"
+                                },
+                                "rubric_ok": {
+                                  "type": "boolean"
+                                },
+                                "summary": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "passed",
+                                "difficulty_ok",
+                                "accuracy_ok",
+                                "copyright_ok",
+                                "rubric_ok",
+                                "summary"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "strategy",
+                            "provenance",
+                            "retrieved_count",
+                            "generated_count",
+                            "source_paper_ids",
+                            "weak_topics_targeted",
+                            "validation"
+                          ],
+                          "additionalProperties": false
+                        },
                         "created_at": {
                           "type": "string"
                         },
@@ -93279,6 +94679,109 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          },
+                          "rubric": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "scale": {
+                                "default": "points",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 5000
+                              },
+                              "sample_answer": {
+                                "type": "string",
+                                "maxLength": 4000
+                              },
+                              "criteria": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 2,
+                                      "maxLength": 120
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 4,
+                                      "maxLength": 500
+                                    },
+                                    "max_points": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 100
+                                    },
+                                    "band_descriptors": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 300
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "title",
+                                    "description",
+                                    "max_points"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "scale",
+                              "criteria"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "transcript": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "audio_attachment_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "provenance": {
+                            "type": "string",
+                            "enum": [
+                              "retrieved",
+                              "generated",
+                              "bank",
+                              "teacher"
+                            ]
+                          },
+                          "source_paper_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
                         "required": [
@@ -93332,6 +94835,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -94312,6 +95816,93 @@
                           ],
                           "additionalProperties": false
                         },
+                        "learning_package": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "strategy": {
+                              "type": "string",
+                              "enum": [
+                                "retrieval_first",
+                                "generate_only"
+                              ]
+                            },
+                            "provenance": {
+                              "type": "string",
+                              "enum": [
+                                "retrieved",
+                                "hybrid",
+                                "generated"
+                              ]
+                            },
+                            "retrieved_count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "generated_count": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "source_paper_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "weak_topics_targeted": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "validation": {
+                              "type": "object",
+                              "properties": {
+                                "passed": {
+                                  "type": "boolean"
+                                },
+                                "difficulty_ok": {
+                                  "type": "boolean"
+                                },
+                                "accuracy_ok": {
+                                  "type": "boolean"
+                                },
+                                "copyright_ok": {
+                                  "type": "boolean"
+                                },
+                                "rubric_ok": {
+                                  "type": "boolean"
+                                },
+                                "summary": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "passed",
+                                "difficulty_ok",
+                                "accuracy_ok",
+                                "copyright_ok",
+                                "rubric_ok",
+                                "summary"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "strategy",
+                            "provenance",
+                            "retrieved_count",
+                            "generated_count",
+                            "source_paper_ids",
+                            "weak_topics_targeted",
+                            "validation"
+                          ],
+                          "additionalProperties": false
+                        },
                         "created_at": {
                           "type": "string"
                         },
@@ -94431,6 +96022,109 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          },
+                          "rubric": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "scale": {
+                                "default": "points",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 5000
+                              },
+                              "sample_answer": {
+                                "type": "string",
+                                "maxLength": 4000
+                              },
+                              "criteria": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "code": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 2,
+                                      "maxLength": 120
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 4,
+                                      "maxLength": 500
+                                    },
+                                    "max_points": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "exclusiveMinimum": true,
+                                      "maximum": 100
+                                    },
+                                    "band_descriptors": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 300
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "code",
+                                    "title",
+                                    "description",
+                                    "max_points"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "scale",
+                              "criteria"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "transcript": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "audio_attachment_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "provenance": {
+                            "type": "string",
+                            "enum": [
+                              "retrieved",
+                              "generated",
+                              "bank",
+                              "teacher"
+                            ]
+                          },
+                          "source_paper_id": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           }
                         },
                         "required": [
@@ -94484,6 +96178,7 @@
                             "type": "string"
                           },
                           "uploaded_by": {
+                            "nullable": true,
                             "type": "string",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -94857,6 +96552,15 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "axis": {
+                            "type": "string",
+                            "enum": [
+                              "difficulty",
+                              "accuracy",
+                              "copyright",
+                              "rubric"
+                            ]
                           }
                         },
                         "required": [
