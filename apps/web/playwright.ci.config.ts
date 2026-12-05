@@ -35,6 +35,7 @@ export default defineConfig(baseConfig, {
     '**/teacher-phase3-live-workbench.spec.ts',
     '**/timetable-meeting-link.spec.ts',
     '**/today-states.spec.ts',
+    '**/trial-journey.spec.ts',
     '**/trial-lesson.spec.ts',
     '**/workspace-wcag.spec.ts',
   ],

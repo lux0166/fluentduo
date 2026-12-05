@@ -7444,7 +7444,9 @@ export interface operations {
                             /** Format: uuid */
                             id: string;
                             display_name: string;
+                            headline: string | null;
                             bio: string;
+                            specialties: string;
                             timezone: string;
                             /** Format: date-time */
                             created_at: string;

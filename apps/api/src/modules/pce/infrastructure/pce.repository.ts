@@ -884,6 +884,54 @@ export class PceRepository {
     return res.rows[0] ?? null;
   }
 
+  async findTrialFrameworkForStudent(
+    sql: SqlClient,
+    studentId: string,
+    excludeEnrollmentId: string,
+  ): Promise<CurriculumFrameworkRow | null> {
+    const res = await sql.query<CurriculumFrameworkRow>(
+      `SELECT f.id, f.student_id, f.enrollment_id, f.source_assessment_id, f.assessment_mode,
+              f.status, f.entry_cefr, f.target_cefr, f.learner_profile_json, f.roadmap_json,
+              f.validation_report_json, f.provenance, f.approved_by,
+              ${TS('f.approved_at', 'approved_at')},
+              f.version, f.final_report_package_id, f.continuation_framework_id,
+              ${TS('f.created_at', 'created_at')},
+              ${TS('f.updated_at', 'updated_at')}
+       FROM curriculum_frameworks f
+       JOIN enrollment_requests r ON r.enrollment_id = f.enrollment_id
+       WHERE f.student_id = $1
+         AND f.enrollment_id IS NOT NULL
+         AND f.enrollment_id <> $2
+         AND r.request_kind = 'trial'
+         AND f.status <> 'superseded'
+       ORDER BY f.created_at DESC, f.id DESC
+       LIMIT 1`,
+      [studentId, excludeEnrollmentId],
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async transferFrameworkToEnrollment(
+    sql: SqlClient,
+    frameworkId: string,
+    fromEnrollmentId: string,
+    toEnrollmentId: string,
+  ): Promise<void> {
+    const res = await sql.query<{ id: string }>(
+      `UPDATE curriculum_frameworks
+       SET enrollment_id = $3,
+           version = version + 1,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1
+         AND enrollment_id = $2
+       RETURNING id`,
+      [frameworkId, fromEnrollmentId, toEnrollmentId],
+    );
+    if (res.rows.length === 0) {
+      throw new AppError(409, 'INVALID_STATE');
+    }
+  }
+
   async findFrameworkById(
     sql: SqlClient,
     frameworkId: string,

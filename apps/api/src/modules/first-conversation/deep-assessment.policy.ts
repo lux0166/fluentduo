@@ -407,6 +407,8 @@ export function calibrateIndicativeBand(
   const c1 = byBand.get('C1');
   const b2 = byBand.get('B2');
   const b1 = byBand.get('B1');
+  const a1a2 = byBand.get('A1_A2');
+  const hasFoundation = Boolean(a1a2 && a1a2.total > 0);
 
   const upperTotal = (b2?.total ?? 0) + (c1?.total ?? 0);
   const upperCorrect = (b2?.correct ?? 0) + (c1?.correct ?? 0);
@@ -416,6 +418,7 @@ export function calibrateIndicativeBand(
   const midUpCorrect = (b1?.correct ?? 0) + upperCorrect;
   const midUpPct = midUpTotal > 0 ? Math.round((midUpCorrect / midUpTotal) * 100) : 0;
 
+  const a1a2Pct = a1a2 && a1a2.total > 0 ? a1a2.percent : 0;
   const b1Pct = b1 && b1.total > 0 ? b1.percent : 0;
   const b2Pct = b2 && b2.total > 0 ? b2.percent : 0;
   const c1Pct = c1 && c1.total > 0 ? c1.percent : 0;
@@ -423,7 +426,7 @@ export function calibrateIndicativeBand(
   if (totalPercent >= 85 && upperPct >= 75 && c1Pct >= 60) return 'C1';
   if (totalPercent >= 70 && (b2Pct >= 55 || upperPct >= 55)) return 'B2';
   if (totalPercent >= 50 && (b1Pct >= 45 || midUpPct >= 45)) return 'B1';
-  if (totalPercent >= 30) return 'A2';
+  if (totalPercent >= 30 && (!hasFoundation || a1a2Pct >= 50)) return 'A2';
   return 'A1';
 }
 

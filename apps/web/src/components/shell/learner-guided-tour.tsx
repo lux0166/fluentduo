@@ -43,7 +43,7 @@ export const LEARNER_TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'ai-coach',
     selector: '.learner-fleet-aside-panel',
-    title: 'Trợ lý Gia sư AI theo ngữ cảnh',
+    title: 'Trợ lý Alex · Gia sư AI theo ngữ cảnh',
     body: 'Đặt câu hỏi trực tiếp bằng chữ hoặc micro ngay ở cột phải để nhận hướng dẫn sát màn hình hiện tại và mở nhanh bài luyện phù hợp.',
   },
 ];

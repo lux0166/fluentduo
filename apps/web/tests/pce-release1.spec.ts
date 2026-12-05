@@ -451,18 +451,18 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
   await expect(roadmapSection.getByTestId('pce-competency-radar')).toBeVisible();
   await expect(roadmapSection.locator('svg.pce-radar-svg polygon.pce-radar-actual')).toBeVisible();
   await expect(roadmapSection.getByText('B1 → B2', { exact: true }).first()).toBeVisible();
-  await expect(roadmapSection.getByText('8 tuần', { exact: true })).toBeVisible();
+  await expect(roadmapSection.getByText('Dự kiến 8 tuần', { exact: true })).toBeVisible();
   await expect(roadmapSection.getByText('2 buổi/tuần', { exact: true })).toBeVisible();
-  await expect(roadmapSection.getByText('Chờ GV xác nhận', { exact: true })).toBeVisible();
+  await expect(roadmapSection.getByText('Giáo viên đang xem xét', { exact: true })).toBeVisible();
   await expect(roadmapSection.getByText('Điểm mạnh', { exact: true })).toBeVisible();
   await expect(roadmapSection.getByText('Ưu tiên', { exact: true })).toBeVisible();
   // Redundant legacy prose activities list must NOT duplicate the PCE roadmap
   await expect(page.getByRole('list', { name: 'Hoạt động được đề xuất' })).toHaveCount(0);
 
   // Verify 2x2 visual module grid & defensive stripping of duplicate "Module 1 ·" prefix
-  const moduleGrid = roadmapSection.getByRole('list', { name: 'Khung module' });
+  const moduleGrid = roadmapSection.getByRole('list', { name: 'Các chặng của lộ trình' });
   await expect(moduleGrid.locator('.pce-module-card')).toHaveCount(4);
-  await expect(moduleGrid.getByText('M1', { exact: true })).toBeVisible();
+  await expect(moduleGrid.getByText('Chặng 1', { exact: true })).toBeVisible();
   await expect(moduleGrid.getByText('Mở đầu thuyết trình', { exact: true })).toBeVisible();
   await expect(moduleGrid).not.toContainText('Module 1 ·');
   await expect(roadmapSection.getByText(EXACT_STAGE1_DISCLAIMER, { exact: true })).toBeVisible();
@@ -767,18 +767,18 @@ test('Flow B: student /student/lo-trinh shows Stage 1 minimal 2x2 preview, appro
   const roadmap = page.getByTestId('pce-student-roadmap');
   await expect(roadmap).toBeVisible();
   await expect(roadmap.getByText('A2 → B1', { exact: true })).toBeVisible();
-  await expect(roadmap.getByText('Chờ GV xác nhận', { exact: true })).toBeVisible();
+  await expect(roadmap.getByText('Giáo viên đang xem xét', { exact: true })).toBeVisible();
   await expect(roadmap.getByText(EXACT_STAGE1_DISCLAIMER, { exact: true })).toBeVisible();
 
-  // Approved M1 (stripped of duplicate "Module 1:" prefix) + lessons + R2 retrieved materials
-  await expect(roadmap.locator('.pce-module-code', { hasText: 'M1' }).first()).toBeVisible();
+  // Approved Chặng 1 (stripped of duplicate "Module 1:" prefix) + lessons + R2 retrieved materials
+  await expect(roadmap.locator('.pce-module-code', { hasText: 'Chặng 1' }).first()).toBeVisible();
   await expect(
     roadmap.getByRole('heading', { name: 'Báo cáo tiến độ & họp công việc', exact: true }),
   ).toBeVisible();
-  await expect(roadmap.getByText('Đã duyệt', { exact: true })).toBeVisible();
+  await expect(roadmap.getByText('Giáo viên đã duyệt', { exact: true })).toBeVisible();
   await expect(roadmap.getByText('Buổi 1: Họp cập nhật đầu tuần')).toBeVisible();
   await expect(roadmap.getByText('Buổi 2: Xử lý câu hỏi về tiến độ')).toBeVisible();
-  await expect(roadmap.getByText('Kho R2 + AI', { exact: true })).toBeVisible();
+  await expect(roadmap.getByText('Kho R2 + AI', { exact: true })).toHaveCount(0);
 
   const audioEl = roadmap.locator('audio.pce-asset-audio');
   await expect(audioEl).toHaveCount(1);

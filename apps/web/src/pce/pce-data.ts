@@ -140,6 +140,7 @@ export interface PceLearnerProfile {
   target_cefr?: PceCefrBand | undefined;
   skill_scores?: Partial<Record<PceCoreSkill, number>> | undefined;
   skill_cefr?: Partial<Record<PceCoreSkill, PceCefrBand>> | undefined;
+  estimated_skills?: PceCoreSkill[] | undefined;
   strengths?: string[] | undefined;
   priority_gaps?: PcePriorityGap[] | undefined;
   weak_topics?: string[] | undefined;
@@ -172,6 +173,7 @@ export interface PceSkillBarItem {
   score: number;
   target: number;
   cefr?: PceCefrBand | undefined;
+  estimated?: boolean | undefined;
   state: 'mastered' | 'in_progress' | 'weak';
 }
 
@@ -189,13 +191,13 @@ export const CEFR_TARGET_SCORE: Readonly<Record<PceCefrBand, number>> = {
 const CORE_SKILL_ORDER: readonly PceCoreSkill[] = ['listening', 'reading', 'speaking', 'writing'];
 
 const DEEP_PART_SHORT_AXIS: Readonly<Record<number, string>> = {
-  1: 'P1 Tranh',
-  2: 'P2 Hỏi–Đáp',
-  3: 'P3 Hội thoại',
-  4: 'P4 Bài nói',
-  5: 'P5 Ngữ pháp',
-  6: 'P6 Đoạn văn',
-  7: 'P7 Đọc hiểu',
+  1: 'Mô tả tranh',
+  2: 'Hỏi – đáp',
+  3: 'Hội thoại',
+  4: 'Bài nói ngắn',
+  5: 'Ngữ pháp',
+  6: 'Điền đoạn văn',
+  7: 'Đọc hiểu',
 };
 
 export interface PceRoadmapModuleOutline {
@@ -483,6 +485,34 @@ export function normalizeFrameworkStatusBadge(
   }
 }
 
+export function studentFrameworkStatusLabel(
+  status: PceFrameworkStatus | PceModuleStatus | PceReviewStatus | undefined,
+): PceBadgeMeta {
+  switch (status) {
+    case 'draft_preview':
+    case 'preview_only':
+    case 'pending_review':
+      return { label: 'Giáo viên đang xem xét', tone: 'warning' };
+    case 'approved':
+    case 'active':
+      return { label: 'Giáo viên đã duyệt', tone: 'success' };
+    default:
+      return normalizeFrameworkStatusBadge(status);
+  }
+}
+
+export function hasSkillLevelSpread(
+  profile: ReturnType<typeof extractFrameworkProfile>,
+  entryCefr: PceCefrBand,
+): boolean {
+  const skillCefr = profile?.skill_cefr;
+  if (!skillCefr) return false;
+  return CORE_SKILL_ORDER.some((skill) => {
+    const band = skillCefr[skill];
+    return Boolean(band && band !== entryCefr);
+  });
+}
+
 export function extractFrameworkProfile(
   framework: PceFrameworkView | null | undefined,
 ): PceLearnerProfile | null {
@@ -579,6 +609,15 @@ export function extractFrameworkProfile(
     ];
   });
 
+  const rawEstimatedSkills = Array.isArray(raw.estimated_skills) ? raw.estimated_skills : undefined;
+  const estimated_skills: PceCoreSkill[] | undefined = rawEstimatedSkills
+    ? rawEstimatedSkills
+        .map((item) => asString(item)?.toLowerCase())
+        .filter((sk): sk is PceCoreSkill =>
+          Boolean(sk && CORE_SKILL_ORDER.includes(sk as PceCoreSkill)),
+        )
+    : undefined;
+
   return {
     ...(asString(raw.entry_cefr) && CEFR_SCALE_ORDER.includes(raw.entry_cefr as PceCefrBand)
       ? { entry_cefr: raw.entry_cefr as PceCefrBand }
@@ -588,6 +627,7 @@ export function extractFrameworkProfile(
       : {}),
     ...(skill_scores ? { skill_scores } : {}),
     ...(skill_cefr ? { skill_cefr } : {}),
+    ...(estimated_skills !== undefined ? { estimated_skills } : {}),
     strengths: asStringArray(raw.strengths),
     priority_gaps,
     weak_topics: asStringArray(raw.weak_topics),
@@ -629,12 +669,12 @@ export function buildPceSpiderModel(
   if (deepNodes.length >= 5) {
     return {
       mode: 'deep_7part',
-      title: `Hồ sơ ${deepNodes.length} Part`,
+      title: `Kết quả ${deepNodes.length} phần thi`,
       targetScore,
       targetCefr,
       axes: deepNodes.map(({ part, node }) => ({
         id: `part-${part}`,
-        shortLabel: DEEP_PART_SHORT_AXIS[part] ?? `P${part}`,
+        shortLabel: DEEP_PART_SHORT_AXIS[part] ?? `Phần ${part}`,
         fullLabel: compactChipLabel(node.label),
         score: node.mastery_score,
         target: targetScore,
@@ -675,6 +715,21 @@ export function buildPceSpiderModel(
   };
 }
 
+export function resolveEstimatedSkills(
+  profile: PceLearnerProfile | null | undefined,
+): ReadonlySet<PceCoreSkill> {
+  if (Array.isArray(profile?.estimated_skills)) {
+    return new Set(profile.estimated_skills);
+  }
+  const deepCount = (profile?.kg_seed_nodes ?? []).filter(
+    (node) => parseDeepPartNumber(node.node_key) !== null,
+  ).length;
+  if (deepCount >= 5) {
+    return new Set<PceCoreSkill>(['writing']);
+  }
+  return new Set<PceCoreSkill>();
+}
+
 export function buildPceSkillBars(
   profile: PceLearnerProfile | null | undefined,
   entryCefr: PceCefrBand,
@@ -682,6 +737,7 @@ export function buildPceSkillBars(
 ): PceSkillBarItem[] {
   const targetScore = CEFR_TARGET_SCORE[targetCefr] ?? 60;
   const entryScore = CEFR_TARGET_SCORE[entryCefr] ?? 42;
+  const estimatedSet = resolveEstimatedSkills(profile);
   const gapBySkill = new Map<PceCoreSkill, number>();
   for (const gap of profile?.priority_gaps ?? []) {
     if (!gap.skill || gap.score === undefined) continue;
@@ -699,6 +755,7 @@ export function buildPceSkillBars(
       label: formatPceSkill(skill),
       score,
       target: targetScore,
+      estimated: estimatedSet.has(skill),
       state: classifyMasteryState(score, targetScore),
       ...(cefr ? { cefr } : {}),
     };

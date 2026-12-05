@@ -370,6 +370,7 @@ export const learnerGapProfileSchema = z
     confidence: z.enum(['high', 'moderate', 'low']),
     skill_scores: skillScoresRecordSchema,
     skill_cefr: skillCefrRecordSchema,
+    estimated_skills: z.array(pceSkillSchema).optional(),
     strengths: z.array(z.string().trim().min(1).max(200)),
     priority_gaps: z.array(learnerPriorityGapSchema),
     weak_topics: z.array(z.string().trim().min(1).max(160)),

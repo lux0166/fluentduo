@@ -154,7 +154,7 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
     onBeforeSend?.();
     if (!enrollmentId) {
       setCoachError({
-        message: 'Chưa có hồ sơ học đang hoạt động để hỏi Gia sư AI.',
+        message: 'Chưa có hồ sơ học đang hoạt động để hỏi Alex.',
         needsConsent: false,
       });
       return false;
@@ -242,7 +242,7 @@ export function LearnerCoachInlineReplies({
           role="status"
           data-testid="learner-coach-asking"
         >
-          Gia sư AI đang phân tích dữ liệu học của bạn…
+          Alex đang phân tích dữ liệu học của bạn…
         </div>
       )}
       {error && (
@@ -474,14 +474,14 @@ export function LearnerCoachComposer({
       )}
 
       <label htmlFor={inputId} className="sr-only">
-        Hỏi Gia sư AI điều gì...
+        Hỏi Alex (Gia sư AI) điều gì...
       </label>
       <input
         id={inputId}
         type="text"
         value={value}
         onChange={(ev) => onChange(ev.target.value)}
-        placeholder="Hỏi Gia sư AI điều gì..."
+        placeholder="Hỏi Alex (Gia sư AI) điều gì..."
         className="min-h-9 w-full border-0 bg-transparent px-1 text-xs text-foreground outline-none placeholder:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-2">
@@ -512,7 +512,9 @@ export function LearnerCoachComposer({
             size="icon"
             disabled={busy}
             className={cn('min-h-11 min-w-11 rounded-full')}
-            aria-label={busy ? 'Đang gửi câu hỏi cho Gia sư AI' : 'Đặt câu hỏi cho Gia sư AI'}
+            aria-label={
+              busy ? 'Đang gửi câu hỏi cho Alex (Gia sư AI)' : 'Đặt câu hỏi cho Alex (Gia sư AI)'
+            }
           >
             <IconArrowUp aria-hidden="true" />
           </Button>
@@ -676,10 +678,12 @@ export function LearnerDefaultCoachPanel() {
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-[color:var(--learner-accent-ink)]">
               <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
             </span>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">Gia sư AI</h2>
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              Alex · Gia sư AI
+            </h2>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <TabsList aria-label="Chế độ Gia sư AI">
+            <TabsList aria-label="Chế độ Alex · Gia sư AI">
               <TabsTrigger value="chat">Chat</TabsTrigger>
               <TabsTrigger value="feed">
                 {hasRealRecs ? `Gợi ý ${recList.length}` : 'Gợi ý'}
@@ -689,8 +693,8 @@ export function LearnerDefaultCoachPanel() {
               <button
                 type="button"
                 data-testid="learner-ai-close"
-                aria-label="Ẩn Gia sư AI"
-                title="Ẩn Gia sư AI"
+                aria-label="Ẩn Alex · Gia sư AI"
+                title="Ẩn Alex · Gia sư AI"
                 onClick={() => asideCtx.setAiOpen(false)}
                 className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >

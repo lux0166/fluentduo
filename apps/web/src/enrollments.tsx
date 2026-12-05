@@ -1,5 +1,5 @@
-import { Link, useSearchParams } from 'react-router';
-import { useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { lazy, Suspense, useState } from 'react';
 import type { ReactNode } from 'react';
 import { IconSearch } from '@tabler/icons-react';
 import {
@@ -20,6 +20,10 @@ import { NativeSelect } from './components/ui/native-select';
 import { useTeacherWorkspace } from './teacher-workspace-context';
 import { Empty, Field, Heading, LoadState } from './ui';
 import { enrollmentStatusLabels } from './status-badges';
+
+const StudentStartPanel = lazy(() =>
+  import('./trial-offer-cta').then((m) => ({ default: m.StudentStartPanel })),
+);
 
 export type Teacher = Output<'/api/v1/teachers'>['items'][number];
 type EnrollmentPage = Output<'/api/v1/enrollments'>;
@@ -314,7 +318,7 @@ export function EnrollmentArea({
                         {admin
                           ? [item.student_display_name, item.course_title_snapshot, item.id]
                               .filter(Boolean)
-                              .join(' · ')
+                              .join(' - ')
                           : teacher
                             ? [
                                 teacherStudentNames?.get(item.student_id) ??
@@ -322,7 +326,7 @@ export function EnrollmentArea({
                                 item.course_title_snapshot,
                               ]
                                 .filter(Boolean)
-                                .join(' · ') + statusSuffix
+                                .join(' - ') + statusSuffix
                             : item.course_title_snapshot + statusSuffix}
                       </option>
                     );
@@ -397,18 +401,9 @@ export function EnrollmentArea({
       ) : selected ? (
         <Empty>Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.</Empty>
       ) : scope.startsWith('student:') ? (
-        <Empty>
-          <div className="flex flex-col gap-3">
-            <p>
-              Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" asChild>
-                <Link to="/student/khoa-hoc">Khóa học &amp; Học thử 1-1</Link>
-              </Button>
-            </div>
-          </div>
-        </Empty>
+        <Suspense fallback={<LoadState />}>
+          <StudentStartPanel showRoadmap={scope === 'student:today' || scope === 'student:plan'} />
+        </Suspense>
       ) : (
         <Empty>
           {scope.startsWith('teacher:')

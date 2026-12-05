@@ -8,8 +8,11 @@ import {
   IconCircleDashed,
   IconFileCheck,
   IconHeadphones,
+  IconMessageChatbot,
   IconMicrophone,
 } from '@tabler/icons-react';
+import { AiTypewriterText } from '../components/ai-typewriter-text';
+import { AI_TUTOR_LABEL, buildDeepResultAiSummary } from '../components/ai-typewriter-utils';
 import type { QuickCheckUpdate, QuickCheckView } from '../first-conversation-data';
 import { QuickCheckRecording } from '../quick-check-recording';
 import {
@@ -190,6 +193,29 @@ export function DeepResultsView({
 
   const strengthSet = new Set(diagnostic.strengths);
   const gapSet = new Set(diagnostic.priority_gaps);
+  const partTitleMap = new Map(
+    diagnostic.part_breakdown.map((p) => [p.part, p.label.replace(/^Part\s+\d+\s*·\s*/i, '')]),
+  );
+  const deepAiSummary = useMemo(
+    () =>
+      buildDeepResultAiSummary({
+        indicativeBand: diagnostic.indicative_band,
+        totalCorrect: diagnostic.total_correct,
+        totalQuestions: diagnostic.total_questions,
+        listeningCorrect: diagnostic.listening_correct,
+        listeningTotal: diagnostic.listening_total,
+        readingCorrect: diagnostic.reading_correct,
+        readingTotal: diagnostic.reading_total,
+        strengthLabels: diagnostic.strengths
+          .map((part) => partTitleMap.get(part))
+          .filter((label): label is string => Boolean(label)),
+        gapLabels: diagnostic.priority_gaps
+          .map((part) => partTitleMap.get(part))
+          .filter((label): label is string => Boolean(label)),
+        hasSpeakingScore: Boolean(grade),
+      }),
+    [diagnostic, grade],
+  );
 
   function jumpToReviewQuestion(questionId: string, preferQuestionsOnMobile = false) {
     setReviewQuestionId(questionId);
@@ -255,6 +281,23 @@ export function DeepResultsView({
                   Ước lượng sơ bộ từ {diagnostic.total_questions} câu Nghe–Đọc · Giáo viên sẽ xác
                   nhận lại trong buổi 1–1
                 </span>
+              </div>
+
+              <div
+                data-testid="deep-ai-summary"
+                className="flex flex-col gap-1.5 rounded-lg border border-[color:var(--aw-border)] border-l-[3px] border-l-[#b93824] bg-[color:var(--aw-surface)] px-3.5 py-3"
+              >
+                <AiTypewriterText
+                  header={
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[color:var(--aw-text)]">
+                      <IconMessageChatbot size={15} stroke={1.9} aria-hidden="true" />
+                      <span>{AI_TUTOR_LABEL}</span>
+                    </span>
+                  }
+                  text={deepAiSummary}
+                  storageKey={`deep-summary:${diagnostic.total_correct}:${diagnostic.elapsed_seconds}:${grade ? 'spk' : 'nospk'}`}
+                  className="text-xs leading-relaxed text-[color:var(--aw-text)] sm:text-sm"
+                />
               </div>
 
               <div className="aw-diagnostic-hero">

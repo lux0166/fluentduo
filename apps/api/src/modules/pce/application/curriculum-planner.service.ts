@@ -217,6 +217,35 @@ export class CurriculumPlannerService
     };
   }
 
+  async adoptTrialFramework(
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<{ transferred: boolean; hasModules: boolean }> {
+    const existing = await this.repo.findFrameworkByEnrollment(this.db, enrollmentId);
+    if (existing) {
+      return { transferred: false, hasModules: false };
+    }
+    const trialFramework = await this.repo.findTrialFrameworkForStudent(
+      this.db,
+      studentId,
+      enrollmentId,
+    );
+    if (!trialFramework || !trialFramework.enrollment_id) {
+      return { transferred: false, hasModules: false };
+    }
+    const fromEnrollmentId = trialFramework.enrollment_id;
+    const modules = await this.db.transaction(async (tx) => {
+      await this.repo.transferFrameworkToEnrollment(
+        tx,
+        trialFramework.id,
+        fromEnrollmentId,
+        enrollmentId,
+      );
+      return this.repo.listModulesByFramework(tx, trialFramework.id);
+    });
+    return { transferred: true, hasModules: modules.length > 0 };
+  }
+
   async triggerStage2Module1(
     enrollmentId: string,
     studentId: string,

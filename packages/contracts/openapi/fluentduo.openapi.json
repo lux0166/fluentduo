@@ -8117,7 +8117,14 @@
                           "display_name": {
                             "type": "string"
                           },
+                          "headline": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "bio": {
+                            "type": "string"
+                          },
+                          "specialties": {
                             "type": "string"
                           },
                           "timezone": {
@@ -8132,7 +8139,9 @@
                         "required": [
                           "id",
                           "display_name",
+                          "headline",
                           "bio",
+                          "specialties",
                           "timezone",
                           "created_at"
                         ],

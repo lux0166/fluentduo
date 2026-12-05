@@ -1790,7 +1790,7 @@ export function LearnerDashboard({
                   <IconMessageChatbot size={18} stroke={1.8} aria-hidden="true" />
                 </span>
                 <h2 className="text-base font-semibold tracking-tight text-foreground">
-                  Gia sư AI
+                  Alex · Gia sư AI
                 </h2>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1802,8 +1802,8 @@ export function LearnerDashboard({
                   <button
                     type="button"
                     data-testid="learner-ai-close"
-                    aria-label="Ẩn Gia sư AI"
-                    title="Ẩn Gia sư AI"
+                    aria-label="Ẩn Alex · Gia sư AI"
+                    title="Ẩn Alex · Gia sư AI"
                     onClick={() => asideCtx.setAiOpen(false)}
                     className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >

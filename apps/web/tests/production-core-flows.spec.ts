@@ -268,7 +268,9 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
             {
               id: teacherId,
               display_name: 'Cô Lan',
+              headline: null,
               bio: '7 năm dạy tiếng Anh công việc 1-1.',
+              specialties: '',
               timezone: 'Asia/Ho_Chi_Minh',
               created_at: '2026-10-01T00:00:00Z',
             },
@@ -466,6 +468,39 @@ test('hard-gates /student and /student/* until onboarding interview and initial 
         },
       });
     }
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({
+        json: {
+          trial_used: false,
+          items: [
+            {
+              id: '55555555-5555-4555-8555-555555555501',
+              code: 'TRIAL-FREE-2',
+              title: 'Học thử 1-1 miễn phí',
+              description: '2 buổi học thử 1-1 miễn phí với giáo viên.',
+              cefr_from: 'A1',
+              cefr_to: 'B2',
+              package_units: 2,
+              lesson_duration_minutes: 60,
+              price_vnd: 0,
+              onboarding_policy: 'flexible',
+              syllabus_json: [{ title: 'Chẩn đoán & phản xạ 1-1', lessons_count: 2 }],
+              active: true,
+              version: 1,
+              created_at: '2026-11-01T00:00:00Z',
+              is_trial_eligible: true,
+              already_enrolled: false,
+              active_enrollment_id: null,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      return route.fulfill({
+        json: { framework: null, modules: [], packages: [], notice: null },
+      });
+    }
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
@@ -505,17 +540,14 @@ test('hard-gates /student and /student/* until onboarding interview and initial 
   const skipBox = await page.locator('.journey-skip-link').boundingBox();
   expect(skipBox?.width ?? 0).toBeLessThanOrEqual(2);
 
-  // 3. Completed interview + submitted assessment -> /student unlocks cleanly without rejected hub card
+  // 3. Completed interview + submitted assessment -> /student unlocks cleanly with trial offer CTA
   step = 'completed';
   assessmentRevision = 1;
   await page.goto('/student');
   await expect(page).toHaveURL(/\/student$/);
   await expect(page.getByTestId('student-zero-enrollment-hub')).toHaveCount(0);
-  await expect(
-    page.getByText(
-      'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.',
-    ),
-  ).toBeVisible();
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Nhận 2 buổi học thử miễn phí' })).toBeVisible();
 });
 
 test('1-click email verification activates without password and opens /student/bat-dau', async ({
@@ -815,12 +847,8 @@ test('zero-enrollment /student after onboarding shows clean status without rejec
   await page.goto('/student');
 
   await expect(page.getByTestId('student-zero-enrollment-hub')).toHaveCount(0);
-  await expect(
-    page.getByText(
-      'Bạn chưa có hồ sơ học. Liên hệ quản trị để xác nhận gói học và giáo viên phụ trách.',
-    ),
-  ).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Khóa học & Học thử 1-1' })).toHaveAttribute(
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Chọn gói học' })).toHaveAttribute(
     'href',
     '/student/khoa-hoc',
   );

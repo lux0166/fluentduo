@@ -77,6 +77,10 @@ export function complimentaryTrialUnitsForCourse(course: {
 export const PCE_STAGE2_TRIGGER = Symbol('PCE_STAGE2_TRIGGER');
 
 export interface Stage2ModuleTrigger {
+  adoptTrialFramework?(
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<{ transferred: boolean; hasModules: boolean }>;
   triggerStage2Module1(enrollmentId: string, studentId: string): Promise<unknown>;
 }
 
@@ -100,6 +104,12 @@ export class EnrollmentRequestsService {
   private async enqueueStage2Module1(enrollmentId: string, studentId: string): Promise<void> {
     if (!this.stage2Trigger) return;
     try {
+      if (this.stage2Trigger.adoptTrialFramework) {
+        const adopted = await this.stage2Trigger.adoptTrialFramework(enrollmentId, studentId);
+        if (adopted.transferred && adopted.hasModules) {
+          return;
+        }
+      }
       await this.stage2Trigger.triggerStage2Module1(enrollmentId, studentId);
     } catch (error) {
       this.logger.warn(

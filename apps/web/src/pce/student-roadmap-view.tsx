@@ -1,28 +1,29 @@
-import { useEffect, useId, useState } from 'react';
-import { IconExternalLink, IconRefresh } from '@tabler/icons-react';
+import { useEffect, useId } from 'react';
+import { IconExternalLink, IconMessageChatbot } from '@tabler/icons-react';
 import { useLoad } from '../api';
-import { errorMessage } from '../copy';
+import { AiTypewriterText } from '../components/ai-typewriter-text';
+import { AI_TUTOR_LABEL, buildProposalAiSummary } from '../components/ai-typewriter-utils';
 import type { AiProfileSummary } from '../first-conversation-data';
-import { Button } from '../components/ui/button';
 import { PceCompetencyVisualizer } from './pce-competency-radar';
 import {
   CEFR_TARGET_SCORE,
+  compactChipLabel,
   extractFrameworkProfile,
   extractFrameworkRoadmap,
   extractLessonPlan,
   extractOutlineGapScore,
   formatPceSkill,
-  generateStudentPceRoadmap,
+  hasSkillLevelSpread,
   isAudioAssetMime,
   isPdfAssetMime,
   loadStudentPceRoadmap,
-  normalizeFrameworkStatusBadge,
-  normalizeProvenanceBadge,
+  resolveEstimatedSkills,
   resolvePackageItemLicense,
   resolvePackageItemMime,
   resolvePackageItemStreamUrl,
   resolvePackageItemTitle,
   stripModulePrefix,
+  studentFrameworkStatusLabel,
   type PceLearningPackageView,
   type PcePackageItemView,
   type PceRoadmapResponse,
@@ -83,7 +84,6 @@ function ApprovedPackageBlock({
   pkg: PceLearningPackageView;
   newTabHintId: string;
 }) {
-  const provenanceBadge = normalizeProvenanceBadge(pkg.provenance);
   const items = pkg.items;
   if (items.length === 0) return null;
 
@@ -91,11 +91,6 @@ function ApprovedPackageBlock({
     <div className="pce-section">
       <div className="pce-module-top">
         <h4>{pkg.title}</h4>
-        {provenanceBadge && (
-          <span className="pce-badge" data-tone={provenanceBadge.tone}>
-            {provenanceBadge.label}
-          </span>
-        )}
       </div>
       <ul className="pce-asset-list">
         {items.map((item) => (
@@ -109,16 +104,10 @@ function ApprovedPackageBlock({
 export function StudentRoadmapContent({
   roadmap,
   variant = 'workspace',
-  regenerating = false,
-  regenerateError = '',
-  onRegenerate,
 }: {
   roadmap: PceRoadmapResponse;
   aiProfileSummary?: AiProfileSummary | null | undefined;
   variant?: 'proposal' | 'workspace' | undefined;
-  regenerating?: boolean | undefined;
-  regenerateError?: string | undefined;
-  onRegenerate?: (() => void) | undefined;
 }) {
   const newTabHintId = useId();
   const framework = roadmap.framework;
@@ -126,9 +115,21 @@ export function StudentRoadmapContent({
 
   const profile = extractFrameworkProfile(framework);
   const plan = extractFrameworkRoadmap(framework);
-  const statusBadge = normalizeFrameworkStatusBadge(framework.status);
-  const isFallback = framework.provenance === 'deterministic_fallback';
-  const fallbackBadge = isFallback ? normalizeProvenanceBadge('deterministic_fallback') : null;
+  const statusBadge = studentFrameworkStatusLabel(framework.status);
+  const proposalSummary =
+    variant === 'proposal'
+      ? buildProposalAiSummary({
+          entryCefr: framework.entry_cefr,
+          targetCefr: framework.target_cefr,
+          totalWeeks: plan?.total_weeks,
+          sessionsPerWeek: plan?.weekly_cadence?.sessions_per_week,
+          strengths: profile?.strengths ?? [],
+          priorityGapLabels: (profile?.priority_gaps ?? [])
+            .map((gap) => compactChipLabel(gap.label))
+            .filter(Boolean),
+          estimatedSkillLabels: Array.from(resolveEstimatedSkills(profile)).map(formatPceSkill),
+        })
+      : null;
 
   const approvedModules = roadmap.modules.filter(
     (mod) => mod.status === 'approved' || mod.status === 'completed',
@@ -145,6 +146,8 @@ export function StudentRoadmapContent({
 
   const footerNotice =
     framework.status === 'draft_preview' ? (roadmap.notice ?? plan?.disclaimer) : null;
+  const hasEstimatedSkills = resolveEstimatedSkills(profile).size > 0;
+  const hasLevelSpread = hasSkillLevelSpread(profile, framework.entry_cefr);
 
   return (
     <section
@@ -157,71 +160,87 @@ export function StudentRoadmapContent({
         Mở trong tab mới
       </span>
 
-      <div className="pce-roadmap-topbar">
-        <div className="pce-badge-row">
-          <span className="pce-cefr-badge">
-            {framework.entry_cefr} → {framework.target_cefr}
+      <div className="pce-hero-sheet">
+        <div className="pce-roadmap-topbar">
+          <div className="pce-roadmap-identity">
+            {plan?.title && <h2 className="pce-roadmap-heading">{plan.title}</h2>}
+            <div className="pce-meta-line">
+              <span className="pce-cefr-badge">
+                {framework.entry_cefr} → {framework.target_cefr}
+              </span>
+              {plan?.total_weeks ? (
+                <span className="pce-meta-item">Dự kiến {plan.total_weeks} tuần</span>
+              ) : null}
+              {plan?.weekly_cadence?.sessions_per_week ? (
+                <span className="pce-meta-item">
+                  {plan.weekly_cadence.sessions_per_week} buổi/tuần
+                </span>
+              ) : null}
+            </div>
+          </div>
+          <span className="pce-status-pill" data-tone={statusBadge.tone}>
+            <span className="pce-status-dot" aria-hidden="true" />
+            <span>{statusBadge.label}</span>
           </span>
-          {plan?.total_weeks ? <span className="pce-badge">{plan.total_weeks} tuần</span> : null}
-          {plan?.weekly_cadence?.sessions_per_week ? (
-            <span className="pce-badge">{plan.weekly_cadence.sessions_per_week} buổi/tuần</span>
-          ) : null}
         </div>
-        <div className="pce-badge-row">
-          <span className="pce-badge" data-tone={statusBadge.tone}>
-            {statusBadge.label}
-          </span>
-          {fallbackBadge && (
-            <span className="pce-badge" data-tone={fallbackBadge.tone}>
-              {fallbackBadge.label}
-            </span>
-          )}
-          {isFallback &&
-            onRegenerate &&
-            (variant === 'proposal' ? (
-              <button
-                type="button"
-                className="link-button"
-                disabled={regenerating}
-                onClick={onRegenerate}
-              >
-                {regenerating ? 'Đang tạo…' : 'Tạo lại'}
-              </button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={regenerating}
-                onClick={onRegenerate}
-              >
-                <IconRefresh data-icon="inline-start" aria-hidden="true" />
-                <span>{regenerating ? 'Đang tạo…' : 'Tạo lại'}</span>
-              </Button>
-            ))}
-        </div>
+
+        {proposalSummary && (
+          <div className="pce-ai-brief" data-testid="pce-ai-summary">
+            <AiTypewriterText
+              header={
+                <span className="pce-ai-brief-head">
+                  <IconMessageChatbot size={15} stroke={1.9} aria-hidden="true" />
+                  <span>{AI_TUTOR_LABEL}</span>
+                </span>
+              }
+              text={proposalSummary}
+              storageKey={`proposal-summary:${framework.id}:${framework.version}`}
+              className="pce-ai-brief-body"
+            />
+          </div>
+        )}
       </div>
 
-      {plan?.title && <h2 className="pce-roadmap-heading">{plan.title}</h2>}
+      <div className="pce-diagnostic-sheet">
+        <div className="pce-sheet-head">
+          <h3 className="pce-sheet-title">
+            {variant === 'proposal' ? 'Phân tích năng lực đầu vào' : 'Hồ sơ năng lực'}
+          </h3>
+        </div>
 
-      {regenerateError && (
-        <p className="pce-disclaimer" role="alert">
-          {regenerateError}
-        </p>
-      )}
+        <PceCompetencyVisualizer
+          profile={profile}
+          entryCefr={framework.entry_cefr}
+          targetCefr={framework.target_cefr}
+          hideFootnote
+        />
 
-      <PceCompetencyVisualizer
-        profile={profile}
-        entryCefr={framework.entry_cefr}
-        targetCefr={framework.target_cefr}
-      />
+        {(hasEstimatedSkills || hasLevelSpread) && (
+          <div className="pce-diagnostic-notes">
+            {hasEstimatedSkills && (
+              <p className="pce-note-item">
+                Kỹ năng gắn nhãn Ước lượng chưa được đo trực tiếp trong bài test và sẽ được giáo
+                viên xác nhận ở buổi học thử.
+              </p>
+            )}
+            {hasLevelSpread && (
+              <p className="pce-note-item">
+                Trình độ chung {framework.entry_cefr} tính trên toàn bài; từng kỹ năng có thể cao
+                hoặc thấp hơn.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
 
       {approvedModules.length > 0 && (
-        <div className="pce-section">
-          <h3>Module đã duyệt</h3>
+        <div className="pce-plan-sheet">
+          <div className="pce-sheet-head">
+            <h3 className="pce-sheet-title">Bài học đã sẵn sàng</h3>
+          </div>
           <ol className="pce-module-list">
             {approvedModules.map((mod) => {
-              const modBadge = normalizeFrameworkStatusBadge(mod.status);
+              const modBadge = studentFrameworkStatusLabel(mod.status);
               const objectives = mod.learning_objectives.slice(0, 3);
               const modPackages = releasedPackages.filter((pkg) => pkg.module_id === mod.id);
               const lessons = mod.lessons;
@@ -230,13 +249,14 @@ export function StudentRoadmapContent({
                 <li key={mod.id} className="pce-module-card">
                   <div className="pce-module-top">
                     <div className="pce-module-heading">
-                      <span className="pce-module-code">M{mod.module_index}</span>
+                      <span className="pce-module-code">Chặng {mod.module_index}</span>
                       <h4 className="pce-module-name">{cleanTitle}</h4>
                     </div>
                     <div className="pce-badge-row">
-                      <span className="pce-badge">{mod.target_cefr}</span>
-                      <span className="pce-badge" data-tone={modBadge.tone}>
-                        {modBadge.label}
+                      <span className="pce-module-meta">{mod.target_cefr}</span>
+                      <span className="pce-status-pill" data-tone={modBadge.tone}>
+                        <span className="pce-status-dot" aria-hidden="true" />
+                        <span>{modBadge.label}</span>
                       </span>
                       {mod.adapted_from_evaluation_id && (
                         <span className="pce-badge" data-tone="info">
@@ -285,8 +305,10 @@ export function StudentRoadmapContent({
       )}
 
       {orphanPackages.length > 0 && (
-        <div className="pce-section">
-          <h3>Học liệu</h3>
+        <div className="pce-plan-sheet">
+          <div className="pce-sheet-head">
+            <h3 className="pce-sheet-title">Học liệu</h3>
+          </div>
           {orphanPackages.map((pkg) => (
             <ApprovedPackageBlock key={pkg.id} pkg={pkg} newTabHintId={newTabHintId} />
           ))}
@@ -294,72 +316,79 @@ export function StudentRoadmapContent({
       )}
 
       {outlinedModules.length > 0 && (
-        <ol className="pce-module-grid" aria-label="Khung module">
-          {outlinedModules.map((outline) => {
-            const cleanTitle = stripModulePrefix(outline.title);
-            const objectives = outline.learning_objectives ?? [];
-            const resourceLine =
-              objectives.find((line) => line.startsWith('Học liệu:')) ?? objectives[0] ?? null;
-            const gapScore = extractOutlineGapScore(outline, profile);
-            const targetPct = CEFR_TARGET_SCORE[outline.target_cefr] ?? 60;
-            const gapState =
-              gapScore === null
-                ? 'in_progress'
-                : gapScore >= targetPct
-                  ? 'mastered'
-                  : gapScore >= Math.round(targetPct * 0.65)
-                    ? 'in_progress'
-                    : 'weak';
-            return (
-              <li key={outline.module_index} className="pce-module-card">
-                <div className="pce-module-top">
-                  <div className="pce-module-heading">
-                    <span className="pce-module-code">M{outline.module_index}</span>
-                    <span className="pce-module-name">{cleanTitle}</span>
-                  </div>
-                  <span className="pce-badge">
-                    {outline.target_cefr}
-                    {outline.estimated_lessons ? ` · ${outline.estimated_lessons} buổi` : ''}
-                  </span>
-                </div>
-
-                {gapScore !== null && (
-                  <div className="pce-module-meter" aria-label={`Mức hiện tại ${gapScore}%`}>
-                    <div className="pce-bar-track">
-                      <div
-                        className="pce-bar-fill"
-                        data-state={gapState}
-                        style={{ inlineSize: `${Math.max(4, gapScore)}%` }}
-                      />
-                      <span
-                        className="pce-bar-target"
-                        style={{ insetInlineStart: `${targetPct}%` }}
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <span className="pce-module-meter-val" data-state={gapState}>
-                      {gapScore}% → {outline.target_cefr}
+        <div className="pce-plan-sheet">
+          <div className="pce-sheet-head">
+            <h3 className="pce-sheet-title">Lộ trình dự kiến theo chặng</h3>
+            {footerNotice && <span className="pce-sheet-note">{footerNotice}</span>}
+          </div>
+          <ol className="pce-module-grid" aria-label="Các chặng của lộ trình">
+            {outlinedModules.map((outline) => {
+              const cleanTitle = stripModulePrefix(outline.title);
+              const objectives = outline.learning_objectives ?? [];
+              const resourceLine =
+                objectives.find((line) => line.startsWith('Học liệu:')) ?? objectives[0] ?? null;
+              const gapScore = extractOutlineGapScore(outline, profile);
+              const targetPct = CEFR_TARGET_SCORE[outline.target_cefr] ?? 60;
+              const gapState =
+                gapScore === null
+                  ? 'in_progress'
+                  : gapScore >= targetPct
+                    ? 'mastered'
+                    : gapScore >= Math.round(targetPct * 0.65)
+                      ? 'in_progress'
+                      : 'weak';
+              const skillSummary = (outline.focus_skills ?? [])
+                .slice(0, 2)
+                .map(formatPceSkill)
+                .join(', ');
+              return (
+                <li key={outline.module_index} className="pce-module-card">
+                  <div className="pce-module-top">
+                    <span className="pce-module-code">Chặng {outline.module_index}</span>
+                    <span className="pce-module-meta">
+                      {outline.target_cefr}
+                      {outline.estimated_lessons ? ` · ${outline.estimated_lessons} buổi` : ''}
                     </span>
                   </div>
-                )}
 
-                <div className="pce-module-foot">
-                  <div className="pce-badge-row">
-                    {(outline.focus_skills ?? []).slice(0, 2).map((skill) => (
-                      <span key={skill} className="pce-badge">
-                        {formatPceSkill(skill)}
+                  <span className="pce-module-name">{cleanTitle}</span>
+
+                  {gapScore !== null && (
+                    <div className="pce-module-meter" aria-label={`Mức hiện tại ${gapScore}%`}>
+                      <div className="pce-bar-track">
+                        <div
+                          className="pce-bar-fill"
+                          data-state={gapState}
+                          style={{ inlineSize: `${Math.max(4, gapScore)}%` }}
+                        />
+                        <span
+                          className="pce-bar-target"
+                          style={{ insetInlineStart: `${targetPct}%` }}
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <span className="pce-module-meter-val" data-state={gapState}>
+                        {gapScore}% → {outline.target_cefr}
                       </span>
-                    ))}
-                  </div>
-                  {resourceLine && <span className="pce-module-cue">{resourceLine}</span>}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+                    </div>
+                  )}
+
+                  {(skillSummary || resourceLine) && (
+                    <div className="pce-module-foot">
+                      {skillSummary && <span className="pce-module-skills">{skillSummary}</span>}
+                      {resourceLine && <span className="pce-module-cue">{resourceLine}</span>}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       )}
 
-      {footerNotice && <p className="pce-disclaimer">{footerNotice}</p>}
+      {outlinedModules.length === 0 && footerNotice && (
+        <p className="pce-disclaimer">{footerNotice}</p>
+      )}
     </section>
   );
 }
@@ -375,18 +404,18 @@ export function StudentRoadmapView({
   variant?: 'proposal' | 'workspace' | undefined;
   onFrameworkChange?: ((hasFramework: boolean) => void) | undefined;
 }) {
-  const { result, reload } = useLoad(
+  const { result } = useLoad(
     'student-pce-roadmap:' + scopeKey,
     (signal) => loadStudentPceRoadmap(signal),
     { retainOnReload: true },
   );
-  const [regenerating, setRegenerating] = useState(false);
-  const [regenerateError, setRegenerateError] = useState('');
 
   const hasFramework = Boolean(result.state === 'ready' && result.data && result.data.framework);
   useEffect(() => {
     if (result.state === 'ready') {
       onFrameworkChange?.(hasFramework);
+    } else if (result.state === 'error') {
+      onFrameworkChange?.(false);
     }
   }, [result.state, hasFramework, onFrameworkChange]);
 
@@ -394,28 +423,11 @@ export function StudentRoadmapView({
     return null;
   }
 
-  async function handleRegenerate() {
-    if (regenerating) return;
-    setRegenerateError('');
-    setRegenerating(true);
-    try {
-      await generateStudentPceRoadmap();
-      reload();
-    } catch (caught) {
-      setRegenerateError(errorMessage(caught));
-    } finally {
-      setRegenerating(false);
-    }
-  }
-
   return (
     <StudentRoadmapContent
       roadmap={result.data}
       aiProfileSummary={aiProfileSummary}
       variant={variant}
-      regenerating={regenerating}
-      regenerateError={regenerateError}
-      onRegenerate={() => void handleRegenerate()}
     />
   );
 }

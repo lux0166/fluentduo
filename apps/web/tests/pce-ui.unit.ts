@@ -23,6 +23,7 @@ import {
   formatEvaluationStatus,
   formatMasteryDecision,
   formatPackageStageLabel,
+  hasSkillLevelSpread,
   isAudioAssetMime,
   isPdfAssetMime,
   isStudentVisibleEvaluation,
@@ -32,7 +33,9 @@ import {
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
   parseObjectivesText,
+  resolveEstimatedSkills,
   stripModulePrefix,
+  studentFrameworkStatusLabel,
   validatePolicySkipReason,
   type PceLearningPackageView,
   type PceLessonPackagesResponse,
@@ -283,6 +286,29 @@ test('PCE real-state provenance, status badges, and stripModulePrefix avoid boil
   assert.equal(normalizeFrameworkStatusBadge('approved').label, 'Đã duyệt');
   assert.equal(normalizeFrameworkStatusBadge('pending_review').label, 'Chờ duyệt');
 
+  assert.equal(studentFrameworkStatusLabel('draft_preview').label, 'Giáo viên đang xem xét');
+  assert.equal(studentFrameworkStatusLabel('preview_only').label, 'Giáo viên đang xem xét');
+  assert.equal(studentFrameworkStatusLabel('pending_review').label, 'Giáo viên đang xem xét');
+  assert.equal(studentFrameworkStatusLabel('approved').label, 'Giáo viên đã duyệt');
+  assert.equal(studentFrameworkStatusLabel('active').label, 'Giáo viên đã duyệt');
+  assert.equal(studentFrameworkStatusLabel('completed').label, 'Hoàn thành');
+
+  assert.equal(
+    hasSkillLevelSpread(
+      { skill_cefr: { listening: 'A2', reading: 'A1', speaking: 'A1', writing: 'A1' } },
+      'A2',
+    ),
+    true,
+  );
+  assert.equal(
+    hasSkillLevelSpread(
+      { skill_cefr: { listening: 'A2', reading: 'A2', speaking: 'A2', writing: 'A2' } },
+      'A2',
+    ),
+    false,
+  );
+  assert.equal(hasSkillLevelSpread(null, 'A2'), false);
+
   assert.equal(stripModulePrefix('Module 1: Nghe hiểu cuộc họp'), 'Nghe hiểu cuộc họp');
   assert.equal(stripModulePrefix('Module 2 · Phản xạ công việc'), 'Phản xạ công việc');
   assert.equal(stripModulePrefix('Chặng 3 - Thuyết trình'), 'Thuyết trình');
@@ -374,28 +400,31 @@ test('content asset helpers build safe stream URLs and parse objective lines cle
   assert.equal(mapGoalToTrialTrack('communication'), 'communication');
 });
 
-test('StudentRoadmapContent renders compact topbar, strength/priority chips, 2x2 module grid with stripped prefixes, and R2 streams without prose bloat', () => {
+test('StudentRoadmapContent renders compact topbar, learner-friendly labels, 2x2 module grid without internal badges, and R2 streams', () => {
   const html = renderToStaticMarkup(
     createElement(StudentRoadmapContent, {
       roadmap: SAMPLE_ROADMAP,
       variant: 'workspace',
-      regenerating: false,
-      onRegenerate: () => undefined,
     }),
   );
 
   assert.ok(html.includes('A2 → B1'));
-  assert.ok(html.includes('10 tuần'));
+  assert.ok(html.includes('Dự kiến 10 tuần'));
   assert.ok(html.includes('2 buổi/tuần'));
-  assert.ok(html.includes('Chờ GV xác nhận'));
-  assert.ok(html.includes('Tạo lại'));
+  assert.ok(html.includes('Giáo viên đang xem xét'));
+  assert.ok(html.includes('Bài học đã sẵn sàng'));
+  assert.ok(html.includes('Giáo viên đã duyệt'));
+  assert.equal(html.includes('Tạo lại'), false);
+  assert.equal(html.includes('Bản dự phòng'), false);
+  assert.equal(html.includes('Kho R2'), false);
+  assert.equal(html.includes('Biên soạn cá nhân'), false);
   assert.ok(html.includes('Điểm mạnh'));
   assert.ok(html.includes('Ưu tiên'));
   assert.ok(html.includes('pce-competency-radar'));
   assert.ok(html.includes('pce-radar-actual'));
   assert.ok(html.includes('pce-cefr-steps'));
   assert.ok(html.includes('pce-module-grid'));
-  assert.ok(html.includes('>M1<'));
+  assert.ok(html.includes('>Chặng 1<'));
   assert.ok(html.includes('Báo cáo tiến độ công việc'));
   // Defensively stripped duplicate "Module 1:" / "Module 1 ·" prefixes
   assert.equal(html.includes('Module 1:'), false);
@@ -407,6 +436,51 @@ test('StudentRoadmapContent renders compact topbar, strength/priority chips, 2x2
   assert.equal(html.includes('LIVE'), false);
   assert.equal(html.includes('space-y-'), false);
   assert.equal(html.includes('space-x-'), false);
+
+  const baseFramework = SAMPLE_ROADMAP.framework;
+  assert.ok(baseFramework);
+  const fallbackWithSpread: PceRoadmapResponse = {
+    ...SAMPLE_ROADMAP,
+    framework: {
+      ...baseFramework,
+      provenance: 'deterministic_fallback',
+      learner_profile: {
+        ...(baseFramework.learner_profile as Record<string, unknown>),
+        skill_cefr: { listening: 'A2', reading: 'A1', speaking: 'A1', writing: 'A1' },
+        estimated_skills: ['speaking', 'writing'],
+      },
+    },
+  };
+  const fallbackHtml = renderToStaticMarkup(
+    createElement(StudentRoadmapContent, {
+      roadmap: fallbackWithSpread,
+      variant: 'workspace',
+    }),
+  );
+  assert.equal(fallbackHtml.includes('Bản dự phòng'), false);
+  assert.equal(fallbackHtml.includes('Tạo lại'), false);
+  assert.equal(fallbackHtml.includes('Kho R2'), false);
+  assert.equal(fallbackHtml.includes('pce-ai-summary'), false);
+  assert.ok(fallbackHtml.includes('Ước lượng'));
+  assert.ok(
+    fallbackHtml.includes(
+      'Kỹ năng gắn nhãn Ước lượng chưa được đo trực tiếp trong bài test và sẽ được giáo viên xác nhận ở buổi học thử.',
+    ),
+  );
+  assert.ok(
+    fallbackHtml.includes(
+      'Trình độ chung A2 tính trên toàn bài; từng kỹ năng có thể cao hoặc thấp hơn.',
+    ),
+  );
+
+  const proposalHtml = renderToStaticMarkup(
+    createElement(StudentRoadmapContent, {
+      roadmap: fallbackWithSpread,
+      variant: 'proposal',
+    }),
+  );
+  assert.ok(proposalHtml.includes('pce-ai-summary'));
+  assert.ok(proposalHtml.includes('Alex · Gia sư AI'));
 });
 
 test('TeacherReviewCard renders 4-pill check strip, crisp 2-word labels, R2 citations, and HITL actions cleanly', () => {
@@ -536,10 +610,11 @@ test('buildPceSpiderModel builds 7-axis deep heptagon from real kg_seed_nodes an
     'B1',
   );
   assert.equal(deepModel.mode, 'deep_7part');
+  assert.equal(deepModel.title, 'Kết quả 7 phần thi');
   assert.equal(deepModel.axes.length, 7);
-  assert.equal(deepModel.axes[0]?.shortLabel, 'P1 Tranh');
+  assert.equal(deepModel.axes[0]?.shortLabel, 'Mô tả tranh');
   assert.equal(deepModel.axes[0]?.score, 67);
-  assert.equal(deepModel.axes[4]?.shortLabel, 'P5 Ngữ pháp');
+  assert.equal(deepModel.axes[4]?.shortLabel, 'Ngữ pháp');
   assert.equal(deepModel.axes[4]?.score, 13);
   assert.equal(deepModel.axes[4]?.state, 'weak');
 
@@ -565,12 +640,32 @@ test('buildPceSpiderModel builds 7-axis deep heptagon from real kg_seed_nodes an
   assert.equal(fourSkill.axes[0]?.cefr, 'B1');
 
   const bars = buildPceSkillBars(
-    { skill_scores: { listening: 40, reading: 20, speaking: 31, writing: 25 } },
+    {
+      skill_scores: { listening: 40, reading: 20, speaking: 31, writing: 25 },
+      estimated_skills: ['speaking', 'writing'],
+    },
     'A2',
     'B1',
   );
   assert.equal(bars.length, 4);
+  assert.equal(bars[0]?.estimated, false);
   assert.equal(bars[1]?.score, 20);
+  assert.equal(bars[1]?.estimated, false);
+  assert.equal(bars[2]?.estimated, true);
+  assert.equal(bars[3]?.estimated, true);
+
+  // Legacy 7-part profile without explicit estimated_skills infers writing as estimated
+  const legacyEstimated = resolveEstimatedSkills({
+    kg_seed_nodes: [1, 2, 3, 4, 5].map((n) => ({
+      node_key: `seed:deep:part_${n}`,
+      label: `Part ${n}`,
+      mastery_state: 'weak' as const,
+      mastery_score: 40,
+    })),
+  });
+  assert.equal(legacyEstimated.has('writing'), true);
+  assert.equal(legacyEstimated.has('listening'), false);
+  assert.equal(legacyEstimated.has('reading'), false);
 
   const matched = extractOutlineGapScore(
     {

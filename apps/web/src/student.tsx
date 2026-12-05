@@ -33,6 +33,7 @@ import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { FirstConversationEntry } from './first-conversation-entry';
 import { FirstPurchaseEntry, FirstPurchasePage, loadFirstPurchase } from './first-purchase';
+import { StudentJourneyCards } from './trial-offer-cta';
 import { EnrollmentChangeActions } from './enrollment-change-modal';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import type { RecommendationsResponse } from './learner-dashboard';
@@ -848,6 +849,10 @@ function LessonCredits({ enrollmentId, revision }: { enrollmentId: string; revis
 
 function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   const [params, setParams] = useSearchParams();
+  const [hasPceFramework, setHasPceFramework] = useState<boolean | null>(null);
+  useEffect(() => {
+    setHasPceFramework(null);
+  }, [enrollment.id, enrollment.version]);
   const { result, reload } = useLoad(
     enrollment.id + ':' + enrollment.onboarding_status,
     async (signal) => {
@@ -946,27 +951,31 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
           <StudentRoadmapView
             scopeKey={enrollment.id + ':' + enrollment.version}
             variant="workspace"
+            onFrameworkChange={setHasPceFramework}
           />
           <StudentPceProgressionSection enrollmentId={enrollment.id} />
         </Suspense>
       </div>
-      {result.state !== 'ready' ? (
-        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
-      ) : (
-        <Suspense fallback={<LoadState />}>
-          <LearnerRoadmap
-            enrollment={enrollment}
-            plans={plans}
-            current={current}
-            rubric={rubric}
-            latestAssessment={latestPublished}
-            baselineAssessment={baselinePublished}
-            checkpoints={checkpoints}
-            availableCredits={availableCredits}
-            onSelectPlan={handleSelectPlan}
+      {hasPceFramework === false &&
+        (result.state !== 'ready' ? (
+          <LoadState
+            {...(result.state === 'error' && { message: result.message, retry: reload })}
           />
-        </Suspense>
-      )}
+        ) : (
+          <Suspense fallback={<LoadState />}>
+            <LearnerRoadmap
+              enrollment={enrollment}
+              plans={plans}
+              current={current}
+              rubric={rubric}
+              latestAssessment={latestPublished}
+              baselineAssessment={baselinePublished}
+              checkpoints={checkpoints}
+              availableCredits={availableCredits}
+              onSelectPlan={handleSelectPlan}
+            />
+          </Suspense>
+        ))}
     </>
   );
 }
@@ -1131,7 +1140,12 @@ export function StudentArea({ user }: { user: User }) {
                   description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
                 }}
               >
-                {(enrollment) => <Today enrollment={enrollment} />}
+                {(enrollment) => (
+                  <>
+                    <StudentJourneyCards enrollment={enrollment} />
+                    <Today enrollment={enrollment} />
+                  </>
+                )}
               </EnrollmentArea>
             </>
           }
@@ -1177,7 +1191,7 @@ export function StudentArea({ user }: { user: User }) {
               scope="student:plan"
               heading={{
                 title: 'Lộ trình học',
-                description: 'Xem các mục tiêu đã được giáo viên công bố.',
+                description: 'Lộ trình cá nhân: AI đề xuất, giáo viên duyệt.',
               }}
               resetParamsOnEnrollmentChange={['lo-trinh']}
             >

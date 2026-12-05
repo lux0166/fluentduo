@@ -28,6 +28,7 @@ import {
 import { validatePolicySkipReason } from './pce/pce-data';
 import { StudentRoadmapView } from './pce/student-roadmap-view';
 import { PublicPage, PublicStatus } from './public-page';
+import { useTrialOffer } from './trial-offer-cta';
 import './first-conversation.css';
 import './pce/pce.css';
 
@@ -52,6 +53,7 @@ function ConversationStep({
   error,
   conflict,
   onCommand,
+  onStartLearning,
   onReload,
   onRevokeConsent,
 }: {
@@ -60,6 +62,7 @@ function ConversationStep({
   error: string;
   conflict: boolean;
   onCommand: (command: Command) => void;
+  onStartLearning: (path: string) => void;
   onReload: () => void;
   onRevokeConsent: () => void;
 }) {
@@ -70,14 +73,14 @@ function ConversationStep({
       ? 'Đề xuất theo hồ sơ miễn đánh giá đầu vào' +
         (session.policy_skip_reason ? ' · ' + session.policy_skip_reason : '')
       : proposal?.basis?.mode === 'deep_diagnostic_speaking'
-        ? 'Đề xuất theo kết quả đánh giá chuyên sâu 7 Part và Nói'
+        ? 'Đề xuất theo kết quả bài kiểm tra đầu vào và phần Nói'
         : proposal?.basis?.mode === 'deep_diagnostic'
-          ? 'Đề xuất theo kết quả đánh giá chuyên sâu 7 Part · Nói chưa đánh giá trong đề xuất này'
+          ? 'Đề xuất theo kết quả bài kiểm tra đầu vào (chưa có phần Nói)'
           : proposal?.basis?.mode === 'listening_speaking'
             ? 'Đề xuất theo kết quả Nghe và Nói'
             : proposal?.basis?.mode === 'listening'
-              ? 'Đề xuất theo kết quả Nghe · Nói chưa đánh giá trong đề xuất này'
-              : 'Đề xuất sơ bộ theo quy tắc · Năng lực chưa đánh giá';
+              ? 'Đề xuất theo kết quả Nghe (Nói chưa đánh giá trong đề xuất này)'
+              : 'Đề xuất sơ bộ theo quy tắc (Năng lực chưa đánh giá)';
   const hasNewEvidence =
     session.assessment_enabled &&
     session.assessment_revision > (proposal?.basis?.assessment_revision ?? 0);
@@ -96,6 +99,16 @@ function ConversationStep({
   const [declaredCertificate, setDeclaredCertificate] = useState('');
   const [skipError, setSkipError] = useState('');
   const [pceRoadmapLoaded, setPceRoadmapLoaded] = useState(Boolean(session.stage1_framework_id));
+  const { offer: trialOffer } = useTrialOffer(
+    `proposal:${session.version}:${session.stage1_framework_id ?? 'none'}`,
+    step === 'proposal' || step === 'completed',
+  );
+  const trialCtaPath = trialOffer
+    ? '/student/khoa-hoc?hoc-thu=' + encodeURIComponent(trialOffer.course.id)
+    : '/student/khoa-hoc';
+  const trialCtaLabel = trialOffer
+    ? `Nhận ${trialOffer.units} buổi học thử miễn phí`
+    : 'Chọn gói học';
   const titleRef = useRef<HTMLHeadingElement>(null);
   const editorRef = useRef<HTMLFormElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
@@ -576,55 +589,53 @@ function ConversationStep({
               </>
             )}
             <FirstPurchaseEntry scope="first-conversation-proposal" inline />
-            {session.assessment_enabled && session.assessment_revision > 0 && (
-              <div className="first-conversation-actions">
-                <Link className="journey-text-link" to={firstConversationAssessmentPath}>
-                  Xem kết quả đánh giá
-                </Link>
-                {hasNewEvidence && (
-                  <button
-                    type="button"
-                    className="link-button"
-                    disabled={busy}
-                    onClick={() => onCommand({ action: 'refresh_proposal' })}
-                  >
-                    Cập nhật đề xuất
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="first-conversation-actions">
-              {session.assessment_enabled && !satisfied ? (
-                <>
+            <div className="first-conversation-actions first-conversation-proposal-footer">
+              <div className="first-conversation-primary-slot">
+                {session.assessment_enabled && !satisfied ? (
                   <Link
                     className="journey-button button-primary"
                     to={firstConversationAssessmentPath}
                   >
                     Làm bài đánh giá đầu vào <span aria-hidden="true">→</span>
                   </Link>
-                  <button
-                    type="button"
-                    className="link-button first-conversation-secondary"
-                    disabled={busy}
-                    onClick={() => onCommand({ action: 'edit', target: 'portrait' })}
-                  >
-                    Điều chỉnh đề xuất
-                  </button>
-                </>
-              ) : step === 'completed' ? (
-                <Link to="/student" className="journey-button button-primary">
-                  Vào không gian học <span aria-hidden="true">→</span>
-                </Link>
-              ) : (
-                <>
+                ) : step === 'completed' ? (
+                  <Link to={trialCtaPath} className="journey-button button-primary">
+                    {trialCtaLabel} <span aria-hidden="true">→</span>
+                  </Link>
+                ) : (
                   <button
                     type="button"
                     className="journey-button button-primary"
                     disabled={busy}
-                    onClick={() => onCommand({ action: 'complete' })}
+                    onClick={() => onStartLearning(trialCtaPath)}
                   >
-                    Vào không gian học <span aria-hidden="true">→</span>
+                    {trialCtaLabel} <span aria-hidden="true">→</span>
                   </button>
+                )}
+              </div>
+
+              <div className="first-conversation-secondary-group">
+                {session.assessment_enabled && session.assessment_revision > 0 && (
+                  <>
+                    <Link
+                      className="journey-text-link first-conversation-secondary"
+                      to={firstConversationAssessmentPath}
+                    >
+                      Xem kết quả đánh giá
+                    </Link>
+                    {hasNewEvidence && (
+                      <button
+                        type="button"
+                        className="link-button first-conversation-secondary"
+                        disabled={busy}
+                        onClick={() => onCommand({ action: 'refresh_proposal' })}
+                      >
+                        Cập nhật đề xuất
+                      </button>
+                    )}
+                  </>
+                )}
+                {session.assessment_enabled && !satisfied ? (
                   <button
                     type="button"
                     className="link-button first-conversation-secondary"
@@ -633,8 +644,31 @@ function ConversationStep({
                   >
                     Điều chỉnh đề xuất
                   </button>
-                </>
-              )}
+                ) : step === 'completed' ? (
+                  <Link to="/student" className="journey-text-link first-conversation-secondary">
+                    Vào không gian học
+                  </Link>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="link-button first-conversation-secondary"
+                      disabled={busy}
+                      onClick={() => onCommand({ action: 'edit', target: 'portrait' })}
+                    >
+                      Điều chỉnh đề xuất
+                    </button>
+                    <button
+                      type="button"
+                      className="link-button first-conversation-secondary"
+                      disabled={busy}
+                      onClick={() => onCommand({ action: 'complete' })}
+                    >
+                      Vào không gian học
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -715,6 +749,25 @@ export function FirstConversationPage({ userId }: { userId: string }) {
     );
   }
 
+  function startLearning(path: string) {
+    if (session.step === 'completed') {
+      void navigate(path);
+      return;
+    }
+    setConflict(false);
+    const body: FirstConversationUpdate = { action: 'complete', version: session.version };
+    void action.run(
+      async () => {
+        await action.send<void>(firstConversationApi, { method: 'PATCH', body }, true);
+        void navigate(path, { replace: true });
+      },
+      (error) => {
+        setConflict(error instanceof ApiError && error.code === 'VERSION_CONFLICT');
+        return errorMessage(error);
+      },
+    );
+  }
+
   return (
     <ConversationStep
       key={session.version}
@@ -723,6 +776,7 @@ export function FirstConversationPage({ userId }: { userId: string }) {
       error={action.error}
       conflict={conflict}
       onCommand={submit}
+      onStartLearning={startLearning}
       onRevokeConsent={() => {
         setConflict(false);
         const body: QuickCheckUpdate = { action: 'revoke_consent' };

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { IconBook2, IconCheck, IconClock, IconRoute, IconSparkles } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
@@ -25,6 +25,11 @@ import {
   TRIAL_TRACKS,
   type TrialTrackId,
 } from './trial-lesson-data';
+import {
+  complimentaryTrialUnits,
+  rankTeachersForPlacement,
+  type PlacementTarget,
+} from './trial-offer';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import {
@@ -44,10 +49,10 @@ type EnrollmentRequest = Output<'/api/v1/student/enrollment-request', 'post', 20
 type TeacherOption = Output<'/api/v1/teachers'>['items'][number];
 
 const CEFR_LEVEL_OPTIONS: readonly { value: PlacementCefrLevel; label: string }[] = [
-  { value: 'A1', label: 'A1 · Cơ bản' },
-  { value: 'A2', label: 'A2 · Sơ trung cấp' },
-  { value: 'B1', label: 'B1 · Trung cấp' },
-  { value: 'B2', label: 'B2 · Trung cao cấp' },
+  { value: 'A1', label: 'A1 - Cơ bản' },
+  { value: 'A2', label: 'A2 - Sơ trung cấp' },
+  { value: 'B1', label: 'B1 - Trung cấp' },
+  { value: 'B2', label: 'B2 - Trung cao cấp' },
 ];
 
 function EnrollCourseModal({
@@ -56,6 +61,9 @@ function EnrollCourseModal({
   hasExistingEnrollment,
   trialUsed,
   recommendation,
+  placement,
+  initialTeacherId,
+  initialRequestKind,
   onClose,
   onEnrolled,
 }: {
@@ -64,13 +72,18 @@ function EnrollCourseModal({
   hasExistingEnrollment: boolean;
   trialUsed: boolean;
   recommendation?: CurriculumRecommendation | undefined;
+  placement: PlacementTarget;
+  initialTeacherId?: string | undefined;
+  initialRequestKind?: 'trial' | 'standard' | 'upgrade' | undefined;
   onClose: () => void;
   onEnrolled: (saved: EnrollmentRequest, course: CatalogCourse) => void;
 }) {
   const canTrialThisCourse = course.is_trial_eligible && !trialUsed;
-  const [teacherId, setTeacherId] = useState('');
+  const trialUnits = complimentaryTrialUnits(course);
+  const [teacherId, setTeacherId] = useState(initialTeacherId ?? '');
   const [requestKind, setRequestKind] = useState<'trial' | 'standard' | 'upgrade'>(
-    canTrialThisCourse ? 'trial' : hasExistingEnrollment ? 'upgrade' : 'standard',
+    initialRequestKind ??
+      (canTrialThisCourse ? 'trial' : hasExistingEnrollment ? 'upgrade' : 'standard'),
   );
   const action = useAction();
 
@@ -82,6 +95,19 @@ function EnrollCourseModal({
     );
     return teachers.filter((teacher) => teacher.id !== userId);
   });
+
+  const rankedTeachers =
+    teachersLoad.result.state === 'ready'
+      ? rankTeachersForPlacement(teachersLoad.result.data, placement)
+      : [];
+
+  useEffect(() => {
+    if (!initialTeacherId || teachersLoad.result.state !== 'ready') return;
+    const exists = teachersLoad.result.data.some((t) => t.id === initialTeacherId);
+    if (!exists && teacherId === initialTeacherId) {
+      setTeacherId('');
+    }
+  }, [initialTeacherId, teacherId, teachersLoad.result]);
 
   const slotsLoad = useLoad('student-catalog:slots:' + teacherId, (signal) => {
     if (!teacherId) return Promise.resolve<Slot[]>([]);
@@ -111,10 +137,10 @@ function EnrollCourseModal({
       <div className="grid gap-4">
         <p className="text-sm text-muted-foreground">
           {requestKind === 'trial'
-            ? 'Tặng ngay 1 buổi học thử 1-1 miễn phí (0 ₫) để bạn đặt lịch học thật với giáo viên trước khi mua gói.'
-            : `${course.package_units} buổi · ${
+            ? `Tặng ngay ${trialUnits} buổi học thử 1-1 miễn phí (0 ₫) để bạn đặt lịch học thật với giáo viên trước khi mua gói.`
+            : `${course.package_units} buổi, ${
                 course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)
-              } · ${onboardingPolicies[course.onboarding_policy]}`}
+              } (${onboardingPolicies[course.onboarding_policy]})`}
         </p>
 
         {recommendation && (
@@ -164,7 +190,7 @@ function EnrollCourseModal({
                     setRequestKind(event.target.value as 'trial' | 'standard' | 'upgrade')
                   }
                 >
-                  <option value="trial">Học thử 1-1 miễn phí (1 buổi · 0 ₫)</option>
+                  <option value="trial">Học thử 1-1 miễn phí ({trialUnits} buổi · 0 ₫)</option>
                   <option value={hasExistingEnrollment ? 'upgrade' : 'standard'}>
                     Đăng ký trọn gói {course.package_units} buổi ({formatVnd(course.price_vnd)})
                   </option>
@@ -200,9 +226,10 @@ function EnrollCourseModal({
                 }}
               >
                 <option value="">Chọn giáo viên</option>
-                {teachers.map((row) => (
+                {rankedTeachers.map(({ teacher: row, matched }) => (
                   <option key={row.id} value={row.id}>
                     {row.display_name}
+                    {matched ? ' · Phù hợp' : ''}
                   </option>
                 ))}
               </NativeSelect>
@@ -265,7 +292,12 @@ function EnrollCourseModal({
 
 export function StudentCatalogPage({ userId }: { userId: string }) {
   const navigate = useNavigate();
-  const [selectedCourse, setSelectedCourse] = useState<CatalogCourse | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [modalTarget, setModalTarget] = useState<{
+    course: CatalogCourse;
+    initialTeacherId?: string | undefined;
+    initialRequestKind?: 'trial' | 'standard' | 'upgrade' | undefined;
+  } | null>(null);
   const [notice, setNotice] = useState('');
   const [levelOverride, setLevelOverride] = useState<PlacementCefrLevel | null>(null);
   const [goalOverride, setGoalOverride] = useState<TrialTrackId | null>(null);
@@ -277,6 +309,34 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
     ]);
     return { catalog, pceRoadmap };
   });
+
+  const hocThuParam = searchParams.get('hoc-thu');
+  const goiParam = searchParams.get('goi');
+  const giaoVienParam = searchParams.get('giao-vien');
+
+  useEffect(() => {
+    if (result.state !== 'ready') return;
+    if (!hocThuParam && !goiParam) return;
+    const { items: loadedItems, trial_used: loadedTrialUsed } = result.data.catalog;
+    const hasEnrolled = loadedItems.some((c) => c.already_enrolled);
+    const targetId = hocThuParam ?? goiParam;
+    const matchedCourse = loadedItems.find((c) => c.id === targetId && !c.already_enrolled);
+    if (matchedCourse) {
+      const canTrial = matchedCourse.is_trial_eligible && !loadedTrialUsed;
+      const initialRequestKind: 'trial' | 'standard' | 'upgrade' =
+        hocThuParam && canTrial ? 'trial' : hasEnrolled ? 'upgrade' : 'standard';
+      setModalTarget({
+        course: matchedCourse,
+        initialTeacherId: giaoVienParam || undefined,
+        initialRequestKind,
+      });
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('hoc-thu');
+    next.delete('goi');
+    next.delete('giao-vien');
+    setSearchParams(next, { replace: true });
+  }, [result, hocThuParam, goiParam, giaoVienParam, searchParams, setSearchParams]);
 
   if (result.state === 'loading') return <LoadState />;
   if (result.state === 'error') return <LoadState message={result.message} retry={reload} />;
@@ -307,7 +367,7 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
   const standardCourses = sortedItems.filter((course) => !course.is_trial_eligible);
 
   function handleEnrolled(saved: EnrollmentRequest, course: CatalogCourse) {
-    setSelectedCourse(null);
+    setModalTarget(null);
     if (saved.enrollment_id) {
       if (saved.request_kind === 'trial') {
         void navigate(
@@ -360,12 +420,12 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
           </div>
           <CardDescription>
             {isTrial && !trialUsed
-              ? `Học thử miễn phí 1 buổi · Gói đầy đủ ${course.package_units} buổi (${
+              ? course.price_vnd === 0
+                ? `Học thử miễn phí ${complimentaryTrialUnits(course)} buổi (0 ₫)`
+                : `Học thử miễn phí ${complimentaryTrialUnits(course)} buổi, gói đầy đủ ${course.package_units} buổi (${formatVnd(course.price_vnd)})`
+              : `${course.package_units} buổi (${
                   course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)
-                })`
-              : `${course.package_units} buổi · ${
-                  course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)
-                }`}
+                })`}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -434,7 +494,7 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
                 type="button"
                 size="sm"
                 disabled={trialBlocked || course.already_enrolled}
-                onClick={() => setSelectedCourse(course)}
+                onClick={() => setModalTarget({ course })}
               >
                 {trialBlocked
                   ? 'Đã dùng lượt học thử'
@@ -559,7 +619,7 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
                 <span className="text-xs text-muted-foreground">
                   {trialUsed
                     ? 'Bạn đã sử dụng quyền lợi học thử 1-1.'
-                    : 'Mỗi học viên được tặng 1 buổi học thử 1-1 miễn phí để đặt lịch ngay.'}
+                    : 'Mỗi học viên được tặng 1 lần trải nghiệm học thử 1-1 miễn phí.'}
                 </span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -579,14 +639,17 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
         </>
       )}
 
-      {selectedCourse && (
+      {modalTarget && (
         <EnrollCourseModal
-          course={selectedCourse}
+          course={modalTarget.course}
           userId={userId}
           hasExistingEnrollment={hasExistingEnrollment}
           trialUsed={trialUsed}
-          recommendation={recommendationMap.get(selectedCourse.id)}
-          onClose={() => setSelectedCourse(null)}
+          recommendation={recommendationMap.get(modalTarget.course.id)}
+          placement={{ level: selectedLevel, goal: selectedGoal }}
+          initialTeacherId={modalTarget.initialTeacherId}
+          initialRequestKind={modalTarget.initialRequestKind}
+          onClose={() => setModalTarget(null)}
           onEnrolled={handleEnrolled}
         />
       )}

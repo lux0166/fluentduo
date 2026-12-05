@@ -167,7 +167,9 @@ export const teacherOutput = z
   .object({
     id,
     display_name: z.string(),
+    headline: z.string().nullable(),
     bio: z.string(),
+    specialties: z.string(),
     timezone: z.string(),
     created_at: instant,
   })

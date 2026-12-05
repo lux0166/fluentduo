@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  buildDeepResultAiSummary,
+  buildProposalAiSummary,
+  splitTypewriterChunks,
+} from '../src/components/ai-typewriter-utils';
+import { AiTypewriterText } from '../src/components/ai-typewriter-text';
+
+test('splitTypewriterChunks preserves Vietnamese Unicode diacritics, arrows, and exact whitespace', () => {
+  const input = 'Trình độ A2 → B1 (67%): cần luyện Hỏi – đáp và Ngữ pháp.';
+  const chunks = splitTypewriterChunks(input, 2);
+
+  assert.ok(chunks.length >= 4);
+  assert.equal(chunks[chunks.length - 1], input);
+  for (let i = 1; i < chunks.length; i++) {
+    const prev = chunks[i - 1] ?? '';
+    const curr = chunks[i] ?? '';
+    assert.ok(curr.length > prev.length, 'chunks must grow monotonically');
+    assert.ok(curr.startsWith(prev), 'each chunk must be a prefix of the next');
+  }
+  assert.deepEqual(splitTypewriterChunks(''), []);
+  assert.deepEqual(splitTypewriterChunks('   '), []);
+});
+
+test('buildDeepResultAiSummary summarizes band, Listening/Reading counts, priority gaps, and unmeasured skills honestly', () => {
+  const withoutSpeaking = buildDeepResultAiSummary({
+    indicativeBand: 'A2',
+    totalCorrect: 16,
+    totalQuestions: 40,
+    listeningCorrect: 9,
+    listeningTotal: 20,
+    readingCorrect: 7,
+    readingTotal: 20,
+    strengthLabels: ['Mô tả tranh'],
+    gapLabels: ['Ngữ pháp', 'Hội thoại'],
+    hasSpeakingScore: false,
+  });
+
+  assert.ok(withoutSpeaking.includes('Chào bạn, mình là Alex'));
+  assert.ok(withoutSpeaking.includes('A2'));
+  assert.ok(withoutSpeaking.includes('16/40'));
+  assert.ok(withoutSpeaking.includes('Nghe 9/20'));
+  assert.ok(withoutSpeaking.includes('Đọc 7/20'));
+  assert.ok(withoutSpeaking.includes('Ngữ pháp'));
+  assert.ok(withoutSpeaking.includes('Nói và Viết'));
+
+  const withSpeaking = buildDeepResultAiSummary({
+    indicativeBand: 'B1',
+    totalCorrect: 24,
+    totalQuestions: 40,
+    listeningCorrect: 13,
+    listeningTotal: 20,
+    readingCorrect: 11,
+    readingTotal: 20,
+    strengthLabels: ['Đọc hiểu'],
+    gapLabels: ['Hỏi – đáp'],
+    hasSpeakingScore: true,
+  });
+
+  assert.ok(withSpeaking.includes('B1'));
+  assert.ok(withSpeaking.includes('kỹ năng Viết'));
+  assert.equal(withSpeaking.includes('Nói và Viết'), false);
+});
+
+test('buildProposalAiSummary summarizes CEFR target, cadence, priority focus, and estimated skills', () => {
+  const summary = buildProposalAiSummary({
+    entryCefr: 'A2',
+    targetCefr: 'B1',
+    totalWeeks: 12,
+    sessionsPerWeek: 3,
+    strengths: ['Mô tả tranh 67%'],
+    priorityGapLabels: ['Ngữ pháp', 'Hội thoại'],
+    estimatedSkillLabels: ['Nói', 'Viết'],
+  });
+
+  assert.ok(summary.includes('Chào bạn, mình là Alex'));
+  assert.ok(summary.includes('A2 → B1'));
+  assert.ok(summary.includes('12 tuần'));
+  assert.ok(summary.includes('Ngữ pháp'));
+  assert.ok(summary.includes('Nói, Viết'));
+});
+
+test('AiTypewriterText renders full text synchronously in SSR without caret and provides sr-only copy', () => {
+  const html = renderToStaticMarkup(
+    createElement(AiTypewriterText, {
+      text: 'Phân tích AI hoàn tất cho lộ trình A2 → B1.',
+      storageKey: 'test-ssr-key',
+    }),
+  );
+
+  assert.ok(html.includes('Phân tích AI hoàn tất cho lộ trình A2 → B1.'));
+  assert.ok(html.includes('sr-only'));
+  assert.equal(html.includes('fd-typewriter-caret'), false);
+  assert.equal(html.includes('Hiện toàn bộ'), false);
+});

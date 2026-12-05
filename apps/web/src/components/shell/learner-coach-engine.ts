@@ -100,7 +100,7 @@ export function buildContextualPrompts(
       return [
         {
           label: 'Chọn chủ đề luyện 1-1 sát mục tiêu nhất',
-          query: 'Nên luyện kỹ năng và chủ đề nào với Gia sư AI hôm nay?',
+          query: 'Nên luyện kỹ năng và chủ đề nào với Alex hôm nay?',
         },
         {
           label: 'Kiểm tra quỹ lượt tự luyện AI còn lại',

@@ -260,6 +260,45 @@ test('analyzeLearnerGaps handles quick check and policy_skip modes cleanly', () 
   assert.ok(skipProfile.kg_seed_nodes.length >= 4);
 });
 
+test('analyzeLearnerGaps records estimated_skills honestly per assessment mode and remains backward-compatible', () => {
+  const fullNoSpeaking = analyzeLearnerGaps({
+    assessment_mode: 'full',
+    deep_diagnostic: makeSampleDeepDiagnostic(),
+  });
+  assert.deepEqual(fullNoSpeaking.estimated_skills, ['speaking', 'writing']);
+
+  const fullWithSpeaking = analyzeLearnerGaps({
+    assessment_mode: 'full',
+    deep_diagnostic: makeSampleDeepDiagnostic(),
+    quick_check: {
+      speaking_result: {
+        source: 'ai',
+        rubric_version: 'quick-speaking-v1',
+        criteria: { task: 'observed', organization: 'observed', intelligibility: 'observed' },
+      },
+    },
+  });
+  assert.deepEqual(fullWithSpeaking.estimated_skills, ['writing']);
+
+  const quickListeningOnly = analyzeLearnerGaps({
+    assessment_mode: 'quick',
+    quick_check: { listening_result: { gist: 2, details: 1 } },
+  });
+  assert.deepEqual(quickListeningOnly.estimated_skills, ['speaking', 'reading', 'writing']);
+
+  const policySkip = analyzeLearnerGaps({
+    assessment_mode: 'policy_skip',
+    policy_skip: { declared_cefr: 'B1' },
+  });
+  assert.deepEqual(policySkip.estimated_skills, ['listening', 'speaking', 'reading', 'writing']);
+
+  // Existing production JSONB rows without estimated_skills must still pass strict schema validation
+  const legacyProfile = { ...fullNoSpeaking };
+  delete legacyProfile.estimated_skills;
+  assert.equal(learnerGapProfileSchema.safeParse(legacyProfile).success, true);
+  assert.equal(learnerGapProfileSchema.safeParse(fullNoSpeaking).success, true);
+});
+
 test('calibrateTargetDifficulty computes i+1 per-skill CEFR progression, scaffolding, receptive ratio, and durations', () => {
   const profile = analyzeLearnerGaps({
     assessment_mode: 'full',

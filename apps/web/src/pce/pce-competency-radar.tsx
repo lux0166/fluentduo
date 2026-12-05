@@ -73,10 +73,12 @@ export function PceCompetencyVisualizer({
   profile,
   entryCefr,
   targetCefr,
+  hideFootnote = false,
 }: {
   profile: PceLearnerProfile | null;
   entryCefr: PceCefrBand;
   targetCefr: PceCefrBand;
+  hideFootnote?: boolean | undefined;
 }) {
   const spider = buildPceSpiderModel(profile, entryCefr, targetCefr);
   const skillBars = buildPceSkillBars(profile, entryCefr, targetCefr);
@@ -264,15 +266,21 @@ export function PceCompetencyVisualizer({
 
         <div className="pce-skill-bars" aria-label="Chỉ số 4 kỹ năng">
           {skillBars.map((bar) => (
-            <div key={bar.skill} className="pce-bar-row">
+            <div
+              key={bar.skill}
+              className="pce-bar-row"
+              data-estimated={bar.estimated ? 'true' : undefined}
+            >
               <div className="pce-bar-label">
-                <span>{bar.label}</span>
+                <span className="pce-bar-name">{bar.label}</span>
                 {bar.cefr && <span className="pce-bar-cefr">{bar.cefr}</span>}
+                {bar.estimated && <span className="pce-bar-est">Ước lượng</span>}
               </div>
               <div className="pce-bar-track">
                 <div
                   className="pce-bar-fill"
                   data-state={bar.state}
+                  data-estimated={bar.estimated ? 'true' : undefined}
                   style={{ inlineSize: `${Math.max(4, bar.score)}%` }}
                 />
                 <span
@@ -281,36 +289,44 @@ export function PceCompetencyVisualizer({
                   aria-hidden="true"
                 />
               </div>
-              <span className="pce-bar-value" data-state={bar.state}>
+              <span
+                className="pce-bar-value"
+                data-state={bar.state}
+                data-estimated={bar.estimated ? 'true' : undefined}
+              >
                 {bar.score}%
               </span>
             </div>
           ))}
         </div>
+        {!hideFootnote && skillBars.some((bar) => bar.estimated) && (
+          <p className="pce-bar-footnote">
+            Kỹ năng gắn nhãn Ước lượng chưa được đo trực tiếp trong bài test và sẽ được giáo viên
+            xác nhận ở buổi học thử.
+          </p>
+        )}
 
         {(strongTags.length > 0 || priorityTags.length > 0) && (
-          <div className="pce-signal-strip">
+          <dl className="pce-signal-strip">
             {strongTags.length > 0 && (
-              <div className="pce-chip-row">
-                <span className="pce-chip-label">Điểm mạnh</span>
-                {strongTags.map((tag) => (
-                  <span key={tag} className="pce-chip" data-chip="strength">
-                    {tag}
-                  </span>
-                ))}
+              <div className="pce-signal-row">
+                <dt className="pce-signal-key">
+                  <span className="pce-signal-dot" data-chip="strength" aria-hidden="true" />
+                  <span>Điểm mạnh</span>
+                </dt>
+                <dd className="pce-signal-val">{strongTags.join(' · ')}</dd>
               </div>
             )}
             {priorityTags.length > 0 && (
-              <div className="pce-chip-row">
-                <span className="pce-chip-label">Ưu tiên</span>
-                {priorityTags.map((tag) => (
-                  <span key={tag} className="pce-chip" data-chip="priority">
-                    {tag}
-                  </span>
-                ))}
+              <div className="pce-signal-row">
+                <dt className="pce-signal-key">
+                  <span className="pce-signal-dot" data-chip="priority" aria-hidden="true" />
+                  <span>Ưu tiên</span>
+                </dt>
+                <dd className="pce-signal-val">{priorityTags.join(' · ')}</dd>
               </div>
             )}
-          </div>
+          </dl>
         )}
       </div>
     </div>

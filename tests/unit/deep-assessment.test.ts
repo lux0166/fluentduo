@@ -329,6 +329,40 @@ test('scoring handles empty/partial answers, calibrates CEFR bands, unlocks revi
     ]),
     'B2',
   );
+  // Random guesser: 30% overall but only 30% (3/10) on A1_A2 foundation -> stays A1
+  assert.equal(
+    calibrateIndicativeBand(30, [
+      { band: 'A1_A2', correct: 3, total: 10, percent: 30 },
+      { band: 'B1', correct: 5, total: 14, percent: 36 },
+      { band: 'B2', correct: 3, total: 11, percent: 27 },
+      { band: 'C1', correct: 1, total: 5, percent: 20 },
+    ]),
+    'A1',
+  );
+  // Boundary: 30% overall with 40% (4/10) A1_A2 -> A1; with 50% (5/10) A1_A2 -> A2
+  assert.equal(
+    calibrateIndicativeBand(30, [
+      { band: 'A1_A2', correct: 4, total: 10, percent: 40 },
+      { band: 'B1', correct: 4, total: 14, percent: 29 },
+      { band: 'B2', correct: 3, total: 11, percent: 27 },
+      { band: 'C1', correct: 1, total: 5, percent: 20 },
+    ]),
+    'A1',
+  );
+  assert.equal(
+    calibrateIndicativeBand(30, [
+      { band: 'A1_A2', correct: 5, total: 10, percent: 50 },
+      { band: 'B1', correct: 4, total: 14, percent: 29 },
+      { band: 'B2', correct: 2, total: 11, percent: 18 },
+      { band: 'C1', correct: 1, total: 5, percent: 20 },
+    ]),
+    'A2',
+  );
+  // Missing foundation bucket (total = 0) falls back to totalPercent >= 30 safely
+  assert.equal(
+    calibrateIndicativeBand(35, [{ band: 'A1_A2', correct: 0, total: 0, percent: 0 }]),
+    'A2',
+  );
 
   // Answer all Listening correctly, leave Reading blank -> priority_gaps should include Reading parts (5, 6, or 7)
   const listeningOnly: Record<string, DeepOptionKey> = {};

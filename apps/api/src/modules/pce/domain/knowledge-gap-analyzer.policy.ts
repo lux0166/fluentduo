@@ -306,6 +306,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
 
   let entryCefr: CefrBand = 'A2';
   let confidence: LearnerGapProfile['confidence'] = 'low';
+  const measuredSkills = new Set<Skill>();
   const strengths: string[] = [];
   const gaps: LearnerPriorityGap[] = [];
   const leafSeedNodes: KgSeedNode[] = [];
@@ -314,6 +315,9 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
   if (input.assessment_mode === 'full' && deep) {
     entryCefr = deep.indicative_band;
     confidence = 'high';
+    if (deep.listening_total > 0) measuredSkills.add('listening');
+    if (deep.reading_total > 0) measuredSkills.add('reading');
+    if (quick?.speaking_result) measuredSkills.add('speaking');
     const baseScore = CEFR_BASE_SCORE[entryCefr];
 
     const listeningPct =
@@ -417,6 +421,8 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     confidence = 'moderate';
     const listeningRes = quick.listening_result ?? null;
     const speakingRes = quick.speaking_result ?? null;
+    if (listeningRes) measuredSkills.add('listening');
+    if (speakingRes) measuredSkills.add('speaking');
 
     const listeningScore = listeningRes
       ? clampScore(25 + ((listeningRes.gist + listeningRes.details) / 4) * 63)
@@ -564,6 +570,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     for (const skill of SKILLS) {
       const existing = input.existing_skill_scores[skill];
       if (typeof existing === 'number' && Number.isFinite(existing)) {
+        measuredSkills.add(skill);
         skillScores[skill] = clampScore(existing * 0.7 + skillScores[skill] * 0.3);
       }
     }
@@ -580,6 +587,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     for (const skill of SKILLS) {
       const acc = sums[skill];
       if (acc && acc.count > 0) {
+        measuredSkills.add(skill);
         const avg = acc.sum / acc.count;
         skillScores[skill] = clampScore(skillScores[skill] * 0.65 + avg * 0.35);
         if (avg < 60) {
@@ -863,6 +871,8 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     `Điểm chuẩn hóa (Nghe ${skillScores.listening}, Nói ${skillScores.speaking}, Đọc ${skillScores.reading}, Viết ${skillScores.writing}). ` +
     `Trọng tâm ưu tiên: ${topGapLabels}.`;
 
+  const estimatedSkills = SKILLS.filter((skill) => !measuredSkills.has(skill));
+
   return {
     assessment_mode: input.assessment_mode,
     entry_cefr: entryCefr,
@@ -870,6 +880,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     confidence,
     skill_scores: skillScores,
     skill_cefr: skillCefr,
+    estimated_skills: estimatedSkills,
     strengths: Array.from(new Set(strengths)),
     priority_gaps: sortedGaps,
     weak_topics: weakTopics,

@@ -536,8 +536,8 @@ function LearnerShellInner({
                   <button
                     type="button"
                     data-testid="learner-ai-toggle"
-                    data-tip={isAiVisible ? 'Ẩn Gia sư AI' : 'Mở Gia sư AI'}
-                    aria-label={isAiVisible ? 'Ẩn Gia sư AI' : 'Mở Gia sư AI'}
+                    data-tip={isAiVisible ? 'Ẩn Alex · Gia sư AI' : 'Mở Alex · Gia sư AI'}
+                    aria-label={isAiVisible ? 'Ẩn Alex · Gia sư AI' : 'Mở Alex · Gia sư AI'}
                     aria-pressed={isAiVisible}
                     aria-expanded={isAiVisible}
                     onClick={onToggleAi}
@@ -635,7 +635,7 @@ function LearnerShellInner({
                   <button
                     type="button"
                     data-testid="learner-ai-toggle"
-                    aria-label={isAiVisible ? 'Ẩn Gia sư AI' : 'Mở Gia sư AI'}
+                    aria-label={isAiVisible ? 'Ẩn Alex · Gia sư AI' : 'Mở Alex · Gia sư AI'}
                     aria-pressed={isAiVisible}
                     aria-expanded={isAiVisible}
                     onClick={onToggleAi}
@@ -677,7 +677,7 @@ function LearnerShellInner({
       {isAiVisible && (
         <div
           role="region"
-          aria-label="Gia sư AI"
+          aria-label="Alex · Gia sư AI"
           data-testid="learner-ai-popup"
           className="learner-fleet-aside-panel fixed right-4 bottom-36 z-40 flex h-[min(520px,calc(100dvh-13rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-20 md:h-[min(560px,calc(100dvh-10rem))]"
         >
@@ -695,9 +695,9 @@ function LearnerShellInner({
           variant="outline"
           size="icon"
           data-testid="learner-ai-fab"
-          aria-label="Ẩn Gia sư AI"
+          aria-label="Ẩn Alex · Gia sư AI"
           aria-expanded={true}
-          title="Ẩn Gia sư AI"
+          title="Ẩn Alex · Gia sư AI"
           onClick={onToggleAi}
           className="fixed right-4 bottom-20 z-40 size-11 min-h-11 min-w-11 rounded-full bg-card shadow-md md:right-5 md:bottom-5"
         >
@@ -708,14 +708,14 @@ function LearnerShellInner({
           type="button"
           variant="default"
           data-testid="learner-ai-fab"
-          aria-label="Mở Gia sư AI"
+          aria-label="Mở Alex · Gia sư AI"
           aria-expanded={false}
-          title="Mở Gia sư AI"
+          title="Mở Alex · Gia sư AI"
           onClick={onToggleAi}
           className="fixed right-4 bottom-20 z-40 min-h-11 rounded-full shadow-md md:right-5 md:bottom-5"
         >
           <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
-          <span>Gia sư AI</span>
+          <span>Alex · Gia sư AI</span>
         </Button>
       )}
 

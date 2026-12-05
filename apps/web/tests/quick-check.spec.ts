@@ -259,7 +259,7 @@ test('email-verified learner completes Deep 7-Part entry assessment, reviews tra
     // Open personalized roadmap proposal -> verify deep_diagnostic label & unlock /student
     await learner.getByRole('button', { name: /Xem đề xuất lộ trình cá nhân/ }).click();
     await expect(
-      learner.getByText(/Đề xuất theo kết quả đánh giá chuyên sâu 7 Part/).first(),
+      learner.getByText(/Đề xuất theo kết quả bài kiểm tra đầu vào/).first(),
     ).toBeVisible();
     await learner
       .getByRole('button', { name: /Vào không gian học|Bắt đầu lộ trình|Hoàn tất/ })
