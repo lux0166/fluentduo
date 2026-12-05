@@ -491,6 +491,7 @@ export class ExamsService {
     const strategy = input.generation_mode ?? 'retrieval_first';
     const aiCfg = await this.resolveLiveAiConfig();
     if (
+      strategy === 'generate_only' &&
       (this.ai || this.aiSettings) &&
       (!aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled')
     ) {
@@ -502,7 +503,7 @@ export class ExamsService {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'read');
       if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
-      if (aiCfg) {
+      if (aiCfg && strategy === 'generate_only') {
         await this.assertAiConsentAndDailyQuota(tx, actor, enrollment.id, aiCfg, now);
       }
       const snapshot = this.kg ? await this.kg.loadAiSnapshot(tx, enrollment.id, now) : null;
@@ -641,10 +642,19 @@ export class ExamsService {
       modelLabel = 'fluentduo-fixture-v1';
       let aiDraft = fallbackDraft;
 
-      if (this.ai) {
+      if (this.ai || this.aiSettings) {
         if (!aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled') {
           throw new AppError(503, 'AI_DISABLED');
         }
+        if (strategy !== 'generate_only') {
+          await this.db.transaction(async (tx) => {
+            await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            await this.assertAiConsentAndDailyQuota(tx, actor, prep.enrollmentId, aiCfg, now);
+          });
+        }
+      }
+
+      if (this.ai) {
         const prompt = isHybridGap
           ? buildAiExamGapPrompt({
               exam_track: input.exam_track,
@@ -770,7 +780,7 @@ export class ExamsService {
       return await this.db.transaction(async (tx) => {
         const enrollment = await enrollmentFor(tx, actor, prep.enrollmentId, 'read', true);
         if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
-        if (aiCfg) {
+        if (needsGeneration && aiCfg) {
           await this.assertAiConsentAndDailyQuota(tx, actor, enrollment.id, aiCfg, now, {
             lockQuota: true,
           });

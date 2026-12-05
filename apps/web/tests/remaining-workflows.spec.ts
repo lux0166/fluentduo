@@ -947,23 +947,24 @@ test('booking loads booking-options once cleanly without aborting or refetching 
     if (req.url().includes('/booking-options')) bookingOptionsAborts += 1;
   });
 
-  await mockApi(page, 'student', async (route, _url, path) => {
+  await mockApi(page, 'student', (route, _url, path) => {
     if (path === '/notifications') return route.fulfill({ json: { ...empty, unread_count: 0 } });
     if (path === '/teachers') {
-      await new Promise((r) => setTimeout(r, 60));
-      return route.fulfill({
-        json: {
-          ...empty,
-          items: [
-            {
-              id: enrollment.mentor_id,
-              display_name: 'Cô Lan',
-              bio: 'IELTS Mentor',
-              timezone: 'Asia/Ho_Chi_Minh',
-            },
-          ],
-        },
-      });
+      return new Promise<void>((resolve) => setTimeout(resolve, 60)).then(() =>
+        route.fulfill({
+          json: {
+            ...empty,
+            items: [
+              {
+                id: enrollment.mentor_id,
+                display_name: 'Cô Lan',
+                bio: 'IELTS Mentor',
+                timezone: 'Asia/Ho_Chi_Minh',
+              },
+            ],
+          },
+        }),
+      );
     }
     if (path === '/enrollments/' + enrollment.id + '/booking-options') {
       return route.fulfill({

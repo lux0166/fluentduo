@@ -403,15 +403,23 @@ for (const outcome of ['revoked', 'browser_only', 'allowed'] as const) {
     const registryReleased = new Promise<void>((resolve) => {
       releaseRegistry = resolve;
     });
+    let holdRegistry = false;
     t.mock.method(registry, 'refreshConfig', async () => {
-      notifyRegistry();
-      await registryReleased;
+      if (holdRegistry) {
+        notifyRegistry();
+        await registryReleased;
+      }
       return snapshot;
     });
     t.mock.method(
       providers,
       'generateStructuredJson',
-      registry.generateStructuredJson.bind(registry),
+      async <TOutput>(request: StructuredJsonRequest<TOutput>) => {
+        if (!request.audioInput) {
+          throw new Error('Defer Stage 1 text synthesis during live audio dispatch test');
+        }
+        return registry.generateStructuredJson(request);
+      },
     );
 
     await assessments.update(owner, { action: 'start', mode: 'quick' }, randomUUID());
@@ -434,6 +442,7 @@ for (const outcome of ['revoked', 'browser_only', 'allowed'] as const) {
     const key = randomUUID();
     const capability = await assessments.authorizeAudio(owner, 3, key);
     try {
+      holdRegistry = true;
       await assessments.upload(owner, 3, key, speakingAudio(), capability);
       await Promise.race([
         registryEntered,

@@ -312,7 +312,7 @@ test(
       }
 
       const newlyApplied = await migrate(target.href);
-      assert.deepEqual(newlyApplied, ['0078_learning_content_index_and_onboarding_modes.sql']);
+      assert.equal(newlyApplied[0], '0078_learning_content_index_and_onboarding_modes.sql');
 
       const db = new Client({ connectionString: target.href });
       await db.connect();

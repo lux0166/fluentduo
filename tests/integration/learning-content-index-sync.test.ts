@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -121,87 +121,149 @@ interface ContentIndexRow {
   updated_at: Date;
 }
 
-test('practice bank import/publish safely skips content index sync on pre-0078 databases without learning_content_index', async (t) => {
-  const r2Dir = await mkdtemp(join(tmpdir(), 'fluentduo-lci-pre0078-'));
-  t.after(() => rm(r2Dir, { force: true, recursive: true }));
-
-  const ctx = await testApp(process.env, {
-    R2_STORAGE_MODE: 'local',
-    R2_LOCAL_DIR: r2Dir,
-    AI_EXECUTION_MODE: 'fixture',
-  });
-  t.after(() => ctx.close());
-
-  const db = ctx.app.get(Database);
-  const repo = ctx.app.get(ExamsRepository);
-  const storage = ctx.app.get(R2StorageService);
-
-  const hasTable = await hasLearningContentIndexTable(db);
-  assert.equal(hasTable, false, 'Main test DB (at 0076) should not have learning_content_index');
-
-  const paperId = randomUUID();
-  const qId = randomUUID();
-  t.after(async () => {
-    await ctx.fixtures
-      .query('DELETE FROM exam_papers WHERE id = $1', [paperId])
-      .catch(() => undefined);
-  });
-
-  const manifest = {
-    schema_version: 2,
-    papers: [
-      {
-        id: paperId,
-        title: 'Pre-0078 Graceful Skip Paper',
-        summary:
-          'Verifies persistPracticeBank does not fail when learning_content_index is absent.',
-        exam_track: 'cefr',
-        cefr_level: 'B1',
-        duration_minutes: 15,
-        pass_percent: 70,
-        is_timed: false,
-        topics: ['daily_routine'],
-        source: {
-          publisher: 'FluentDuo Academic Team',
-          title: 'Graceful Skip Fixture',
-          license: 'FluentDuo-Internal',
-          usage: 'Integration test fixture',
-          verified_on: '2026-12-04',
-        },
-        questions: [
-          {
-            id: qId,
-            skill: 'reading',
-            question_type: 'short_answer',
-            passage: 'The library opens at eight every weekday morning.',
-            prompt: 'At what hour does the library open on weekdays?',
-            options: [],
-            correct_answer: 'eight',
-            explanation: 'The first sentence states eight.',
-            points: 1,
-          },
-        ],
-      },
-    ],
-  };
-
-  const uploaded = await uploadPracticeBank(storage, preparePracticeBank(manifest));
-  let capturedSync: LearningContentIndexSyncResult | null = null;
-  const changed = await db.transaction((tx) =>
-    persistPracticeBank(tx, repo, uploaded, 'published', null, {
-      onContentIndexSync: (res) => {
-        capturedSync = res;
-      },
-    }),
-  );
-  assert.deepEqual(changed, [paperId]);
-  assert.deepEqual(capturedSync, { skipped: true, synced: 0, retired: 0 });
-
-  const fullSync = await syncAllPublishedExamPapersToLearningContentIndex(db);
-  assert.deepEqual(fullSync, { skipped: true, synced: 0, retired: 0 });
-});
-
 const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? process.env.RESTORE_ADMIN_DATABASE_URL;
+
+test(
+  'practice bank import/publish safely skips content index sync on pre-0078 databases without learning_content_index',
+  { skip: !adminUrl && 'TEST_ADMIN_DATABASE_URL or RESTORE_ADMIN_DATABASE_URL not configured' },
+  async (t) => {
+    assert.ok(adminUrl);
+    assert.ok(process.env.TEST_DATABASE_URL);
+    assert.ok(process.env.TEST_MIGRATOR_DATABASE_URL);
+
+    const suffix = randomUUID().replaceAll('-', '');
+    const database = `fluentduo_lci_pre_${suffix}_test`;
+    const r2Dir = await mkdtemp(join(tmpdir(), 'fluentduo-lci-pre0078-'));
+    const preDir = await mkdtemp(join(tmpdir(), 'fluentduo-lci-pre0078-mig-'));
+    t.after(() => rm(r2Dir, { force: true, recursive: true }));
+    t.after(() => rm(preDir, { force: true, recursive: true }));
+
+    const admin = new Client({ connectionString: adminUrl });
+    await admin.connect();
+    let created = false;
+    const adminTargetUrl = new URL(adminUrl);
+    adminTargetUrl.pathname = `/${database}`;
+    const runtimeUrl = new URL(process.env.TEST_DATABASE_URL);
+    runtimeUrl.pathname = `/${database}`;
+
+    try {
+      if (!/^fluentduo_lci_pre_[a-f0-9]{32}_test$/.test(database)) {
+        throw new Error('Unsafe ephemeral test database name');
+      }
+      await admin.query(`CREATE DATABASE "${database}"`);
+      created = true;
+
+      await mkdir(preDir, { recursive: true });
+      const pre0078 = (await readdir(resolve('database/migrations')))
+        .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name) && name < '0078_')
+        .sort();
+      for (const name of pre0078) {
+        await copyFile(resolve('database/migrations', name), join(preDir, name));
+      }
+      await migrate(adminTargetUrl.href, preDir);
+
+      const grantClient = new Client({ connectionString: adminTargetUrl.href });
+      await grantClient.connect();
+      try {
+        await grantClient.query('GRANT USAGE ON SCHEMA public TO app_reader, app_writer');
+        if (/^[a-z0-9_]+$/.test(runtimeUrl.username)) {
+          await grantClient.query(
+            `GRANT CONNECT ON DATABASE "${database}" TO "${runtimeUrl.username}"`,
+          );
+        }
+      } finally {
+        await grantClient.end();
+      }
+
+      const ctx = await testApp(
+        {
+          ...process.env,
+          TEST_DATABASE_URL: runtimeUrl.href,
+          TEST_MIGRATOR_DATABASE_URL: adminTargetUrl.href,
+        },
+        {
+          R2_STORAGE_MODE: 'local',
+          R2_LOCAL_DIR: r2Dir,
+          AI_EXECUTION_MODE: 'fixture',
+        },
+      );
+      try {
+        const db = ctx.app.get(Database);
+        const repo = ctx.app.get(ExamsRepository);
+        const storage = ctx.app.get(R2StorageService);
+
+        const hasTable = await hasLearningContentIndexTable(db);
+        assert.equal(hasTable, false, 'Pre-0078 DB should not have learning_content_index');
+
+        const paperId = randomUUID();
+        const qId = randomUUID();
+        const manifest = {
+          schema_version: 2,
+          papers: [
+            {
+              id: paperId,
+              title: 'Pre-0078 Graceful Skip Paper',
+              summary:
+                'Verifies persistPracticeBank does not fail when learning_content_index is absent.',
+              exam_track: 'cefr',
+              cefr_level: 'B1',
+              duration_minutes: 15,
+              pass_percent: 70,
+              is_timed: false,
+              topics: ['daily_routine'],
+              source: {
+                publisher: 'FluentDuo Academic Team',
+                title: 'Graceful Skip Fixture',
+                license: 'FluentDuo-Internal',
+                usage: 'Integration test fixture',
+                verified_on: '2026-12-04',
+              },
+              questions: [
+                {
+                  id: qId,
+                  skill: 'reading',
+                  question_type: 'short_answer',
+                  passage: 'The library opens at eight every weekday morning.',
+                  prompt: 'At what hour does the library open on weekdays?',
+                  options: [],
+                  correct_answer: 'eight',
+                  explanation: 'The first sentence states eight.',
+                  points: 1,
+                },
+              ],
+            },
+          ],
+        };
+
+        const uploaded = await uploadPracticeBank(storage, preparePracticeBank(manifest));
+        let capturedSync: LearningContentIndexSyncResult | null = null;
+        const changed = await db.transaction((tx) =>
+          persistPracticeBank(tx, repo, uploaded, 'published', null, {
+            onContentIndexSync: (res) => {
+              capturedSync = res;
+            },
+          }),
+        );
+        assert.deepEqual(changed, [paperId]);
+        assert.deepEqual(capturedSync, { skipped: true, synced: 0, retired: 0 });
+
+        const fullSync = await syncAllPublishedExamPapersToLearningContentIndex(db);
+        assert.deepEqual(fullSync, { skipped: true, synced: 0, retired: 0 });
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      if (created && /^fluentduo_lci_pre_[a-f0-9]{32}_test$/.test(database)) {
+        await admin.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+          [database],
+        );
+        await admin.query(`DROP DATABASE "${database}"`);
+      }
+      await admin.end();
+    }
+  },
+);
 
 test(
   'practice:import, admin-practice-bank publish, attachment mutations, and library teacher papers stay atomically synced with learning_content_index',
