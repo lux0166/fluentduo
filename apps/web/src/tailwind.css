@@ -294,7 +294,11 @@
   --learner-accent-border: #b8e3dc;
   --learner-panel-bg: #ffffff;
   --learner-surface-card: #fafbf9;
-  --learner-tab-inactive: #e9ece6;
+  --learner-tab-inactive: #f4f6f2;
+  --learner-tab-inactive-2: #ecefe9;
+  --learner-tab-inactive-3: #e4e8e1;
+  --learner-tab-inactive-4: #dce1d9;
+  --learner-tab-hover: #f8faf7;
   --learner-highlight: #ffd426;
   --learner-highlight-border: #eab308;
   --learner-highlight-foreground: #141514;
@@ -375,7 +379,11 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] {
   --learner-accent-border: #3a3e3a;
   --learner-panel-bg: #141514;
   --learner-surface-card: #181a18;
-  --learner-tab-inactive: #1a1d1a;
+  --learner-tab-inactive: #212421;
+  --learner-tab-inactive-2: #1c1f1c;
+  --learner-tab-inactive-3: #181b18;
+  --learner-tab-inactive-4: #151815;
+  --learner-tab-hover: #272b27;
   --learner-highlight: #ffd426;
   --learner-highlight-border: #ffd426;
   --learner-highlight-foreground: #141514;
@@ -458,7 +466,9 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
 
 @media (prefers-reduced-motion: reduce) {
   .learner-rail-btn[data-tip]::after,
-  .learner-folder-tab {
+  .learner-folder-tab,
+  .learner-folder-tab::before,
+  .learner-folder-tab::after {
     transition: none;
   }
 }
@@ -468,9 +478,9 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: -1px;
+  margin-bottom: 0;
   position: relative;
-  z-index: 4;
+  z-index: 12;
   min-width: 0;
 }
 
@@ -478,51 +488,155 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   display: flex;
   align-items: flex-end;
   gap: 0;
-  padding-left: 16px;
+  padding-left: 0;
+  padding-right: 40px;
   overflow-x: auto;
+  scrollbar-width: none;
   min-width: 0;
   flex: 1 1 auto;
 }
 
+.learner-folder-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .learner-folder-tab {
-  min-height: 44px;
-  min-width: 96px;
-  padding: 10px 24px 10px 16px;
-  background: var(--learner-tab-inactive);
+  --tab-bg: var(--learner-tab-inactive);
+  --tab-wing-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 46' preserveAspectRatio='none'%3E%3Cpath d='M0 0C14 0 18 46 36 46H0Z' fill='%23000'/%3E%3C/svg%3E");
+  --tab-wing-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 46' preserveAspectRatio='none'%3E%3Cpath d='M36 0C22 0 18 46 0 46H36Z' fill='%23000'/%3E%3C/svg%3E");
+  height: 46px;
+  min-height: 46px;
+  min-width: 120px;
+  padding: 0 18px 0 22px;
+  background-color: var(--tab-bg);
   color: var(--muted-foreground);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  margin-left: -10px;
-  clip-path: polygon(0 0, calc(100% - 15px) 0, 100% 100%, 0 100%);
-  border-top-left-radius: 14px;
+  isolation: auto;
+  margin-left: 26px;
   white-space: nowrap;
   flex-shrink: 0;
+  text-decoration: none;
   transition:
     color 140ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.learner-folder-tab:nth-child(1) {
+  z-index: 4;
+  --tab-bg: var(--learner-tab-inactive);
+}
+
+.learner-folder-tab:nth-child(2) {
+  z-index: 3;
+  --tab-bg: var(--learner-tab-inactive-2);
+}
+
+.learner-folder-tab:nth-child(3) {
+  z-index: 2;
+  --tab-bg: var(--learner-tab-inactive-3);
+}
+
+.learner-folder-tab:nth-child(n + 4) {
+  z-index: 1;
+  --tab-bg: var(--learner-tab-inactive-4);
+}
+
 .learner-folder-tab:first-child {
   margin-left: 0;
+  padding-left: 26px;
+  padding-right: 20px;
+  border-top-left-radius: 22px;
+}
+
+/* Smooth cubic-Bezier right S-curve wing (convex shoulder -> concave fillet) */
+.learner-folder-tab::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(100% - 1px);
+  width: 36px;
+  background-color: var(--tab-bg);
+  -webkit-mask-image: var(--tab-wing-right);
+  mask-image: var(--tab-wing-right);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  pointer-events: none;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Left extension for non-first tabs: flat when tucked under previous tab, smooth S-curve when active */
+.learner-folder-tab:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(100% - 1px);
+  width: 36px;
+  background-color: var(--tab-bg);
+  pointer-events: none;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Keep the top silhouette continuous when the next tab is active (its left S-curve overlaps cleanly) */
+.learner-folder-tab:has(+ .learner-folder-tab[aria-current='page'])::after {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.learner-folder-tab:not([aria-current='page']):hover {
+  --tab-bg: var(--learner-tab-hover);
+  color: var(--foreground);
+}
+
+.learner-folder-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
 }
 
 .learner-folder-tab[aria-current='page'] {
-  background: var(--learner-panel-bg);
+  --tab-bg: var(--learner-panel-bg);
   color: var(--foreground);
-  z-index: 5;
+  font-weight: 600;
+  z-index: 10;
   box-shadow: 0 2px 0 var(--learner-panel-bg);
+}
+
+.learner-folder-tab[aria-current='page']:not(:first-child)::before {
+  -webkit-mask-image: var(--tab-wing-left);
+  mask-image: var(--tab-wing-left);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* Eliminate any 1px subpixel hairline between the active tab base and the main sheet */
+.learner-folder-tab[aria-current='page']::after,
+.learner-folder-tab[aria-current='page']::before {
+  bottom: -1px;
 }
 
 @media (min-width: 768px) {
   .learner-fleet-main-panel {
     background-color: var(--learner-panel-bg);
-    border: 1px solid var(--border);
-    border-radius: 20px;
+    border: 0;
+    border-radius: 0 22px 22px 22px;
     box-shadow: var(--fd-shadow-panel);
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .learner-fleet-main-panel::-webkit-scrollbar {
+    display: none;
   }
 }
 

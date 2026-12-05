@@ -313,6 +313,7 @@ function LearnerShellInner({
   const [searchQuery, setSearchQuery] = useState('');
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     applyLearnerThemeToDocument(theme);
@@ -321,6 +322,7 @@ function LearnerShellInner({
 
   useEffect(() => {
     setSearchOpen(false);
+    mainRef.current?.scrollTo({ top: 0 });
   }, [pathname]);
 
   useEffect(() => {
@@ -369,7 +371,7 @@ function LearnerShellInner({
       data-workspace-shell="learner"
       data-role="student"
       data-learner-theme={theme}
-      className="relative min-h-screen bg-background text-foreground"
+      className="relative min-h-screen bg-background text-foreground md:h-dvh md:overflow-hidden"
     >
       <div
         className="learner-aurora-backdrop pointer-events-none absolute inset-x-0 top-16 z-0 h-[480px] opacity-30"
@@ -394,10 +396,10 @@ function LearnerShellInner({
         Đến nội dung chính
       </a>
 
-      <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:grid-cols-[60px_minmax(0,1fr)] md:items-start md:gap-3 md:px-3 md:py-3">
+      <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:h-full md:grid-cols-[60px_minmax(0,1fr)] md:items-stretch md:gap-3 md:px-3 md:py-3">
         {isDesktop && (
           <aside
-            className="learner-fleet-rail sticky top-3 z-20 flex h-[calc(100dvh-24px)] flex-col items-center justify-between gap-2 py-0.5"
+            className="learner-fleet-rail relative z-20 flex h-full flex-col items-center justify-between gap-2 py-0.5"
             aria-label="Thanh điều hướng nổi"
           >
             <div className="learner-rail-capsule">
@@ -503,9 +505,9 @@ function LearnerShellInner({
           </aside>
         )}
 
-        <div className="flex min-w-0 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-col">
           {isDesktop ? (
-            <div className="learner-tabs-row">
+            <div className="learner-tabs-row shrink-0">
               <nav className="learner-folder-tabs" aria-label="Thẻ phân khu">
                 {folderTabs.map((tab) => (
                   <Link
@@ -665,7 +667,8 @@ function LearnerShellInner({
           )}
 
           <main
-            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:max-w-none md:px-5 md:pt-4 md:pb-20 lg:px-6 lg:pt-5 lg:pb-20 focus:outline-none"
+            ref={mainRef}
+            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:px-5 md:pt-3 md:pb-4 lg:px-6 lg:pt-3.5 lg:pb-4 focus:outline-none"
             id="main"
             tabIndex={-1}
           >

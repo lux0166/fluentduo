@@ -401,23 +401,23 @@
 
   .study-loop-wrap {
     display: grid;
-    gap: var(--fd-space-3);
+    gap: var(--fd-space-2);
     min-width: 0;
     max-width: 100%;
   }
 
   .study-loop-strip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: var(--fd-space-3);
+    grid-template-columns: minmax(128px, 0.72fr) minmax(0, 1.28fr);
+    gap: var(--fd-space-2);
     min-width: 0;
     max-width: 100%;
   }
 
   .study-loop-metric {
     display: grid;
-    gap: var(--fd-space-2);
-    padding: var(--fd-space-3) var(--fd-space-4);
+    gap: var(--fd-space-1);
+    padding: 8px 12px;
     border-radius: 1rem;
     border: 1px solid var(--border);
     background: var(--learner-surface-card, var(--card));
@@ -437,7 +437,7 @@
   .weekly-dots {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: var(--fd-space-1);
+    gap: 3px;
   }
 
   .weekly-dot {
@@ -445,14 +445,15 @@
     align-items: center;
     justify-content: center;
     min-width: 0;
-    min-height: 28px;
-    padding: 2px 4px;
+    min-height: 26px;
+    padding: 2px;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--learner-panel-bg, var(--card));
     color: var(--muted-foreground);
-    font-size: var(--fd-text-xs);
+    font-size: 0.6875rem;
     font-weight: 600;
+    white-space: nowrap;
   }
 
   .weekly-dot.active {
@@ -470,10 +471,11 @@
   }
 
   .study-roadmap-focus {
-    padding: var(--fd-space-3) var(--fd-space-4);
+    padding: 8px 12px;
     border-radius: 1rem;
     border: 1px solid var(--border);
     background: var(--learner-surface-card, var(--card));
+    font-size: 0.8125rem;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -488,7 +490,8 @@
 
   .daily-step-section {
     display: grid;
-    gap: var(--fd-space-2);
+    gap: 6px;
+    font-size: 0.8125rem;
   }
 
   .daily-step-header {
@@ -501,16 +504,31 @@
 
   .daily-step-list {
     display: grid;
-    gap: var(--fd-space-2);
+    gap: 6px;
   }
 
-  .daily-step-row {
+  .daily-step-row,
+  [data-workspace-shell='learner'] .daily-step-row {
     min-height: var(--fd-target-min);
+    padding: 8px 12px;
+    gap: 10px;
     text-decoration: none;
     color: inherit;
     transition:
       background-color var(--fd-duration-control) var(--fd-ease-out),
       border-color var(--fd-duration-control) var(--fd-ease-out);
+  }
+
+  [data-workspace-shell='learner'] .daily-step-row .row-copy {
+    gap: 3px;
+  }
+
+  [data-workspace-shell='learner'] .daily-step-row .row-copy strong,
+  [data-workspace-shell='learner'] .daily-step-row .row-copy span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .daily-step-row:hover {

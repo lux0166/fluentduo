@@ -49,6 +49,7 @@ import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
 import { Textarea } from './components/ui/textarea';
+import { cn } from './lib/utils';
 import './scheduling.css';
 import {
   Balance,
@@ -190,6 +191,9 @@ function bookingActionLabel(enrollment: Enrollment, available: number) {
 }
 
 function Today({ enrollment }: { enrollment: Enrollment }) {
+  const [dashboardView, setDashboardView] = useState<'overview' | 'throughput' | 'insights'>(
+    'overview',
+  );
   const upcoming = useLoad(enrollment.id + ':upcoming', async (signal) => {
     const now = new Date();
     const [lessons, teachers] = await Promise.all([
@@ -273,24 +277,58 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
   const showLesson = !onboardingGate || upcoming.result.state !== 'ready' || Boolean(next);
 
   return (
-    <>
-      <Heading
-        title="Hôm nay"
-        aside={
-          <>
-            <Badge
-              variant="outline"
-              icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
+    <div className="flex min-w-0 flex-col">
+      <div className="page-heading mb-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Hôm nay</h1>
+          {result.state === 'ready' && (
+            <div
+              role="group"
+              aria-label="Góc nhìn tổng quan học tập"
+              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-card p-0.5"
             >
-              {fullDay(new Date())}
-            </Badge>
-            <EnrollmentChangeActions enrollment={enrollment} />
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/student/khoa-hoc">Khóa học</Link>
-            </Button>
-          </>
-        }
-      />
+              {(
+                [
+                  ['overview', 'Tổng quan'],
+                  ['throughput', 'Nhịp độ'],
+                  ['insights', 'Phân tích'],
+                ] as const
+              ).map(([viewKey, viewLabel]) => {
+                const active = dashboardView === viewKey;
+                return (
+                  <button
+                    key={viewKey}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`dashboard-view-${viewKey}`}
+                    onClick={() => setDashboardView(viewKey)}
+                    className={cn(
+                      'min-h-11 cursor-pointer rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                      active
+                        ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    {viewLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            variant="outline"
+            icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
+          >
+            {fullDay(new Date())}
+          </Badge>
+          <EnrollmentChangeActions enrollment={enrollment} />
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/student/khoa-hoc">Khóa học</Link>
+          </Button>
+        </div>
+      </div>
       <ReassessmentReminder role="student" />
       {onboardingGate && (
         <Card className="mb-5" aria-label="Tiến trình đầu vào">
@@ -364,10 +402,11 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
             bookingLabel={bookingLabel}
             scheduleHref={schedule}
             billingHref={billing}
+            dashboardView={dashboardView}
           />
         </Suspense>
       )}
-    </>
+    </div>
   );
 }
 
