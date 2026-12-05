@@ -13,12 +13,6 @@ export async function secret(page: Page, label: string, value: string) {
       throw new Error('Unable to fill credential input');
     });
 }
-export async function fillCustomStudyPreferences(page: Page, goal: string, time: string) {
-  await page.getByLabel('Bạn muốn cải thiện điều gì? *', { exact: true }).selectOption('other');
-  await page.getByLabel('Mục tiêu học của bạn *', { exact: true }).fill(goal);
-  await page.getByLabel('Thời gian có thể học *', { exact: true }).selectOption('other');
-  await page.getByLabel('Khung giờ bạn có thể học *', { exact: true }).fill(time);
-}
 
 export async function login(page: Page, email: string, password: string) {
   await page.goto('/dang-nhap');

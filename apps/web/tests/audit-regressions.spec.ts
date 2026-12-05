@@ -600,9 +600,9 @@ for (const [path, submit] of [
       await page.locator('#specialties').fill('Business English');
       await page.locator('#experience_years').fill('3');
     } else {
-      await page.locator('#password').fill(crypto.randomUUID());
-      await page.locator('#motivation').selectOption('Giao tiếp hằng ngày');
-      await page.locator('#availability').selectOption('Cuối tuần');
+      const candidatePassword = crypto.randomUUID();
+      await page.locator('#password').fill(candidatePassword);
+      await page.locator('#confirm_password').fill(candidatePassword);
     }
     await page.locator('#consent').check();
     await page.getByRole('button', { name: submit, exact: true }).click();

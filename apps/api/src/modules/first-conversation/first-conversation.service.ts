@@ -6,6 +6,7 @@ import { Database } from '../../shared/database/database';
 import type { SqlClient, Transaction } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { PLACEHOLDER_STUDENT_MOTIVATIONS } from '../admissions/admissions.schemas';
 import { applyQuickEvidence, type QuickEvidence } from './assessment.policy';
 import { FirstConversationAssessmentService } from './assessment.service';
 import {
@@ -282,7 +283,13 @@ export class FirstConversationService {
       `SELECT s.step,s.offer_pending,s.answers,s.proposal,s.version,
          s.assessment_mode,s.policy_skip_reason,s.ai_profile_summary,
          q.consent_at IS NOT NULL AS assessment_consent,
-         CASE WHEN s.answers ? 'scenario' THEN NULL ELSE a.motivation END AS goal_hint,
+         CASE
+           WHEN s.answers ? 'scenario'
+             OR a.motivation IS NULL
+             OR a.motivation = ANY($2::text[])
+           THEN NULL
+           ELSE a.motivation
+         END AS goal_hint,
          (
            SELECT cf.id
            FROM curriculum_frameworks cf
@@ -295,7 +302,7 @@ export class FirstConversationService {
        LEFT JOIN admission_requests a ON a.id=s.admission_id AND a.user_id=s.student_id
        LEFT JOIN first_conversation_assessments q ON q.student_id=s.student_id
        WHERE s.student_id=$1${lock ? ' FOR UPDATE OF s' : ''}`,
-      [studentId],
+      [studentId, PLACEHOLDER_STUDENT_MOTIVATIONS],
     );
     return result.rows[0];
   }

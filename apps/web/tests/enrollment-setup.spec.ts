@@ -5,7 +5,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { activateSignup, fillCustomStudyPreferences } from './personalized-flow';
+import { activateSignup } from './personalized-flow';
 
 test.describe.configure({ mode: 'serial' });
 const suffix = randomUUID().slice(0, 8);
@@ -169,11 +169,7 @@ test('an email-verified student gets one enrollment despite a lost response, the
     await student.getByLabel('Họ và tên *', { exact: true }).fill(studentName);
     await student.getByLabel('Email liên hệ *', { exact: true }).fill(studentEmail);
     await student.getByLabel('Mật khẩu *', { exact: true }).fill(studentPassword);
-    await fillCustomStudyPreferences(
-      student,
-      'Trình bày công việc bằng tiếng Anh.',
-      'Tối thứ Hai và thứ Năm.',
-    );
+    await student.getByLabel('Xác nhận mật khẩu *', { exact: true }).fill(studentPassword);
     await student.getByRole('checkbox').check();
     await student.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
     await expect(

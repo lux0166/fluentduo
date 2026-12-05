@@ -1,20 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { activateSignup, fillCustomStudyPreferences, login, secret } from './personalized-flow';
+import { activateSignup, login, secret } from './personalized-flow';
 
-async function register(
-  page: Page,
-  name: string,
-  email: string,
-  password: string,
-  motivation: string,
-) {
+async function register(page: Page, name: string, email: string, password: string) {
   await page.goto('/dang-ky');
   await page.getByLabel('Họ và tên *', { exact: true }).fill(name);
   await page.getByLabel('Email liên hệ *', { exact: true }).fill(email);
   await secret(page, 'Mật khẩu *', password);
-  await fillCustomStudyPreferences(page, motivation, 'Ngày thường, sau giờ làm.');
+  await secret(page, 'Xác nhận mật khẩu *', password);
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Đã nhận đăng ký của bạn' })).toBeVisible();
@@ -73,9 +67,8 @@ test('an email-verified learner can defer, resume, and complete their first conv
     const email = `first-conversation-${suffix}@example.invalid`;
     const name = 'Học viên ' + suffix;
     const password = randomUUID();
-    const motivation = 'Mình muốn trình bày kết quả của một dự án trong cuộc họp.';
 
-    await register(applicant, name, email, password, motivation);
+    await register(applicant, name, email, password);
 
     await activateSignup(applicant, password);
     await applicant.goto('/student');
@@ -92,18 +85,20 @@ test('an email-verified learner can defer, resume, and complete their first conv
     await applicant.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
 
     const presentationTip = 'Let me walk you through what we found.';
-    await expect(applicant.getByText(presentationTip, { exact: true })).toBeVisible();
+    await expect(
+      applicant.getByText('Could you clarify what you mean by that?', { exact: true }),
+    ).toBeVisible();
     await expect(applicant.getByRole('radio', { name: 'Thuyết trình' })).not.toBeChecked();
-    await applicant.getByRole('button', { name: 'Chọn thuyết trình' }).click();
+    await applicant.getByRole('radio', { name: 'Thuyết trình' }).check();
     await expect(applicant.getByRole('radio', { name: 'Thuyết trình' })).toBeChecked();
-    await expect(applicant.getByRole('radio', { name: 'Thuyết trình' })).toBeFocused();
+    await expect(applicant.getByText(presentationTip, { exact: true })).toBeVisible();
     await expect(applicant.getByRole('radio', { name: 'Viết email, tin nhắn' })).toBeVisible();
     await expect(applicant.getByRole('radio', { name: 'Tình huống khác' })).toBeVisible();
     await expectNoOverflow(applicant);
     const scenario = applicant.getByRole('textbox', {
       name: 'Ghi chú tình huống (không bắt buộc)',
     });
-    await expect(scenario).toHaveValue(motivation);
+    await expect(scenario).toHaveValue('');
     const revision = 'Mình muốn trình bày một dự án bằng tiếng Anh.';
     await scenario.fill(revision);
     await applicant.getByRole('button', { name: 'Lưu và làm sau' }).click();
@@ -174,13 +169,7 @@ test('an email-verified learner can defer, resume, and complete their first conv
     const otherEmail = `first-conversation-interview-${suffix}@example.invalid`;
     const otherName = 'Ứng viên ' + suffix;
     const otherPassword = randomUUID();
-    await register(
-      other,
-      otherName,
-      otherEmail,
-      otherPassword,
-      'Mình muốn tự tin hơn khi phỏng vấn.',
-    );
+    await register(other, otherName, otherEmail, otherPassword);
     await activateSignup(other, otherPassword);
     await other.goto('/student');
     await other.getByRole('radio', { name: 'Công việc' }).check();

@@ -10,11 +10,16 @@ import {
 } from '../../bootstrap/input';
 import { sessionOutput } from '../../bootstrap/output-schemas';
 
+export const DEFAULT_STUDENT_MOTIVATION = 'Chưa chọn (sẽ thiết lập khi bắt đầu học)';
+export const DEFAULT_STUDENT_AVAILABILITY = 'Linh hoạt (sẽ thiết lập khi bắt đầu học)';
+export const PLACEHOLDER_STUDENT_MOTIVATIONS: readonly string[] = [
+  DEFAULT_STUDENT_MOTIVATION,
+  'Đăng ký học tiếng Anh qua Google',
+];
+
 const common = {
   display_name: text(120),
   email: emailInput,
-  motivation: text(2000),
-  availability: text(500),
   consent: z.literal(true),
 };
 export const admissionInput = z.discriminatedUnion('kind', [
@@ -22,6 +27,8 @@ export const admissionInput = z.discriminatedUnion('kind', [
     .object({
       ...common,
       kind: z.literal('student'),
+      motivation: text(2000).optional(),
+      availability: text(500).optional(),
       password: newPassword.meta({ writeOnly: true }).optional(),
     })
     .strict(),
@@ -29,6 +36,8 @@ export const admissionInput = z.discriminatedUnion('kind', [
     .object({
       ...common,
       kind: z.literal('tutor'),
+      motivation: text(2000),
+      availability: text(500),
       specialties: text(500),
       experience_years: z.number().int().min(0).max(60),
       profile_url: httpsPublicUrl.optional(),

@@ -10,7 +10,6 @@ test.use({ actionTimeout: 15_000 });
 import {
   secret,
   activateSignup,
-  fillCustomStudyPreferences,
   login,
   changePassword,
   get,
@@ -65,11 +64,7 @@ test('one newly registered learner completes the personalized learning workflow 
     await student.getByLabel('Họ và tên *', { exact: true }).fill(name);
     await student.getByLabel('Email liên hệ *', { exact: true }).fill(email);
     await secret(student, 'Mật khẩu *', learnerPassword);
-    await fillCustomStudyPreferences(
-      student,
-      'Trình bày ý kiến và giải thích công việc bằng tiếng Anh.',
-      'Buổi tối, theo giờ Việt Nam.',
-    );
+    await secret(student, 'Xác nhận mật khẩu *', learnerPassword);
     await student.getByRole('checkbox').check();
     await save(student, '/admissions', () =>
       student.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click(),

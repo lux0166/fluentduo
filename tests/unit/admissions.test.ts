@@ -18,6 +18,13 @@ test('admission requires contact consent and prevents applicants choosing accoun
   const parsed = admissionInput.parse(student);
   assert.equal(parsed.display_name, 'Nguyễn Minh');
   assert.equal(parsed.email, 'minh@example.invalid');
+  const minimalStudent = {
+    kind: 'student',
+    display_name: 'Nguyễn Minh',
+    email: 'minh@example.invalid',
+    consent: true,
+  };
+  assert.equal(admissionInput.safeParse(minimalStudent).success, true);
   assert.equal(admissionInput.safeParse({ ...student, consent: false }).success, false);
   assert.equal(admissionInput.safeParse({ ...student, roles: ['admin'] }).success, false);
   assert.equal(admissionInput.safeParse({ ...student, status: 'accepted' }).success, false);
@@ -27,6 +34,8 @@ test('tutor application needs qualifications and accepts only optional HTTPS evi
   assert.equal(admissionInput.safeParse({ ...student, kind: 'tutor' }).success, false);
   const tutor = { ...student, kind: 'tutor', specialties: 'Giao tiếp', experience_years: 0 };
   assert.equal(admissionInput.safeParse(tutor).success, true);
+  assert.equal(admissionInput.safeParse({ ...tutor, motivation: undefined }).success, false);
+  assert.equal(admissionInput.safeParse({ ...tutor, availability: undefined }).success, false);
   for (const profile_url of [
     'javascript:alert(1)',
     'http://example.invalid',

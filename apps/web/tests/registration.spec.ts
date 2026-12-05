@@ -3,12 +3,7 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { identityFixture } from './learning-fixture';
-import {
-  confirmSignup,
-  fillCustomStudyPreferences,
-  openSignupEmail,
-  secret,
-} from './personalized-flow';
+import { confirmSignup, openSignupEmail, secret } from './personalized-flow';
 
 test.describe.configure({ mode: 'serial' });
 const suffix = randomUUID().slice(0, 8);
@@ -41,40 +36,45 @@ test('student registration survives a lost response and tutor submission waits f
   await expect(page.getByText('Hãy nhập họ và tên.', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Họ và tên *', { exact: true })).toBeFocused();
   await fillCommon(page, 'Học viên đăng ký ' + suffix, studentEmail);
-  const goalChoice = page.getByRole('combobox', { name: 'Bạn muốn cải thiện điều gì? *' });
-  const timeChoice = page.getByRole('combobox', { name: 'Thời gian có thể học *' });
-  await goalChoice.selectOption('Giao tiếp hằng ngày');
-  await timeChoice.selectOption('Cuối tuần');
-  await expect(page.getByLabel('Mục tiêu học của bạn *')).toHaveCount(0);
-  await expect(page.getByLabel('Khung giờ bạn có thể học *')).toHaveCount(0);
-  await fillCustomStudyPreferences(
-    page,
-    'Trình bày ý kiến bằng tiếng Anh trong cuộc họp.',
-    'Thứ Ba và thứ Năm, 19:00–20:00.',
+  await expect(page.getByRole('combobox', { name: 'Bạn muốn cải thiện điều gì? *' })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole('combobox', { name: 'Thời gian có thể học *' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Quên mật khẩu', exact: true })).toHaveAttribute(
+    'href',
+    '/quen-mat-khau',
   );
   await page.getByRole('checkbox').check();
   const passwordInput = page.getByLabel('Mật khẩu *', { exact: true });
+  const confirmPasswordInput = page.getByLabel('Xác nhận mật khẩu *', { exact: true });
   await expect(passwordInput).toHaveAttribute('type', 'password');
+  await expect(confirmPasswordInput).toHaveAttribute('type', 'password');
   await passwordInput.fill('short');
+  await confirmPasswordInput.fill('short');
   await page.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
   await expect(passwordInput).toBeFocused();
   await expect(page.getByText('Nhập mật khẩu từ 12 đến 128 ký tự.')).toBeVisible();
   await passwordInput.fill(studentPassword);
-  const customTime = page.getByLabel('Khung giờ bạn có thể học *');
-  await customTime.clear();
+  await confirmPasswordInput.fill('mismatch-' + studentPassword);
   await page.getByRole('button', { name: 'Gửi đăng ký', exact: true }).click();
-  await expect(customTime).toBeFocused();
-  await expect(customTime).toHaveAttribute('aria-invalid', 'true');
-  await timeChoice.selectOption('Cuối tuần');
-  await expect(customTime).toHaveCount(0);
+  await expect(confirmPasswordInput).toBeFocused();
+  await expect(confirmPasswordInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('Mật khẩu xác nhận chưa khớp.')).toBeVisible();
+  await confirmPasswordInput.fill(studentPassword);
   const keys: string[] = [];
   let dropped = false;
   await page.route('**/api/v1/admissions', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
-    expect(route.request().postDataJSON()).toMatchObject({
-      motivation: 'Trình bày ý kiến bằng tiếng Anh trong cuộc họp.',
-      availability: 'Cuối tuần',
+    const payload = route.request().postDataJSON() as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      kind: 'student',
+      display_name: 'Học viên đăng ký ' + suffix,
+      email: studentEmail,
+      consent: true,
     });
+    expect('motivation' in payload).toBe(false);
+    expect('availability' in payload).toBe(false);
+    expect('confirm_password' in payload).toBe(false);
     keys.push(route.request().headers()['idempotency-key'] ?? '');
     if (!dropped) {
       const response = await route.fetch();

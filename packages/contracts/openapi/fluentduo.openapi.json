@@ -116898,16 +116898,6 @@
                         "format": "email",
                         "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                       },
-                      "motivation": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
-                      },
-                      "availability": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 500
-                      },
                       "consent": {
                         "type": "boolean",
                         "enum": [
@@ -116920,6 +116910,16 @@
                           "student"
                         ]
                       },
+                      "motivation": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "availability": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
                       "password": {
                         "type": "string",
                         "minLength": 12,
@@ -116930,8 +116930,6 @@
                     "required": [
                       "display_name",
                       "email",
-                      "motivation",
-                      "availability",
                       "consent",
                       "kind"
                     ],
@@ -116951,16 +116949,6 @@
                         "format": "email",
                         "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                       },
-                      "motivation": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
-                      },
-                      "availability": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 500
-                      },
                       "consent": {
                         "type": "boolean",
                         "enum": [
@@ -116972,6 +116960,16 @@
                         "enum": [
                           "tutor"
                         ]
+                      },
+                      "motivation": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "availability": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
                       },
                       "specialties": {
                         "type": "string",
@@ -116992,10 +116990,10 @@
                     "required": [
                       "display_name",
                       "email",
-                      "motivation",
-                      "availability",
                       "consent",
                       "kind",
+                      "motivation",
+                      "availability",
                       "specialties",
                       "experience_years"
                     ],

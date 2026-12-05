@@ -113,7 +113,7 @@ test('unauthenticated visitor completes interactive 4-skill trial lesson and car
     'href',
     '/api/v1/auth/oauth/google/start?intent=signup&redirect_to=%2Fstudent%2Fbat-dau',
   );
-  await expect(page.getByLabel('Bạn muốn cải thiện điều gì? *')).toHaveValue(
+  await expect(page.getByTestId('registration-trial-goal')).toContainText(
     'Tiếng Anh cho công việc và phỏng vấn',
   );
 });

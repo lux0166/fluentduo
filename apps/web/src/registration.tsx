@@ -21,22 +21,6 @@ type Kind = 'student' | 'tutor';
 type Receipt = Output<'/api/v1/admissions', 'post', 201>;
 const PASSWORD_ERROR = 'Nhập mật khẩu từ 12 đến 128 ký tự.';
 const EMAIL_TAKEN = 'Email này đã có tài khoản. Hãy đăng nhập hoặc dùng email khác.';
-const OTHER_CHOICE = 'other';
-const studyGoals = [
-  'Giao tiếp hằng ngày',
-  'Tiếng Anh cho công việc và phỏng vấn',
-  'Luyện phát âm và phản xạ nói',
-  'Cải thiện nghe và hiểu',
-  'Tiếng Anh cho du lịch',
-  'Chuẩn bị cho kỳ thi',
-];
-const studyTimes = [
-  'Sáng ngày trong tuần (07:00–12:00)',
-  'Chiều ngày trong tuần (12:00–18:00)',
-  'Tối ngày trong tuần (18:00–22:00)',
-  'Cuối tuần',
-  'Linh hoạt theo lịch giáo viên',
-];
 const fieldMessages: Record<string, string> = {
   display_name: 'Nhập họ và tên từ 1 đến 120 ký tự.',
   email: 'Nhập email đúng định dạng, tối đa 254 ký tự.',
@@ -47,70 +31,6 @@ const fieldMessages: Record<string, string> = {
   availability: 'Nhập thời gian có thể sắp xếp, tối đa 500 ký tự.',
   profile_url: 'Dùng đường dẫn HTTPS đầy đủ đến hồ sơ hoặc tài liệu của bạn.',
 };
-
-function StudentRegistrationChoice({
-  name,
-  label,
-  placeholder,
-  options,
-  otherLabel,
-  maxLength,
-  help,
-  error,
-  defaultValue,
-  clearError,
-}: {
-  name: 'motivation' | 'availability';
-  label: string;
-  placeholder: string;
-  options: readonly string[];
-  otherLabel: string;
-  maxLength: number;
-  help?: string | undefined;
-  error: string | undefined;
-  defaultValue?: string | undefined;
-  clearError: () => void;
-}) {
-  const [choice, setChoice] = useState(() =>
-    defaultValue && options.includes(defaultValue) ? defaultValue : '',
-  );
-  const custom = choice === OTHER_CHOICE;
-  return (
-    <>
-      <Field id={name} label={label} help={help} error={custom ? undefined : error}>
-        <select
-          id={name}
-          name={name}
-          value={choice}
-          onChange={(event) => {
-            setChoice(event.currentTarget.value);
-            clearError();
-          }}
-          required
-        >
-          <option value="" disabled>
-            {placeholder}
-          </option>
-          {options.map((option) => (
-            <option key={option}>{option}</option>
-          ))}
-          <option value={OTHER_CHOICE}>Khác (tự nhập)</option>
-        </select>
-      </Field>
-      {custom && (
-        <Field id={name + '_other'} label={otherLabel} error={error}>
-          <input
-            id={name + '_other'}
-            name={name + '_other'}
-            onChange={clearError}
-            maxLength={maxLength}
-            required
-          />
-        </Field>
-      )}
-    </>
-  );
-}
 
 export function Registration({ kind }: { kind: Kind }) {
   const tutor = kind === 'tutor';
@@ -128,7 +48,7 @@ export function Registration({ kind }: { kind: Kind }) {
   const fieldToFocus = useRef('');
   const registrationKey = useRef<string | undefined>(undefined);
   const emailCheck = useRef<AbortController | undefined>(undefined);
-  const title = tutor ? 'Đăng ký dạy tiếng Anh tại FluentDuo' : 'Bạn cần tiếng Anh cho việc gì?';
+  const title = tutor ? 'Đăng ký dạy tiếng Anh tại FluentDuo' : 'Tạo tài khoản học viên';
   useEffect(() => {
     document.title = (tutor ? 'Trở thành giáo viên' : 'Đăng ký học viên') + ' · FluentDuo';
     window.scrollTo(0, 0);
@@ -139,11 +59,7 @@ export function Registration({ kind }: { kind: Kind }) {
   useEffect(() => () => emailCheck.current?.abort(), [tutor]);
   useEffect(() => {
     if (action.busy || !fieldToFocus.current) return;
-    const field = '#' + fieldToFocus.current;
-    (
-      formRef.current?.querySelector<HTMLElement>(field + '_other') ??
-      formRef.current?.querySelector<HTMLElement>(field)
-    )?.focus();
+    formRef.current?.querySelector<HTMLElement>('#' + fieldToFocus.current)?.focus();
     fieldToFocus.current = '';
   }, [action.busy]);
 
@@ -195,7 +111,7 @@ export function Registration({ kind }: { kind: Kind }) {
         <p>
           {tutor
             ? 'Gửi chuyên môn, kinh nghiệm và lịch có thể dạy. FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn cung cấp.'
-            : 'Cho biết mục tiêu, giờ bạn có thể học và đặt mật khẩu cho tài khoản.'}
+            : 'Điền họ tên, email và đặt mật khẩu. Mục tiêu và lịch học sẽ được chọn ngay ở bước bắt đầu.'}
         </p>
       </div>
       <section className="registration-card" aria-labelledby="registration-title">
@@ -269,24 +185,22 @@ export function Registration({ kind }: { kind: Kind }) {
                 const form = event.currentTarget;
                 const values = new FormData(form);
                 const value = (name: string) => String(values.get(name) ?? '').trim();
-                const isChoice = (name: string) =>
-                  !tutor && (name === 'motivation' || name === 'availability');
-                const answer = (name: string) =>
-                  isChoice(name) && value(name) === OTHER_CHOICE
-                    ? value(name + '_other')
-                    : value(name);
                 const password = String(values.get('password') ?? '');
+                const confirmPassword = String(values.get('confirm_password') ?? '');
                 const found: Record<string, string> = {};
                 for (const [name, label] of [
                   ['display_name', 'họ và tên'],
                   ['email', 'email'],
-                  ['motivation', tutor ? 'cách giảng dạy' : 'mục tiêu học'],
-                  ['availability', tutor ? 'thời gian có thể dạy' : 'thời gian có thể học'],
-                  ...(tutor ? [['specialties', 'chuyên môn']] : []),
+                  ...(tutor
+                    ? [
+                        ['motivation', 'cách giảng dạy'],
+                        ['availability', 'thời gian có thể dạy'],
+                        ['specialties', 'chuyên môn'],
+                      ]
+                    : []),
                 ]) {
-                  if (name && !answer(name)) {
-                    const select = isChoice(name) && !value(name);
-                    found[name] = (select ? 'Hãy chọn ' : 'Hãy nhập ') + label + '.';
+                  if (name && !value(name)) {
+                    found[name] = 'Hãy nhập ' + label + '.';
                   }
                 }
                 if (value('email') && !validEmail(value('email')))
@@ -294,6 +208,11 @@ export function Registration({ kind }: { kind: Kind }) {
                 if (!tutor && takenEmail && value('email').toLowerCase() === takenEmail)
                   found.email = EMAIL_TAKEN;
                 if (!tutor && !validPassword(password)) found.password = PASSWORD_ERROR;
+                if (!tutor && !confirmPassword) {
+                  found.confirm_password = 'Hãy nhập lại mật khẩu để xác nhận.';
+                } else if (!tutor && confirmPassword !== password) {
+                  found.confirm_password = 'Mật khẩu xác nhận chưa khớp.';
+                }
                 if (
                   tutor &&
                   (!value('experience_years') ||
@@ -318,28 +237,30 @@ export function Registration({ kind }: { kind: Kind }) {
                 setErrors(found);
                 if (Object.keys(found).length) {
                   const field = '#' + Object.keys(found)[0];
-                  (
-                    form.querySelector<HTMLElement>(field + '_other') ??
-                    form.querySelector<HTMLElement>(field)
-                  )?.focus();
+                  form.querySelector<HTMLElement>(field)?.focus();
                   return;
                 }
-                const base = {
-                  display_name: value('display_name'),
-                  email: value('email').toLowerCase(),
-                  motivation: answer('motivation'),
-                  availability: answer('availability'),
-                  consent: true as const,
-                };
+                const normalizedEmail = value('email').toLowerCase();
                 const body: Input<'/api/v1/admissions'> = tutor
                   ? {
-                      ...base,
                       kind: 'tutor',
+                      display_name: value('display_name'),
+                      email: normalizedEmail,
+                      motivation: value('motivation'),
+                      availability: value('availability'),
+                      consent: true as const,
                       specialties: value('specialties'),
                       experience_years: Number(value('experience_years')),
                       ...(value('profile_url') && { profile_url: value('profile_url') }),
                     }
-                  : { ...base, kind: 'student', password };
+                  : {
+                      kind: 'student',
+                      display_name: value('display_name'),
+                      email: normalizedEmail,
+                      ...(prefilledGoal && { motivation: prefilledGoal }),
+                      consent: true as const,
+                      password,
+                    };
                 void action.run(
                   async () => {
                     if (tutor) {
@@ -356,7 +277,7 @@ export function Registration({ kind }: { kind: Kind }) {
                   (caught) => {
                     if (!tutor && errorCode(caught) === 'EMAIL_EXISTS') {
                       fieldToFocus.current = 'email';
-                      setTakenEmail(base.email);
+                      setTakenEmail(normalizedEmail);
                       return '';
                     }
                     if (!tutor && errorCode(caught) === 'ADMISSION_ALREADY_PENDING') {
@@ -375,6 +296,14 @@ export function Registration({ kind }: { kind: Kind }) {
             >
               <fieldset disabled={action.busy}>
                 <div className="registration-fields">
+                  {!tutor && prefilledGoal && (
+                    <p
+                      className="registration-placement-note"
+                      data-testid="registration-trial-goal"
+                    >
+                      Mục tiêu từ buổi học thử: <strong>{prefilledGoal}</strong>
+                    </p>
+                  )}
                   <Field id="display_name" label="Họ và tên *" error={errors.display_name ?? ''}>
                     <input
                       {...input('display_name')}
@@ -410,19 +339,41 @@ export function Registration({ kind }: { kind: Kind }) {
                     />
                   </Field>
                   {!tutor && (
-                    <Field
-                      id="password"
-                      label="Mật khẩu *"
-                      help="Từ 12 đến 128 ký tự. Dùng để xác minh email và đăng nhập."
-                      error={errors.password}
-                    >
-                      <PasswordInput
-                        {...input('password')}
-                        autoComplete="new-password"
-                        maxLength={128}
-                        required
-                      />
-                    </Field>
+                    <>
+                      <Field
+                        id="password"
+                        label="Mật khẩu *"
+                        help="Từ 12 đến 128 ký tự. Dùng để xác minh email và đăng nhập."
+                        error={errors.password}
+                      >
+                        <PasswordInput
+                          {...input('password')}
+                          onChange={() =>
+                            setErrors((previous) => ({
+                              ...previous,
+                              password: '',
+                              confirm_password: '',
+                            }))
+                          }
+                          autoComplete="new-password"
+                          maxLength={128}
+                          required
+                        />
+                      </Field>
+                      <Field
+                        id="confirm_password"
+                        label="Xác nhận mật khẩu *"
+                        help="Nhập lại đúng mật khẩu vừa đặt."
+                        error={errors.confirm_password}
+                      >
+                        <PasswordInput
+                          {...input('confirm_password')}
+                          autoComplete="new-password"
+                          maxLength={128}
+                          required
+                        />
+                      </Field>
+                    </>
                   )}
                   {tutor && (
                     <div className="form-grid">
@@ -452,7 +403,7 @@ export function Registration({ kind }: { kind: Kind }) {
                       </Field>
                     </div>
                   )}
-                  {tutor ? (
+                  {tutor && (
                     <>
                       <Field
                         id="motivation"
@@ -470,32 +421,6 @@ export function Registration({ kind }: { kind: Kind }) {
                       >
                         <textarea {...input('availability')} rows={2} maxLength={500} required />
                       </Field>
-                    </>
-                  ) : (
-                    <>
-                      <StudentRegistrationChoice
-                        key={`motivation:${prefilledGoal}`}
-                        name="motivation"
-                        label="Bạn muốn cải thiện điều gì? *"
-                        placeholder="Chọn mục tiêu học"
-                        options={studyGoals}
-                        otherLabel="Mục tiêu học của bạn *"
-                        maxLength={2000}
-                        error={errors.motivation}
-                        defaultValue={prefilledGoal}
-                        clearError={input('motivation').onChange}
-                      />
-                      <StudentRegistrationChoice
-                        name="availability"
-                        label="Thời gian có thể học *"
-                        placeholder="Chọn thời gian có thể học"
-                        options={studyTimes}
-                        otherLabel="Khung giờ bạn có thể học *"
-                        maxLength={500}
-                        help="Giờ Việt Nam (UTC+7)."
-                        error={errors.availability}
-                        clearError={input('availability').onChange}
-                      />
                     </>
                   )}
                   {tutor && (
@@ -553,6 +478,10 @@ export function Registration({ kind }: { kind: Kind }) {
               </Link>
               {!tutor && (
                 <>
+                  {' · '}
+                  <Link className="public-inline-link" to="/quen-mat-khau">
+                    Quên mật khẩu
+                  </Link>
                   {' · '}
                   <Link className="public-inline-link" to="/xac-minh-email">
                     Gửi lại email xác minh

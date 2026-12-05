@@ -36650,23 +36650,23 @@ export interface operations {
                     display_name: string;
                     /** Format: email */
                     email: string;
-                    motivation: string;
-                    availability: string;
                     /** @enum {boolean} */
                     consent: true;
                     /** @enum {string} */
                     kind: "student";
+                    motivation?: string;
+                    availability?: string;
                     password?: string;
                 } | {
                     display_name: string;
                     /** Format: email */
                     email: string;
-                    motivation: string;
-                    availability: string;
                     /** @enum {boolean} */
                     consent: true;
                     /** @enum {string} */
                     kind: "tutor";
+                    motivation: string;
+                    availability: string;
                     specialties: string;
                     experience_years: number;
                     /** Format: uri */

@@ -19,6 +19,11 @@ import { PasswordHasher } from '../identity/application/password-hasher';
 import { UserRepository } from '../identity/infrastructure/user.repository';
 import { hashToken, newToken, sameToken } from '../identity/domain/session-tokens';
 import { deliverSignupEmail } from './signup-email';
+import {
+  DEFAULT_STUDENT_AVAILABILITY,
+  DEFAULT_STUDENT_MOTIVATION,
+  PLACEHOLDER_STUDENT_MOTIVATIONS,
+} from './admissions.schemas';
 import type {
   Admission,
   AdmissionInput,
@@ -211,8 +216,8 @@ export class AdmissionsService {
             input.kind,
             input.display_name,
             input.email,
-            input.motivation,
-            input.availability,
+            input.motivation ?? DEFAULT_STUDENT_MOTIVATION,
+            input.availability ?? DEFAULT_STUDENT_AVAILABILITY,
             input.kind === 'tutor' ? input.specialties : null,
             input.kind === 'tutor' ? input.experience_years : null,
             input.kind === 'tutor' ? (input.profile_url ?? null) : null,
@@ -387,9 +392,12 @@ export class AdmissionsService {
         ],
       );
     } else {
+      const targetDescription = PLACEHOLDER_STUDENT_MOTIVATIONS.includes(application.motivation)
+        ? ''
+        : application.motivation;
       await tx.query(
         'UPDATE student_profiles SET contact=$2,target_description=$3 WHERE user_id=$1',
-        [userId, application.email, application.motivation],
+        [userId, application.email, targetDescription],
       );
     }
     return userId;
