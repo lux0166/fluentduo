@@ -16,14 +16,7 @@ import {
 } from './trial-offer';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from './components/ui/card';
+import { Card, CardAction, CardDescription, CardHeader, CardTitle } from './components/ui/card';
 
 type StudentCatalog = Output<'/api/v1/student/catalog'>;
 type CatalogCourse = StudentCatalog['items'][number];
@@ -193,18 +186,16 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
     : -1;
 
   return (
-    <div className="mb-4 flex flex-col gap-4" data-testid="student-journey-cards">
+    <div className="mb-3 flex flex-col gap-3" data-testid="student-journey-cards">
       {journey && (
         <Card data-testid="student-trial-journey">
-          <CardHeader className="items-center pb-3">
-            <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2.5 px-5 py-3 md:flex-row md:items-center md:justify-between md:gap-4">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
               <CardTitle>Hành trình học thử</CardTitle>
               <CardDescription>
                 Đã học {journey.consumed}/{journey.units} buổi
               </CardDescription>
             </div>
-          </CardHeader>
-          <CardContent className="pt-0">
             <ol aria-label="Các bước học thử" className="flex flex-wrap gap-2">
               {journeySteps.map((step, idx) => {
                 const isDone = idx < currentStepIndex;
@@ -223,7 +214,7 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
                 );
               })}
             </ol>
-          </CardContent>
+          </div>
         </Card>
       )}
       {trialExhausted && (

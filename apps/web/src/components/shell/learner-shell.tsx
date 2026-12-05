@@ -668,7 +668,7 @@ function LearnerShellInner({
 
           <main
             ref={mainRef}
-            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:px-5 md:pt-3 md:pb-4 lg:px-6 lg:pt-3.5 lg:pb-4 focus:outline-none"
+            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:scroll-pb-20 md:px-5 md:pt-3 md:pb-20 lg:px-6 lg:pt-3.5 lg:pb-20 focus:outline-none"
             id="main"
             tabIndex={-1}
           >
