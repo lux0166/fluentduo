@@ -335,7 +335,8 @@ export function EnrollmentRequestsAdmin() {
   return (
     <div className="grid gap-5">
       <Heading
-        title="Yêu cầu ghi danh & Thay đổi hồ sơ"
+        title="Lịch sử ghi danh tự phục vụ & Thay đổi hồ sơ"
+        description="Học viên tự chọn 1 buổi học thử 1–1 miễn phí (kích hoạt ngay) hoặc mua gói học qua VietQR. Mục bên dưới chỉ hiển thị các yêu cầu tồn đọng cũ nếu có và yêu cầu đổi giáo viên / bảo lưu."
         aside={
           <Button type="button" variant="outline" onClick={refresh}>
             Làm mới
@@ -352,7 +353,7 @@ export function EnrollmentRequestsAdmin() {
         onValueChange={(value) => setActiveTab(value as 'enrollments' | 'changes')}
       >
         <TabsList aria-label="Loại yêu cầu học vụ">
-          <TabsTrigger value="enrollments">Ghi danh khóa học</TabsTrigger>
+          <TabsTrigger value="enrollments">Lịch sử ghi danh tự phục vụ</TabsTrigger>
           <TabsTrigger value="changes">Yêu cầu đổi GV / Bảo lưu</TabsTrigger>
         </TabsList>
 
@@ -378,11 +379,14 @@ export function EnrollmentRequestsAdmin() {
               ))}
             </div>
           ) : (
-            <Notice>Hiện không có yêu cầu chờ duyệt.</Notice>
+            <Notice>
+              Ghi danh tự phục vụ đang hoạt động tự động (học thử 1 buổi kích hoạt ngay, gói trả phí
+              mở sau khi VietQR được xác nhận). Hiện không có yêu cầu cần duyệt thủ công.
+            </Notice>
           )}
           <Card>
             <CardHeader>
-              <CardTitle>Ghi danh trong 30 ngày qua</CardTitle>
+              <CardTitle>Lịch sử ghi danh tự phục vụ trong 30 ngày qua</CardTitle>
             </CardHeader>
             <CardContent>
               {stats ? (

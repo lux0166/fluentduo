@@ -650,3 +650,18 @@ test('AI exam prompt JSON schemas satisfy OpenAI strict mode and fixture gap poo
   assert.equal(maxProductive.questions.filter((q) => q.skill === 'writing').length, 4);
   assert.equal(maxProductive.questions.filter((q) => q.skill === 'speaking').length, 4);
 });
+
+test('computeTargetBlueprint honors explicit requestedQuestionCount across mixed skills', () => {
+  const full40 = computeTargetBlueprint(50, ['listening', 'speaking', 'reading', 'writing'], 40);
+  assert.equal(full40.totalTarget, 40);
+  assert.ok((full40.bySkill.listening ?? 0) >= 8);
+  assert.ok((full40.bySkill.reading ?? 0) >= 10);
+  assert.ok((full40.bySkill.writing ?? 0) >= 1);
+  assert.ok((full40.bySkill.speaking ?? 0) >= 1);
+  const sum40 = Object.values(full40.bySkill).reduce((a, b) => a + (b ?? 0), 0);
+  assert.equal(sum40, 40);
+
+  const singleSkill = computeTargetBlueprint(15, ['reading'], 12);
+  assert.equal(singleSkill.totalTarget, 12);
+  assert.equal(singleSkill.bySkill.reading, 12);
+});

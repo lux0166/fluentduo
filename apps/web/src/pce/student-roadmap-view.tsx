@@ -1,8 +1,10 @@
-import { useEffect, useId } from 'react';
-import { IconExternalLink, IconMessageChatbot } from '@tabler/icons-react';
+import { useEffect, useId, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { IconArrowRight, IconExternalLink, IconMessageChatbot } from '@tabler/icons-react';
 import { useLoad } from '../api';
 import { AiTypewriterText } from '../components/ai-typewriter-text';
 import { AI_TUTOR_LABEL, buildProposalAiSummary } from '../components/ai-typewriter-utils';
+import { Button } from '../components/ui/button';
 import type { AiProfileSummary } from '../first-conversation-data';
 import { PceCompetencyVisualizer } from './pce-competency-radar';
 import {
@@ -104,10 +106,16 @@ function ApprovedPackageBlock({
 export function StudentRoadmapContent({
   roadmap,
   variant = 'workspace',
+  detailHref,
+  leadSlot,
+  headerActions,
 }: {
   roadmap: PceRoadmapResponse;
   aiProfileSummary?: AiProfileSummary | null | undefined;
-  variant?: 'proposal' | 'workspace' | undefined;
+  variant?: 'proposal' | 'workspace' | 'bento' | undefined;
+  detailHref?: string | undefined;
+  leadSlot?: ReactNode | undefined;
+  headerActions?: ReactNode | undefined;
 }) {
   const newTabHintId = useId();
   const framework = roadmap.framework;
@@ -115,7 +123,10 @@ export function StudentRoadmapContent({
 
   const profile = extractFrameworkProfile(framework);
   const plan = extractFrameworkRoadmap(framework);
-  const statusBadge = studentFrameworkStatusLabel(framework.status);
+  const statusBadge = studentFrameworkStatusLabel(
+    framework.status,
+    Boolean(framework.enrollment_id),
+  );
   const proposalSummary =
     variant === 'proposal'
       ? buildProposalAiSummary({
@@ -148,6 +159,157 @@ export function StudentRoadmapContent({
     framework.status === 'draft_preview' ? (roadmap.notice ?? plan?.disclaimer) : null;
   const hasEstimatedSkills = resolveEstimatedSkills(profile).size > 0;
   const hasLevelSpread = hasSkillLevelSpread(profile, framework.entry_cefr);
+
+  function renderOutlineCard(outline: (typeof outlinedModules)[number], compactMode: boolean) {
+    const cleanTitle = stripModulePrefix(outline.title);
+    const objectives = outline.learning_objectives ?? [];
+    const resourceLine =
+      objectives.find((line) => line.startsWith('Học liệu:')) ?? objectives[0] ?? null;
+    const gapScore = extractOutlineGapScore(outline, profile);
+    const targetPct = CEFR_TARGET_SCORE[outline.target_cefr] ?? 60;
+    const gapState =
+      gapScore === null
+        ? 'in_progress'
+        : gapScore >= targetPct
+          ? 'mastered'
+          : gapScore >= Math.round(targetPct * 0.65)
+            ? 'in_progress'
+            : 'weak';
+    const skillSummary = (outline.focus_skills ?? []).slice(0, 2).map(formatPceSkill).join(', ');
+    return (
+      <li key={outline.module_index} className="pce-module-card">
+        <div className="pce-module-top">
+          <span className="pce-module-code">Chặng {outline.module_index}</span>
+          <span className="pce-module-meta">
+            {outline.target_cefr}
+            {outline.estimated_lessons ? ` · ${outline.estimated_lessons} buổi` : ''}
+          </span>
+        </div>
+
+        <span className="pce-module-name">{cleanTitle}</span>
+
+        {gapScore !== null && (
+          <div className="pce-module-meter" aria-label={`Mức hiện tại ${gapScore}%`}>
+            <div className="pce-bar-track">
+              <div
+                className="pce-bar-fill"
+                data-state={gapState}
+                style={{ inlineSize: `${Math.max(4, gapScore)}%` }}
+              />
+              <span
+                className="pce-bar-target"
+                style={{ insetInlineStart: `${targetPct}%` }}
+                aria-hidden="true"
+              />
+            </div>
+            <span className="pce-module-meter-val" data-state={gapState}>
+              {gapScore}% → {outline.target_cefr}
+            </span>
+          </div>
+        )}
+
+        {(skillSummary || (!compactMode && resourceLine)) && (
+          <div className="pce-module-foot">
+            {skillSummary && <span className="pce-module-skills">{skillSummary}</span>}
+            {!compactMode && resourceLine && <span className="pce-module-cue">{resourceLine}</span>}
+          </div>
+        )}
+      </li>
+    );
+  }
+
+  if (variant === 'bento') {
+    const visibleOutlines = outlinedModules.slice(0, 4);
+    return (
+      <section
+        className="pce-roadmap"
+        data-variant="bento"
+        data-testid="pce-student-roadmap"
+        aria-label="Lộ trình cá nhân đề xuất"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 md:flex-nowrap">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl xl:text-[1.375rem]">
+              {plan?.title ?? 'Lộ trình đề xuất cho bạn'}
+            </h1>
+            <span className="pce-cefr-badge">
+              {framework.entry_cefr} → {framework.target_cefr}
+            </span>
+            {plan?.total_weeks ? (
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                Dự kiến {plan.total_weeks} tuần
+              </span>
+            ) : null}
+            {plan?.weekly_cadence?.sessions_per_week ? (
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                · {plan.weekly_cadence.sessions_per_week} buổi/tuần
+              </span>
+            ) : null}
+            <span className="pce-status-pill" data-tone={statusBadge.tone}>
+              <span className="pce-status-dot" aria-hidden="true" />
+              <span>{statusBadge.label}</span>
+            </span>
+          </div>
+          {headerActions && (
+            <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
+          )}
+        </div>
+
+        <div className="pce-bento-top">
+          {leadSlot && <div className="pce-bento-lead">{leadSlot}</div>}
+
+          <div className="pce-bento-card">
+            <div className="pce-sheet-head">
+              <h2 className="pce-sheet-title">Hồ sơ năng lực</h2>
+              <span className="pce-sheet-note">
+                Đầu vào {framework.entry_cefr} → Mục tiêu {framework.target_cefr}
+              </span>
+            </div>
+
+            <PceCompetencyVisualizer
+              profile={profile}
+              entryCefr={framework.entry_cefr}
+              targetCefr={framework.target_cefr}
+              hideFootnote
+              compact
+            />
+          </div>
+        </div>
+
+        {visibleOutlines.length > 0 && (
+          <div className="pce-bento-card">
+            <div className="pce-sheet-head items-center">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h2 className="pce-sheet-title">Lộ trình dự kiến theo chặng</h2>
+                {footerNotice && (
+                  <span className="pce-sheet-note hidden lg:inline">{footerNotice}</span>
+                )}
+              </div>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="rounded-xl font-medium text-primary"
+                asChild
+              >
+                <Link to={detailHref ?? '/student/lo-trinh'}>
+                  <span>Xem lộ trình chi tiết</span>
+                  <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
+
+            <ol
+              className="pce-module-grid"
+              data-count={visibleOutlines.length}
+              aria-label="Các chặng của lộ trình"
+            >
+              {visibleOutlines.map((outline) => renderOutlineCard(outline, true))}
+            </ol>
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section
@@ -219,8 +381,8 @@ export function StudentRoadmapContent({
           <div className="pce-diagnostic-notes">
             {hasEstimatedSkills && (
               <p className="pce-note-item">
-                Kỹ năng gắn nhãn Ước lượng chưa được đo trực tiếp trong bài test và sẽ được giáo
-                viên xác nhận ở buổi học thử.
+                Kỹ năng chưa đo trực tiếp trong bài đánh giá đầu vào sẽ được giáo viên xác nhận ở
+                buổi học thử 1–1.
               </p>
             )}
             {hasLevelSpread && (
@@ -322,66 +484,7 @@ export function StudentRoadmapContent({
             {footerNotice && <span className="pce-sheet-note">{footerNotice}</span>}
           </div>
           <ol className="pce-module-grid" aria-label="Các chặng của lộ trình">
-            {outlinedModules.map((outline) => {
-              const cleanTitle = stripModulePrefix(outline.title);
-              const objectives = outline.learning_objectives ?? [];
-              const resourceLine =
-                objectives.find((line) => line.startsWith('Học liệu:')) ?? objectives[0] ?? null;
-              const gapScore = extractOutlineGapScore(outline, profile);
-              const targetPct = CEFR_TARGET_SCORE[outline.target_cefr] ?? 60;
-              const gapState =
-                gapScore === null
-                  ? 'in_progress'
-                  : gapScore >= targetPct
-                    ? 'mastered'
-                    : gapScore >= Math.round(targetPct * 0.65)
-                      ? 'in_progress'
-                      : 'weak';
-              const skillSummary = (outline.focus_skills ?? [])
-                .slice(0, 2)
-                .map(formatPceSkill)
-                .join(', ');
-              return (
-                <li key={outline.module_index} className="pce-module-card">
-                  <div className="pce-module-top">
-                    <span className="pce-module-code">Chặng {outline.module_index}</span>
-                    <span className="pce-module-meta">
-                      {outline.target_cefr}
-                      {outline.estimated_lessons ? ` · ${outline.estimated_lessons} buổi` : ''}
-                    </span>
-                  </div>
-
-                  <span className="pce-module-name">{cleanTitle}</span>
-
-                  {gapScore !== null && (
-                    <div className="pce-module-meter" aria-label={`Mức hiện tại ${gapScore}%`}>
-                      <div className="pce-bar-track">
-                        <div
-                          className="pce-bar-fill"
-                          data-state={gapState}
-                          style={{ inlineSize: `${Math.max(4, gapScore)}%` }}
-                        />
-                        <span
-                          className="pce-bar-target"
-                          style={{ insetInlineStart: `${targetPct}%` }}
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <span className="pce-module-meter-val" data-state={gapState}>
-                        {gapScore}% → {outline.target_cefr}
-                      </span>
-                    </div>
-                  )}
-
-                  {(skillSummary || resourceLine) && (
-                    <div className="pce-module-foot">
-                      {skillSummary && <span className="pce-module-skills">{skillSummary}</span>}
-                      {resourceLine && <span className="pce-module-cue">{resourceLine}</span>}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
+            {outlinedModules.map((outline) => renderOutlineCard(outline, false))}
           </ol>
         </div>
       )}
@@ -395,18 +498,20 @@ export function StudentRoadmapContent({
 
 export function StudentRoadmapView({
   scopeKey,
+  enrollmentId,
   aiProfileSummary,
   variant = 'workspace',
   onFrameworkChange,
 }: {
   scopeKey: string;
+  enrollmentId?: string | undefined;
   aiProfileSummary?: AiProfileSummary | null | undefined;
   variant?: 'proposal' | 'workspace' | undefined;
   onFrameworkChange?: ((hasFramework: boolean) => void) | undefined;
 }) {
   const { result } = useLoad(
-    'student-pce-roadmap:' + scopeKey,
-    (signal) => loadStudentPceRoadmap(signal),
+    'student-pce-roadmap:' + scopeKey + (enrollmentId ? ':' + enrollmentId : ''),
+    (signal) => loadStudentPceRoadmap(signal, enrollmentId),
     { retainOnReload: true },
   );
 

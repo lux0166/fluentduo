@@ -20,6 +20,7 @@ import {
 } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { KnowledgeGraphRepository } from '../../apps/api/src/modules/ai/infrastructure/knowledge-graph.repository';
 import { buildLearnerKnowledgeGraph } from '../../apps/api/src/modules/ai/domain/knowledge-graph-policy';
+import { analyzeLearnerGaps } from '../../apps/api/src/modules/pce/domain/knowledge-gap-analyzer.policy';
 import { CurriculumPlannerService } from '../../apps/api/src/modules/pce/application/curriculum-planner.service';
 import type { LearningMaterialRetrieverService } from '../../apps/api/src/modules/pce/application/learning-material-retriever.service';
 import {
@@ -545,9 +546,19 @@ test('EnrollmentRequestsService.submit does NOT fail or roll back enrollment if 
       ) {
         return { rows: [] as T[], rowCount: 0 };
       }
-      if (q.startsWith('SELECT id, package_units, price_vnd FROM courses')) {
+      if (
+        q.startsWith('SELECT id, code, package_units, price_vnd, is_trial_eligible FROM courses')
+      ) {
         return {
-          rows: [{ id: courseId, package_units: 12, price_vnd: 1200000 }] as T[],
+          rows: [
+            {
+              id: courseId,
+              code: 'BUS-12',
+              package_units: 12,
+              price_vnd: 1200000,
+              is_trial_eligible: false,
+            },
+          ] as T[],
           rowCount: 1,
         };
       }
@@ -728,4 +739,93 @@ test('KnowledgeGraphRepository.loadSignals seeds skill_scores and criterion_scor
   const readingNode = graph.nodes.find((n) => n.id === 'skill:reading');
   assert.equal(listeningNode?.mastery_state, 'weak');
   assert.equal(readingNode?.mastery_state, 'mastered');
+});
+
+test('KnowledgeGraphRepository preserves unassessed mastery_state for unmeasured Speaking/Writing from analyzeLearnerGaps (never 0% weak)', async () => {
+  const enrollmentId = randomUUID();
+  const studentId = randomUUID();
+  const mentorId = randomUUID();
+
+  const honestProfile = analyzeLearnerGaps({
+    assessment_mode: 'full',
+    deep_diagnostic: makeEvidenceBundle(studentId).evidenceInput.deep_diagnostic,
+    interview: {
+      goal: 'work',
+      scenario_choice: 'work_meeting',
+      capacity: { mode: 'known', days: 3, minutes: 45 },
+    },
+  });
+  assert.equal(honestProfile.skill_scores.speaking, null);
+  assert.equal(honestProfile.skill_scores.writing, null);
+  assert.ok(
+    honestProfile.kg_seed_nodes.some(
+      (n) => n.node_key === 'seed:skill:speaking' && n.mastery_state === 'unassessed',
+    ),
+  );
+
+  const fakeSql: SqlClient = {
+    async query<T extends object>(sql: string) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      if (q.includes('FROM rubric_definitions')) {
+        return {
+          rows: [
+            {
+              version: 'general-comm-v1',
+              title: 'General Communication v1',
+              scale_min: 0,
+              scale_max: 100,
+              unit_label: 'điểm',
+            },
+          ] as T[],
+          rowCount: 1,
+        };
+      }
+      if (q.includes('FROM curriculum_frameworks')) {
+        return {
+          rows: [
+            {
+              id: randomUUID(),
+              entry_cefr: honestProfile.entry_cefr,
+              target_cefr: honestProfile.target_cefr,
+              assessment_mode: 'full',
+              learner_profile_json: honestProfile,
+            },
+          ] as T[],
+          rowCount: 1,
+        };
+      }
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+
+  const repo = new KnowledgeGraphRepository();
+  const signals = await repo.loadSignals(fakeSql, {
+    id: enrollmentId,
+    student_id: studentId,
+    mentor_id: mentorId,
+    course_title_snapshot: 'Business English 1-1',
+    course_code: 'BIZ-101',
+    target_description: 'B2 Meetings',
+    learner_label: 'Minh',
+  });
+
+  assert.equal(
+    signals.skill_scores.some((s) => s.skill === 'speaking' || s.skill === 'writing'),
+    false,
+  );
+  assert.equal(
+    signals.criterion_scores.some(
+      (c) => c.criterion_id === 'seed:skill:speaking' || c.criterion_id === 'seed:skill:writing',
+    ),
+    false,
+    'unassessed skill seed nodes must NOT become 0-score criterion nodes',
+  );
+
+  const graph = buildLearnerKnowledgeGraph(signals, new Date('2026-12-04T12:00:00Z'));
+  const speakingNode = graph.nodes.find((n) => n.id === 'skill:speaking');
+  const writingNode = graph.nodes.find((n) => n.id === 'skill:writing');
+  assert.equal(speakingNode?.mastery_state, 'unassessed');
+  assert.equal(speakingNode?.mastery_score, null);
+  assert.equal(writingNode?.mastery_state, 'unassessed');
+  assert.equal(writingNode?.mastery_score, null);
 });

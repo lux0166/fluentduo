@@ -78,7 +78,7 @@ test('PCE Release 1 end-to-end: 3-mode onboarding -> Stage 1 preview -> Stage 2 
   );
   assert.equal(step3.status, 204);
 
-  // Policy skip with too-short reason returns 422
+  // Policy skip mode has been removed -> returns 422
   const badSkip = await studentClient.request(
     'PATCH',
     '/api/v1/student/first-conversation',
@@ -87,8 +87,7 @@ test('PCE Release 1 end-to-end: 3-mode onboarding -> Stage 1 preview -> Stage 2 
   );
   assert.equal(badSkip.status, 422);
 
-  // Valid policy_skip advances to proposal, synthesizes Stage 1 framework immediately
-  const okSkip = await studentClient.request(
+  const removedSkip = await studentClient.request(
     'PATCH',
     '/api/v1/student/first-conversation',
     {
@@ -100,15 +99,52 @@ test('PCE Release 1 end-to-end: 3-mode onboarding -> Stage 1 preview -> Stage 2 
     },
     { 'idempotency-key': randomUUID() },
   );
-  assert.equal(okSkip.status, 204);
+  assert.equal(removedSkip.status, 422);
 
-  const fcAfterSkip = objectBody(
+  // Select quick mode, complete entry listening check, and complete onboarding directly -> Stage 1 synthesized
+  const quickModeRes = await studentClient.request(
+    'PATCH',
+    '/api/v1/student/first-conversation',
+    { action: 'select_assessment_mode', version: 4, mode: 'quick' },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(quickModeRes.status, 204);
+
+  const startAssessRes = await studentClient.request(
+    'PATCH',
+    '/api/v1/student/first-conversation/assessment',
+    { action: 'start', mode: 'quick' },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(startAssessRes.status, 204);
+
+  const submitListeningRes = await studentClient.request(
+    'PATCH',
+    '/api/v1/student/first-conversation/assessment',
+    {
+      action: 'submit_listening',
+      version: 1,
+      answers: { purpose: 'a', category: 'b', time: 'b', preparation: 'b' },
+    },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(submitListeningRes.status, 204);
+
+  const completeRes = await studentClient.request(
+    'PATCH',
+    '/api/v1/student/first-conversation',
+    { action: 'complete', version: 5 },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(completeRes.status, 204);
+
+  const fcAfterAssess = objectBody(
     (await studentClient.request('GET', '/api/v1/student/first-conversation')).body,
   );
-  assert.equal(fcAfterSkip.step, 'proposal');
-  assert.equal(fcAfterSkip.assessment_mode, 'policy_skip');
-  assert.equal(fcAfterSkip.assessment_satisfied, true);
-  assert.ok(typeof fcAfterSkip.stage1_framework_id === 'string');
+  assert.equal(fcAfterAssess.step, 'completed');
+  assert.equal(fcAfterAssess.assessment_mode, 'quick');
+  assert.equal(fcAfterAssess.assessment_satisfied, true);
+  assert.ok(typeof fcAfterAssess.stage1_framework_id === 'string');
 
   // 2. GET /student/pce/roadmap returns Stage 1 preview + Vietnamese disclaimer, 0 approved modules
   const roadmapPreRes = await studentClient.request('GET', '/api/v1/student/pce/roadmap');
@@ -141,13 +177,15 @@ test('PCE Release 1 end-to-end: 3-mode onboarding -> Stage 1 preview -> Stage 2 
 
   const verifiedContentId = randomUUID();
   const draftContentId = randomUUID();
+  const frameworkPreview = roadmapPre.framework as Record<string, unknown>;
+  const targetCefr = String(frameworkPreview.target_cefr ?? 'B1');
   await ctx.fixtures.query(
     `INSERT INTO learning_content_index (
        id, source_kind, r2_key, mime_type, title, summary, cefr_level, skills, topics, license, review_status
      ) VALUES
-       ($1, 'r2_asset', $3, 'audio/wav', 'C1 Executive Standup Dialogue', 'Workplace listening and speaking cue', 'C1', ARRAY['listening','speaking']::text[], ARRAY['work_meeting','work_speaking_calibration']::text[], 'FluentDuo-Internal', 'verified'),
-       ($2, 'r2_asset', $3, 'audio/wav', 'Draft Unverified Audio', 'Unverified draft', 'C1', ARRAY['listening']::text[], ARRAY['work_meeting']::text[], 'FluentDuo-Internal', 'draft')`,
-    [verifiedContentId, draftContentId, uploaded.key],
+       ($1, 'r2_asset', $3, 'audio/wav', 'Executive Standup Dialogue', 'Workplace listening and speaking cue', $4, ARRAY['listening','speaking']::text[], ARRAY['work_meeting','listening_gist_comprehension','listening_key_details','work_speaking_calibration']::text[], 'FluentDuo-Internal', 'verified'),
+       ($2, 'r2_asset', $3, 'audio/wav', 'Draft Unverified Audio', 'Unverified draft', $4, ARRAY['listening']::text[], ARRAY['work_meeting']::text[], 'FluentDuo-Internal', 'draft')`,
+    [verifiedContentId, draftContentId, uploaded.key, targetCefr],
   );
 
   const courseId = randomUUID();
@@ -391,7 +429,7 @@ test('PCE Release 1 end-to-end: 3-mode onboarding -> Stage 1 preview -> Stage 2 
   assert.equal(badRangeRes.headers.get('content-range'), `bytes */${audioPayload.length}`);
 });
 
-test('Teacher reject removes Module 1 from review queue without syncing learning_plans or leaking to student', async (t) => {
+test('Teacher reject keeps Module 1 recoverable in review queue without syncing learning_plans or leaking to student', async (t) => {
   const ctx = await testApp(process.env, {
     FIRST_CONVERSATION_ENABLED: 'true',
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: 'true',
@@ -429,15 +467,27 @@ test('Teacher reject removes Module 1 from review queue without syncing learning
   assert.ok(item);
   const version = Number((item.module as Record<string, unknown>).version);
 
+  const rejectNote = 'Cần điều chỉnh mục tiêu sang giao tiếp cơ bản';
   const rejectRes = await teacherClient.request(
     'PATCH',
     `/api/v1/teacher/pce/modules/${stage2.module_id}/review`,
-    { action: 'reject', version, review_note: 'Cần điều chỉnh mục tiêu sang giao tiếp cơ bản' },
+    { action: 'reject', version, review_note: rejectNote },
   );
   assert.equal(rejectRes.status, 200);
   const rejectedBody = objectBody(rejectRes.body);
   assert.equal(rejectedBody.synced_plan_id, null);
   assert.equal((rejectedBody.module as Record<string, unknown>).status, 'outlined');
+
+  const queueAfter = objectBody(
+    (await teacherClient.request('GET', '/api/v1/teacher/pce/review-queue')).body,
+  );
+  const rejectedItem = (queueAfter.items as Array<Record<string, unknown>>).find(
+    (entry) => (entry.module as Record<string, unknown>).id === stage2.module_id,
+  );
+  assert.ok(rejectedItem, 'rejected module must stay visible in teacher review queue');
+  assert.equal(rejectedItem.review_status, 'rejected');
+  assert.equal(rejectedItem.review_note, rejectNote);
+  assert.equal(rejectedItem.can_regenerate, true);
 
   const plans = await ctx.fixtures.query('SELECT id FROM learning_plans WHERE enrollment_id = $1', [
     enrollmentId,

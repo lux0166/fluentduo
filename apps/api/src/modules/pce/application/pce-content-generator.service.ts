@@ -1092,6 +1092,7 @@ export class PceContentGeneratorService {
     policySkipReason?: string | null | undefined;
     deepDiagnostic?: DeepDiagnosticResult | null | undefined;
     verifiedMaterials?: readonly RankedContentCandidate[] | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     roadmap: RoadmapDraft;
     profileSummary: AiProfileSummary;
@@ -1119,7 +1120,7 @@ export class PceContentGeneratorService {
       roadmap: fallbackRoadmap,
     });
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !this.isLiveTextEnabled() || !this.providers) {
       return {
         roadmap: fallbackRoadmap,
         profileSummary: fallbackSummary,
@@ -1267,6 +1268,7 @@ export class PceContentGeneratorService {
     moduleOutline?: RoadmapDraft['module_outlines'][number] | null | undefined;
     courseTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     moduleDraft: ModuleCurriculumDraft;
     generatedItems: PceGeneratedPackageItem[];
@@ -1349,7 +1351,7 @@ export class PceContentGeneratorService {
 
     const fallbackChecks = validateStage2(fallback.moduleDraft, fallback.generatedItems);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !this.isLiveTextEnabled() || !this.providers) {
       return {
         moduleDraft: fallback.moduleDraft,
         generatedItems: fallback.generatedItems,
@@ -1500,6 +1502,7 @@ export class PceContentGeneratorService {
     curriculumLessonPlan?: Record<string, unknown> | null | undefined;
     courseTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage3PreLessonContent;
@@ -1539,7 +1542,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallback.title, fallback.content);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !this.isLiveTextEnabled() || !this.providers) {
       return {
         title: fallback.title,
         content: fallback.content,
@@ -1659,6 +1662,7 @@ export class PceContentGeneratorService {
     lessonSummary?: string | null | undefined;
     moduleTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage4RemedialContent;
@@ -1716,7 +1720,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallback.title, fallback.content);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !this.isLiveTextEnabled() || !this.providers) {
       return {
         title: fallback.title,
         content: fallback.content,
@@ -1833,6 +1837,7 @@ export class PceContentGeneratorService {
     moduleTopics: readonly string[];
     focusSkills: readonly Skill[];
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage5ModuleEvalContent;
@@ -2002,7 +2007,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallbackTitle, fallbackContent);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !this.isLiveTextEnabled() || !this.providers) {
       return {
         title: fallbackTitle,
         content: fallbackContent,
@@ -2120,6 +2125,7 @@ export class PceContentGeneratorService {
     retrieval?: RetrievalBundle | undefined;
     courseTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage6CompetencyReportContent;
@@ -2217,7 +2223,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallbackTitle, fallbackContent);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !this.isLiveTextEnabled() || !this.providers) {
       return {
         title: fallbackTitle,
         content: fallbackContent,

@@ -5,6 +5,7 @@ import type { Actor } from '../../apps/api/src/shared/authorization/actor';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import type { Database, SqlClient, Transaction } from '../../apps/api/src/shared/database/database';
+import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import type { Pagination } from '../../apps/api/src/shared/database/pagination';
 import type { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
 import type { AcademicsRepository } from '../../apps/api/src/modules/academics/academics.repository';
@@ -244,9 +245,19 @@ function makeEnrollmentService(
       ) {
         return { rows: [] as T[], rowCount: 0 };
       }
-      if (q.startsWith('SELECT id, package_units, price_vnd FROM courses')) {
+      if (
+        q.startsWith('SELECT id, code, package_units, price_vnd, is_trial_eligible FROM courses')
+      ) {
         return {
-          rows: [{ id: courseId, package_units: 12, price_vnd: 2400000 }] as T[],
+          rows: [
+            {
+              id: courseId,
+              code: 'BUS-12',
+              package_units: 12,
+              price_vnd: 2400000,
+              is_trial_eligible: true,
+            },
+          ] as T[],
           rowCount: 1,
         };
       }
@@ -329,7 +340,7 @@ function makeEnrollmentService(
   );
 }
 
-test('EnrollmentRequestsService skips triggerStage2Module1 when adoptTrialFramework transfers an existing module', async () => {
+test('EnrollmentRequestsService defers trial PCE transfer on unpaid upgrade checkout so abandoned checkout never strips active trial framework', async () => {
   const studentId = randomUUID();
   const mentorId = randomUUID();
   const courseId = randomUUID();
@@ -349,6 +360,9 @@ test('EnrollmentRequestsService skips triggerStage2Module1 when adoptTrialFramew
   };
 
   const service = makeEnrollmentService(studentId, mentorId, courseId, enrollmentId, {
+    async hasTrialFramework() {
+      return true;
+    },
     async adoptTrialFramework(enrId, sid) {
       adoptCalls.push({ enrollmentId: enrId, studentId: sid });
       return { transferred: true, hasModules: true };
@@ -358,18 +372,27 @@ test('EnrollmentRequestsService skips triggerStage2Module1 when adoptTrialFramew
     },
   });
 
-  const res = await service.submit(
+  const upgradeRes = await service.submit(
     studentActor,
     { course_id: courseId, mentor_id: mentorId, request_kind: 'upgrade' },
     randomUUID(),
   );
 
-  assert.equal(res.status, 201);
-  assert.deepEqual(adoptCalls, [{ enrollmentId, studentId }]);
+  assert.equal(upgradeRes.status, 201);
+  assert.equal(adoptCalls.length, 0);
+  assert.equal(stage2Calls.length, 0);
+
+  const standardWithTrialRes = await service.submit(
+    studentActor,
+    { course_id: courseId, mentor_id: mentorId, request_kind: 'standard' },
+    randomUUID(),
+  );
+  assert.equal(standardWithTrialRes.status, 201);
+  assert.equal(adoptCalls.length, 0);
   assert.equal(stage2Calls.length, 0);
 });
 
-test('EnrollmentRequestsService still calls triggerStage2Module1 when adopted trial framework has 0 modules', async () => {
+test('EnrollmentRequestsService triggers Stage 2 immediately on trial enrollment where complimentary credit is active', async () => {
   const studentId = randomUUID();
   const mentorId = randomUUID();
   const courseId = randomUUID();
@@ -391,7 +414,7 @@ test('EnrollmentRequestsService still calls triggerStage2Module1 when adopted tr
   const service = makeEnrollmentService(studentId, mentorId, courseId, enrollmentId, {
     async adoptTrialFramework(enrId, sid) {
       adoptCalls.push({ enrollmentId: enrId, studentId: sid });
-      return { transferred: true, hasModules: false };
+      return { transferred: false, hasModules: false };
     },
     async triggerStage2Module1(enrId, sid) {
       stage2Calls.push({ enrollmentId: enrId, studentId: sid });
@@ -400,11 +423,114 @@ test('EnrollmentRequestsService still calls triggerStage2Module1 when adopted tr
 
   const res = await service.submit(
     studentActor,
-    { course_id: courseId, mentor_id: mentorId, request_kind: 'upgrade' },
+    { course_id: courseId, mentor_id: mentorId, request_kind: 'trial' },
     randomUUID(),
   );
 
   assert.equal(res.status, 201);
-  assert.deepEqual(adoptCalls, [{ enrollmentId, studentId }]);
+  assert.equal(adoptCalls.length, 0);
   assert.deepEqual(stage2Calls, [{ enrollmentId, studentId }]);
+});
+
+test('CurriculumPlannerService.onPaidEnrollmentSettled transfers trial framework atomically and only triggers Stage 2 when 0 modules exist', async () => {
+  const studentId = randomUUID();
+  const trialEnrollmentId = randomUUID();
+  const paidEnrollmentId = randomUUID();
+  const trialFramework = makeFramework(studentId, trialEnrollmentId);
+  const transfers: Array<{
+    frameworkId: string;
+    fromEnrollmentId: string;
+    toEnrollmentId: string;
+  }> = [];
+  const stage2Calls: Array<{ enrollmentId: string; studentId: string }> = [];
+
+  const makePlanner = (modules: CurriculumModuleRow[]) => {
+    const fakeRepo = {
+      findFrameworkByEnrollment: async () => null,
+      findTrialFrameworkForStudent: async () => trialFramework,
+      transferFrameworkToEnrollment: async (
+        _sql: SqlClient,
+        frameworkId: string,
+        fromEnrollmentId: string,
+        toEnrollmentId: string,
+      ) => {
+        transfers.push({ frameworkId, fromEnrollmentId, toEnrollmentId });
+      },
+      listModulesByFramework: async () => modules,
+    } as unknown as PceRepository;
+
+    const planner = new CurriculumPlannerService(
+      makeFakeDatabase(),
+      fakeRepo,
+      {} as LearningMaterialRetrieverService,
+      {} as PceContentGeneratorService,
+    );
+    planner.triggerStage2Module1 = async (enrId, sid) => {
+      stage2Calls.push({ enrollmentId: enrId, studentId: sid });
+      return {} as never;
+    };
+    return planner;
+  };
+
+  const plannerWithModules = makePlanner([makeModule(trialFramework.id)]);
+  const resWithModules = await plannerWithModules.onPaidEnrollmentSettled(
+    paidEnrollmentId,
+    studentId,
+  );
+  assert.deepEqual(resWithModules, { transferred: true, hasModules: true });
+  assert.equal(transfers.length, 1);
+  assert.equal(stage2Calls.length, 0);
+
+  const plannerWithoutModules = makePlanner([]);
+  const resWithoutModules = await plannerWithoutModules.onPaidEnrollmentSettled(
+    paidEnrollmentId,
+    studentId,
+  );
+  assert.deepEqual(resWithoutModules, { transferred: true, hasModules: false });
+  assert.equal(transfers.length, 2);
+  assert.deepEqual(stage2Calls, [{ enrollmentId: paidEnrollmentId, studentId }]);
+});
+
+test('onPaidEnrollmentSettled handles concurrent transfer 409 conflict and bootstraps Stage 2 for standard/upgrade paid enrollments', async () => {
+  const studentId = randomUUID();
+  const trialEnrollmentId = randomUUID();
+  const paidStandardEnrollmentId = randomUUID();
+  const trialFramework = makeFramework(studentId, trialEnrollmentId);
+  const stage2Calls: Array<{ enrollmentId: string; studentId: string }> = [];
+
+  const dbWithStandardReq = {
+    query: async (sql: string) => {
+      if (sql.includes('FROM enrollment_requests')) {
+        return { rows: [{ id: randomUUID() }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+    transaction: async <T>(fn: (client: Transaction) => Promise<T>) =>
+      fn({ query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Transaction),
+  } as unknown as Database;
+
+  const fakeRepo = {
+    findFrameworkByEnrollment: async () => null,
+    findTrialFrameworkForStudent: async () => trialFramework,
+    findLatestUnboundDraftFrameworkForStudent: async () => null,
+    transferFrameworkToEnrollment: async () => {
+      throw new AppError(409, 'INVALID_STATE');
+    },
+    listModulesByFramework: async () => [],
+  } as unknown as PceRepository;
+
+  const planner = new CurriculumPlannerService(
+    dbWithStandardReq,
+    fakeRepo,
+    {} as LearningMaterialRetrieverService,
+    {} as PceContentGeneratorService,
+  );
+  planner.triggerStage2Module1 = async (enrId, sid) => {
+    stage2Calls.push({ enrollmentId: enrId, studentId: sid });
+    return {} as never;
+  };
+
+  const res = await planner.onPaidEnrollmentSettled(paidStandardEnrollmentId, studentId);
+  assert.deepEqual(res, { transferred: false, hasModules: false });
+  assert.deepEqual(stage2Calls, [{ enrollmentId: paidStandardEnrollmentId, studentId }]);
 });

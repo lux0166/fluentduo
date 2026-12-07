@@ -111,7 +111,7 @@ test('H1–H3: VietQR order creation, server VND pricing, expiry, signed webhook
   assert.equal((await o.request('GET', quotePath)).status, 404);
 
   // Zero-price course cannot create payment orders
-  const freeEnrollmentId = await createCourseAndEnrollment(a, student.id, teacher.id, 4, 0);
+  const freeEnrollmentId = await createCourseAndEnrollment(a, student.id, teacher.id, 1, 0);
   const freeQuote = await s.request(
     'GET',
     `/api/v1/enrollments/${freeEnrollmentId}/payment-order-quote`,
@@ -122,7 +122,7 @@ test('H1–H3: VietQR order creation, server VND pricing, expiry, signed webhook
   const freeOrder = await s.request(
     'POST',
     '/api/v1/payment-orders',
-    { enrollment_id: freeEnrollmentId, credit_units: 2 },
+    { enrollment_id: freeEnrollmentId, credit_units: 1 },
     { 'Idempotency-Key': randomUUID() },
   );
   assert.equal(freeOrder.status, 422);

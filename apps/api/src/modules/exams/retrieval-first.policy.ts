@@ -142,18 +142,79 @@ function tokenizeKeywords(text: string): string[] {
   );
 }
 
+const SKILL_WEIGHTS: Record<Skill, number> = {
+  listening: 28,
+  reading: 34,
+  writing: 22,
+  speaking: 16,
+};
+
 export function computeTargetBlueprint(
   durationMinutes: number,
   focusSkills: readonly Skill[],
+  requestedQuestionCount?: number,
 ): ExamTargetBlueprint {
   const uniqueSkills = Array.from(new Set<Skill>(focusSkills));
   if (uniqueSkills.length === 0) {
-    return { totalTarget: 5, bySkill: { reading: 5 } };
+    const fallbackCount =
+      typeof requestedQuestionCount === 'number' && Number.isFinite(requestedQuestionCount)
+        ? Math.max(4, Math.min(40, Math.round(requestedQuestionCount)))
+        : 5;
+    return { totalTarget: fallbackCount, bySkill: { reading: fallbackCount } };
   }
 
   const productiveSkills = uniqueSkills.filter((s) => s === 'writing' || s === 'speaking');
   const objectiveSkills = uniqueSkills.filter((s) => s === 'reading' || s === 'listening');
   const bySkill: Partial<Record<Skill, number>> = {};
+
+  if (typeof requestedQuestionCount === 'number' && Number.isFinite(requestedQuestionCount)) {
+    const total = Math.max(4, Math.min(40, Math.round(requestedQuestionCount)));
+    const only = uniqueSkills[0];
+    if (uniqueSkills.length === 1 && only) {
+      return { totalTarget: total, bySkill: { [only]: total } };
+    }
+    const weightSum = uniqueSkills.reduce((acc, s) => acc + SKILL_WEIGHTS[s], 0);
+    let allocated = 0;
+    for (const skill of uniqueSkills) {
+      const share = Math.max(1, Math.round((total * SKILL_WEIGHTS[skill]) / weightSum));
+      bySkill[skill] = share;
+      allocated += share;
+    }
+    // Keep essay/speaking count practical on mixed exams (never more than 35% combined when objective skills exist).
+    if (objectiveSkills.length > 0 && productiveSkills.length > 0) {
+      const maxProductiveTotal = Math.max(
+        productiveSkills.length,
+        Math.min(14, Math.round(total * 0.35)),
+      );
+      let prodSum = productiveSkills.reduce((acc, s) => acc + (bySkill[s] ?? 0), 0);
+      while (prodSum > maxProductiveTotal) {
+        const largestProd = [...productiveSkills].sort(
+          (a, b) => (bySkill[b] ?? 0) - (bySkill[a] ?? 0),
+        )[0];
+        if (!largestProd || (bySkill[largestProd] ?? 0) <= 1) break;
+        bySkill[largestProd] = (bySkill[largestProd] ?? 1) - 1;
+        prodSum -= 1;
+        allocated -= 1;
+      }
+    }
+    const adjustPool = objectiveSkills.length > 0 ? objectiveSkills : uniqueSkills;
+    let cursor = 0;
+    while (allocated < total) {
+      const s = adjustPool[cursor % adjustPool.length];
+      if (!s) break;
+      bySkill[s] = (bySkill[s] ?? 0) + 1;
+      allocated += 1;
+      cursor += 1;
+    }
+    while (allocated > total) {
+      const largest = [...uniqueSkills].sort((a, b) => (bySkill[b] ?? 0) - (bySkill[a] ?? 0))[0];
+      if (!largest || (bySkill[largest] ?? 0) <= 1) break;
+      bySkill[largest] = (bySkill[largest] ?? 1) - 1;
+      allocated -= 1;
+    }
+    const computedTotal = Object.values(bySkill).reduce((acc, n) => acc + (n ?? 0), 0);
+    return { totalTarget: computedTotal, bySkill };
+  }
 
   if (objectiveSkills.length === 0) {
     const productiveTotal = Math.min(
@@ -233,13 +294,19 @@ export function retrieveBankQuestionsForLearner(input: {
   cefr_level: CefrLevel;
   focus_skills: readonly Skill[];
   duration_minutes: number;
+  question_count?: number | undefined;
   topic_hint?: string | undefined;
   weak_topics: readonly string[];
   candidates: readonly BankCandidatePaper[];
   recently_answered_question_ids?: ReadonlySet<string> | undefined;
+  relaxTrackFilter?: boolean | undefined;
   makeId?: () => string;
 }): BankRetrievalResult {
-  const blueprint = computeTargetBlueprint(input.duration_minutes, input.focus_skills);
+  const blueprint = computeTargetBlueprint(
+    input.duration_minutes,
+    input.focus_skills,
+    input.question_count,
+  );
   const targetRank = CEFR_RANK[input.cefr_level];
   const makeId = input.makeId ?? randomUUID;
   const recentIds = input.recently_answered_question_ids ?? new Set<string>();
@@ -267,6 +334,8 @@ export function retrieveBankQuestionsForLearner(input: {
       trackScore = 45;
     } else if (input.exam_track === 'general' && paper.exam_track === 'cefr') {
       trackScore = 20;
+    } else if (input.relaxTrackFilter) {
+      trackScore = 10;
     } else {
       continue;
     }

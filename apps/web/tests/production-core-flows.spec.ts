@@ -184,6 +184,8 @@ test('streamlined Admin UI hides BI deferred-revenue, reconciliation clutter, an
 
   await expect(page.getByText('Doanh thu chưa thực hiện')).toHaveCount(0);
   await expect(page.getByText('Đối soát chuyển khoản')).toHaveCount(0);
+  await expect(page.getByText('Vận hành & hàng đợi')).toHaveCount(0);
+  await expect(page.getByText('Hàng đợi xử lý')).toHaveCount(0);
 
   await page.goto(`/admin/thanh-toan?ho-so=${enrollmentId}`);
   await expect(page.getByRole('tab', { name: 'Tổng quan' })).toBeVisible();
@@ -384,20 +386,17 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
   await page.goto('/student/khoa-hoc');
 
   const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await expect(nav.getByRole('link', { name: 'Bắt đầu', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Lộ trình đề xuất', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: 'Thi & Luyện đề' })).toHaveCount(0);
+  await expect(page.getByTestId('personalized-curriculum-card')).toHaveCount(0);
 
   await page.getByLabel('Trình độ hiện tại').selectOption('A1');
-  await expect(
-    page.getByTestId('personalized-curriculum-card').getByText(/năng lực \(A1 → A2\)/),
-  ).toBeVisible();
   await expect(page.getByText(/Chặng 1: Nền tảng công việc · Bài 1/)).toBeVisible();
 
   await page.getByLabel('Trình độ hiện tại').selectOption('B1');
-  await expect(
-    page.getByTestId('personalized-curriculum-card').getByText(/năng lực \(B1 → B2\)/),
-  ).toBeVisible();
   await expect(page.getByText(/Chặng 3: Phản biện tình huống · Bài 9/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Học thử 1-1 miễn phí' }).click();
@@ -411,6 +410,7 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
     mentor_id: teacherId,
     request_kind: 'trial',
   });
+  await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toBeVisible();
   await expect(page.getByText(/1\. Chọn giáo viên & số buổi \(1 buổi khả dụng\)/)).toBeVisible();
 });
 
@@ -540,14 +540,15 @@ test('hard-gates /student and /student/* until onboarding interview and initial 
   const skipBox = await page.locator('.journey-skip-link').boundingBox();
   expect(skipBox?.width ?? 0).toBeLessThanOrEqual(2);
 
-  // 3. Completed interview + submitted assessment -> /student unlocks cleanly with trial offer CTA
+  // 3. Completed interview + submitted assessment -> /student unlocks cleanly with 1-session trial CTA + fallback
   step = 'completed';
   assessmentRevision = 1;
   await page.goto('/student');
   await expect(page).toHaveURL(/\/student$/);
   await expect(page.getByTestId('student-zero-enrollment-hub')).toHaveCount(0);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Nhận 2 buổi học thử miễn phí' })).toBeVisible();
+  await expect(page.getByTestId('pre-enrollment-roadmap-fallback')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' })).toBeVisible();
 });
 
 test('1-click email verification activates without password and opens /student/bat-dau', async ({

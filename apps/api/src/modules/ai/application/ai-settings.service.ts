@@ -30,6 +30,7 @@ import type {
   TestAiSettingsView,
   UpdateAiSettingsInput,
 } from '../ai-settings.dto';
+import type { AiFastRoutingConfig } from '../domain/token-router.policy';
 import {
   decryptSecret,
   deriveAiSettingsKey,
@@ -58,6 +59,14 @@ export interface AiAudioChannelConfig {
   model: string | null;
   ttsModel: string | null;
   apiKey: string | null;
+}
+
+export interface AiFastChannelConfig {
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  stream: boolean;
 }
 
 interface AiExtendedSettingsColumns {
@@ -103,6 +112,8 @@ export interface ResolvedAiConfig {
   fallbackModel: string | null;
   reasoningEffort: AiReasoningEffort;
   audioChannel: AiAudioChannelConfig;
+  fastChannel?: AiFastChannelConfig | null;
+  fastRouting?: AiFastRoutingConfig;
   consent_default: AiConsentDefault;
   tts_model: string | null;
   tts_voice: string | null;
@@ -126,6 +137,16 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
   const audioModel = env.AI_AUDIO_MODEL ?? null;
   const audioTtsModel = env.AI_AUDIO_TTS_MODEL ?? null;
   const audioKey = env.AI_AUDIO_API_KEY ?? null;
+  const fastChannel: AiFastChannelConfig | null =
+    env.AI_FAST_API_URL && env.AI_FAST_API_KEY && env.AI_FAST_MODEL
+      ? {
+          apiUrl: env.AI_FAST_API_URL,
+          apiKey: env.AI_FAST_API_KEY,
+          model: env.AI_FAST_MODEL,
+          timeoutMs: env.AI_FAST_TIMEOUT_MS ?? env.AI_TIMEOUT_MS,
+          stream: env.AI_FAST_STREAM,
+        }
+      : null;
   return {
     ai_enabled: env.AI_ENABLED,
     execution_mode: env.AI_EXECUTION_MODE,
@@ -162,6 +183,12 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
       model: audioModel,
       ttsModel: audioTtsModel,
       apiKey: audioKey,
+    },
+    fastChannel,
+    fastRouting: {
+      maxInputTokens: env.AI_FAST_MAX_INPUT_TOKENS,
+      maxOutputTokens: env.AI_FAST_MAX_OUTPUT_TOKENS,
+      circuitCooldownMs: env.AI_FAST_CIRCUIT_COOLDOWN_MS,
     },
     consent_default: env.AI_CONSENT_DEFAULT,
     tts_model: env.AI_TTS_MODEL ?? null,
@@ -619,6 +646,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         ttsModel: effectiveAudioTtsModel,
         apiKey: audioApiKey,
       },
+      fastChannel: base.fastChannel ?? null,
+      ...(base.fastRouting ? { fastRouting: base.fastRouting } : {}),
       consent_default: row.consent_default ?? base.consent_default,
       tts_model: row.tts_model ?? base.tts_model,
       tts_voice: row.tts_voice ?? base.tts_voice,

@@ -186,7 +186,7 @@ export function DashboardKpiStrip({ data }: { data: DashboardData }) {
               data-slot="card-title"
               className="text-sm font-medium leading-none text-muted-foreground"
             >
-              Hàng đợi xử lý
+              Việc cần xử lý
             </h3>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col gap-2 p-0">

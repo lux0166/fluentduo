@@ -374,12 +374,17 @@ export function LessonVocabPushPanel({
 
 export function StudentLessonVocabList({
   lessonId,
+  enrollmentId,
   revision,
 }: {
   lessonId: string;
+  enrollmentId?: string | undefined;
   revision: number;
 }) {
   const titleId = useId();
+  const reviewHref = enrollmentId
+    ? `/student/on-tap?ho-so=${encodeURIComponent(enrollmentId)}`
+    : '/student/on-tap';
   const { result, reload } = useLoad(
     `${lessonId}:student-vocab-cards:${revision}`,
     (signal) =>
@@ -399,7 +404,7 @@ export function StudentLessonVocabList({
             Các thẻ giáo viên đã đẩy vào Sổ Active Recall của bạn từ buổi học này.
           </p>
         </div>
-        <Link className="button secondary" to="/student/luyen-tu">
+        <Link className="button secondary" to={reviewHref}>
           Ôn tập trong Sổ Active Recall
         </Link>
       </div>

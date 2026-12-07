@@ -162,8 +162,7 @@ test('an email-verified learner can defer, resume, and complete their first conv
     await expectNoOverflow(applicant);
     await applicant.getByRole('button', { name: 'Vào không gian học' }).click();
     await expect(applicant).toHaveURL(/\/student$/);
-    await applicant.getByRole('link', { name: 'Xem đề xuất' }).click();
-    await expect(applicant.getByRole('heading', { name: 'Tuần đầu của bạn' })).toBeVisible();
+    await expect(applicant.getByTestId('trial-offer-card')).toBeVisible();
 
     const other = await otherContext.newPage();
     const otherEmail = `first-conversation-interview-${suffix}@example.invalid`;

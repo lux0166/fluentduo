@@ -3287,6 +3287,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{id}/pre-lesson-brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PreLessonBriefController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/pre-lesson-brief/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PreLessonBriefController_generate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-jobs": {
         parameters: {
             query?: never;
@@ -3383,6 +3415,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-practice/coach/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_listCoachThreads"];
+        put?: never;
+        post: operations["AiPracticeController_createCoachThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/coach/threads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["AiPracticeController_deleteCoachThread"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/coach/threads/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_listCoachThreadMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-practice/coach-ask": {
         parameters: {
             query?: never;
@@ -3393,6 +3473,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AiPracticeController_askCoach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/coach-ask/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_streamCoachAsk"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3767,6 +3863,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exams/teacher/ai-generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExamsController_generateTeacherAiExam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/teacher/papers/{id}/publish-and-assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExamsController_publishAndAssignPaper"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exams/teacher/papers/{id}": {
         parameters: {
             query?: never;
@@ -3975,6 +4103,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exams/attempts/{id}/speaking-audio/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExamsController_uploadAttemptSpeakingAudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exams/attempts/{id}/submit": {
         parameters: {
             query?: never;
@@ -3985,6 +4129,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["ExamsController_submitAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/adaptive/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExamsController_startAdaptiveAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/adaptive/{attemptId}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExamsController_submitAdaptiveAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/adaptive/{attemptId}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExamsController_finishAdaptiveAttempt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4055,38 +4247,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/exams/placement-test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["PlacementTestController_getTest"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/exams/placement-test/submit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["PlacementTestController_submitTest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/student/pce/roadmap": {
         parameters: {
             query?: never;
@@ -4149,6 +4309,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["PceController_reviewModule"];
+        trace?: never;
+    };
+    "/api/v1/teacher/pce/modules/{moduleId}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PceController_regenerateModule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/lessons/{lessonId}/pce-packages": {
@@ -22353,6 +22529,156 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    PreLessonBriefController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        source_fingerprint: string;
+                        is_stale: boolean;
+                        metrics: {
+                            latest_exam: {
+                                /** Format: uuid */
+                                attempt_id: string;
+                                paper_title: string;
+                                percent_score: number;
+                                cefr_level: string;
+                                submitted_at: string;
+                                weak_topics: string[];
+                            } | null;
+                            fsrs_due_count: number;
+                            fsrs_at_risk_count: number;
+                            fsrs_top_lapses: string[];
+                            assignments_completed_count: number;
+                            assignments_pending_count: number;
+                            assignments_overdue_count: number;
+                            previous_lesson_date: string | null;
+                            previous_lesson_next_steps: string;
+                            recent_error_categories: string[];
+                        };
+                        brief: {
+                            progress_highlights: string[];
+                            top_gaps: {
+                                area: string;
+                                evidence: string;
+                                action: string;
+                            }[];
+                            warmup_script_5min: string;
+                            suggested_agenda_focus: string;
+                        } | null;
+                        provider_name: string | null;
+                        model_name: string | null;
+                        generated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PreLessonBriefController_generate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    force?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        source_fingerprint: string;
+                        is_stale: boolean;
+                        metrics: {
+                            latest_exam: {
+                                /** Format: uuid */
+                                attempt_id: string;
+                                paper_title: string;
+                                percent_score: number;
+                                cefr_level: string;
+                                submitted_at: string;
+                                weak_topics: string[];
+                            } | null;
+                            fsrs_due_count: number;
+                            fsrs_at_risk_count: number;
+                            fsrs_top_lapses: string[];
+                            assignments_completed_count: number;
+                            assignments_pending_count: number;
+                            assignments_overdue_count: number;
+                            previous_lesson_date: string | null;
+                            previous_lesson_next_steps: string;
+                            recent_error_categories: string[];
+                        };
+                        brief: {
+                            progress_highlights: string[];
+                            top_gaps: {
+                                area: string;
+                                evidence: string;
+                                action: string;
+                            }[];
+                            warmup_script_5min: string;
+                            suggested_agenda_focus: string;
+                        } | null;
+                        provider_name: string | null;
+                        model_name: string | null;
+                        generated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AiController_list: {
         parameters: {
             query?: {
@@ -24424,6 +24750,18 @@ export interface operations {
                                 overdue: boolean;
                                 target_date: string | null;
                             } | null;
+                            goals?: {
+                                /** Format: uuid */
+                                id: string;
+                                sequence_no: number;
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                objective: string;
+                                /** @enum {string} */
+                                status: "not_started" | "in_progress" | "completed";
+                                overdue: boolean;
+                                target_date: string | null;
+                            }[];
                             reassessment_due: boolean;
                         };
                         daily_plan: {
@@ -24469,6 +24807,244 @@ export interface operations {
                                 unit_label: string;
                             }[];
                         }[];
+                        activity_heatmap?: {
+                            date: string;
+                            activity_count: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_listCoachThreads: {
+        parameters: {
+            query: {
+                enrollment_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            title: string;
+                            /** @enum {string} */
+                            route_context: "dashboard" | "schedule" | "roadmap" | "assignments" | "competency" | "review" | "practice" | "other";
+                            /** @enum {string|null} */
+                            entity_type: "exam_attempt" | "exam_paper" | "assignment" | "lesson" | "review_card" | "roadmap_module" | null;
+                            /** Format: uuid */
+                            entity_id: string | null;
+                            message_count: number;
+                            /** Format: date-time */
+                            last_message_at: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_createCoachThread: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    title?: string;
+                    /**
+                     * @default other
+                     * @enum {string}
+                     */
+                    route_context?: "dashboard" | "schedule" | "roadmap" | "assignments" | "competency" | "review" | "practice" | "other";
+                    /** @enum {string} */
+                    entity_type?: "exam_attempt" | "exam_paper" | "assignment" | "lesson" | "review_card" | "roadmap_module";
+                    /** Format: uuid */
+                    entity_id?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        title: string;
+                        /** @enum {string} */
+                        route_context: "dashboard" | "schedule" | "roadmap" | "assignments" | "competency" | "review" | "practice" | "other";
+                        /** @enum {string|null} */
+                        entity_type: "exam_attempt" | "exam_paper" | "assignment" | "lesson" | "review_card" | "roadmap_module" | null;
+                        /** Format: uuid */
+                        entity_id: string | null;
+                        message_count: number;
+                        /** Format: date-time */
+                        last_message_at: string;
+                        /** Format: date-time */
+                        created_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_deleteCoachThread: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_listCoachThreadMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        thread: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            title: string;
+                            /** @enum {string} */
+                            route_context: "dashboard" | "schedule" | "roadmap" | "assignments" | "competency" | "review" | "practice" | "other";
+                            /** @enum {string|null} */
+                            entity_type: "exam_attempt" | "exam_paper" | "assignment" | "lesson" | "review_card" | "roadmap_module" | null;
+                            /** Format: uuid */
+                            entity_id: string | null;
+                            message_count: number;
+                            /** Format: date-time */
+                            last_message_at: string;
+                            /** Format: date-time */
+                            created_at: string;
+                        };
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            thread_id: string;
+                            /** @enum {string} */
+                            role: "user" | "assistant";
+                            content: string;
+                            thought_summary: string | null;
+                            action_card: {
+                                title: string;
+                                badge: string;
+                                detail: string;
+                                primary_label: string;
+                                primary_to: string;
+                                secondary_label: string | null;
+                                secondary_to: string | null;
+                            } | null;
+                            tool_results: {
+                                /** @enum {string} */
+                                tool_name: "generate_exam" | "create_fsrs_cards" | "start_adaptive_test";
+                                /** @enum {string} */
+                                status: "ok" | "error";
+                                title: string;
+                                summary: string;
+                                action_label?: string | null;
+                                action_to?: string | null;
+                                metadata?: {
+                                    [key: string]: unknown;
+                                };
+                            }[] | null;
+                            /** @enum {string|null} */
+                            provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest" | null;
+                            model_name: string | null;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
                     };
                 };
             };
@@ -24504,6 +25080,12 @@ export interface operations {
                      * @enum {string}
                      */
                     route_context?: "dashboard" | "schedule" | "roadmap" | "assignments" | "competency" | "review" | "practice" | "other";
+                    /** Format: uuid */
+                    thread_id?: string;
+                    /** @enum {string} */
+                    entity_type?: "exam_attempt" | "exam_paper" | "assignment" | "lesson" | "review_card" | "roadmap_module";
+                    /** Format: uuid */
+                    entity_id?: string;
                 };
             };
         };
@@ -24515,6 +25097,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
+                        /** Format: uuid */
+                        thread_id?: string;
                         question: string;
                         thought_summary: string;
                         answer: string;
@@ -24530,7 +25114,71 @@ export interface operations {
                             secondary_label: string | null;
                             secondary_to: string | null;
                         } | null;
+                        tool_results?: {
+                            /** @enum {string} */
+                            tool_name: "generate_exam" | "create_fsrs_cards" | "start_adaptive_test";
+                            /** @enum {string} */
+                            status: "ok" | "error";
+                            title: string;
+                            summary: string;
+                            action_label?: string | null;
+                            action_to?: string | null;
+                            metadata?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_streamCoachAsk: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    question: string;
+                    /**
+                     * @default other
+                     * @enum {string}
+                     */
+                    route_context?: "dashboard" | "schedule" | "roadmap" | "assignments" | "competency" | "review" | "practice" | "other";
+                    /** Format: uuid */
+                    thread_id?: string;
+                    /** @enum {string} */
+                    entity_type?: "exam_attempt" | "exam_paper" | "assignment" | "lesson" | "review_card" | "roadmap_module";
+                    /** Format: uuid */
+                    entity_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Server-Sent Events stream from Alex AI Coach */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             400: components["responses"]["Problem"];
@@ -27029,7 +27677,7 @@ export interface operations {
                 enrollment_id: string;
                 status?: "active" | "mastered" | "archived";
                 skill?: "listening" | "speaking" | "reading" | "writing";
-                source_type?: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
+                source_type?: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed" | "exam_error";
                 learning_plan_item_id?: string;
                 q?: string;
                 due_only?: "true" | "false";
@@ -27055,7 +27703,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed" | "exam_error";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -27199,7 +27847,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed" | "exam_error";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -27344,7 +27992,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed" | "exam_error";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -27482,7 +28130,7 @@ export interface operations {
                             /** Format: uuid */
                             student_id: string;
                             /** @enum {string} */
-                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed";
+                            source_type: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed" | "exam_error";
                             /** Format: uuid */
                             source_id: string;
                             /** @enum {string} */
@@ -29005,7 +29653,7 @@ export interface operations {
                             } | null;
                             learning_package?: {
                                 /** @enum {string} */
-                                strategy: "retrieval_first" | "generate_only";
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                                 /** @enum {string} */
                                 provenance: "retrieved" | "hybrid" | "generated";
                                 retrieved_count: number;
@@ -29069,7 +29717,7 @@ export interface operations {
                             } | null;
                             learning_package?: {
                                 /** @enum {string} */
-                                strategy: "retrieval_first" | "generate_only";
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                                 /** @enum {string} */
                                 provenance: "retrieved" | "hybrid" | "generated";
                                 retrieved_count: number;
@@ -29133,7 +29781,7 @@ export interface operations {
                             } | null;
                             learning_package?: {
                                 /** @enum {string} */
-                                strategy: "retrieval_first" | "generate_only";
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                                 /** @enum {string} */
                                 provenance: "retrieved" | "hybrid" | "generated";
                                 retrieved_count: number;
@@ -29175,7 +29823,7 @@ export interface operations {
                             /** Format: uuid */
                             assignment_id: string | null;
                             /** @enum {string} */
-                            attempt_mode: "exam" | "practice" | "retry_wrong";
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
                             /** @enum {string} */
                             status: "in_progress" | "submitted" | "graded" | "expired";
                             question_ids: string[];
@@ -29189,6 +29837,52 @@ export interface operations {
                                     is_correct: boolean | null;
                                     needs_manual: boolean;
                                     comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
                                 };
                             };
                             auto_score: number;
@@ -29205,6 +29899,58 @@ export interface operations {
                             started_at: string;
                             expires_at: string | null;
                             submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
                             version: number;
                         }[];
                         summary: {
@@ -29262,12 +30008,14 @@ export interface operations {
                     focus_skills?: ("listening" | "speaking" | "reading" | "writing")[];
                     /** @default 15 */
                     duration_minutes?: number;
+                    question_count?: number;
+                    objective?: string;
                     topic_hint?: string;
                     /**
                      * @default retrieval_first
                      * @enum {string}
                      */
-                    generation_mode?: "retrieval_first" | "generate_only";
+                    generation_mode?: "retrieval_first" | "retrieval_only" | "generate_only";
                 };
             };
         };
@@ -29321,7 +30069,7 @@ export interface operations {
                         } | null;
                         learning_package?: {
                             /** @enum {string} */
-                            strategy: "retrieval_first" | "generate_only";
+                            strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                             /** @enum {string} */
                             provenance: "retrieved" | "hybrid" | "generated";
                             retrieved_count: number;
@@ -29471,7 +30219,7 @@ export interface operations {
                             } | null;
                             learning_package?: {
                                 /** @enum {string} */
-                                strategy: "retrieval_first" | "generate_only";
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                                 /** @enum {string} */
                                 provenance: "retrieved" | "hybrid" | "generated";
                                 retrieved_count: number;
@@ -29549,6 +30297,8 @@ export interface operations {
                      */
                     status?: "draft" | "published";
                     questions: {
+                        /** Format: uuid */
+                        id?: string;
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
                         /** @enum {string} */
@@ -29565,6 +30315,27 @@ export interface operations {
                         explanation?: string;
                         /** @default 1 */
                         points?: number;
+                        rubric?: {
+                            /** @default points */
+                            scale?: string;
+                            min_words?: number;
+                            max_words?: number;
+                            sample_answer?: string;
+                            criteria: {
+                                code: string;
+                                title: string;
+                                description: string;
+                                max_points: number;
+                                band_descriptors?: string[];
+                            }[];
+                        } | null;
+                        transcript?: string | null;
+                        /** Format: uuid */
+                        audio_attachment_id?: string | null;
+                        /** @enum {string} */
+                        provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                        /** Format: uuid */
+                        source_paper_id?: string | null;
                     }[];
                 };
             };
@@ -29619,7 +30390,7 @@ export interface operations {
                         } | null;
                         learning_package?: {
                             /** @enum {string} */
-                            strategy: "retrieval_first" | "generate_only";
+                            strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                             /** @enum {string} */
                             provenance: "retrieved" | "hybrid" | "generated";
                             retrieved_count: number;
@@ -29710,6 +30481,320 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    ExamsController_generateTeacherAiExam: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    target_enrollment_id?: string | null;
+                    /**
+                     * @default ielts
+                     * @enum {string}
+                     */
+                    exam_track?: "ielts" | "toeic" | "cefr" | "general";
+                    /**
+                     * @default B2
+                     * @enum {string}
+                     */
+                    cefr_level?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                    /**
+                     * @default [
+                     *       "reading",
+                     *       "writing"
+                     *     ]
+                     */
+                    focus_skills?: ("listening" | "speaking" | "reading" | "writing")[];
+                    /** @default 20 */
+                    duration_minutes?: number;
+                    question_count?: number;
+                    objective?: string;
+                    topic_hint?: string;
+                    /**
+                     * @default retrieval_first
+                     * @enum {string}
+                     */
+                    generation_mode?: "retrieval_first" | "retrieval_only" | "generate_only";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** @enum {string} */
+                        source_type: "teacher" | "ai" | "bank";
+                        /** @enum {string} */
+                        status: "draft" | "published" | "archived";
+                        /** @enum {string} */
+                        visibility: "library" | "assigned" | "private";
+                        title: string;
+                        summary: string;
+                        /** @enum {string} */
+                        exam_track: "ielts" | "toeic" | "cefr" | "general";
+                        /** @enum {string} */
+                        cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                        focus_skills: ("listening" | "speaking" | "reading" | "writing")[];
+                        duration_minutes: number;
+                        pass_percent: number;
+                        is_timed: boolean;
+                        /** Format: uuid */
+                        author_id: string | null;
+                        author_name: string | null;
+                        /** Format: uuid */
+                        enrollment_id: string | null;
+                        total_points: number;
+                        question_count: number;
+                        attachment_count: number;
+                        stored_in_r2: boolean;
+                        attempts_count: number;
+                        wrong_question_count: number;
+                        best_percent: number | null;
+                        /** Format: uuid */
+                        latest_attempt_id: string | null;
+                        /** @enum {string|null} */
+                        latest_attempt_status: "in_progress" | "submitted" | "graded" | "expired" | null;
+                        assignment: {
+                            /** Format: uuid */
+                            id: string;
+                            due_at: string | null;
+                            max_attempts: number;
+                            note: string;
+                        } | null;
+                        learning_package?: {
+                            /** @enum {string} */
+                            strategy: "retrieval_first" | "retrieval_only" | "generate_only";
+                            /** @enum {string} */
+                            provenance: "retrieved" | "hybrid" | "generated";
+                            retrieved_count: number;
+                            generated_count: number;
+                            source_paper_ids: string[];
+                            weak_topics_targeted: string[];
+                            validation: {
+                                passed: boolean;
+                                difficulty_ok: boolean;
+                                accuracy_ok: boolean;
+                                copyright_ok: boolean;
+                                rubric_ok: boolean;
+                                summary: string;
+                            };
+                        } | null;
+                        created_at: string;
+                        updated_at: string;
+                        version: number;
+                        questions: {
+                            /** Format: uuid */
+                            id: string;
+                            order_index: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            question_type: "mcq" | "true_false" | "short_answer" | "essay";
+                            passage: string | null;
+                            prompt: string;
+                            options: {
+                                key: string;
+                                text: string;
+                            }[];
+                            correct_answer: string | null;
+                            explanation: string | null;
+                            points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string | null;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_publishAndAssignPaper: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @default assigned
+                     * @enum {string}
+                     */
+                    visibility?: "library" | "assigned";
+                    enrollment_ids: string[];
+                    /** Format: date-time */
+                    due_at?: string | null;
+                    /** @default 2 */
+                    max_attempts?: number;
+                    /** @default  */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        paper: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            source_type: "teacher" | "ai" | "bank";
+                            /** @enum {string} */
+                            status: "draft" | "published" | "archived";
+                            /** @enum {string} */
+                            visibility: "library" | "assigned" | "private";
+                            title: string;
+                            summary: string;
+                            /** @enum {string} */
+                            exam_track: "ielts" | "toeic" | "cefr" | "general";
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            focus_skills: ("listening" | "speaking" | "reading" | "writing")[];
+                            duration_minutes: number;
+                            pass_percent: number;
+                            is_timed: boolean;
+                            /** Format: uuid */
+                            author_id: string | null;
+                            author_name: string | null;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            total_points: number;
+                            question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
+                            attempts_count: number;
+                            wrong_question_count: number;
+                            best_percent: number | null;
+                            /** Format: uuid */
+                            latest_attempt_id: string | null;
+                            /** @enum {string|null} */
+                            latest_attempt_status: "in_progress" | "submitted" | "graded" | "expired" | null;
+                            assignment: {
+                                /** Format: uuid */
+                                id: string;
+                                due_at: string | null;
+                                max_attempts: number;
+                                note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
+                            created_at: string;
+                            updated_at: string;
+                            version: number;
+                        };
+                        assignments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            assigned_by: string;
+                            due_at: string | null;
+                            max_attempts: number;
+                            note: string;
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     ExamsController_updateTeacherPaper: {
         parameters: {
             query?: never;
@@ -29739,6 +30824,8 @@ export interface operations {
                     /** @enum {string} */
                     status?: "draft" | "published" | "archived";
                     questions?: {
+                        /** Format: uuid */
+                        id?: string;
                         /** @enum {string} */
                         skill: "listening" | "speaking" | "reading" | "writing";
                         /** @enum {string} */
@@ -29755,6 +30842,27 @@ export interface operations {
                         explanation?: string;
                         /** @default 1 */
                         points?: number;
+                        rubric?: {
+                            /** @default points */
+                            scale?: string;
+                            min_words?: number;
+                            max_words?: number;
+                            sample_answer?: string;
+                            criteria: {
+                                code: string;
+                                title: string;
+                                description: string;
+                                max_points: number;
+                                band_descriptors?: string[];
+                            }[];
+                        } | null;
+                        transcript?: string | null;
+                        /** Format: uuid */
+                        audio_attachment_id?: string | null;
+                        /** @enum {string} */
+                        provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                        /** Format: uuid */
+                        source_paper_id?: string | null;
                     }[];
                 };
             };
@@ -29809,7 +30917,7 @@ export interface operations {
                         } | null;
                         learning_package?: {
                             /** @enum {string} */
-                            strategy: "retrieval_first" | "generate_only";
+                            strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                             /** @enum {string} */
                             provenance: "retrieved" | "hybrid" | "generated";
                             retrieved_count: number;
@@ -29998,7 +31106,7 @@ export interface operations {
                             /** Format: uuid */
                             assignment_id: string | null;
                             /** @enum {string} */
-                            attempt_mode: "exam" | "practice" | "retry_wrong";
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
                             /** @enum {string} */
                             status: "in_progress" | "submitted" | "graded" | "expired";
                             question_ids: string[];
@@ -30012,6 +31120,52 @@ export interface operations {
                                     is_correct: boolean | null;
                                     needs_manual: boolean;
                                     comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
                                 };
                             };
                             auto_score: number;
@@ -30028,6 +31182,58 @@ export interface operations {
                             started_at: string;
                             expires_at: string | null;
                             submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
                             version: number;
                         }[];
                     };
@@ -30099,7 +31305,7 @@ export interface operations {
                         /** Format: uuid */
                         assignment_id: string | null;
                         /** @enum {string} */
-                        attempt_mode: "exam" | "practice" | "retry_wrong";
+                        attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
                         /** @enum {string} */
                         status: "in_progress" | "submitted" | "graded" | "expired";
                         question_ids: string[];
@@ -30113,6 +31319,52 @@ export interface operations {
                                 is_correct: boolean | null;
                                 needs_manual: boolean;
                                 comment: string | null;
+                                /** @enum {string} */
+                                grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                criterion_scores?: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    max_score: number;
+                                    rationale: string;
+                                }[];
+                                strengths?: string[];
+                                improvements?: string[];
+                                highlighted_errors?: {
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                    /** @enum {string} */
+                                    category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                }[];
+                                suggested_band?: number | null;
+                                ai_suggestion?: {
+                                    awarded_points: number;
+                                    comment: string;
+                                    /** @enum {string} */
+                                    grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                    /** @default [] */
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    /** @default [] */
+                                    strengths: string[];
+                                    /** @default [] */
+                                    improvements: string[];
+                                    /** @default [] */
+                                    highlighted_errors: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                } | null;
                             };
                         };
                         auto_score: number;
@@ -30129,6 +31381,58 @@ export interface operations {
                         started_at: string;
                         expires_at: string | null;
                         submitted_at: string | null;
+                        post_submit_summary?: {
+                            skill_percents: {
+                                [key: string]: number;
+                            };
+                            weak_topics: string[];
+                            weak_criteria: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                criterion_code: string;
+                                title: string;
+                                percent: number;
+                            }[];
+                            fsrs_cards_created: number;
+                            kg_synced: boolean;
+                            pce_synced: boolean;
+                            completed_at: string;
+                        } | null;
+                        adaptive_summary?: {
+                            /** @enum {string} */
+                            target_track: "ielts" | "toeic" | "cefr" | "general";
+                            focus_skills: ("listening" | "reading")[];
+                            theta: number;
+                            se: number;
+                            /** @enum {string} */
+                            estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            confidence_percent: number;
+                            answered_count: number;
+                            min_items: number;
+                            max_items: number;
+                            se_threshold: number;
+                            is_complete: boolean;
+                            /** Format: uuid */
+                            current_question_id: string | null;
+                            history: {
+                                /** Format: uuid */
+                                question_id: string;
+                                /** Format: uuid */
+                                paper_id: string;
+                                /** @enum {string} */
+                                skill: "listening" | "reading";
+                                /** @enum {string} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                /** @enum {string} */
+                                exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                b: number;
+                                is_correct: boolean;
+                                theta_after: number;
+                                se_after: number;
+                            }[];
+                        } | null;
+                        speaking_audio_question_ids?: string[];
+                        speaking_audio_enabled?: boolean;
                         version: number;
                     };
                 };
@@ -30205,7 +31509,7 @@ export interface operations {
                         } | null;
                         learning_package?: {
                             /** @enum {string} */
-                            strategy: "retrieval_first" | "generate_only";
+                            strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                             /** @enum {string} */
                             provenance: "retrieved" | "hybrid" | "generated";
                             retrieved_count: number;
@@ -30541,7 +31845,7 @@ export interface operations {
                             /** Format: uuid */
                             assignment_id: string | null;
                             /** @enum {string} */
-                            attempt_mode: "exam" | "practice" | "retry_wrong";
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
                             /** @enum {string} */
                             status: "in_progress" | "submitted" | "graded" | "expired";
                             question_ids: string[];
@@ -30555,6 +31859,52 @@ export interface operations {
                                     is_correct: boolean | null;
                                     needs_manual: boolean;
                                     comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
                                 };
                             };
                             auto_score: number;
@@ -30571,6 +31921,58 @@ export interface operations {
                             started_at: string;
                             expires_at: string | null;
                             submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
                             version: number;
                         };
                         paper: {
@@ -30617,7 +32019,7 @@ export interface operations {
                             } | null;
                             learning_package?: {
                                 /** @enum {string} */
-                                strategy: "retrieval_first" | "generate_only";
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                                 /** @enum {string} */
                                 provenance: "retrieved" | "hybrid" | "generated";
                                 retrieved_count: number;
@@ -30748,7 +32150,7 @@ export interface operations {
                             /** Format: uuid */
                             assignment_id: string | null;
                             /** @enum {string} */
-                            attempt_mode: "exam" | "practice" | "retry_wrong";
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
                             /** @enum {string} */
                             status: "in_progress" | "submitted" | "graded" | "expired";
                             question_ids: string[];
@@ -30762,6 +32164,52 @@ export interface operations {
                                     is_correct: boolean | null;
                                     needs_manual: boolean;
                                     comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
                                 };
                             };
                             auto_score: number;
@@ -30778,6 +32226,58 @@ export interface operations {
                             started_at: string;
                             expires_at: string | null;
                             submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
                             version: number;
                         };
                         paper: {
@@ -30824,7 +32324,7 @@ export interface operations {
                             } | null;
                             learning_package?: {
                                 /** @enum {string} */
-                                strategy: "retrieval_first" | "generate_only";
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                                 /** @enum {string} */
                                 provenance: "retrieved" | "hybrid" | "generated";
                                 retrieved_count: number;
@@ -30964,7 +32464,7 @@ export interface operations {
                         /** Format: uuid */
                         assignment_id: string | null;
                         /** @enum {string} */
-                        attempt_mode: "exam" | "practice" | "retry_wrong";
+                        attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
                         /** @enum {string} */
                         status: "in_progress" | "submitted" | "graded" | "expired";
                         question_ids: string[];
@@ -30978,6 +32478,52 @@ export interface operations {
                                 is_correct: boolean | null;
                                 needs_manual: boolean;
                                 comment: string | null;
+                                /** @enum {string} */
+                                grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                criterion_scores?: {
+                                    criterion_code: string;
+                                    title: string;
+                                    score: number;
+                                    max_score: number;
+                                    rationale: string;
+                                }[];
+                                strengths?: string[];
+                                improvements?: string[];
+                                highlighted_errors?: {
+                                    quote: string;
+                                    correction: string;
+                                    explanation: string;
+                                    /** @enum {string} */
+                                    category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                }[];
+                                suggested_band?: number | null;
+                                ai_suggestion?: {
+                                    awarded_points: number;
+                                    comment: string;
+                                    /** @enum {string} */
+                                    grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                    /** @default [] */
+                                    criterion_scores: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    /** @default [] */
+                                    strengths: string[];
+                                    /** @default [] */
+                                    improvements: string[];
+                                    /** @default [] */
+                                    highlighted_errors: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                } | null;
                             };
                         };
                         auto_score: number;
@@ -30994,6 +32540,58 @@ export interface operations {
                         started_at: string;
                         expires_at: string | null;
                         submitted_at: string | null;
+                        post_submit_summary?: {
+                            skill_percents: {
+                                [key: string]: number;
+                            };
+                            weak_topics: string[];
+                            weak_criteria: {
+                                /** @enum {string} */
+                                skill: "listening" | "speaking" | "reading" | "writing";
+                                criterion_code: string;
+                                title: string;
+                                percent: number;
+                            }[];
+                            fsrs_cards_created: number;
+                            kg_synced: boolean;
+                            pce_synced: boolean;
+                            completed_at: string;
+                        } | null;
+                        adaptive_summary?: {
+                            /** @enum {string} */
+                            target_track: "ielts" | "toeic" | "cefr" | "general";
+                            focus_skills: ("listening" | "reading")[];
+                            theta: number;
+                            se: number;
+                            /** @enum {string} */
+                            estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            confidence_percent: number;
+                            answered_count: number;
+                            min_items: number;
+                            max_items: number;
+                            se_threshold: number;
+                            is_complete: boolean;
+                            /** Format: uuid */
+                            current_question_id: string | null;
+                            history: {
+                                /** Format: uuid */
+                                question_id: string;
+                                /** Format: uuid */
+                                paper_id: string;
+                                /** @enum {string} */
+                                skill: "listening" | "reading";
+                                /** @enum {string} */
+                                cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                /** @enum {string} */
+                                exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                b: number;
+                                is_correct: boolean;
+                                theta_after: number;
+                                se_after: number;
+                            }[];
+                        } | null;
+                        speaking_audio_question_ids?: string[];
+                        speaking_audio_enabled?: boolean;
                         version: number;
                     };
                 };
@@ -31051,6 +32649,56 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    ExamsController_uploadAttemptSpeakingAudio: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+                questionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        attempt_id: string;
+                        /** Format: uuid */
+                        question_id: string;
+                        r2_key: string;
+                        mime_type: string;
+                        size_bytes: number;
+                        duration_seconds: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     ExamsController_submitAttempt: {
         parameters: {
             query?: never;
@@ -31100,7 +32748,7 @@ export interface operations {
                             /** Format: uuid */
                             assignment_id: string | null;
                             /** @enum {string} */
-                            attempt_mode: "exam" | "practice" | "retry_wrong";
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
                             /** @enum {string} */
                             status: "in_progress" | "submitted" | "graded" | "expired";
                             question_ids: string[];
@@ -31114,6 +32762,52 @@ export interface operations {
                                     is_correct: boolean | null;
                                     needs_manual: boolean;
                                     comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
                                 };
                             };
                             auto_score: number;
@@ -31130,6 +32824,58 @@ export interface operations {
                             started_at: string;
                             expires_at: string | null;
                             submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
                             version: number;
                         };
                         paper: {
@@ -31176,7 +32922,953 @@ export interface operations {
                             } | null;
                             learning_package?: {
                                 /** @enum {string} */
-                                strategy: "retrieval_first" | "generate_only";
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
+                            created_at: string;
+                            updated_at: string;
+                            version: number;
+                        };
+                        questions: {
+                            /** Format: uuid */
+                            id: string;
+                            order_index: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            question_type: "mcq" | "true_false" | "short_answer" | "essay";
+                            passage: string | null;
+                            prompt: string;
+                            options: {
+                                key: string;
+                                text: string;
+                            }[];
+                            correct_answer: string | null;
+                            explanation: string | null;
+                            points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string | null;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_startAdaptiveAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /**
+                     * @default ielts
+                     * @enum {string}
+                     */
+                    exam_track?: "ielts" | "toeic" | "cefr" | "general";
+                    /**
+                     * @default [
+                     *       "listening",
+                     *       "reading"
+                     *     ]
+                     */
+                    focus_skills?: ("listening" | "reading")[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        attempt: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            paper_title: string;
+                            /** @enum {string} */
+                            source_type: "teacher" | "ai" | "bank";
+                            /** @enum {string} */
+                            exam_track: "ielts" | "toeic" | "cefr" | "general";
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            duration_minutes: number;
+                            pass_percent: number;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string | null;
+                            /** Format: uuid */
+                            assignment_id: string | null;
+                            /** @enum {string} */
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
+                            /** @enum {string} */
+                            status: "in_progress" | "submitted" | "graded" | "expired";
+                            question_ids: string[];
+                            answers: {
+                                [key: string]: string;
+                            };
+                            grading_details: {
+                                [key: string]: {
+                                    awarded_points: number;
+                                    max_points: number;
+                                    is_correct: boolean | null;
+                                    needs_manual: boolean;
+                                    comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
+                                };
+                            };
+                            auto_score: number;
+                            manual_score: number | null;
+                            total_score: number;
+                            max_score: number;
+                            percent_score: number;
+                            passed: boolean;
+                            needs_teacher_review: boolean;
+                            teacher_feedback: string;
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            reviewed_at: string | null;
+                            started_at: string;
+                            expires_at: string | null;
+                            submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
+                            version: number;
+                        };
+                        paper: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            source_type: "teacher" | "ai" | "bank";
+                            /** @enum {string} */
+                            status: "draft" | "published" | "archived";
+                            /** @enum {string} */
+                            visibility: "library" | "assigned" | "private";
+                            title: string;
+                            summary: string;
+                            /** @enum {string} */
+                            exam_track: "ielts" | "toeic" | "cefr" | "general";
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            focus_skills: ("listening" | "speaking" | "reading" | "writing")[];
+                            duration_minutes: number;
+                            pass_percent: number;
+                            is_timed: boolean;
+                            /** Format: uuid */
+                            author_id: string | null;
+                            author_name: string | null;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            total_points: number;
+                            question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
+                            attempts_count: number;
+                            wrong_question_count: number;
+                            best_percent: number | null;
+                            /** Format: uuid */
+                            latest_attempt_id: string | null;
+                            /** @enum {string|null} */
+                            latest_attempt_status: "in_progress" | "submitted" | "graded" | "expired" | null;
+                            assignment: {
+                                /** Format: uuid */
+                                id: string;
+                                due_at: string | null;
+                                max_attempts: number;
+                                note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
+                            created_at: string;
+                            updated_at: string;
+                            version: number;
+                        };
+                        questions: {
+                            /** Format: uuid */
+                            id: string;
+                            order_index: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            question_type: "mcq" | "true_false" | "short_answer" | "essay";
+                            passage: string | null;
+                            prompt: string;
+                            options: {
+                                key: string;
+                                text: string;
+                            }[];
+                            correct_answer: string | null;
+                            explanation: string | null;
+                            points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string | null;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_submitAdaptiveAnswer: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    question_id: string;
+                    answer: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        attempt: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            paper_title: string;
+                            /** @enum {string} */
+                            source_type: "teacher" | "ai" | "bank";
+                            /** @enum {string} */
+                            exam_track: "ielts" | "toeic" | "cefr" | "general";
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            duration_minutes: number;
+                            pass_percent: number;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string | null;
+                            /** Format: uuid */
+                            assignment_id: string | null;
+                            /** @enum {string} */
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
+                            /** @enum {string} */
+                            status: "in_progress" | "submitted" | "graded" | "expired";
+                            question_ids: string[];
+                            answers: {
+                                [key: string]: string;
+                            };
+                            grading_details: {
+                                [key: string]: {
+                                    awarded_points: number;
+                                    max_points: number;
+                                    is_correct: boolean | null;
+                                    needs_manual: boolean;
+                                    comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
+                                };
+                            };
+                            auto_score: number;
+                            manual_score: number | null;
+                            total_score: number;
+                            max_score: number;
+                            percent_score: number;
+                            passed: boolean;
+                            needs_teacher_review: boolean;
+                            teacher_feedback: string;
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            reviewed_at: string | null;
+                            started_at: string;
+                            expires_at: string | null;
+                            submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
+                            version: number;
+                        };
+                        paper: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            source_type: "teacher" | "ai" | "bank";
+                            /** @enum {string} */
+                            status: "draft" | "published" | "archived";
+                            /** @enum {string} */
+                            visibility: "library" | "assigned" | "private";
+                            title: string;
+                            summary: string;
+                            /** @enum {string} */
+                            exam_track: "ielts" | "toeic" | "cefr" | "general";
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            focus_skills: ("listening" | "speaking" | "reading" | "writing")[];
+                            duration_minutes: number;
+                            pass_percent: number;
+                            is_timed: boolean;
+                            /** Format: uuid */
+                            author_id: string | null;
+                            author_name: string | null;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            total_points: number;
+                            question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
+                            attempts_count: number;
+                            wrong_question_count: number;
+                            best_percent: number | null;
+                            /** Format: uuid */
+                            latest_attempt_id: string | null;
+                            /** @enum {string|null} */
+                            latest_attempt_status: "in_progress" | "submitted" | "graded" | "expired" | null;
+                            assignment: {
+                                /** Format: uuid */
+                                id: string;
+                                due_at: string | null;
+                                max_attempts: number;
+                                note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
+                                /** @enum {string} */
+                                provenance: "retrieved" | "hybrid" | "generated";
+                                retrieved_count: number;
+                                generated_count: number;
+                                source_paper_ids: string[];
+                                weak_topics_targeted: string[];
+                                validation: {
+                                    passed: boolean;
+                                    difficulty_ok: boolean;
+                                    accuracy_ok: boolean;
+                                    copyright_ok: boolean;
+                                    rubric_ok: boolean;
+                                    summary: string;
+                                };
+                            } | null;
+                            created_at: string;
+                            updated_at: string;
+                            version: number;
+                        };
+                        questions: {
+                            /** Format: uuid */
+                            id: string;
+                            order_index: number;
+                            /** @enum {string} */
+                            skill: "listening" | "speaking" | "reading" | "writing";
+                            /** @enum {string} */
+                            question_type: "mcq" | "true_false" | "short_answer" | "essay";
+                            passage: string | null;
+                            prompt: string;
+                            options: {
+                                key: string;
+                                text: string;
+                            }[];
+                            correct_answer: string | null;
+                            explanation: string | null;
+                            points: number;
+                            rubric?: {
+                                /** @default points */
+                                scale: string;
+                                min_words?: number;
+                                max_words?: number;
+                                sample_answer?: string;
+                                criteria: {
+                                    code: string;
+                                    title: string;
+                                    description: string;
+                                    max_points: number;
+                                    band_descriptors?: string[];
+                                }[];
+                            } | null;
+                            transcript?: string | null;
+                            /** Format: uuid */
+                            audio_attachment_id?: string | null;
+                            /** @enum {string} */
+                            provenance?: "retrieved" | "generated" | "bank" | "teacher";
+                            /** Format: uuid */
+                            source_paper_id?: string | null;
+                        }[];
+                        attachments: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            /** Format: uuid */
+                            question_id: string | null;
+                            file_name: string;
+                            mime_type: string;
+                            size_bytes: number;
+                            sha256: string;
+                            /** Format: uuid */
+                            uploaded_by: string | null;
+                            created_at: string;
+                            content_url: string;
+                            download_url: string;
+                            can_delete: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ExamsController_finishAdaptiveAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        attempt: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            paper_id: string;
+                            paper_title: string;
+                            /** @enum {string} */
+                            source_type: "teacher" | "ai" | "bank";
+                            /** @enum {string} */
+                            exam_track: "ielts" | "toeic" | "cefr" | "general";
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            duration_minutes: number;
+                            pass_percent: number;
+                            /** Format: uuid */
+                            enrollment_id: string;
+                            /** Format: uuid */
+                            student_id: string;
+                            student_name: string | null;
+                            /** Format: uuid */
+                            assignment_id: string | null;
+                            /** @enum {string} */
+                            attempt_mode: "exam" | "practice" | "retry_wrong" | "adaptive";
+                            /** @enum {string} */
+                            status: "in_progress" | "submitted" | "graded" | "expired";
+                            question_ids: string[];
+                            answers: {
+                                [key: string]: string;
+                            };
+                            grading_details: {
+                                [key: string]: {
+                                    awarded_points: number;
+                                    max_points: number;
+                                    is_correct: boolean | null;
+                                    needs_manual: boolean;
+                                    comment: string | null;
+                                    /** @enum {string} */
+                                    grading_mode?: "deterministic" | "ai_rubric" | "ai_partial_rubric" | "manual";
+                                    criterion_scores?: {
+                                        criterion_code: string;
+                                        title: string;
+                                        score: number;
+                                        max_score: number;
+                                        rationale: string;
+                                    }[];
+                                    strengths?: string[];
+                                    improvements?: string[];
+                                    highlighted_errors?: {
+                                        quote: string;
+                                        correction: string;
+                                        explanation: string;
+                                        /** @enum {string} */
+                                        category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                    }[];
+                                    suggested_band?: number | null;
+                                    ai_suggestion?: {
+                                        awarded_points: number;
+                                        comment: string;
+                                        /** @enum {string} */
+                                        grading_mode: "ai_rubric" | "ai_partial_rubric";
+                                        /** @default [] */
+                                        criterion_scores: {
+                                            criterion_code: string;
+                                            title: string;
+                                            score: number;
+                                            max_score: number;
+                                            rationale: string;
+                                        }[];
+                                        /** @default [] */
+                                        strengths: string[];
+                                        /** @default [] */
+                                        improvements: string[];
+                                        /** @default [] */
+                                        highlighted_errors: {
+                                            quote: string;
+                                            correction: string;
+                                            explanation: string;
+                                            /** @enum {string} */
+                                            category: "grammar" | "vocabulary" | "pronunciation" | "fluency" | "coherence";
+                                        }[];
+                                        suggested_band?: number | null;
+                                    } | null;
+                                };
+                            };
+                            auto_score: number;
+                            manual_score: number | null;
+                            total_score: number;
+                            max_score: number;
+                            percent_score: number;
+                            passed: boolean;
+                            needs_teacher_review: boolean;
+                            teacher_feedback: string;
+                            /** Format: uuid */
+                            reviewed_by: string | null;
+                            reviewed_at: string | null;
+                            started_at: string;
+                            expires_at: string | null;
+                            submitted_at: string | null;
+                            post_submit_summary?: {
+                                skill_percents: {
+                                    [key: string]: number;
+                                };
+                                weak_topics: string[];
+                                weak_criteria: {
+                                    /** @enum {string} */
+                                    skill: "listening" | "speaking" | "reading" | "writing";
+                                    criterion_code: string;
+                                    title: string;
+                                    percent: number;
+                                }[];
+                                fsrs_cards_created: number;
+                                kg_synced: boolean;
+                                pce_synced: boolean;
+                                completed_at: string;
+                            } | null;
+                            adaptive_summary?: {
+                                /** @enum {string} */
+                                target_track: "ielts" | "toeic" | "cefr" | "general";
+                                focus_skills: ("listening" | "reading")[];
+                                theta: number;
+                                se: number;
+                                /** @enum {string} */
+                                estimated_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                confidence_percent: number;
+                                answered_count: number;
+                                min_items: number;
+                                max_items: number;
+                                se_threshold: number;
+                                is_complete: boolean;
+                                /** Format: uuid */
+                                current_question_id: string | null;
+                                history: {
+                                    /** Format: uuid */
+                                    question_id: string;
+                                    /** Format: uuid */
+                                    paper_id: string;
+                                    /** @enum {string} */
+                                    skill: "listening" | "reading";
+                                    /** @enum {string} */
+                                    cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                    /** @enum {string} */
+                                    exam_track: "ielts" | "toeic" | "cefr" | "general";
+                                    b: number;
+                                    is_correct: boolean;
+                                    theta_after: number;
+                                    se_after: number;
+                                }[];
+                            } | null;
+                            speaking_audio_question_ids?: string[];
+                            speaking_audio_enabled?: boolean;
+                            version: number;
+                        };
+                        paper: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            source_type: "teacher" | "ai" | "bank";
+                            /** @enum {string} */
+                            status: "draft" | "published" | "archived";
+                            /** @enum {string} */
+                            visibility: "library" | "assigned" | "private";
+                            title: string;
+                            summary: string;
+                            /** @enum {string} */
+                            exam_track: "ielts" | "toeic" | "cefr" | "general";
+                            /** @enum {string} */
+                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            focus_skills: ("listening" | "speaking" | "reading" | "writing")[];
+                            duration_minutes: number;
+                            pass_percent: number;
+                            is_timed: boolean;
+                            /** Format: uuid */
+                            author_id: string | null;
+                            author_name: string | null;
+                            /** Format: uuid */
+                            enrollment_id: string | null;
+                            total_points: number;
+                            question_count: number;
+                            attachment_count: number;
+                            stored_in_r2: boolean;
+                            attempts_count: number;
+                            wrong_question_count: number;
+                            best_percent: number | null;
+                            /** Format: uuid */
+                            latest_attempt_id: string | null;
+                            /** @enum {string|null} */
+                            latest_attempt_status: "in_progress" | "submitted" | "graded" | "expired" | null;
+                            assignment: {
+                                /** Format: uuid */
+                                id: string;
+                                due_at: string | null;
+                                max_attempts: number;
+                                note: string;
+                            } | null;
+                            learning_package?: {
+                                /** @enum {string} */
+                                strategy: "retrieval_first" | "retrieval_only" | "generate_only";
                                 /** @enum {string} */
                                 provenance: "retrieved" | "hybrid" | "generated";
                                 retrieved_count: number;
@@ -31454,154 +34146,11 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
-    PlacementTestController_getTest: {
-        parameters: {
-            query?: {
-                track?: "general" | "business" | "ielts" | "schools";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        track: "general" | "business" | "ielts" | "schools";
-                        title: string;
-                        subtitle: string;
-                        estimated_minutes: number;
-                        /** @enum {string} */
-                        source: "r2" | "database";
-                        r2_papers_used: {
-                            paper_id: string;
-                            title: string;
-                            /** @enum {string} */
-                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
-                            r2_key: string | null;
-                        }[];
-                        questions: {
-                            id: string;
-                            paper_id: string;
-                            order_index: number;
-                            /** @enum {string} */
-                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
-                            /** @enum {string} */
-                            skill: "listening" | "speaking" | "reading" | "writing";
-                            /** @enum {string} */
-                            question_type: "mcq" | "true_false" | "short_answer" | "essay";
-                            passage: string | null;
-                            prompt: string;
-                            options: {
-                                key: string;
-                                text: string;
-                            }[];
-                            points: number;
-                        }[];
-                    };
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            413: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    PlacementTestController_submitTest: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-CSRF-Token": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @enum {string} */
-                    track: "general" | "business" | "ielts" | "schools";
-                    answers: {
-                        [key: string]: string;
-                    };
-                };
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        track: "general" | "business" | "ielts" | "schools";
-                        /** @enum {string} */
-                        source: "r2" | "database";
-                        score: number;
-                        total_points: number;
-                        percent: number;
-                        correct_count: number;
-                        total_questions: number;
-                        /** @enum {string} */
-                        estimated_level: "A1" | "A2" | "B1" | "B2";
-                        /** @enum {string} */
-                        recommended_target_level: "A2" | "B1" | "B2" | "C1";
-                        cefr_breakdown: {
-                            /** @enum {string} */
-                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
-                            correct: number;
-                            total: number;
-                            percent: number;
-                        }[];
-                        skill_breakdown: {
-                            /** @enum {string} */
-                            skill: "listening" | "speaking" | "reading" | "writing";
-                            correct: number;
-                            total: number;
-                            percent: number;
-                        }[];
-                        question_reviews: {
-                            id: string;
-                            /** @enum {string} */
-                            cefr_level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
-                            /** @enum {string} */
-                            skill: "listening" | "speaking" | "reading" | "writing";
-                            prompt: string;
-                            user_answer: string;
-                            correct_answer: string;
-                            is_correct: boolean;
-                            explanation: string;
-                        }[];
-                    };
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            413: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
     PceController_getStudentRoadmap: {
         parameters: {
-            query?: never;
+            query?: {
+                enrollment_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -32185,6 +34734,10 @@ export interface operations {
                                     };
                                 }[];
                             }[];
+                            /** @enum {string} */
+                            review_status?: "pending_review" | "rejected";
+                            review_note?: string | null;
+                            can_regenerate?: boolean;
                         }[];
                         packages: {
                             package: {
@@ -32427,6 +34980,89 @@ export interface operations {
                     title?: string;
                     learning_objectives?: string[];
                     topics?: string[];
+                    review_note?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        module: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            framework_id: string;
+                            module_index: number;
+                            title: string;
+                            /** @enum {string} */
+                            target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                            learning_objectives: string[];
+                            topics: string[];
+                            /** @enum {string} */
+                            status: "outlined" | "generating" | "pending_review" | "approved" | "completed";
+                            /** Format: uuid */
+                            synced_plan_id: string | null;
+                            /** Format: uuid */
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            version: number;
+                            /** Format: uuid */
+                            adapted_from_evaluation_id?: string | null;
+                            adaptation_notes?: string | null;
+                            created_at: string;
+                            updated_at: string;
+                            lessons: {
+                                /** Format: uuid */
+                                id: string;
+                                lesson_index: number;
+                                /** Format: uuid */
+                                booked_lesson_id: string | null;
+                                title: string;
+                                plan: {
+                                    [key: string]: unknown;
+                                };
+                                /** @enum {string} */
+                                status: "outlined" | "pending_review" | "approved" | "delivered";
+                                created_at: string;
+                                updated_at: string;
+                            }[];
+                        };
+                        /** Format: uuid */
+                        synced_plan_id: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PceController_regenerateModule: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                moduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
                     review_note?: string;
                 };
             };
@@ -37331,9 +39967,7 @@ export interface operations {
                     action: "select_assessment_mode";
                     version: number;
                     /** @enum {string} */
-                    mode: "full" | "quick" | "policy_skip";
-                    skip_reason?: string;
-                    declared_certificate?: string;
+                    mode: "full" | "quick";
                 } | {
                     /** @enum {string} */
                     action: "complete";

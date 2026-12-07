@@ -286,7 +286,7 @@ export function AdminBiAnalytics({
             <Card className="min-w-0 gap-2 py-4">
               <CardHeader className="px-4 pb-0">
                 <CardTitle className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  Doanh thu chưa thực hiện
+                  Học phí ứng trước (chưa học)
                 </CardTitle>
               </CardHeader>
               <CardContent className="px-4">
@@ -294,7 +294,8 @@ export function AdminBiAnalytics({
                   {formatVnd(fin.reconciliation.deferred_liability_vnd)}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Đã hoàn: {formatVnd(fin.reconciliation.refunded_vnd)}
+                  Tiền đã đóng cho các buổi chưa diễn ra · Đã hoàn:{' '}
+                  {formatVnd(fin.reconciliation.refunded_vnd)}
                 </p>
               </CardContent>
             </Card>

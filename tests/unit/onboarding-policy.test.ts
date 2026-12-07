@@ -82,6 +82,16 @@ test('diagnostic_required policy transitions across awaiting_diagnostic, awaitin
     }),
     'ready',
   );
+  assert.equal(
+    deriveOnboardingStatus({
+      policy: 'diagnostic_required',
+      hasEffectivePublishedAssessment: false,
+      hasPublishedPlan: false,
+      hasScheduledOrCompletedLesson: false,
+      hasCompletedEntryAssessment: true,
+    }),
+    'ready',
+  );
 });
 
 test('onboarding booking policy enforces mentor for diagnostic, single active diagnostic and regular once ready', () => {

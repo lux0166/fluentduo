@@ -192,16 +192,32 @@ test('mentor and substitute teacher can push vocab cards without AI consent, syn
     offsetHours: 3,
   });
 
-  // Baseline study summary due_count before push
+  // Baseline study summary due_count, roadmap.goals, and 252-day activity_heatmap before push
   const summaryBefore = await studentClient.request(
     'GET',
     `/api/v1/ai-practice/study-summary?enrollment_id=${enrollmentId}`,
   );
   assert.equal(summaryBefore.status, 200);
-  const dueBefore = z
-    .object({ vocab_deck: z.object({ due_count: z.number().int() }) })
-    .parse(summaryBefore.body).vocab_deck.due_count;
-  assert.equal(dueBefore, 0);
+  const parsedSummaryBefore = z
+    .object({
+      as_of_date: z.string(),
+      vocab_deck: z.object({ due_count: z.number().int() }),
+      roadmap: z.object({
+        goals: z.array(z.object({ id: z.string().uuid() })).min(1),
+      }),
+      activity_heatmap: z.array(
+        z.object({ date: z.string(), activity_count: z.number().int().nonnegative() }),
+      ),
+    })
+    .parse(summaryBefore.body);
+  assert.equal(parsedSummaryBefore.vocab_deck.due_count, 0);
+  assert.ok(parsedSummaryBefore.roadmap.goals.some((item) => item.id === goal.itemId));
+  assert.equal(parsedSummaryBefore.activity_heatmap.length, 252);
+  // Future-dated lesson fixture (2032) must not count toward historical heatmap days
+  assert.equal(
+    parsedSummaryBefore.activity_heatmap.reduce((sum, day) => sum + day.activity_count, 0),
+    0,
+  );
 
   // 1. Mentor pushes 3 vocab cards (with PII scrubbing check)
   const pushKey1 = randomUUID();
@@ -384,6 +400,30 @@ test('mentor and substitute teacher can push vocab cards without AI consent, syn
     .object({ card: z.object({ leitner_box: z.number().int(), version: z.number().int() }) })
     .parse(reviewRes.body).card;
   assert.equal(reviewedCard.leitner_box, 2);
+
+  // Real review activity is immediately aggregated into today's activity_heatmap bucket via SQL GROUP BY
+  const summaryAfterReview = await studentClient.request(
+    'GET',
+    `/api/v1/ai-practice/study-summary?enrollment_id=${enrollmentId}`,
+  );
+  assert.equal(summaryAfterReview.status, 200);
+  const parsedAfterReview = z
+    .object({
+      as_of_date: z.string(),
+      roadmap: z.object({
+        goals: z.array(z.object({ id: z.string().uuid() })).min(1),
+      }),
+      activity_heatmap: z.array(
+        z.object({ date: z.string(), activity_count: z.number().int().nonnegative() }),
+      ),
+    })
+    .parse(summaryAfterReview.body);
+  assert.equal(parsedAfterReview.activity_heatmap.length, 252);
+  assert.ok(parsedAfterReview.roadmap.goals.some((item) => item.id === goal.itemId));
+  const todayHeatmapDay = parsedAfterReview.activity_heatmap.find(
+    (day) => day.date === parsedAfterReview.as_of_date,
+  );
+  assert.equal(todayHeatmapDay?.activity_count, 1);
 
   const editTextRes = await studentClient.request(
     'PATCH',

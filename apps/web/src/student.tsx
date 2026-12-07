@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import {
   Link,
+  Navigate,
   Route,
   Routes,
   useLocation,
@@ -31,8 +32,7 @@ import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LessonPcePanel } from './pce/lesson-pce-panel';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
-import { FirstConversationEntry } from './first-conversation-entry';
-import { FirstPurchaseEntry, FirstPurchasePage, loadFirstPurchase } from './first-purchase';
+import { loadFirstPurchase } from './first-purchase';
 import { StudentJourneyCards } from './trial-offer-cta';
 import { EnrollmentChangeActions } from './enrollment-change-modal';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
@@ -125,6 +125,9 @@ const SupportTicketsPage = lazy(() =>
 );
 const StudentExamsHub = lazy(() =>
   import('./exams/student-exams-hub').then((m) => ({ default: m.StudentExamsHub })),
+);
+const ExamGeneratorPage = lazy(() =>
+  import('./exams/exam-generator-page').then((m) => ({ default: m.ExamGeneratorPage })),
 );
 const ExamRunner = lazy(() =>
   import('./exams/exam-runner').then((m) => ({ default: m.ExamRunner })),
@@ -278,14 +281,16 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
 
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="page-heading mb-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Hôm nay</h1>
+      <div className="page-heading mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-[1.375rem]">
+            Hôm nay
+          </h1>
           {result.state === 'ready' && (
             <div
               role="group"
               aria-label="Góc nhìn tổng quan học tập"
-              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-card p-0.5"
+              className="inline-flex flex-wrap items-center gap-0.5"
             >
               {(
                 [
@@ -302,29 +307,38 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
                     aria-pressed={active}
                     data-testid={`dashboard-view-${viewKey}`}
                     onClick={() => setDashboardView(viewKey)}
-                    className={cn(
-                      'min-h-11 cursor-pointer rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
-                      active
-                        ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
-                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                    )}
+                    className="group -my-1.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full bg-transparent px-0.5 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {viewLabel}
+                    <span
+                      className={cn(
+                        'inline-flex h-8 items-center justify-center rounded-full px-3 text-xs font-semibold transition-colors',
+                        active
+                          ? 'bg-learner-teal-soft text-[color:var(--learner-accent-ink)]'
+                          : 'text-muted-foreground group-hover:bg-muted group-hover:text-foreground',
+                      )}
+                    >
+                      {viewLabel}
+                    </span>
                   </button>
                 );
               })}
             </div>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Badge
             variant="outline"
+            className="h-8 rounded-xl px-2.5 text-xs font-medium"
             icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
           >
             {fullDay(new Date())}
           </Badge>
-          <EnrollmentChangeActions enrollment={enrollment} />
-          <Button variant="outline" size="sm" asChild>
+          <EnrollmentChangeActions
+            enrollment={enrollment}
+            size="xs"
+            buttonClassName="rounded-xl font-medium"
+          />
+          <Button variant="outline" size="xs" className="rounded-xl font-medium" asChild>
             <Link to="/student/khoa-hoc">Khóa học</Link>
           </Button>
         </div>
@@ -749,7 +763,11 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
             }
           />
           {user.roles.includes('student') && user.id === lesson.student_id && (
-            <StudentLessonVocabList lessonId={id} revision={lesson.version} />
+            <StudentLessonVocabList
+              lessonId={id}
+              enrollmentId={lesson.enrollment_id}
+              revision={lesson.version}
+            />
           )}
           <LessonAttachmentsPanel
             lessonId={lesson.id}
@@ -989,6 +1007,7 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         <Suspense fallback={null}>
           <StudentRoadmapView
             scopeKey={enrollment.id + ':' + enrollment.version}
+            enrollmentId={enrollment.id}
             variant="workspace"
             onFrameworkChange={setHasPceFramework}
           />
@@ -1105,7 +1124,7 @@ export function StudentArea({ user }: { user: User }) {
   return (
     <Suspense fallback={<LoadState />}>
       <Routes>
-        <Route path="mua-buoi-dau" element={<FirstPurchasePage userId={user.id} />} />
+        <Route path="mua-buoi-dau" element={<Navigate to="/student/khoa-hoc" replace />} />
         <Route path="khoa-hoc" element={<StudentCatalogPage userId={user.id} />} />
         <Route
           path="hoc-phi"
@@ -1169,24 +1188,21 @@ export function StudentArea({ user }: { user: User }) {
         <Route
           index
           element={
-            <>
-              <FirstConversationEntry userId={user.id} />
-              <FirstPurchaseEntry scope={user.id} />
-              <EnrollmentArea
-                scope="student:today"
-                heading={{
-                  title: 'Hôm nay',
-                  description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
-                }}
-              >
-                {(enrollment) => (
-                  <>
-                    <StudentJourneyCards enrollment={enrollment} />
-                    <Today enrollment={enrollment} />
-                  </>
-                )}
-              </EnrollmentArea>
-            </>
+            <EnrollmentArea
+              scope="student:today"
+              userId={user.id}
+              heading={{
+                title: 'Hôm nay',
+                description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
+              }}
+            >
+              {(enrollment) => (
+                <>
+                  <StudentJourneyCards enrollment={enrollment} />
+                  <Today enrollment={enrollment} />
+                </>
+              )}
+            </EnrollmentArea>
           }
         />
         <Route
@@ -1228,6 +1244,7 @@ export function StudentArea({ user }: { user: User }) {
           element={
             <EnrollmentArea
               scope="student:plan"
+              userId={user.id}
               heading={{
                 title: 'Lộ trình học',
                 description: 'Lộ trình cá nhân: AI đề xuất, giáo viên duyệt.',
@@ -1335,6 +1352,20 @@ export function StudentArea({ user }: { user: User }) {
               resetParamsOnEnrollmentChange={['tab']}
             >
               {(enrollment) => <StudentExamsHub key={enrollment.id} enrollment={enrollment} />}
+            </EnrollmentArea>
+          }
+        />
+        <Route
+          path="de-thi/tao-de"
+          element={
+            <EnrollmentArea
+              scope="student:exam-generator"
+              heading={{
+                title: 'Tạo đề thi',
+                description: 'Tạo đề thi thử cá nhân hóa từ kho đề chuẩn hóa hoặc Alex AI.',
+              }}
+            >
+              {(enrollment) => <ExamGeneratorPage key={enrollment.id} enrollment={enrollment} />}
             </EnrollmentArea>
           }
         />

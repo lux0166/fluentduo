@@ -11,6 +11,15 @@ import {
   type Stage5ModuleEvalContent,
 } from './pce.types';
 
+const CEFR_BASE_SCORE: Readonly<Record<CefrBand, number>> = {
+  A1: 25,
+  A2: 42,
+  B1: 57,
+  B2: 72,
+  C1: 84,
+  C2: 94,
+};
+
 function roundToNearestFive(value: number): number {
   return Math.round(value / 5) * 5;
 }
@@ -38,21 +47,38 @@ export function calibrateTargetDifficulty(
 
   const skillTargets: Record<Skill, CefrBand> = {
     listening: cefrBandFromRank(
-      Math.min(6, CEFR_BAND_RANK[profile.skill_cefr.listening] + progressionOffset),
+      Math.min(
+        6,
+        CEFR_BAND_RANK[profile.skill_cefr.listening ?? profile.entry_cefr] + progressionOffset,
+      ),
     ),
     speaking: cefrBandFromRank(
-      Math.min(6, CEFR_BAND_RANK[profile.skill_cefr.speaking] + progressionOffset),
+      Math.min(
+        6,
+        CEFR_BAND_RANK[profile.skill_cefr.speaking ?? profile.entry_cefr] + progressionOffset,
+      ),
     ),
     reading: cefrBandFromRank(
-      Math.min(6, CEFR_BAND_RANK[profile.skill_cefr.reading] + progressionOffset),
+      Math.min(
+        6,
+        CEFR_BAND_RANK[profile.skill_cefr.reading ?? profile.entry_cefr] + progressionOffset,
+      ),
     ),
     writing: cefrBandFromRank(
-      Math.min(6, CEFR_BAND_RANK[profile.skill_cefr.writing] + progressionOffset),
+      Math.min(
+        6,
+        CEFR_BAND_RANK[profile.skill_cefr.writing ?? profile.entry_cefr] + progressionOffset,
+      ),
     ),
   };
 
+  const measuredSkillScores = SKILLS.map((skill) => profile.skill_scores[skill]).filter(
+    (score): score is number => typeof score === 'number' && Number.isFinite(score),
+  );
   const avgSkillScore =
-    SKILLS.reduce((sum, skill) => sum + profile.skill_scores[skill], 0) / SKILLS.length;
+    measuredSkillScores.length > 0
+      ? measuredSkillScores.reduce((sum, score) => sum + score, 0) / measuredSkillScores.length
+      : CEFR_BASE_SCORE[profile.entry_cefr];
   const highSeverityGaps = profile.priority_gaps.filter((g) => g.severity === 'high').length;
 
   let scaffoldingLevel: ScaffoldingLevel = 'moderate';
@@ -70,8 +96,8 @@ export function calibrateTargetDifficulty(
     scaffoldingLevel = 'light';
   }
 
-  let listeningWeight = Math.max(10, 100 - profile.skill_scores.listening);
-  let readingWeight = Math.max(10, 100 - profile.skill_scores.reading);
+  let listeningWeight = Math.max(10, 100 - (profile.skill_scores.listening ?? 50));
+  let readingWeight = Math.max(10, 100 - (profile.skill_scores.reading ?? 50));
   if (
     profile.goal_synthesis.barrier === 'listening' ||
     profile.goal_synthesis.focus_skills[0] === 'listening'
@@ -310,34 +336,39 @@ export function evaluateModuleAdaptation(
   const entryRank = CEFR_BAND_RANK[input.profile.entry_cefr];
   const targetRank = CEFR_BAND_RANK[input.profile.target_cefr];
 
+  const fallbackBaseline = CEFR_BASE_SCORE[input.profile.entry_cefr];
+  const baselineSkillScores: Record<Skill, number> = {
+    listening: input.profile.skill_scores.listening ?? fallbackBaseline,
+    speaking: input.profile.skill_scores.speaking ?? fallbackBaseline,
+    reading: input.profile.skill_scores.reading ?? fallbackBaseline,
+    writing: input.profile.skill_scores.writing ?? fallbackBaseline,
+  };
+
   const updatedSkillScores: Record<Skill, number> = {
     listening:
       typeof input.skillScores.listening === 'number'
         ? clampUnitScore(input.skillScores.listening)
-        : input.profile.skill_scores.listening,
+        : baselineSkillScores.listening,
     speaking:
       typeof input.skillScores.speaking === 'number'
         ? clampUnitScore(input.skillScores.speaking)
-        : input.profile.skill_scores.speaking,
+        : baselineSkillScores.speaking,
     reading:
       typeof input.skillScores.reading === 'number'
         ? clampUnitScore(input.skillScores.reading)
-        : input.profile.skill_scores.reading,
+        : baselineSkillScores.reading,
     writing:
       typeof input.skillScores.writing === 'number'
         ? clampUnitScore(input.skillScores.writing)
-        : input.profile.skill_scores.writing,
+        : baselineSkillScores.writing,
   };
 
   const scoreDeltaBySkill: Record<Skill, number> = {
     listening:
-      Math.round((updatedSkillScores.listening - input.profile.skill_scores.listening) * 100) / 100,
-    speaking:
-      Math.round((updatedSkillScores.speaking - input.profile.skill_scores.speaking) * 100) / 100,
-    reading:
-      Math.round((updatedSkillScores.reading - input.profile.skill_scores.reading) * 100) / 100,
-    writing:
-      Math.round((updatedSkillScores.writing - input.profile.skill_scores.writing) * 100) / 100,
+      Math.round((updatedSkillScores.listening - baselineSkillScores.listening) * 100) / 100,
+    speaking: Math.round((updatedSkillScores.speaking - baselineSkillScores.speaking) * 100) / 100,
+    reading: Math.round((updatedSkillScores.reading - baselineSkillScores.reading) * 100) / 100,
+    writing: Math.round((updatedSkillScores.writing - baselineSkillScores.writing) * 100) / 100,
   };
 
   let masteryDecision: PceMasteryDecision;

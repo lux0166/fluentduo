@@ -6,20 +6,50 @@ import {
   firstConversationAssessmentPath,
   firstConversationPath,
   loadFirstConversation,
+  type FirstConversationSession,
 } from './first-conversation-data';
 
-export function FirstConversationEntry({ userId }: { userId: string }) {
-  const location = useLocation();
-  const { result } = useLoad('first-conversation-entry:' + userId, loadFirstConversation);
-  if (result.state !== 'ready' || result.data.available !== true) return null;
-
-  const session = result.data;
-  if (session.offer_pending && !location.state?.skipFirstConversationOffer) {
-    return <Navigate to={firstConversationPath} replace />;
-  }
+export function FirstConversationEntryContent({
+  session,
+  variant = 'card',
+}: {
+  session: FirstConversationSession;
+  variant?: 'card' | 'header-actions' | undefined;
+}) {
   const hasProposal = session.step === 'proposal' || session.step === 'completed';
   const canAssess = session.assessment_enabled && (hasProposal || session.step === 'portrait');
   const hasProgress = session.step !== 'goal' || Boolean(session.answers.goal);
+
+  if (variant === 'header-actions') {
+    const showInterviewLink = session.step !== 'completed';
+    if (!canAssess && !showInterviewLink) return null;
+    return (
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        data-testid="first-conversation-header-actions"
+      >
+        {canAssess && (
+          <Button asChild size="xs" variant="outline" className="rounded-xl font-medium">
+            <Link to={firstConversationAssessmentPath}>
+              {session.assessment_revision > 0 ? 'Xem kết quả đánh giá' : 'Đánh giá đầu vào'}
+            </Link>
+          </Button>
+        )}
+        {showInterviewLink && (
+          <Button asChild size="xs" variant="outline" className="rounded-xl font-medium">
+            <Link to={firstConversationPath}>
+              {session.step === 'proposal'
+                ? 'Xem đề xuất'
+                : hasProgress
+                  ? 'Tiếp tục trò chuyện'
+                  : 'Bắt đầu trò chuyện'}
+            </Link>
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <Card className="mb-5">
       <CardHeader className="items-center">
@@ -53,4 +83,23 @@ export function FirstConversationEntry({ userId }: { userId: string }) {
       </CardHeader>
     </Card>
   );
+}
+
+export function FirstConversationEntry({
+  userId,
+  variant = 'card',
+}: {
+  userId: string;
+  variant?: 'card' | 'header-actions' | undefined;
+}) {
+  const location = useLocation();
+  const { result } = useLoad('first-conversation-entry:' + userId, loadFirstConversation);
+  if (result.state !== 'ready' || result.data.available !== true) return null;
+
+  const session = result.data;
+  if (session.offer_pending && !location.state?.skipFirstConversationOffer) {
+    return <Navigate to={firstConversationPath} replace />;
+  }
+
+  return <FirstConversationEntryContent session={session} variant={variant} />;
 }

@@ -57,6 +57,9 @@ import { ResourcesRepository } from './infrastructure/resources.repository';
 import { ResourcesController } from './presentation/resources.controller';
 import { CertificatesService } from './application/certificates.service';
 import { CertificatesController } from './presentation/certificates.controller';
+import { PreLessonBriefService } from './application/pre-lesson-brief.service';
+import { PreLessonBriefRepository } from './infrastructure/pre-lesson-brief.repository';
+import { PreLessonBriefController } from './presentation/pre-lesson-brief.controller';
 
 export const LEARNING_CONTROLLERS = [
   LearningCyclesController,
@@ -80,6 +83,7 @@ export const LEARNING_CONTROLLERS = [
   TeacherSnippetsController,
   TeacherWorkspaceController,
   AdminPayrollController,
+  PreLessonBriefController,
 ];
 export const LEARNING_PROVIDERS = [
   SubmissionCyclesService,
@@ -118,6 +122,8 @@ export const LEARNING_PROVIDERS = [
   KanbanRepository,
   TeacherDashboardService,
   TeacherSnippetsService,
+  PreLessonBriefService,
+  PreLessonBriefRepository,
 ];
 @Module({
   controllers: LEARNING_CONTROLLERS,

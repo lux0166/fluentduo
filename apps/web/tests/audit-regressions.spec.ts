@@ -1711,3 +1711,230 @@ test('F2.3: admin schedule reads ?ho-so= into enrollment_id filter and lesson de
     });
   await expect(page.getByText('Đã ghi nhận buổi học hoàn thành.')).toBeVisible();
 });
+
+test('BUG-03, BUG-05 & BUG-26: Alex AI drawer does not pin ghost thread_id after stream error, falls back on 200 text/html non-SSE, and wraps Markdown & long tokens at 390px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let streamCallCount = 0;
+  const fallbackBodies: Array<Record<string, unknown>> = [];
+  const ghostThreadId = id(250);
+  const persistedThreadId = id(251);
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/notifications'))
+      return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/first-conversation/session'))
+      return route.fulfill({
+        json: {
+          has_session: true,
+          onboarding_completed: true,
+          completed_at: timestamp,
+          answers: {},
+        },
+      });
+    if (path.endsWith('/ai-practice/coach/threads')) {
+      return route.fulfill({ json: { items: [] } });
+    }
+    if (path.endsWith('/ai-practice/coach-ask/stream') && req.method() === 'POST') {
+      streamCallCount += 1;
+      if (streamCallCount === 1) {
+        // Turn 1: emits meta with unpersisted pendingThreadId, then fails with stream error
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/event-stream; charset=utf-8',
+          body:
+            `event: meta\ndata: ${JSON.stringify({ type: 'meta', thread_id: ghostThreadId, entity_label: null })}\n\n` +
+            `event: error\ndata: ${JSON.stringify({ type: 'error', code: 'AI_PROVIDER_ERROR', message: 'Alex tạm thời gặp sự cố kết nối.' })}\n\n`,
+        });
+      }
+      // Turn 2: simulates reverse-proxy / old server returning 200 text/html instead of SSE
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: '<!doctype html><html><body>SPA fallback</body></html>',
+      });
+    }
+    if (path.endsWith('/ai-practice/coach-ask') && req.method() === 'POST') {
+      const payload = (req.postDataJSON() ?? {}) as Record<string, unknown>;
+      fallbackBodies.push(payload);
+      return route.fulfill({
+        status: 200,
+        json: {
+          id: id(252),
+          thread_id: persistedThreadId,
+          question: String(payload.question ?? ''),
+          thought_summary: 'Phân tích ngữ pháp chi tiết cho trường hợp chuỗi dài không ngắt dòng',
+          answer:
+            'Hãy dùng **Present Perfect** với *lưu ý quan trọng* và mẫu `have_been_studying_super_long_unbreakable_identifier_1234567890`.\n- Ôn lại **thì hiện tại hoàn thành**\n- Tránh thẻ <script>alert(1)</script> thô',
+          provider_name: 'deterministic_fixture',
+          model_name: 'fluentduo-fixture-v1',
+          action_card: null,
+          tool_results: [],
+        },
+      });
+    }
+    if (path.endsWith('/exams/student-hub')) {
+      return route.fulfill({
+        json: {
+          assigned_exams: [],
+          ai_exams: [],
+          practice_bank: [],
+          recent_attempts: [],
+          summary: {
+            pending_assigned: 0,
+            avg_percent: null,
+            completed_count: 0,
+            wrong_questions_total: 0,
+          },
+          kg_focus_topics: [],
+        },
+      });
+    }
+    return route.fulfill({ json: empty });
+  });
+
+  await page.goto('/student/de-thi?ho-so=' + enrollment.id);
+  const fab = page.locator('button[aria-label="Mở Alex · Gia sư AI"]:visible').first();
+  await fab.click();
+
+  const input = page.locator('#learner-fleet-coach-input');
+  await expect(input).toBeVisible();
+
+  // Turn 1: fails after meta(ghostThreadId)
+  const longQuestion =
+    'Giai_thich_super_long_unbreakable_token_1234567890_abcdefghijklmnopqrstuvwxyz_9999';
+  await input.fill(longQuestion);
+  await input.press('Enter');
+  await expect(page.getByTestId('learner-coach-error')).toContainText(
+    'Alex tạm thời gặp sự cố kết nối.',
+  );
+
+  // Turn 2: retries; hits non-SSE 200 text/html -> falls back to /coach-ask WITHOUT ghost thread_id!
+  await input.fill(longQuestion);
+  await input.press('Enter');
+
+  const replies = page.getByTestId('learner-coach-live-replies');
+  await expect(replies.locator('strong', { hasText: 'Present Perfect' })).toBeVisible();
+  await expect(replies.locator('em', { hasText: 'lưu ý quan trọng' })).toBeVisible();
+  await expect(replies.locator('code')).toContainText('have_been_studying');
+  await expect(replies.locator('ul li')).toHaveCount(2);
+  await expect(replies.locator('script')).toHaveCount(0);
+
+  // Critical BUG-26 assertion: fallback request MUST NOT contain the unpersisted ghost thread_id
+  expect(fallbackBodies.length).toBe(1);
+  expect(fallbackBodies[0]?.thread_id).toBeUndefined();
+
+  // Critical BUG-05 assertion: no horizontal overflow at 390px viewport inside reply card
+  const overflow = await replies.evaluate((el) => {
+    const cards = Array.from(el.querySelectorAll('div'));
+    return cards.some((c) => c.scrollWidth > c.clientWidth + 2);
+  });
+  expect(overflow).toBe(false);
+});
+
+test('BUG-24, BUG-27 & BUG-10: exam duration typing clamps on blur, ?cat=1 clears cleanly, and dark: utilities match learner/admin themes', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/notifications'))
+      return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/first-conversation/session'))
+      return route.fulfill({
+        json: {
+          has_session: true,
+          onboarding_completed: true,
+          completed_at: timestamp,
+          answers: {},
+        },
+      });
+    if (path.endsWith('/ai-practice/coach/threads')) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith('/exams/student-hub')) {
+      return route.fulfill({
+        json: {
+          assigned_exams: [],
+          ai_exams: [],
+          practice_bank: [],
+          recent_attempts: [],
+          summary: {
+            pending_assigned: 0,
+            avg_percent: null,
+            completed_count: 0,
+            wrong_questions_total: 0,
+          },
+          kg_focus_topics: ['Grammar'],
+        },
+      });
+    }
+    return route.fulfill({ json: empty });
+  });
+
+  // BUG-27: ?cat=1 opens Adaptive dialog, strips cat=1 from URL, and tab switch never reopens it
+  await page.goto('/student/de-thi?ho-so=' + enrollment.id + '&cat=1');
+  const catDialog = page.getByRole('dialog', { name: 'Kiểm tra thích ứng' });
+  await expect(catDialog).toBeVisible();
+  await expect.poll(() => new URL(page.url()).searchParams.has('cat')).toBe(false);
+  await catDialog.getByRole('button', { name: 'Hủy' }).click();
+  await expect(catDialog).toBeHidden();
+  await page.getByRole('tab', { name: /Lịch sử/i }).click();
+  await expect(catDialog).toBeHidden();
+
+  // BUG-24: Duration input allows typing intermediate digit "1" without snapping, clamps on blur
+  await page.goto('/student/de-thi/tao-de?ho-so=' + enrollment.id);
+  await page.getByRole('button', { name: /Tùy chọn nâng cao/i }).click();
+  const durationInput = page.locator('#exam-gen-duration');
+  await durationInput.fill('1');
+  await expect(durationInput).toHaveValue('1');
+  await durationInput.fill('15');
+  await durationInput.blur();
+  await expect(durationInput).toHaveValue('15');
+  await durationInput.fill('999');
+  await durationInput.blur();
+  await expect(durationInput).toHaveValue('120');
+
+  // BUG-10: Tailwind @custom-variant dark activates dark:text-amber-300 under [data-learner-theme='dark'] and [data-admin-theme='dark']
+  const darkProbeColors = await page.evaluate(() => {
+    const testSelector = (attr: string) => {
+      const host = document.createElement('div');
+      host.setAttribute(attr, 'dark');
+      const el = document.createElement('span');
+      el.className = 'text-amber-700 dark:text-amber-300';
+      host.appendChild(el);
+      document.body.appendChild(host);
+      const color = getComputedStyle(el).color;
+      host.remove();
+      return color;
+    };
+    const lightHost = document.createElement('div');
+    const lightEl = document.createElement('span');
+    lightEl.className = 'text-amber-700 dark:text-amber-300';
+    lightHost.appendChild(lightEl);
+    document.body.appendChild(lightHost);
+    const lightColor = getComputedStyle(lightEl).color;
+    lightHost.remove();
+    return {
+      light: lightColor,
+      learnerDark: testSelector('data-learner-theme'),
+      adminDark: testSelector('data-admin-theme'),
+      teacherDark: testSelector('data-theme'),
+    };
+  });
+  expect(darkProbeColors.learnerDark).not.toBe(darkProbeColors.light);
+  expect(darkProbeColors.adminDark).toBe(darkProbeColors.learnerDark);
+  expect(darkProbeColors.teacherDark).toBe(darkProbeColors.learnerDark);
+});

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Enrollment, Output, User } from '../src/api';
 
-test('the learner previews a mentor and goes directly to checkout for the selected package', async ({
+test('retired /student/mua-buoi-dau redirects to /student/khoa-hoc where learner selects a mentor, goes straight to VietQR checkout, and stays gated on /student/tu-luyen until paid', async ({
   page,
 }) => {
   const createdAt = '2026-11-20T00:00:00Z';
@@ -56,11 +56,43 @@ test('the learner previews a mentor and goes directly to checkout for the select
         return route.fulfill({ json: { csrf_token: 'test-fixture' } });
       case '/api/v1/student/first-conversation':
         return route.fulfill({ json: { available: false } });
+      case '/api/v1/student/catalog':
+        return route.fulfill({
+          json: {
+            trial_used: true,
+            items: [
+              {
+                id: courseId,
+                code: 'COMM-6',
+                title: 'Tiếng Anh giao tiếp',
+                description: 'Luyện giao tiếp và thuyết trình 1–1.',
+                cefr_from: 'A2',
+                cefr_to: 'B1',
+                package_units: 6,
+                lesson_duration_minutes: 60,
+                price_vnd: 600000,
+                onboarding_policy: 'flexible',
+                syllabus_json: [{ title: 'Giao tiếp thực chiến', lessons_count: 6 }],
+                active: true,
+                version: 1,
+                created_at: createdAt,
+                is_trial_eligible: false,
+                already_enrolled: purchase.request?.status === 'approved',
+                active_enrollment_id: purchase.request?.status === 'approved' ? enrollmentId : null,
+              },
+            ],
+          },
+        });
+      case '/api/v1/student/pce/roadmap':
+        return route.fulfill({
+          json: { framework: null, modules: [], packages: [], notice: null },
+        });
       case '/api/v1/student/enrollment-request':
         if (route.request().method() === 'POST') {
           expect(route.request().postDataJSON()).toEqual({
             course_id: courseId,
             mentor_id: teacherId,
+            request_kind: 'standard',
           });
           const row = {
             id: requestId,
@@ -70,6 +102,7 @@ test('the learner previews a mentor and goes directly to checkout for the select
             course_name: 'Tiếng Anh giao tiếp',
             mentor_id: teacherId,
             mentor_name: 'An',
+            request_kind: 'standard' as const,
             status: 'approved' as const,
             enrollment_id: enrollmentId,
             reason: null,
@@ -154,30 +187,27 @@ test('the learner previews a mentor and goes directly to checkout for the select
         return route.fulfill({ json: pageOf([]) });
     }
   });
+
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/student');
-  await page.getByRole('link', { name: 'Chọn giáo viên cho gói học' }).click();
-  await expect(page.getByRole('button', { name: 'Tiếp tục thanh toán' })).toBeDisabled();
-  await page.getByLabel('Giáo viên phụ trách gói học').selectOption(teacherId);
+  await page.goto('/student/mua-buoi-dau');
+  await expect(page).toHaveURL(/\/student\/khoa-hoc$/);
+
+  await page.getByRole('button', { name: 'Đăng ký học' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Xác nhận và thanh toán' })).toBeDisabled();
+  await dialog.getByLabel('Giáo viên phụ trách').selectOption(teacherId);
   expect(firstPurchaseTeacherRequests).toBeGreaterThan(0);
-  await expect(page.getByText('Luyện giao tiếp và thuyết trình')).toBeVisible();
-  await expect(page.getByText(/Đây là lịch tham khảo/)).toBeVisible();
-  await expect(page.getByText(/6 buổi · 600\.000/)).toBeVisible();
-  await page.getByRole('button', { name: 'Tiếp tục thanh toán' }).click();
+  await expect(dialog.getByText('Luyện giao tiếp và thuyết trình')).toBeVisible();
+  await expect(dialog.getByText(/6 buổi, 600\.000/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Xác nhận và thanh toán' }).click();
+
   await expect(page).toHaveURL('/student/hoc-phi?ho-so=' + enrollmentId);
   await expect(page.getByText(/Giáo viên phụ trách An/)).toBeVisible();
   await expect(page.getByText(/600\.000/)).toBeVisible();
   await expect(page.getByText('Mã có hiệu lực 30 phút kể từ lúc tạo.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Tạo mã VietQR thanh toán' })).toBeEnabled();
   await expect(page.getByRole('link', { name: 'Đặt buổi học đầu' })).toHaveCount(0);
-  await page.goBack();
-  await expect(page.getByRole('link', { name: 'Xem học phí và thanh toán' })).toBeVisible();
-  purchase = { ...purchase, paid: true };
-  await page.getByRole('button', { name: 'Cập nhật trạng thái' }).click();
-  await expect(page.getByRole('link', { name: 'Đặt buổi học đầu' })).toHaveAttribute(
-    'href',
-    '/student/lich-hoc?ho-so=' + enrollmentId + '&dat=1',
-  );
+
   purchase = { ...purchase, paid: false };
   await page.goto('/student/tu-luyen?ho-so=' + enrollmentId);
   await expect(

@@ -13,9 +13,33 @@ function parseSkillFilter(value: string | null): Skill | '' {
   return '';
 }
 
+function parseSourceFilter(
+  value: string | null,
+):
+  | 'lesson_error'
+  | 'lesson_takeaway'
+  | 'ai_practice_error'
+  | 'learner_saved'
+  | 'teacher_pushed'
+  | 'exam_error'
+  | '' {
+  if (
+    value === 'lesson_error' ||
+    value === 'lesson_takeaway' ||
+    value === 'ai_practice_error' ||
+    value === 'learner_saved' ||
+    value === 'teacher_pushed' ||
+    value === 'exam_error'
+  ) {
+    return value;
+  }
+  return '';
+}
+
 export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment }) {
   const [searchParams] = useSearchParams();
   const initialSkill = parseSkillFilter(searchParams.get('ky-nang'));
+  const initialSourceType = parseSourceFilter(searchParams.get('nguon'));
   const initialDueOnly = searchParams.get('den-han') === '1';
   const initialGoalId = searchParams.get('muc-tieu') ?? '';
   const initialViewMode = searchParams.get('xem') === 'danh-sach' ? 'list' : 'focus';
@@ -53,6 +77,7 @@ export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment 
       <PracticeReviewDeck
         enrollmentId={enrollment.id}
         initialSkill={initialSkill}
+        initialSourceType={initialSourceType}
         initialDueOnly={initialDueOnly}
         initialGoalId={initialGoalId}
         initialViewMode={initialViewMode}

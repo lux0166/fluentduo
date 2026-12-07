@@ -61,6 +61,8 @@ import {
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
   buildDailyStudyPlan,
+  computeActivityHeatmap,
+  computeActivityHeatmapWindow,
   computePracticeSkillProgress,
   computeStudyStreak,
   computeWeeklyStudyWindow,
@@ -468,6 +470,7 @@ export class AiPracticeService {
       const nowIso = now.toISOString();
       const todayKey = toVietnamDateKey(now);
       const recentSinceIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+      const heatmapWindow = computeActivityHeatmapWindow(now, 36);
 
       const weeklyGoalDays = await this.repo.findStudentWeeklyGoalDays(tx, actor.id);
       const activeDateKeys = await this.repo.listEnrollmentActiveDateKeys(
@@ -480,6 +483,13 @@ export class AiPracticeService {
         enrollmentId,
         actor.id,
         recentSinceIso,
+      );
+      const dailyActivityCounts = await this.repo.listEnrollmentDailyActivityCounts(
+        tx,
+        enrollmentId,
+        actor.id,
+        heatmapWindow.sinceIso,
+        heatmapWindow.untilExclusiveIso,
       );
       const publishedPlan = await this.repo.findPublishedPlanWithStages(tx, enrollmentId);
       const openCheckpoint = await this.repo.findOpenReassessmentCheckpoint(tx, enrollmentId);
@@ -499,6 +509,7 @@ export class AiPracticeService {
         weeklyGoalDays,
         now,
       );
+      const activityHeatmap = computeActivityHeatmap(dailyActivityCounts, now, 36);
 
       let reviewedTodayCount = 0;
       const practiceSkillsTodaySet = new Set<PracticeSkill>();
@@ -575,6 +586,7 @@ export class AiPracticeService {
           reviewed_today_count: reviewedTodayCount,
         },
         skill_progress: skillProgress,
+        activity_heatmap: activityHeatmap,
       };
     });
   }
@@ -586,24 +598,37 @@ export class AiPracticeService {
       throw new AppError(503, 'AI_DISABLED');
     }
 
-    const knowledgeGraphSnapshot = await this.db.transaction(async (tx) => {
-      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-      const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id, 'none');
-      if (!enrollment || enrollment.student_id !== actor.id) {
-        throw new AppError(404, 'NOT_FOUND');
-      }
-      if (enrollment.status === 'closed') {
-        throw new AppError(409, 'ENROLLMENT_CLOSED');
-      }
-      if (enrollment.status !== 'active') {
-        throw new AppError(409, 'INVALID_STATE');
-      }
-      await requireFirstPurchasePayment(tx, enrollment.id);
-      await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
-      return this.knowledgeGraph
-        ? await this.knowledgeGraph.loadAiSnapshot(tx, enrollment.id, this.clock.now())
-        : null;
-    });
+    const { knowledgeGraphSnapshot, entryProfile, recentCompletedWork } = await this.db.transaction(
+      async (tx) => {
+        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id, 'none');
+        if (!enrollment || enrollment.student_id !== actor.id) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        if (enrollment.status === 'closed') {
+          throw new AppError(409, 'ENROLLMENT_CLOSED');
+        }
+        if (enrollment.status !== 'active') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        await requireFirstPurchasePayment(tx, enrollment.id);
+        await this.assertEnrollmentAiConsent(tx, enrollment.id, 'none');
+        const kg = this.knowledgeGraph
+          ? await this.knowledgeGraph.loadAiSnapshot(tx, enrollment.id, this.clock.now())
+          : null;
+        const entry = await this.repo.findLearnerEntryProfileForCoach(tx, actor.id, enrollment.id);
+        const recentWork = await this.repo.findRecentCompletedWorkForCoach(
+          tx,
+          actor.id,
+          enrollment.id,
+        );
+        return {
+          knowledgeGraphSnapshot: kg,
+          entryProfile: entry,
+          recentCompletedWork: recentWork,
+        };
+      },
+    );
 
     await this.coachThrottle.hit(`ai-coach:user:${actor.id}`, this.clock.now().getTime());
 
@@ -653,6 +678,8 @@ export class AiPracticeService {
         kind: s.kind,
         status: s.status,
       })),
+      entryProfile,
+      recentCompletedWork,
       knowledgeGraphSnapshot,
     };
 

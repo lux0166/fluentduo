@@ -277,7 +277,15 @@ function EnrollmentChangeModal({
   );
 }
 
-export function EnrollmentChangeActions({ enrollment }: { enrollment: Enrollment }) {
+export function EnrollmentChangeActions({
+  enrollment,
+  size = 'sm',
+  buttonClassName,
+}: {
+  enrollment: Enrollment;
+  size?: 'sm' | 'xs';
+  buttonClassName?: string;
+}) {
   const [modalKind, setModalKind] = useState<ChangeKind | null>(null);
 
   if (enrollment.status === 'closed') return null;
@@ -287,19 +295,32 @@ export function EnrollmentChangeActions({ enrollment }: { enrollment: Enrollment
       <Button
         type="button"
         variant="outline"
-        size="sm"
+        size={size}
+        className={buttonClassName}
         onClick={() => setModalKind('change_mentor')}
       >
         <IconUserCheck data-icon="inline-start" stroke={1.75} aria-hidden="true" />
         <span>Xin đổi giáo viên</span>
       </Button>
       {enrollment.status === 'active' ? (
-        <Button type="button" variant="outline" size="sm" onClick={() => setModalKind('pause')}>
+        <Button
+          type="button"
+          variant="outline"
+          size={size}
+          className={buttonClassName}
+          onClick={() => setModalKind('pause')}
+        >
           <IconPlayerPause data-icon="inline-start" stroke={1.75} aria-hidden="true" />
           <span>Xin bảo lưu</span>
         </Button>
       ) : (
-        <Button type="button" variant="outline" size="sm" onClick={() => setModalKind('resume')}>
+        <Button
+          type="button"
+          variant="outline"
+          size={size}
+          className={buttonClassName}
+          onClick={() => setModalKind('resume')}
+        >
           <IconPlayerPlay data-icon="inline-start" stroke={1.75} aria-hidden="true" />
           <span>Xin học lại</span>
         </Button>

@@ -7,12 +7,19 @@ import type {
   ExamAttemptMode,
   ExamAttemptStatus,
   ExamOption,
+  ExamPostSubmitSummary,
   ExamQuestionType,
   ExamSourceType,
   ExamStatus,
   ExamTrack,
   ExamVisibility,
 } from './exams.dto';
+import {
+  difficultyForCefr,
+  type AdaptivePoolItem,
+  type AdaptiveSkill,
+  type AdaptiveState,
+} from './adaptive-cat.policy';
 import type { ExamQuestionRecord, QuestionGradingDetail } from './exams.policy';
 
 export interface ExamPaperRow {
@@ -103,6 +110,9 @@ export interface ExamAttemptRow {
   started_at: Date;
   expires_at: Date | null;
   submitted_at: Date | null;
+  post_submit_summary?: ExamPostSubmitSummary | null;
+  speaking_audio_r2_keys?: Record<string, string> | null;
+  adaptive_state?: AdaptiveState | null;
   version: number;
 }
 
@@ -169,6 +179,9 @@ const ATTEMPT_SELECT = `SELECT
   a.started_at,
   a.expires_at,
   a.submitted_at,
+  a.post_submit_summary,
+  a.speaking_audio_r2_keys,
+  a.adaptive_state,
   a.version
 FROM exam_attempts a
 JOIN exam_papers p ON p.id = a.paper_id
@@ -465,27 +478,82 @@ export class ExamsRepository {
     },
   ): Promise<ExamPaperRow | null> {
     if (patch.questions) {
-      await sql.query('DELETE FROM exam_questions WHERE paper_id = $1', [paperId]);
-      for (const [i, q] of patch.questions.entries()) {
+      const existingRows = (
+        await sql.query<{ id: string }>('SELECT id FROM exam_questions WHERE paper_id = $1', [
+          paperId,
+        ])
+      ).rows;
+      const existingSet = new Set(existingRows.map((r) => r.id));
+      const keptIds = new Set<string>();
+      for (const q of patch.questions) {
+        if (q.id && existingSet.has(q.id)) {
+          keptIds.add(q.id);
+        }
+      }
+      const removedIds = existingRows.map((r) => r.id).filter((qid) => !keptIds.has(qid));
+      if (removedIds.length > 0) {
+        await sql.query('DELETE FROM exam_questions WHERE paper_id = $1 AND id = ANY($2::uuid[])', [
+          paperId,
+          removedIds,
+        ]);
+      }
+      if (keptIds.size > 0) {
         await sql.query(
-          `INSERT INTO exam_questions (
-             id, paper_id, order_index, skill, question_type, passage, prompt,
-             options, correct_answer, explanation, points
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)`,
-          [
-            q.id ?? randomUUID(),
-            paperId,
-            i + 1,
-            q.skill,
-            q.question_type,
-            q.passage,
-            q.prompt,
-            JSON.stringify(q.options),
-            q.correct_answer,
-            q.explanation,
-            q.points,
-          ],
+          'UPDATE exam_questions SET order_index = order_index + 10000 WHERE paper_id = $1 AND id = ANY($2::uuid[])',
+          [paperId, Array.from(keptIds)],
         );
+      }
+      const consumedKeptIds = new Set<string>();
+      for (const [i, q] of patch.questions.entries()) {
+        if (q.id && keptIds.has(q.id) && !consumedKeptIds.has(q.id)) {
+          consumedKeptIds.add(q.id);
+          await sql.query(
+            `UPDATE exam_questions
+             SET order_index = $3,
+                 skill = $4,
+                 question_type = $5,
+                 passage = $6,
+                 prompt = $7,
+                 options = $8::jsonb,
+                 correct_answer = $9,
+                 explanation = $10,
+                 points = $11
+             WHERE id = $1 AND paper_id = $2`,
+            [
+              q.id,
+              paperId,
+              i + 1,
+              q.skill,
+              q.question_type,
+              q.passage,
+              q.prompt,
+              JSON.stringify(q.options),
+              q.correct_answer,
+              q.explanation,
+              q.points,
+            ],
+          );
+        } else {
+          await sql.query(
+            `INSERT INTO exam_questions (
+               id, paper_id, order_index, skill, question_type, passage, prompt,
+               options, correct_answer, explanation, points
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)`,
+            [
+              q.id && !existingSet.has(q.id) && !consumedKeptIds.has(q.id) ? q.id : randomUUID(),
+              paperId,
+              i + 1,
+              q.skill,
+              q.question_type,
+              q.passage,
+              q.prompt,
+              JSON.stringify(q.options),
+              q.correct_answer,
+              q.explanation,
+              q.points,
+            ],
+          );
+        }
       }
     }
 
@@ -651,14 +719,15 @@ export class ExamsRepository {
       max_score: number;
       started_at: Date;
       expires_at: Date | null;
+      adaptive_state?: AdaptiveState | null;
     },
   ): Promise<ExamAttemptRow> {
     const attemptId = randomUUID();
     await sql.query(
       `INSERT INTO exam_attempts (
          id, paper_id, enrollment_id, student_id, assignment_id,
-         attempt_mode, status, question_ids, max_score, started_at, expires_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,'in_progress',$7,$8,$9,$10)`,
+         attempt_mode, status, question_ids, max_score, started_at, expires_at, adaptive_state
+       ) VALUES ($1,$2,$3,$4,$5,$6,'in_progress',$7,$8,$9,$10,$11::jsonb)`,
       [
         attemptId,
         input.paper_id,
@@ -670,11 +739,117 @@ export class ExamsRepository {
         input.max_score,
         input.started_at,
         input.expires_at,
+        input.adaptive_state ? JSON.stringify(input.adaptive_state) : null,
       ],
     );
     const created = await this.findAttempt(sql, attemptId);
     if (!created) throw new Error('Failed to load created exam attempt');
     return created;
+  }
+
+  async listAdaptiveBankPool(
+    sql: SqlClient,
+    focusSkills: readonly AdaptiveSkill[],
+  ): Promise<AdaptivePoolItem[]> {
+    const rows = (
+      await sql.query<{
+        question_id: string;
+        paper_id: string;
+        content_r2_key: string | null;
+        skill: AdaptiveSkill;
+        question_type: ExamQuestionType;
+        cefr_level: CefrLevel;
+        exam_track: ExamTrack;
+        points: number;
+        audio_attachment_id: string | null;
+      }>(
+        `SELECT
+           q.id AS question_id,
+           p.id AS paper_id,
+           p.content_r2_key,
+           q.skill,
+           q.question_type,
+           p.cefr_level,
+           p.exam_track,
+           q.points,
+           att.id AS audio_attachment_id
+         FROM exam_questions q
+         JOIN exam_papers p ON p.id = q.paper_id
+         LEFT JOIN LATERAL (
+           SELECT ea.id
+           FROM exam_attachments ea
+           WHERE ea.paper_id = p.id
+             AND ea.deleted_at IS NULL
+             AND (ea.question_id = q.id OR ea.question_id IS NULL)
+             AND ea.mime_type LIKE 'audio/%'
+           ORDER BY (ea.question_id IS NOT DISTINCT FROM q.id) DESC, ea.created_at ASC
+           LIMIT 1
+         ) att ON TRUE
+         WHERE p.source_type = 'bank'
+           AND p.status = 'published'
+           AND p.visibility = 'library'
+           AND q.skill = ANY($1::text[])
+           AND q.question_type IN ('mcq', 'true_false', 'short_answer')
+           AND (q.skill <> 'listening' OR att.id IS NOT NULL)
+         ORDER BY p.cefr_level ASC, q.id ASC
+         LIMIT 1000`,
+        [focusSkills],
+      )
+    ).rows;
+
+    return rows.map((row) => ({
+      question_id: row.question_id,
+      paper_id: row.paper_id,
+      content_r2_key: row.content_r2_key,
+      skill: row.skill,
+      question_type: row.question_type,
+      cefr_level: row.cefr_level,
+      exam_track: row.exam_track,
+      b: difficultyForCefr(row.cefr_level, row.question_type),
+      points: row.points,
+      audio_attachment_id: row.audio_attachment_id,
+    }));
+  }
+
+  async updateAdaptiveAttemptStep(
+    sql: SqlClient,
+    attemptId: string,
+    payload: {
+      question_ids: string[];
+      answers: Record<string, string>;
+      grading_details: Record<string, QuestionGradingDetail>;
+      auto_score: number;
+      total_score: number;
+      max_score: number;
+      percent_score: number;
+      adaptive_state: AdaptiveState;
+    },
+  ): Promise<ExamAttemptRow | null> {
+    await sql.query(
+      `UPDATE exam_attempts
+       SET question_ids = $2,
+           answers = $3::jsonb,
+           grading_details = $4::jsonb,
+           auto_score = $5,
+           total_score = $6,
+           max_score = $7,
+           percent_score = $8,
+           adaptive_state = $9::jsonb,
+           version = version + 1
+       WHERE id = $1`,
+      [
+        attemptId,
+        payload.question_ids,
+        JSON.stringify(payload.answers),
+        JSON.stringify(payload.grading_details),
+        payload.auto_score,
+        payload.total_score,
+        payload.max_score,
+        payload.percent_score,
+        JSON.stringify(payload.adaptive_state),
+      ],
+    );
+    return this.findAttempt(sql, attemptId);
   }
 
   async updateAttemptDraftAnswers(
@@ -733,6 +908,9 @@ export class ExamsRepository {
       answers_sha256?: string | null;
       grading_r2_key?: string | null;
       grading_sha256?: string | null;
+      post_submit_summary?: ExamPostSubmitSummary | null;
+      question_ids?: string[];
+      adaptive_state?: AdaptiveState | null;
     },
   ): Promise<ExamAttemptRow | null> {
     await sql.query(
@@ -752,6 +930,9 @@ export class ExamsRepository {
            answers_sha256 = COALESCE($14, answers_sha256),
            grading_r2_key = COALESCE($15, grading_r2_key),
            grading_sha256 = COALESCE($16, grading_sha256),
+           post_submit_summary = COALESCE($17::jsonb, post_submit_summary),
+           question_ids = COALESCE($18, question_ids),
+           adaptive_state = COALESCE($19::jsonb, adaptive_state),
            version = version + 1
        WHERE id = $1`,
       [
@@ -771,6 +952,9 @@ export class ExamsRepository {
         payload.answers_sha256 ?? null,
         payload.grading_r2_key ?? null,
         payload.grading_sha256 ?? null,
+        payload.post_submit_summary ? JSON.stringify(payload.post_submit_summary) : null,
+        payload.question_ids ?? null,
+        payload.adaptive_state ? JSON.stringify(payload.adaptive_state) : null,
       ],
     );
     return this.findAttempt(sql, attemptId);
@@ -791,6 +975,7 @@ export class ExamsRepository {
       reviewed_at: Date;
       grading_r2_key?: string | null;
       grading_sha256?: string | null;
+      post_submit_summary?: ExamPostSubmitSummary | null;
     },
   ): Promise<ExamAttemptRow | null> {
     await sql.query(
@@ -807,6 +992,7 @@ export class ExamsRepository {
            reviewed_at = $10,
            grading_r2_key = COALESCE($11, grading_r2_key),
            grading_sha256 = COALESCE($12, grading_sha256),
+           post_submit_summary = COALESCE($13::jsonb, post_submit_summary),
            version = version + 1
        WHERE id = $1`,
       [
@@ -822,9 +1008,25 @@ export class ExamsRepository {
         payload.reviewed_at,
         payload.grading_r2_key ?? null,
         payload.grading_sha256 ?? null,
+        payload.post_submit_summary ? JSON.stringify(payload.post_submit_summary) : null,
       ],
     );
     return this.findAttempt(sql, attemptId);
+  }
+
+  async setAttemptSpeakingAudioKey(
+    sql: SqlClient,
+    attemptId: string,
+    questionId: string,
+    r2Key: string,
+  ): Promise<void> {
+    await sql.query(
+      `UPDATE exam_attempts
+       SET speaking_audio_r2_keys = COALESCE(speaking_audio_r2_keys, '{}'::jsonb) || jsonb_build_object($2::text, $3::text),
+           version = version + 1
+       WHERE id = $1`,
+      [attemptId, questionId, r2Key],
+    );
   }
 
   async questionExistsInPaper(

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { firstPurchaseOrderMentorChanged } from '../academics/first-purchase.policy';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
@@ -35,6 +35,7 @@ import {
 import type { GatewayProvider } from './payment.policy';
 import { GatewayAdapterRegistry } from './gateways/payment-gateway.adapter';
 import { rewardReferrerOnFirstPaymentInTx } from './vouchers.service';
+import { PCE_PAYMENT_SETTLED_TRIGGER, type PaidEnrollmentPceTrigger } from './billing.public';
 import { WebhookReconciliationRepository } from './webhook-reconciliation.repository';
 import type { CreditLotRow, WebhookEventRow } from './webhook-reconciliation.repository';
 
@@ -81,6 +82,8 @@ function readStringField(payload: Record<string, unknown>, key: string): string 
 
 @Injectable()
 export class WebhookReconciliationService {
+  private readonly logger = new Logger(WebhookReconciliationService.name);
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Pagination) private readonly pages: Pagination,
@@ -98,7 +101,24 @@ export class WebhookReconciliationService {
     @Optional()
     @Inject(RealtimeBusService)
     private readonly realtime?: RealtimeBusService,
+    @Optional()
+    @Inject(PCE_PAYMENT_SETTLED_TRIGGER)
+    private readonly pcePaymentTrigger?: PaidEnrollmentPceTrigger,
   ) {}
+
+  private async notifyPcePaymentSettled(
+    enrollmentId: string,
+    studentId?: string | null,
+  ): Promise<void> {
+    if (!this.pcePaymentTrigger) return;
+    try {
+      await this.pcePaymentTrigger.onPaidEnrollmentSettled(enrollmentId, studentId ?? undefined);
+    } catch (error) {
+      this.logger.warn(
+        `Non-blocking post-payment PCE sync failed for enrollment ${enrollmentId}: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+    }
+  }
 
   authenticateWebhook(
     provider: string,
@@ -241,6 +261,9 @@ export class WebhookReconciliationService {
     );
     if (postCommit.matched) {
       const payment = postCommit.matched;
+      if (payment.amountVnd > 0) {
+        await this.notifyPcePaymentSettled(payment.enrollmentId, payment.studentId);
+      }
       if (this.realtime && payment.studentId) {
         await this.realtime.publishAfterCommit(payment.studentId, 'payment_order.updated', {
           order_id: payment.orderId,
@@ -554,6 +577,9 @@ export class WebhookReconciliationService {
     );
     if (postCommit.resolved) {
       const payment = postCommit.resolved;
+      if (payment.amountVnd > 0) {
+        await this.notifyPcePaymentSettled(payment.enrollmentId, payment.studentId);
+      }
       if (this.realtime && payment.studentId) {
         await this.realtime.publishAfterCommit(payment.studentId, 'payment_order.updated', {
           order_id: payment.orderId,

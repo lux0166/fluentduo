@@ -16,6 +16,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router';
+import { request, useLoad, type Output } from '@/api';
 import { Aurora } from '@/components/ui/aurora';
 import { Button } from '@/components/ui/button';
 import { applyLearnerThemeToDocument, useLearnerTheme } from '@/learner-theme';
@@ -49,6 +50,26 @@ const learnerMobileNavigation = [
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
   ['/student/khoa-hoc', 'Khóa học', IconBook2],
   ['/student/hoc-phi', 'Học phí', IconWallet],
+] as const;
+
+const learnerPreEnrollmentDesktopNavigation = [
+  ['/student', 'Bắt đầu', IconHome],
+  ['/student/lo-trinh', 'Lộ trình đề xuất', IconMap2],
+  ['/student/khoa-hoc', 'Khóa học & Học thử', IconBook2],
+] as const;
+
+const learnerPreEnrollmentMobileNavigation = [
+  ['/student', 'Bắt đầu', IconHome],
+  ['/student/lo-trinh', 'Lộ trình đề xuất', IconMap2],
+  ['/student/khoa-hoc', 'Khóa học & Học thử', IconBook2],
+] as const;
+
+const PRE_ENROLLMENT_QUICK_DESTINATIONS = [
+  { label: 'Bắt đầu & Học thử 1-1 miễn phí', tag: 'Bắt đầu', to: '/student' },
+  { label: 'Lộ trình đề xuất theo chặng', tag: 'Lộ trình', to: '/student/lo-trinh' },
+  { label: 'Khóa học & Học thử 0 ₫', tag: 'Khóa học', to: '/student/khoa-hoc' },
+  { label: 'Hỗ trợ & Yêu cầu', tag: 'Hỗ trợ', to: '/student/ho-tro' },
+  { label: 'Thông tin học viên', tag: 'Hồ sơ', to: '/student/ho-so' },
 ] as const;
 
 const QUICK_DESTINATIONS = [
@@ -108,6 +129,22 @@ function appendEnrollmentQuery(target: string, enrollmentId: string | null): str
   return target + (target.includes('?') ? '&' : '?') + 'ho-so=' + encodeURIComponent(enrollmentId);
 }
 
+function buildPreEnrollmentFolderTabs(pathname: string): FolderTabItem[] {
+  return [
+    { label: 'Tổng quan', to: '/student', active: pathname === '/student' },
+    {
+      label: 'Lộ trình đề xuất',
+      to: '/student/lo-trinh',
+      active: pathname.startsWith('/student/lo-trinh'),
+    },
+    {
+      label: 'Khóa học & Học thử',
+      to: '/student/khoa-hoc',
+      active: pathname.startsWith('/student/khoa-hoc'),
+    },
+  ];
+}
+
 function buildFolderTabs(pathname: string, searchParams: URLSearchParams): FolderTabItem[] {
   const enrollmentId = searchParams.get('ho-so');
   const link = (path: string) => appendEnrollmentQuery(path, enrollmentId);
@@ -115,6 +152,11 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
   if (pathname.startsWith('/student/de-thi')) {
     const activeExamTab = searchParams.get('tab') ?? 'assigned';
     return [
+      {
+        label: 'Tạo đề thi',
+        to: link('/student/de-thi/tao-de'),
+        active: pathname === '/student/de-thi/tao-de',
+      },
       {
         label: 'Giảng viên giao',
         to: link('/student/de-thi?tab=assigned'),
@@ -311,9 +353,31 @@ function LearnerShellInner({
   const asideCtx = useLearnerAside();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [enrollmentRefreshTick, setEnrollmentRefreshTick] = useState(0);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const onEnrollmentsChanged = () => setEnrollmentRefreshTick((tick) => tick + 1);
+    window.addEventListener('fluentduo:enrollments-changed', onEnrollmentsChanged);
+    return () => window.removeEventListener('fluentduo:enrollments-changed', onEnrollmentsChanged);
+  }, []);
+
+  const enrollmentsLoad = useLoad(
+    'learner-shell-enrollments:' + (userId ?? 'anon') + ':' + enrollmentRefreshTick,
+    async (signal) => {
+      try {
+        const res = await request<Output<'/api/v1/enrollments'>>('/enrollments?limit=1', {
+          signal,
+        });
+        return Array.isArray(res?.items) ? res.items.length : null;
+      } catch {
+        return null;
+      }
+    },
+    { retainOnReload: true },
+  );
 
   useEffect(() => {
     applyLearnerThemeToDocument(theme);
@@ -361,8 +425,22 @@ function LearnerShellInner({
   const themeLabel = theme === 'dark' ? 'Chuyển chế độ Sáng' : 'Chuyển chế độ Tối';
   const themeTip = theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối';
   const ThemeIcon = theme === 'dark' ? IconSun : IconMoon;
-  const folderTabs = buildFolderTabs(pathname, searchParams);
   const enrollmentId = searchParams.get('ho-so');
+  const enrollmentCount =
+    enrollmentsLoad.result.state === 'ready' ? enrollmentsLoad.result.data : null;
+  const isPreEnrollment = enrollmentCount === 0 && !enrollmentId;
+  const activeDesktopNavigation = isPreEnrollment
+    ? learnerPreEnrollmentDesktopNavigation
+    : learnerDesktopNavigation;
+  const activeMobileNavigation = isPreEnrollment
+    ? learnerPreEnrollmentMobileNavigation
+    : learnerMobileNavigation;
+  const activeQuickDestinations = isPreEnrollment
+    ? PRE_ENROLLMENT_QUICK_DESTINATIONS
+    : QUICK_DESTINATIONS;
+  const folderTabs = isPreEnrollment
+    ? buildPreEnrollmentFolderTabs(pathname)
+    : buildFolderTabs(pathname, searchParams);
   const setAsideHost = asideCtx?.setAsideHost;
   const hasCustomAside = asideCtx?.hasCustomAside ?? false;
 
@@ -435,7 +513,7 @@ function LearnerShellInner({
               data-role="student"
               aria-label="Điều hướng chính"
             >
-              {learnerDesktopNavigation.map(([to, title, Icon]) => {
+              {activeDesktopNavigation.map(([to, title, Icon]) => {
                 const grouped =
                   to === '/student/lo-trinh' &&
                   (pathname.startsWith('/student/tu-luyen') ||
@@ -715,7 +793,7 @@ function LearnerShellInner({
           aria-expanded={false}
           title="Mở Alex · Gia sư AI"
           onClick={onToggleAi}
-          className="fixed right-4 bottom-20 z-40 min-h-11 rounded-full shadow-md md:right-5 md:bottom-5"
+          className="fixed right-4 bottom-20 z-40 min-h-11 rounded-full px-4 text-xs font-semibold shadow-md md:right-5 md:bottom-5"
         >
           <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
           <span>Alex · Gia sư AI</span>
@@ -729,7 +807,7 @@ function LearnerShellInner({
           data-role="student"
           aria-label="Điều hướng chính"
         >
-          {learnerMobileNavigation.map(([to, title, Icon]) => {
+          {activeMobileNavigation.map(([to, title, Icon]) => {
             const grouped =
               to === '/student/lo-trinh' &&
               (pathname.startsWith('/student/bai-tap') ||
@@ -773,7 +851,7 @@ function LearnerShellInner({
         open={searchOpen}
         onOpenChange={setSearchOpen}
         enrollmentId={enrollmentId}
-        destinations={QUICK_DESTINATIONS}
+        destinations={activeQuickDestinations}
         query={searchQuery}
         onQueryChange={setSearchQuery}
         returnFocusTo={lastTriggerRef.current}

@@ -123,7 +123,12 @@ export function TeacherReviewCard({
   const [localError, setLocalError] = useState('');
 
   const provenanceBadge = normalizeProvenanceBadge(item.provenance);
-  const statusBadge = normalizeFrameworkStatusBadge(mod.status);
+  const isRejected = item.review_status === 'rejected' || mod.status === 'outlined';
+  const rejectionNote =
+    item.review_note ?? item.packages.find((pkg) => Boolean(pkg.review_note))?.review_note ?? null;
+  const statusBadge = isRejected
+    ? { label: 'Đã từ chối · Cần tạo lại', tone: 'warning' as const }
+    : normalizeFrameworkStatusBadge(mod.status);
   const citations = collectCitations(item);
   const lessons = mod.lessons;
   const hasAside = lessons.length > 0 || citations.length > 0;
@@ -204,6 +209,16 @@ export function TeacherReviewCard({
       {mod.adaptation_notes && (
         <Alert variant="info" data-testid="pce-adaptation-notes">
           <AlertDescription>{mod.adaptation_notes}</AlertDescription>
+        </Alert>
+      )}
+
+      {isRejected && (
+        <Alert variant="warning" data-testid="pce-rejected-recovery-notice">
+          <AlertDescription>
+            {rejectionNote
+              ? `Bản nháp trước đã bị từ chối (${rejectionNote}). Nhập hướng dẫn mới nếu cần rồi bấm "Tạo lại bài học".`
+              : 'Bản nháp trước đã bị từ chối. Nhập hướng dẫn mới nếu cần rồi bấm "Tạo lại bài học".'}
+          </AlertDescription>
         </Alert>
       )}
 
@@ -341,33 +356,47 @@ export function TeacherReviewCard({
       )}
 
       <div className="pce-review-actions">
-        <Button
-          type="button"
-          variant="default"
-          disabled={busy}
-          onClick={() => submitAction('approve')}
-        >
-          <IconCheck data-icon="inline-start" aria-hidden="true" />
-          <span>{busy ? 'Đang xử lý…' : 'Phê duyệt & phát hành'}</span>
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => submitAction('regenerate')}
-        >
-          <IconRefresh data-icon="inline-start" aria-hidden="true" />
-          <span>Tạo lại</span>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => submitAction('reject')}
-        >
-          <IconX data-icon="inline-start" aria-hidden="true" />
-          <span>Từ chối</span>
-        </Button>
+        {isRejected ? (
+          <Button
+            type="button"
+            variant="default"
+            disabled={busy}
+            onClick={() => submitAction('regenerate')}
+          >
+            <IconRefresh data-icon="inline-start" aria-hidden="true" />
+            <span>{busy ? 'Đang tạo lại…' : 'Tạo lại bài học'}</span>
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="default"
+              disabled={busy}
+              onClick={() => submitAction('approve')}
+            >
+              <IconCheck data-icon="inline-start" aria-hidden="true" />
+              <span>{busy ? 'Đang xử lý…' : 'Phê duyệt & phát hành'}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => submitAction('regenerate')}
+            >
+              <IconRefresh data-icon="inline-start" aria-hidden="true" />
+              <span>Tạo lại bài học</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => submitAction('reject')}
+            >
+              <IconX data-icon="inline-start" aria-hidden="true" />
+              <span>Từ chối</span>
+            </Button>
+          </>
+        )}
       </div>
     </article>
   );
@@ -636,7 +665,7 @@ export function TeacherReviewQueue({ user }: { user: User }) {
       } else if (body.action === 'regenerate') {
         setConfirmation('Đã tạo lại bản nháp mới.');
       } else {
-        setConfirmation('Đã từ chối bản nháp.');
+        setConfirmation('Đã từ chối bản nháp. Bạn có thể bấm "Tạo lại bài học" để tạo lại.');
       }
       reload();
     } catch (caught) {

@@ -1795,7 +1795,7 @@ export function AdminEnrollmentsPage() {
             )}
             {canManageAcademics && (
               <Button asChild variant="outline" size="sm">
-                <Link to="/admin/yeu-cau-ghi-danh">Duyệt yêu cầu ghi danh</Link>
+                <Link to="/admin/yeu-cau-ghi-danh">Lịch sử ghi danh</Link>
               </Button>
             )}
             {canManageAcademics && (

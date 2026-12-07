@@ -59,7 +59,7 @@ function makePassThroughIdempotency(tx: Transaction): Idempotency {
   } as unknown as Idempotency;
 }
 
-test('select_assessment_mode schema validates full, quick, and policy_skip with >= 8 char skip_reason', () => {
+test('select_assessment_mode schema accepts full and quick and rejects removed policy_skip mode', () => {
   assert.equal(
     firstConversationInput.safeParse({
       action: 'select_assessment_mode',
@@ -101,7 +101,7 @@ test('select_assessment_mode schema validates full, quick, and policy_skip with 
       skip_reason: 'Đã có chứng chỉ IELTS 6.5 còn hiệu lực',
       declared_certificate: 'IELTS 6.5',
     }).success,
-    true,
+    false,
   );
 });
 
@@ -182,7 +182,7 @@ test('FirstConversationService.get auto-bootstraps non-admission student without
   assert.deepEqual(enrolledView, { available: false });
 });
 
-test('select_assessment_mode policy_skip advances portrait -> proposal, synthesizes Stage 1 immediately, and sets assessment_satisfied=true', async () => {
+test('completing onboarding directly from portrait after entry assessment transitions cleanly to completed and synthesizes Stage 1', async () => {
   const student = makeStudentActor();
   const stage1Id = randomUUID();
   const triggerCalls: Array<{ studentId: string; trigger?: string }> = [];
@@ -232,10 +232,26 @@ test('select_assessment_mode policy_skip advances portrait -> proposal, synthesi
   const fakeAssessments = {
     enabled: () => true,
     evidence: async () => ({
-      revision: 0,
+      revision: 1,
       listening: null,
       speaking: null,
-      diagnostic: null,
+      diagnostic: {
+        blueprint: DEEP_BLUEPRINT_ID,
+        total_correct: 28,
+        total_questions: 40,
+        total_percent: 70,
+        listening_correct: 14,
+        listening_total: 20,
+        reading_correct: 14,
+        reading_total: 20,
+        indicative_band: 'B1',
+        part_breakdown: [],
+        cefr_breakdown: [],
+        priority_gaps: [],
+        strengths: [],
+        evidence_disclaimer: 'preliminary_pending_teacher_confirmation',
+        elapsed_seconds: 900,
+      },
       pending: false,
     }),
   } as unknown as FirstConversationAssessmentService;
@@ -263,11 +279,8 @@ test('select_assessment_mode policy_skip advances portrait -> proposal, synthesi
   await service.update(
     student,
     {
-      action: 'select_assessment_mode',
+      action: 'complete',
       version: 4,
-      mode: 'policy_skip',
-      skip_reason: 'Đã nộp chứng chỉ IELTS Academic 6.5 xác thực',
-      declared_certificate: 'IELTS 6.5',
     },
     randomUUID(),
   );
@@ -277,15 +290,13 @@ test('select_assessment_mode policy_skip advances portrait -> proposal, synthesi
 
   const view = await service.get(student);
   assert.equal(view.available, true);
-  assert.equal(view.step, 'proposal');
-  assert.equal(view.assessment_mode, 'policy_skip');
-  assert.equal(view.policy_skip_reason, 'Đã nộp chứng chỉ IELTS Academic 6.5 xác thực');
+  assert.equal(view.step, 'completed');
+  assert.equal(view.assessment_mode, 'full');
   assert.equal(view.assessment_satisfied, true);
   assert.equal(view.stage1_framework_id, stage1Id);
   assert.ok(view.proposal);
   assert.ok(view.ai_profile_summary);
   assert.equal(view.ai_profile_summary.provenance, 'deterministic_fallback');
-  assert.equal(view.answers.declared_certificate, 'IELTS 6.5');
 });
 
 test('FirstConversationAssessmentService honors session.assessment_mode (quick vs full) and triggers Stage 1 resiliently after submit', async () => {

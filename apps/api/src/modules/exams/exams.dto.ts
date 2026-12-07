@@ -12,7 +12,11 @@ export type ExamSourceType = (typeof EXAM_SOURCES)[number];
 export const EXAM_PROVENANCE_MODES = ['retrieved', 'hybrid', 'generated'] as const;
 export type ExamProvenanceMode = (typeof EXAM_PROVENANCE_MODES)[number];
 
-export const EXAM_GENERATION_MODES = ['retrieval_first', 'generate_only'] as const;
+export const EXAM_GENERATION_MODES = [
+  'retrieval_first',
+  'retrieval_only',
+  'generate_only',
+] as const;
 export type ExamGenerationMode = (typeof EXAM_GENERATION_MODES)[number];
 
 export const EXAM_QUESTION_PROVENANCES = ['retrieved', 'generated', 'bank', 'teacher'] as const;
@@ -33,8 +37,12 @@ export type CefrLevel = (typeof CEFR_LEVELS)[number];
 export const EXAM_QUESTION_TYPES = ['mcq', 'true_false', 'short_answer', 'essay'] as const;
 export type ExamQuestionType = (typeof EXAM_QUESTION_TYPES)[number];
 
-export const EXAM_ATTEMPT_MODES = ['exam', 'practice', 'retry_wrong'] as const;
+export const EXAM_ATTEMPT_MODES = ['exam', 'practice', 'retry_wrong', 'adaptive'] as const;
 export type ExamAttemptMode = (typeof EXAM_ATTEMPT_MODES)[number];
+export const STANDARD_EXAM_ATTEMPT_MODES = ['exam', 'practice', 'retry_wrong'] as const;
+
+export const ADAPTIVE_SKILLS = ['listening', 'reading'] as const;
+export type AdaptiveExamSkill = (typeof ADAPTIVE_SKILLS)[number];
 
 export const EXAM_ATTEMPT_STATUSES = ['in_progress', 'submitted', 'graded', 'expired'] as const;
 export type ExamAttemptStatus = (typeof EXAM_ATTEMPT_STATUSES)[number];
@@ -51,6 +59,7 @@ export type ExamOption = z.infer<typeof examOptionSchema>;
 
 export const examQuestionInputSchema = z
   .object({
+    id: id.optional(),
     skill: skillSchema,
     question_type: z.enum(EXAM_QUESTION_TYPES),
     passage: z.string().trim().max(6000).nullable().optional(),
@@ -59,6 +68,11 @@ export const examQuestionInputSchema = z
     correct_answer: z.string().trim().max(500).nullable().optional(),
     explanation: z.string().trim().max(2000).default(''),
     points: z.coerce.number().int().min(1).max(100).default(1),
+    rubric: examQuestionRubricSchema.nullable().optional(),
+    transcript: z.string().trim().max(4000).nullable().optional(),
+    audio_attachment_id: id.nullable().optional(),
+    provenance: z.enum(EXAM_QUESTION_PROVENANCES).optional(),
+    source_paper_id: id.nullable().optional(),
   })
   .strict();
 export type ExamQuestionInput = z.infer<typeof examQuestionInputSchema>;
@@ -109,16 +123,42 @@ export const generateAiExamInput = z
     exam_track: z.enum(EXAM_TRACKS).default('ielts'),
     cefr_level: z.enum(CEFR_LEVELS).default('B2'),
     focus_skills: z.array(skillSchema).min(1).max(4).default(['reading', 'writing']),
-    duration_minutes: z.coerce.number().int().min(5).max(90).default(15),
+    duration_minutes: z.coerce.number().int().min(5).max(120).default(15),
+    question_count: z.coerce.number().int().min(4).max(40).optional(),
+    objective: z.string().trim().max(120).optional(),
     topic_hint: z.string().trim().max(120).optional(),
     generation_mode: z.enum(EXAM_GENERATION_MODES).default('retrieval_first'),
+  })
+  .strict();
+
+export const generateTeacherAiExamInput = z
+  .object({
+    target_enrollment_id: id.nullable().optional(),
+    exam_track: z.enum(EXAM_TRACKS).default('ielts'),
+    cefr_level: z.enum(CEFR_LEVELS).default('B2'),
+    focus_skills: z.array(skillSchema).min(1).max(4).default(['reading', 'writing']),
+    duration_minutes: z.coerce.number().int().min(5).max(180).default(20),
+    question_count: z.coerce.number().int().min(4).max(40).optional(),
+    objective: z.string().trim().max(120).optional(),
+    topic_hint: z.string().trim().max(120).optional(),
+    generation_mode: z.enum(EXAM_GENERATION_MODES).default('retrieval_first'),
+  })
+  .strict();
+
+export const publishAndAssignPaperInput = z
+  .object({
+    visibility: z.enum(['library', 'assigned']).default('assigned'),
+    enrollment_ids: z.array(id).min(1).max(30),
+    due_at: instant.nullable().optional(),
+    max_attempts: z.coerce.number().int().min(1).max(20).default(2),
+    note: z.string().trim().max(500).default(''),
   })
   .strict();
 
 export const startExamAttemptInput = z
   .object({
     enrollment_id: id,
-    attempt_mode: z.enum(EXAM_ATTEMPT_MODES).default('exam'),
+    attempt_mode: z.enum(STANDARD_EXAM_ATTEMPT_MODES).default('exam'),
   })
   .strict();
 
@@ -138,6 +178,21 @@ export const checkPracticeQuestionInput = z
 export const submitExamAttemptInput = z
   .object({
     answers: z.record(z.string().max(64), z.string().max(5000)).optional(),
+  })
+  .strict();
+
+export const startAdaptiveAttemptInput = z
+  .object({
+    enrollment_id: id,
+    exam_track: z.enum(EXAM_TRACKS).default('ielts'),
+    focus_skills: z.array(z.enum(ADAPTIVE_SKILLS)).min(1).max(2).default(['listening', 'reading']),
+  })
+  .strict();
+
+export const submitAdaptiveAnswerInput = z
+  .object({
+    question_id: id,
+    answer: z.string().max(5000),
   })
   .strict();
 
@@ -297,6 +352,41 @@ export const examPaperDetailOutputSchema = examPaperSummaryOutputSchema.extend({
   attachments: z.array(examAttachmentOutputSchema),
 });
 
+export const examRubricCriterionGradeSchema = z
+  .object({
+    criterion_code: z.string().min(1).max(64),
+    title: z.string().min(1).max(160),
+    score: z.number().min(0),
+    max_score: z.number().positive(),
+    rationale: z.string().max(600),
+  })
+  .strict();
+export type ExamRubricCriterionGrade = z.infer<typeof examRubricCriterionGradeSchema>;
+
+export const examHighlightedErrorSchema = z
+  .object({
+    quote: z.string().min(1).max(240),
+    correction: z.string().min(1).max(240),
+    explanation: z.string().max(400),
+    category: z.enum(['grammar', 'vocabulary', 'pronunciation', 'fluency', 'coherence']),
+  })
+  .strict();
+export type ExamHighlightedError = z.infer<typeof examHighlightedErrorSchema>;
+
+export const examAiSuggestionSchema = z
+  .object({
+    awarded_points: z.number().min(0),
+    comment: z.string().max(2000),
+    grading_mode: z.enum(['ai_rubric', 'ai_partial_rubric']),
+    criterion_scores: z.array(examRubricCriterionGradeSchema).default([]),
+    strengths: z.array(z.string().max(300)).default([]),
+    improvements: z.array(z.string().max(300)).default([]),
+    highlighted_errors: z.array(examHighlightedErrorSchema).default([]),
+    suggested_band: z.number().min(0).max(9).nullable().optional(),
+  })
+  .strict();
+export type ExamAiSuggestion = z.infer<typeof examAiSuggestionSchema>;
+
 export const examGradingDetailOutputSchema = z
   .object({
     awarded_points: z.number().min(0),
@@ -304,6 +394,78 @@ export const examGradingDetailOutputSchema = z
     is_correct: z.boolean().nullable(),
     needs_manual: z.boolean(),
     comment: z.string().nullable(),
+    grading_mode: z.enum(['deterministic', 'ai_rubric', 'ai_partial_rubric', 'manual']).optional(),
+    criterion_scores: z.array(examRubricCriterionGradeSchema).optional(),
+    strengths: z.array(z.string()).optional(),
+    improvements: z.array(z.string()).optional(),
+    highlighted_errors: z.array(examHighlightedErrorSchema).optional(),
+    suggested_band: z.number().min(0).max(9).nullable().optional(),
+    ai_suggestion: examAiSuggestionSchema.nullable().optional(),
+  })
+  .strict();
+
+export const examPostSubmitWeakCriterionSchema = z
+  .object({
+    skill: skillSchema,
+    criterion_code: z.string(),
+    title: z.string(),
+    percent: z.number().min(0).max(100),
+  })
+  .strict();
+
+export const examPostSubmitSummarySchema = z
+  .object({
+    skill_percents: z.record(z.string(), z.number().min(0).max(100)),
+    weak_topics: z.array(z.string()),
+    weak_criteria: z.array(examPostSubmitWeakCriterionSchema),
+    fsrs_cards_created: z.number().int().min(0),
+    kg_synced: z.boolean(),
+    pce_synced: z.boolean(),
+    completed_at: z.string(),
+  })
+  .strict();
+export type ExamPostSubmitSummary = z.infer<typeof examPostSubmitSummarySchema>;
+
+export const speakingAudioUploadOutputSchema = z
+  .object({
+    attempt_id: id,
+    question_id: id,
+    r2_key: z.string(),
+    mime_type: z.string(),
+    size_bytes: z.number().int().min(1),
+    duration_seconds: z.number().min(0),
+  })
+  .strict();
+
+export const adaptiveHistoryEntryOutputSchema = z
+  .object({
+    question_id: id,
+    paper_id: id,
+    skill: z.enum(ADAPTIVE_SKILLS),
+    cefr_level: z.enum(CEFR_LEVELS),
+    exam_track: z.enum(EXAM_TRACKS),
+    b: z.number(),
+    is_correct: z.boolean(),
+    theta_after: z.number(),
+    se_after: z.number(),
+  })
+  .strict();
+
+export const adaptiveSummaryOutputSchema = z
+  .object({
+    target_track: z.enum(EXAM_TRACKS),
+    focus_skills: z.array(z.enum(ADAPTIVE_SKILLS)),
+    theta: z.number(),
+    se: z.number(),
+    estimated_cefr: z.enum(CEFR_LEVELS),
+    confidence_percent: z.number().int().min(0).max(100),
+    answered_count: z.number().int().min(0),
+    min_items: z.number().int().min(1),
+    max_items: z.number().int().min(1),
+    se_threshold: z.number().positive(),
+    is_complete: z.boolean(),
+    current_question_id: id.nullable(),
+    history: z.array(adaptiveHistoryEntryOutputSchema),
   })
   .strict();
 
@@ -339,6 +501,10 @@ export const examAttemptOutputSchema = z
     started_at: z.string(),
     expires_at: z.string().nullable(),
     submitted_at: z.string().nullable(),
+    post_submit_summary: examPostSubmitSummarySchema.nullable().optional(),
+    adaptive_summary: adaptiveSummaryOutputSchema.nullable().optional(),
+    speaking_audio_question_ids: z.array(id).optional(),
+    speaking_audio_enabled: z.boolean().optional(),
     version,
   })
   .strict();
@@ -362,6 +528,13 @@ export const examAssignmentRecordOutputSchema = z
     max_attempts: z.number().int().min(1),
     note: z.string(),
     created_at: z.string(),
+  })
+  .strict();
+
+export const publishAndAssignPaperOutputSchema = z
+  .object({
+    paper: examPaperSummaryOutputSchema,
+    assignments: z.array(examAssignmentRecordOutputSchema),
   })
   .strict();
 

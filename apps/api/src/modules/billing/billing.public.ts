@@ -96,6 +96,15 @@ export async function settleCredit(
   return creditBalance(tx, enrollmentId);
 }
 
+export const PCE_PAYMENT_SETTLED_TRIGGER = Symbol('PCE_PAYMENT_SETTLED_TRIGGER');
+
+export interface PaidEnrollmentPceTrigger {
+  onPaidEnrollmentSettled(
+    enrollmentId: string,
+    studentId?: string,
+  ): Promise<{ transferred: boolean; hasModules: boolean }>;
+}
+
 export async function grantDisputeCredit(
   tx: SqlClient,
   actor: Actor,

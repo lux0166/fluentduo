@@ -2,6 +2,8 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
   buildDailyStudyPlan,
+  computeActivityHeatmap,
+  computeActivityHeatmapWindow,
   computePracticeSkillProgress,
   computeStudyStreak,
   computeWeeklyStudyWindow,
@@ -150,6 +152,14 @@ test('resolveRoadmapFocus covers all phases and selects highest-priority incompl
   // Overdue goal (g-3) outranks non-overdue in_progress goal (g-2)
   assert.equal(active.focus_goal?.id, 'g-3');
   assert.equal(active.overdue_goals, 1);
+  assert.deepEqual(
+    active.goals?.map((g) => [g.id, g.status]),
+    [
+      ['g-1', 'completed'],
+      ['g-2', 'in_progress'],
+      ['g-3', 'not_started'],
+    ],
+  );
 
   assert.equal(
     resolveRoadmapFocus({
@@ -439,4 +449,74 @@ test('computePracticeSkillProgress builds baseline, latest delta, 8-point cap, a
   assert.equal(listening?.delta, null);
   assert.equal(speaking?.completed_attempts_count, 0);
   assert.equal(speaking?.latest_practice_score, null);
+});
+
+test('computeActivityHeatmap returns Monday-aligned multi-week daily counts and ignores future dates', () => {
+  const now = new Date('2026-12-05T03:00:00Z'); // Saturday 2026-12-05 10:00 VN
+  const days = computeActivityHeatmap(
+    [
+      '2026-12-05T02:00:00Z',
+      '2026-12-05T08:00:00Z',
+      '2026-12-04T17:30:00Z', // 2026-12-05 00:30 VN -> counts for 2026-12-05
+      '2026-12-06T03:00:00Z', // future -> ignored
+      '2026-09-14T05:00:00Z', // inside 12-week window
+      '2025-01-01T05:00:00Z', // outside window -> ignored
+    ],
+    now,
+    12,
+  );
+  assert.equal(days.length, 84);
+  assert.equal(days[0]?.date, '2026-09-14'); // Monday
+  assert.equal(days[days.length - 1]?.date, '2026-12-06'); // Sunday of current week
+  assert.equal(days.find((d) => d.date === '2026-12-05')?.activity_count, 3);
+  assert.equal(days.find((d) => d.date === '2026-12-06')?.activity_count, 0);
+  assert.equal(days.find((d) => d.date === '2026-09-14')?.activity_count, 1);
+});
+
+test('computeActivityHeatmap aggregates SQL daily count rows across 36 weeks and handles boundaries', () => {
+  // Sunday 2026-12-06 23:30 VN -> current week is 2026-11-30..2026-12-06; 36 weeks starts Monday 2026-03-30
+  const sundayVn = new Date('2026-12-06T16:30:00Z');
+  const days = computeActivityHeatmap(
+    [
+      { date_key: '2026-03-29', activity_count: 4 }, // day before 36-week window -> ignored
+      { date_key: '2026-03-30', activity_count: 2 }, // exact first Monday of 36-week window
+      { date_key: '2026-09-01', activity_count: 5 },
+      { date_key: '2026-12-06', activity_count: 2 },
+      { date_key: '2026-12-06', activity_count: 3 }, // duplicate date_key accumulates
+      { date_key: '2026-12-07', activity_count: 7 }, // future -> ignored
+      { date_key: '2026-12-05', activity_count: -3 }, // negative -> clamped to 0
+      { date_key: '2026-12-04', activity_count: Number.NaN }, // non-finite -> clamped to 0
+    ],
+    sundayVn,
+  );
+  assert.equal(days.length, 252);
+  assert.equal(days[0]?.date, '2026-03-30');
+  assert.equal(days[0]?.activity_count, 2);
+  assert.equal(days[days.length - 1]?.date, '2026-12-06');
+  assert.equal(days[days.length - 1]?.activity_count, 5);
+  assert.equal(days.find((d) => d.date === '2026-09-01')?.activity_count, 5);
+  assert.equal(days.find((d) => d.date === '2026-12-05')?.activity_count, 0);
+  assert.equal(days.find((d) => d.date === '2026-12-04')?.activity_count, 0);
+  assert.equal(
+    days.find((d) => d.date === '2026-03-29'),
+    undefined,
+  );
+});
+
+test('computeActivityHeatmapWindow returns exact UTC+7 SQL bounds across Monday and Sunday edges', () => {
+  // Monday 2026-11-23 00:00:00+07:00 = 2026-11-22T17:00:00.000Z
+  const monStart = computeActivityHeatmapWindow(new Date('2026-11-22T17:00:00.000Z'), 36);
+  assert.equal(monStart.todayKey, '2026-11-23');
+  assert.equal(monStart.startDate, '2026-03-23');
+  assert.equal(monStart.endDate, '2026-11-29');
+  assert.equal(monStart.sinceIso, '2026-03-22T17:00:00.000Z');
+  assert.equal(monStart.untilExclusiveIso, '2026-11-23T17:00:00.000Z');
+
+  // Sunday 2026-11-22 23:59:59+07:00 = 2026-11-22T16:59:59.000Z (1 second earlier -> previous week)
+  const sunEnd = computeActivityHeatmapWindow(new Date('2026-11-22T16:59:59.000Z'), 36);
+  assert.equal(sunEnd.todayKey, '2026-11-22');
+  assert.equal(sunEnd.startDate, '2026-03-16');
+  assert.equal(sunEnd.endDate, '2026-11-22');
+  assert.equal(sunEnd.sinceIso, '2026-03-15T17:00:00.000Z');
+  assert.equal(sunEnd.untilExclusiveIso, '2026-11-22T17:00:00.000Z');
 });

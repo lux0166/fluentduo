@@ -12,13 +12,13 @@ const faqs = [
     id: 'danh-gia-dau-vao',
     question: 'Đánh giá đầu vào gồm những gì?',
     answer:
-      'Giáo viên ghi nhận kết quả nghe, nói, đọc và viết. Kết quả này cùng mục tiêu của bạn là cơ sở để lên lộ trình học.',
+      'Sau khi kích hoạt tài khoản, bạn làm bài đánh giá đầu vào trực tuyến (Nghe – Đọc 7 phần và phần Nói tùy chọn) để nhận lộ trình AI sơ bộ. Giáo viên sau đó xác nhận và tinh chỉnh kỹ năng trong buổi học thử 1–1 miễn phí.',
   },
   {
     id: 'tai-khoan-sau-dang-ky',
     question: 'Sau khi đăng ký, tôi cần làm gì?',
     answer:
-      'FluentDuo gửi email xác minh sau khi bạn đăng ký. Mở liên kết và nhập mật khẩu đã đặt để kích hoạt tài khoản và bắt đầu.',
+      'FluentDuo gửi email xác minh sau khi bạn đăng ký. Mở liên kết để kích hoạt tài khoản, làm bài đánh giá đầu vào trực tuyến ngay trên web và nhận 1 buổi học thử 1–1 miễn phí (0 ₫).',
   },
   {
     id: 'giao-vien',
@@ -42,7 +42,7 @@ const faqs = [
     id: 'goi-hoc',
     question: 'Khi nào tôi cần thanh toán học phí?',
     answer:
-      'Gửi đăng ký chưa phát sinh học phí. Gói học và học phí được thống nhất trước khi thanh toán. Sau khi giao dịch được xác nhận, số buổi được cập nhật trong tài khoản để bạn đặt lịch.',
+      'Đăng ký tài khoản và 1 buổi học thử 1–1 miễn phí (0 ₫) chưa phát sinh học phí. Bạn chỉ thanh toán qua VietQR khi chọn gói học chính thức phù hợp; sau khi giao dịch được xác nhận, số buổi được cập nhật ngay để bạn đặt lịch.',
   },
   {
     id: 'huy-buoi',
@@ -156,7 +156,8 @@ export function Landing() {
                 <JourneyTrialLink />
               </div>
               <p className="hero-fact">
-                Gửi đăng ký chưa phát sinh học phí · Hoặc học thử ngay không cần tài khoản.
+                Đăng ký chưa phát sinh học phí · Tặng 1 buổi học thử 1–1 miễn phí (0 ₫) hoặc thử mẫu
+                5 phút không cần tài khoản.
               </p>
             </div>
             <figure className="hero-media">
@@ -306,8 +307,8 @@ export function Landing() {
                 <br /> chính bạn<span>.</span>
               </h2>
               <p>
-                Gửi mục tiêu và thông tin liên hệ. FluentDuo sẽ trao đổi với bạn qua email để sắp
-                xếp đánh giá đầu vào.
+                Đăng ký tài khoản để làm đánh giá đầu vào trực tuyến, nhận lộ trình đề xuất và 1
+                buổi học thử 1–1 miễn phí (0 ₫).
               </p>
               <div className="finale-actions">
                 <JourneyAssessmentLink light />

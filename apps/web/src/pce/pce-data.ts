@@ -1,4 +1,11 @@
-import { AI_REQUEST_TIMEOUT_MS, ApiError, request, type Input, type Output } from '../api';
+import {
+  AI_REQUEST_TIMEOUT_MS,
+  ApiError,
+  registerSessionCacheClearer,
+  request,
+  type Input,
+  type Output,
+} from '../api';
 import type { PlacementCefrLevel } from '../curriculum-recommendation';
 import type { TrialTrackId } from '../trial-lesson-data';
 
@@ -487,10 +494,15 @@ export function normalizeFrameworkStatusBadge(
 
 export function studentFrameworkStatusLabel(
   status: PceFrameworkStatus | PceModuleStatus | PceReviewStatus | undefined,
+  hasEnrollment = true,
 ): PceBadgeMeta {
   switch (status) {
     case 'draft_preview':
     case 'preview_only':
+      if (!hasEnrollment) {
+        return { label: 'Đề xuất AI sơ bộ · Chưa ghi danh', tone: 'info' };
+      }
+      return { label: 'Giáo viên đang xem xét', tone: 'warning' };
     case 'pending_review':
       return { label: 'Giáo viên đang xem xét', tone: 'warning' };
     case 'approved':
@@ -507,7 +519,9 @@ export function hasSkillLevelSpread(
 ): boolean {
   const skillCefr = profile?.skill_cefr;
   if (!skillCefr) return false;
+  const estimated = resolveEstimatedSkills(profile);
   return CORE_SKILL_ORDER.some((skill) => {
+    if (estimated.has(skill)) return false;
     const band = skillCefr[skill];
     return Boolean(band && band !== entryCefr);
   });
@@ -669,7 +683,10 @@ export function buildPceSpiderModel(
   if (deepNodes.length >= 5) {
     return {
       mode: 'deep_7part',
-      title: `Kết quả ${deepNodes.length} phần thi`,
+      title:
+        deepNodes.length === 7
+          ? 'Đánh giá đầu vào Nghe – Đọc tổng quát (7 phần)'
+          : `Đánh giá đầu vào Nghe – Đọc (${deepNodes.length} phần)`,
       targetScore,
       targetCefr,
       axes: deepNodes.map(({ part, node }) => ({
@@ -692,9 +709,11 @@ export function buildPceSpiderModel(
     if (prev === undefined || gap.score < prev) gapBySkill.set(sk, Math.round(gap.score));
   }
 
+  const estimatedSet = resolveEstimatedSkills(profile);
   const axes: PceSpiderAxis[] = CORE_SKILL_ORDER.map((skill) => {
+    const isEstimated = estimatedSet.has(skill);
     const score = profile?.skill_scores?.[skill] ?? gapBySkill.get(skill) ?? entryScore;
-    const cefr = profile?.skill_cefr?.[skill];
+    const cefr = isEstimated ? undefined : profile?.skill_cefr?.[skill];
     return {
       id: skill,
       shortLabel: formatPceSkill(skill),
@@ -718,8 +737,19 @@ export function buildPceSpiderModel(
 export function resolveEstimatedSkills(
   profile: PceLearnerProfile | null | undefined,
 ): ReadonlySet<PceCoreSkill> {
+  const estimated = new Set<PceCoreSkill>(
+    Array.isArray(profile?.estimated_skills) ? profile.estimated_skills : [],
+  );
+  if (profile?.skill_scores && Object.keys(profile.skill_scores).length > 0) {
+    for (const skill of CORE_SKILL_ORDER) {
+      if (profile.skill_scores[skill] === undefined) {
+        estimated.add(skill);
+      }
+    }
+    return estimated;
+  }
   if (Array.isArray(profile?.estimated_skills)) {
-    return new Set(profile.estimated_skills);
+    return estimated;
   }
   const deepCount = (profile?.kg_seed_nodes ?? []).filter(
     (node) => parseDeepPartNumber(node.node_key) !== null,
@@ -727,7 +757,7 @@ export function resolveEstimatedSkills(
   if (deepCount >= 5) {
     return new Set<PceCoreSkill>(['writing']);
   }
-  return new Set<PceCoreSkill>();
+  return estimated;
 }
 
 export function buildPceSkillBars(
@@ -748,14 +778,15 @@ export function buildPceSkillBars(
   }
 
   return CORE_SKILL_ORDER.map((skill) => {
+    const isEstimated = estimatedSet.has(skill);
     const score = profile?.skill_scores?.[skill] ?? gapBySkill.get(skill) ?? entryScore;
-    const cefr = profile?.skill_cefr?.[skill];
+    const cefr = isEstimated ? undefined : profile?.skill_cefr?.[skill];
     return {
       skill,
       label: formatPceSkill(skill),
       score,
       target: targetScore,
-      estimated: estimatedSet.has(skill),
+      estimated: isEstimated,
       state: classifyMasteryState(score, targetScore),
       ...(cefr ? { cefr } : {}),
     };
@@ -799,7 +830,11 @@ export function extractOutlineGapScore(
     if (node) return node.mastery_score;
   }
   const primarySkill = outline.focus_skills?.[0]?.toLowerCase() as PceCoreSkill | undefined;
-  if (primarySkill && profile?.skill_scores?.[primarySkill] !== undefined) {
+  if (
+    primarySkill &&
+    !resolveEstimatedSkills(profile).has(primarySkill) &&
+    profile?.skill_scores?.[primarySkill] !== undefined
+  ) {
     return profile.skill_scores[primarySkill] ?? null;
   }
   return null;
@@ -1523,17 +1558,6 @@ export function parseTopicsText(raw: string): string[] {
     .filter((part) => part.length > 0);
 }
 
-export function validatePolicySkipReason(raw: string): string | undefined {
-  const trimmed = raw.trim();
-  if (trimmed.length < 8) {
-    return 'Nhập lý do tối thiểu 8 ký tự.';
-  }
-  if (trimmed.length > 500) {
-    return 'Lý do tối đa 500 ký tự.';
-  }
-  return undefined;
-}
-
 export function mapCefrToPlacementLevel(
   cefr: string | null | undefined,
 ): PlacementCefrLevel | null {
@@ -1553,27 +1577,135 @@ export function mapGoalToTrialTrack(goal: string | null | undefined): TrialTrack
   return null;
 }
 
-export async function loadStudentPceRoadmap(
-  signal?: AbortSignal,
-): Promise<PceRoadmapResponse | null> {
-  try {
-    return await request<PceRoadmapResponse>('/student/pce/roadmap', signal ? { signal } : {});
-  } catch (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
-      return null;
-    }
-    throw error;
+const ROADMAP_CACHE_TTL_MS = 2_000;
+const cachedRoadmaps = new Map<string, { value: PceRoadmapResponse | null; expiresAt: number }>();
+const roadmapInFlight = new Map<
+  string,
+  {
+    promise: Promise<PceRoadmapResponse | null>;
+    controller: AbortController;
+    callers: number;
+    generation: number;
   }
+>();
+let roadmapCacheGeneration = 0;
+
+export function invalidateStudentPceRoadmapCache() {
+  roadmapCacheGeneration += 1;
+  cachedRoadmaps.clear();
+  for (const entry of roadmapInFlight.values()) {
+    entry.controller.abort();
+  }
+  roadmapInFlight.clear();
 }
 
-export function generateStudentPceRoadmap(options?: {
+registerSessionCacheClearer(invalidateStudentPceRoadmapCache);
+
+export function loadStudentPceRoadmap(
+  signal?: AbortSignal,
+  enrollmentId?: string,
+  options?: { force?: boolean },
+): Promise<PceRoadmapResponse | null> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  const cacheKey = enrollmentId ?? '__default__';
+  if (!options?.force) {
+    const cached = cachedRoadmaps.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.value);
+    }
+  } else {
+    cachedRoadmaps.delete(cacheKey);
+    const prev = roadmapInFlight.get(cacheKey);
+    if (prev) {
+      prev.controller.abort();
+      roadmapInFlight.delete(cacheKey);
+    }
+  }
+
+  let entry = roadmapInFlight.get(cacheKey);
+  if (!entry) {
+    const generation = roadmapCacheGeneration;
+    const controller = new AbortController();
+    const path = enrollmentId
+      ? '/student/pce/roadmap?enrollment_id=' + encodeURIComponent(enrollmentId)
+      : '/student/pce/roadmap';
+    const created = {
+      controller,
+      callers: 0,
+      generation,
+      promise: Promise.resolve<PceRoadmapResponse | null>(null),
+    };
+    created.promise = request<PceRoadmapResponse>(path, { signal: controller.signal })
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+          return null;
+        }
+        throw error;
+      })
+      .then((value) => {
+        if (roadmapCacheGeneration === generation) {
+          cachedRoadmaps.set(cacheKey, {
+            value,
+            expiresAt: Date.now() + ROADMAP_CACHE_TTL_MS,
+          });
+        }
+        return value;
+      })
+      .finally(() => {
+        if (roadmapInFlight.get(cacheKey) === created) {
+          roadmapInFlight.delete(cacheKey);
+        }
+      });
+    entry = created;
+    roadmapInFlight.set(cacheKey, entry);
+  }
+
+  entry.callers += 1;
+  const activeEntry = entry;
+  return new Promise<PceRoadmapResponse | null>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.callers = Math.max(0, activeEntry.callers - 1);
+      if (activeEntry.callers === 0) {
+        activeEntry.controller.abort();
+        if (roadmapInFlight.get(cacheKey) === activeEntry) {
+          roadmapInFlight.delete(cacheKey);
+        }
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    activeEntry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+export async function generateStudentPceRoadmap(options?: {
   signal?: AbortSignal;
 }): Promise<PceGenerateRoadmapResponse> {
-  return request<PceGenerateRoadmapResponse>('/student/pce/roadmap/generate', {
+  const response = await request<PceGenerateRoadmapResponse>('/student/pce/roadmap/generate', {
     method: 'POST',
     timeoutMs: AI_REQUEST_TIMEOUT_MS,
     ...(options?.signal ? { signal: options.signal } : {}),
   });
+  invalidateStudentPceRoadmapCache();
+  return response;
 }
 
 export function loadTeacherPceReviewQueue(signal?: AbortSignal): Promise<PceReviewQueueResponse> {

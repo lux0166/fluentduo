@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
+import { clearSessionToken } from '../src/api';
 import {
   buildPceSkillBars,
   buildPceSpiderModel,
@@ -24,11 +25,13 @@ import {
   formatMasteryDecision,
   formatPackageStageLabel,
   hasSkillLevelSpread,
+  invalidateStudentPceRoadmapCache,
   isAudioAssetMime,
   isPdfAssetMime,
   isStudentVisibleEvaluation,
   isStudentVisiblePackage,
   isStudentVisibleStage6Report,
+  loadStudentPceRoadmap,
   mapGoalToTrialTrack,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
@@ -36,7 +39,6 @@ import {
   resolveEstimatedSkills,
   stripModulePrefix,
   studentFrameworkStatusLabel,
-  validatePolicySkipReason,
   type PceLearningPackageView,
   type PceLessonPackagesResponse,
   type PceModuleEvaluationView,
@@ -48,7 +50,7 @@ import { resolveStudentGateDestination } from '../src/first-conversation-data';
 import { CompetencyReportView } from '../src/pce/competency-report-view';
 import { LessonPcePanelContent } from '../src/pce/lesson-pce-panel';
 import { StudentModuleEvalCard } from '../src/pce/module-eval-panel';
-import { PceEntryExitSpider } from '../src/pce/pce-competency-radar';
+import { PceCompetencyVisualizer, PceEntryExitSpider } from '../src/pce/pce-competency-radar';
 import { StudentRoadmapContent } from '../src/pce/student-roadmap-view';
 import { TeacherPackageReviewCard, TeacherReviewCard } from '../src/pce/teacher-review-queue';
 
@@ -287,6 +289,11 @@ test('PCE real-state provenance, status badges, and stripModulePrefix avoid boil
   assert.equal(normalizeFrameworkStatusBadge('pending_review').label, 'Chờ duyệt');
 
   assert.equal(studentFrameworkStatusLabel('draft_preview').label, 'Giáo viên đang xem xét');
+  assert.equal(
+    studentFrameworkStatusLabel('draft_preview', false).label,
+    'Đề xuất AI sơ bộ · Chưa ghi danh',
+  );
+  assert.equal(studentFrameworkStatusLabel('draft_preview', false).tone, 'info');
   assert.equal(studentFrameworkStatusLabel('preview_only').label, 'Giáo viên đang xem xét');
   assert.equal(studentFrameworkStatusLabel('pending_review').label, 'Giáo viên đang xem xét');
   assert.equal(studentFrameworkStatusLabel('approved').label, 'Giáo viên đã duyệt');
@@ -334,10 +341,7 @@ test('4-axis validation extractor maps difficulty, accuracy, copyright, and rubr
   assert.equal(fallbackAxes.find((a) => a.key === 'copyright')?.passed, false);
 });
 
-test('3-mode onboarding policy_skip validation and studentGate destination avoid redirect loops', () => {
-  assert.ok(validatePolicySkipReason('ngắn'));
-  assert.equal(validatePolicySkipReason('Đã có chứng chỉ IELTS 6.5 còn hạn'), undefined);
-
+test('studentGate destination avoids redirect loops across onboarding steps', () => {
   assert.equal(
     resolveStudentGateDestination({
       step: 'goal',
@@ -362,21 +366,10 @@ test('3-mode onboarding policy_skip validation and studentGate destination avoid
 
   assert.equal(
     resolveStudentGateDestination({
-      step: 'proposal',
-      assessment_enabled: true,
-      assessment_revision: 0,
-      assessment_mode: 'policy_skip',
-      assessment_satisfied: true,
-    }),
-    '/student/bat-dau',
-  );
-
-  assert.equal(
-    resolveStudentGateDestination({
       step: 'completed',
       assessment_enabled: true,
-      assessment_revision: 0,
-      assessment_mode: 'policy_skip',
+      assessment_revision: 1,
+      assessment_mode: 'full',
       assessment_satisfied: true,
     }),
     null,
@@ -411,7 +404,7 @@ test('StudentRoadmapContent renders compact topbar, learner-friendly labels, 2x2
   assert.ok(html.includes('A2 → B1'));
   assert.ok(html.includes('Dự kiến 10 tuần'));
   assert.ok(html.includes('2 buổi/tuần'));
-  assert.ok(html.includes('Giáo viên đang xem xét'));
+  assert.ok(html.includes('Đề xuất AI sơ bộ · Chưa ghi danh'));
   assert.ok(html.includes('Bài học đã sẵn sàng'));
   assert.ok(html.includes('Giáo viên đã duyệt'));
   assert.equal(html.includes('Tạo lại'), false);
@@ -461,10 +454,10 @@ test('StudentRoadmapContent renders compact topbar, learner-friendly labels, 2x2
   assert.equal(fallbackHtml.includes('Tạo lại'), false);
   assert.equal(fallbackHtml.includes('Kho R2'), false);
   assert.equal(fallbackHtml.includes('pce-ai-summary'), false);
-  assert.ok(fallbackHtml.includes('Ước lượng'));
+  assert.ok(fallbackHtml.includes('Chưa đo · GV xác nhận buổi 1'));
   assert.ok(
     fallbackHtml.includes(
-      'Kỹ năng gắn nhãn Ước lượng chưa được đo trực tiếp trong bài test và sẽ được giáo viên xác nhận ở buổi học thử.',
+      'Kỹ năng chưa đo trực tiếp trong bài đánh giá đầu vào sẽ được giáo viên xác nhận ở buổi học thử 1–1.',
     ),
   );
   assert.ok(
@@ -610,7 +603,7 @@ test('buildPceSpiderModel builds 7-axis deep heptagon from real kg_seed_nodes an
     'B1',
   );
   assert.equal(deepModel.mode, 'deep_7part');
-  assert.equal(deepModel.title, 'Kết quả 7 phần thi');
+  assert.equal(deepModel.title, 'Đánh giá đầu vào Nghe – Đọc tổng quát (7 phần)');
   assert.equal(deepModel.axes.length, 7);
   assert.equal(deepModel.axes[0]?.shortLabel, 'Mô tả tranh');
   assert.equal(deepModel.axes[0]?.score, 67);
@@ -681,6 +674,33 @@ test('buildPceSpiderModel builds 7-axis deep heptagon from real kg_seed_nodes an
     },
   );
   assert.equal(matched, 13);
+
+  // Unmeasured skills in estimated_skills must never leak synthetic percentages on outline cards or CEFR on skills_4 spider
+  const unmeasuredOutlineGap = extractOutlineGapScore(
+    {
+      module_index: 2,
+      title: 'Phản xạ thuyết trình',
+      target_cefr: 'B1',
+      focus_skills: ['speaking'],
+    },
+    {
+      skill_scores: { listening: 40, reading: 20, speaking: 30, writing: 30 },
+      estimated_skills: ['speaking', 'writing'],
+    },
+  );
+  assert.equal(unmeasuredOutlineGap, null);
+
+  const partialFourSkill = buildPceSpiderModel(
+    {
+      skill_scores: { listening: 62, speaking: 30 },
+      skill_cefr: { listening: 'B1', speaking: 'A1' },
+      estimated_skills: ['reading', 'speaking', 'writing'],
+    },
+    'A2',
+    'B1',
+  );
+  assert.equal(partialFourSkill.axes.find((a) => a.id === 'listening')?.cefr, 'B1');
+  assert.equal(partialFourSkill.axes.find((a) => a.id === 'speaking')?.cefr, undefined);
 });
 
 const SAMPLE_STAGE3_PACKAGE: PceLearningPackageView = {
@@ -1220,4 +1240,176 @@ test('PceEntryExitSpider, StudentModuleEvalCard, CompetencyReportView, and Stage
   assert.ok(stage6QueueHtml.includes('pce-stage6-preview'));
   assert.ok(stage6QueueHtml.includes('pce-entry-exit-spider'));
   assert.ok(stage6QueueHtml.includes('pce-axis-strip'));
+});
+
+test('PceCompetencyVisualizer avoids inline hex fills, renders honest unmeasured Speaking/Writing, and pce.css covers dark theme selectors', () => {
+  const vizHtml = renderToStaticMarkup(
+    createElement(PceCompetencyVisualizer, {
+      profile: {
+        skill_scores: { listening: 65, reading: 55 },
+        skill_cefr: { listening: 'B1', reading: 'A2' },
+        estimated_skills: ['speaking', 'writing'],
+        kg_seed_nodes: [
+          {
+            node_key: 'seed:deep:part_1',
+            label: 'Part 1',
+            mastery_state: 'mastered',
+            mastery_score: 67,
+          },
+          {
+            node_key: 'seed:deep:part_2',
+            label: 'Part 2',
+            mastery_state: 'weak',
+            mastery_score: 40,
+          },
+          {
+            node_key: 'seed:deep:part_3',
+            label: 'Part 3',
+            mastery_state: 'in_progress',
+            mastery_score: 50,
+          },
+          {
+            node_key: 'seed:deep:part_4',
+            label: 'Part 4',
+            mastery_state: 'mastered',
+            mastery_score: 75,
+          },
+          {
+            node_key: 'seed:deep:part_5',
+            label: 'Part 5',
+            mastery_state: 'weak',
+            mastery_score: 35,
+          },
+          {
+            node_key: 'seed:deep:part_6',
+            label: 'Part 6',
+            mastery_state: 'in_progress',
+            mastery_score: 55,
+          },
+          {
+            node_key: 'seed:deep:part_7',
+            label: 'Part 7',
+            mastery_state: 'in_progress',
+            mastery_score: 60,
+          },
+        ],
+        strengths: ['Part 1'],
+        priority_gaps: [],
+        weak_topics: [],
+      },
+      entryCefr: 'A2',
+      targetCefr: 'B1',
+      compact: true,
+    }),
+  );
+
+  assert.equal(
+    /fill="#/i.test(vizHtml),
+    false,
+    'PceCompetencyVisualizer must have zero inline hex fills',
+  );
+  assert.ok(vizHtml.includes('data-compact="true"'));
+  assert.ok(vizHtml.includes('Đánh giá đầu vào Nghe – Đọc tổng quát (7 phần)'));
+  assert.ok(vizHtml.includes('Chưa đo · GV xác nhận buổi 1'));
+  assert.ok(vizHtml.includes('65%'));
+  assert.ok(vizHtml.includes('55%'));
+  // Ensure unmeasured rows do not render synthetic percentages or fake CEFR badges
+  const unmeasuredRows =
+    vizHtml.match(/<div class="pce-bar-row" data-estimated="true">[\s\S]*?<\/div><\/div>/g) ?? [];
+  assert.ok(unmeasuredRows.length >= 2 || vizHtml.includes('pce-bar-unmeasured'));
+  assert.equal(/data-estimated="true"[\s\S]*?\d+%<\/span>/.test(vizHtml), false);
+
+  const srcDir = existsSync(path.join(process.cwd(), 'apps', 'web', 'src'))
+    ? path.join(process.cwd(), 'apps', 'web', 'src')
+    : path.join(process.cwd(), 'src');
+  const pceCss = readFileSync(path.join(srcDir, 'pce', 'pce.css'), 'utf8');
+  for (const selector of [
+    "[data-learner-theme='dark'] .pce-roadmap[data-variant='workspace']",
+    "[data-learner-theme='dark'] .pce-radar-node",
+    "[data-learner-theme='dark'] .pce-key-line",
+    "[data-learner-theme='dark'] .pce-bar-fill",
+    "[data-learner-theme='dark'] .pce-bar-target",
+    "[data-learner-theme='dark'] .pce-signal-dot",
+    "[data-learner-theme='dark'] .pce-status-pill",
+    "[data-learner-theme='dark'] .pce-module-card:hover",
+  ]) {
+    assert.ok(pceCss.includes(selector), `Missing dark theme selector in pce.css: ${selector}`);
+  }
+});
+
+test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-stage strip, and /student/lo-trinh link', () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: SAMPLE_ROADMAP,
+        variant: 'bento',
+        detailHref: '/student/lo-trinh',
+        leadSlot: createElement('div', { 'data-testid': 'bento-lead-slot' }, 'Pricing Stack'),
+      }),
+    ),
+  );
+
+  assert.ok(html.includes('data-variant="bento"'));
+  assert.ok(html.includes('data-testid="pce-student-roadmap"'));
+  assert.ok(html.includes('data-testid="bento-lead-slot"'));
+  assert.ok(html.includes('data-testid="pce-competency-radar"'));
+  assert.ok(html.includes('polygon points='));
+  assert.ok(html.includes('pce-radar-actual'));
+  assert.ok(html.includes('pce-module-grid'));
+  assert.ok(html.includes('data-count="'));
+  assert.ok(html.includes('pce-module-code'));
+  assert.ok(html.includes('href="/student/lo-trinh"'));
+  assert.ok(html.includes('Xem lộ trình chi tiết'));
+  assert.ok(html.includes('Đề xuất AI sơ bộ · Chưa ghi danh'));
+
+  const pceCss = readFileSync(
+    path.join(
+      existsSync(path.join(process.cwd(), 'apps', 'web', 'src'))
+        ? path.join(process.cwd(), 'apps', 'web', 'src')
+        : path.join(process.cwd(), 'src'),
+      'pce',
+      'pce.css',
+    ),
+    'utf8',
+  );
+  assert.ok(pceCss.includes(".pce-roadmap[data-variant='bento'] .pce-module-grid[data-count='3']"));
+  assert.ok(pceCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr));'));
+});
+
+test('loadStudentPceRoadmap deduplicates concurrent calls, scopes by enrollmentId, and respects invalidation', async (t) => {
+  clearSessionToken();
+  invalidateStudentPceRoadmapCache();
+  const requestedUrls: string[] = [];
+
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.startsWith('/api/v1/student/pce/roadmap')) {
+      requestedUrls.push(input);
+      return new Response(JSON.stringify(SAMPLE_ROADMAP), { status: 200 });
+    }
+    return new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 });
+  });
+
+  try {
+    const [a, b] = await Promise.all([
+      loadStudentPceRoadmap(new AbortController().signal),
+      loadStudentPceRoadmap(new AbortController().signal),
+    ]);
+    assert.equal(requestedUrls.length, 1);
+    assert.equal(requestedUrls[0], '/api/v1/student/pce/roadmap');
+    assert.equal(a?.framework?.id, SAMPLE_ROADMAP.framework?.id);
+    assert.equal(b?.framework?.id, SAMPLE_ROADMAP.framework?.id);
+
+    await loadStudentPceRoadmap(new AbortController().signal, 'enr-1');
+    assert.equal(requestedUrls.length, 2);
+    assert.equal(requestedUrls[1], '/api/v1/student/pce/roadmap?enrollment_id=enr-1');
+
+    invalidateStudentPceRoadmapCache();
+    await loadStudentPceRoadmap(new AbortController().signal);
+    assert.equal(requestedUrls.length, 3);
+  } finally {
+    clearSessionToken();
+    invalidateStudentPceRoadmapCache();
+  }
 });

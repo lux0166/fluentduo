@@ -146,6 +146,107 @@ export async function requestFormData<T>(
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
+export interface SseFrame {
+  event: string;
+  data: string;
+}
+
+export async function requestEventStream(
+  path: string,
+  options: {
+    method?: 'POST' | 'GET';
+    body?: object;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    onEvent: (frame: SseFrame) => void;
+  },
+): Promise<void> {
+  const method = options.method ?? 'POST';
+  const headers = new Headers({ Accept: 'text/event-stream, application/problem+json' });
+  if (method !== 'GET') headers.set('X-CSRF-Token', await sessionToken());
+  if (options.body) headers.set('Content-Type', 'application/json');
+
+  const signal = requestSignal(options.signal, options.timeoutMs ?? AI_REQUEST_TIMEOUT_MS);
+  const response = await fetch('/api/v1' + path, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    signal,
+  });
+
+  if (!response.ok) {
+    const problem: Partial<Problem> | null = await response.json().catch(() => null);
+    const code =
+      problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
+    if (code === 'CSRF_FAILED') clearSessionToken();
+    if (code === 'UNAUTHENTICATED' && !signal.aborted) {
+      clearSessionToken();
+      window.dispatchEvent(new Event('fluentduo:expired'));
+    }
+    throw new ApiError(code, response.status, problem?.errors ?? []);
+  }
+
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+  if (!contentType.includes('text/event-stream')) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new ApiError('UNSUPPORTED_EVENT_STREAM', response.status);
+  }
+
+  if (!response.body) return;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let currentEvent = 'message';
+  let dataLines: string[] = [];
+
+  const flushFrame = () => {
+    if (dataLines.length > 0) {
+      options.onEvent({ event: currentEvent || 'message', data: dataLines.join('\n') });
+    }
+    currentEvent = 'message';
+    dataLines = [];
+  };
+
+  const processLine = (rawLine: string) => {
+    const line = rawLine.replace(/\r$/, '');
+    if (line === '') {
+      flushFrame();
+      return;
+    }
+    if (line.startsWith(':')) return;
+    if (line.startsWith('event:')) {
+      currentEvent = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      const val = line.slice(5);
+      dataLines.push(val.startsWith(' ') ? val.slice(1) : val);
+    }
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        processLine(line);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.length > 0) {
+      for (const line of buffer.split('\n')) {
+        processLine(line);
+      }
+    }
+    flushFrame();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function downloadTextFile(
   path: string,
   accept: string,

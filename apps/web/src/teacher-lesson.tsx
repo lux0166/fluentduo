@@ -27,6 +27,7 @@ import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { LessonVocabPushPanel } from './lesson-vocab-push';
 import { LessonRecordingPlayer } from './lesson-recording-player';
 import { LessonPcePanel } from './pce/lesson-pce-panel';
+import { TeacherPreLessonBriefCard } from './teacher-pre-lesson-brief';
 import { ActivityGoals } from './activity-goals';
 import { TeachingContext } from './teaching-context';
 import { StaffLessonScheduleActions } from './staff-lesson-schedule';
@@ -66,6 +67,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
   const [subModalOpen, setSubModalOpen] = useState(false);
   const [subReason, setSubReason] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
+  const [agendaRevision, setAgendaRevision] = useState(0);
   const [createdAssignments, setCreatedAssignments] = useState<Assignment[]>([]);
   const [message, setMessage] = useState('');
   const refresh = useAction();
@@ -427,6 +429,13 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
       <div className="lesson-live-grid">
         <div className="lesson-live-primary">
           {canTeach && lesson.status === 'scheduled' && (
+            <TeacherPreLessonBriefCard
+              lessonId={lesson.id}
+              canApplyAgenda={canTeach}
+              onAgendaApplied={() => setAgendaRevision((v) => v + 1)}
+            />
+          )}
+          {canTeach && lesson.status === 'scheduled' && (
             <section
               className="panel section-gap lesson-completion-panel"
               aria-labelledby="lesson-completion-title"
@@ -549,7 +558,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
           )}
         </div>
         <div className="lesson-live-context">
-          <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
+          <LessonAgendaPanel lesson={lesson} revision={lesson.version + agendaRevision} />
           <ActivityGoals
             kind="lesson"
             id={lesson.id}

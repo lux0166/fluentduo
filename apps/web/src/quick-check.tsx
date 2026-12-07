@@ -20,12 +20,13 @@ import {
   firstConversationApi,
   firstConversationAssessmentApi,
   firstConversationPath,
+  invalidateFirstConversationCache,
   loadQuickCheck,
   useAssessmentPolling,
-  type FirstConversationUpdate,
   type QuickCheckUpdate,
   type QuickCheckView,
 } from './first-conversation-data';
+import { invalidateStudentPceRoadmapCache } from './pce/pce-data';
 import { PublicStatus } from './public-page';
 import { QuickCheckRecording } from './quick-check-recording';
 import './public-foundation.css';
@@ -536,11 +537,9 @@ function Results({
           onClick={onOpenProposal}
         >
           <span>
-            {view.onboarding_step !== 'portrait'
-              ? 'Cập nhật đề xuất'
-              : session.speaking_result?.source === 'ai'
-                ? 'Xem đề xuất tuần đầu'
-                : 'Xem đề xuất theo phần Nghe'}
+            {view.onboarding_step === 'completed'
+              ? 'Cập nhật lộ trình & về không gian học'
+              : 'Xem lộ trình & nhận học thử'}
           </span>
           <span aria-hidden="true">→</span>
         </button>
@@ -630,18 +629,59 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   }
 
   async function openProposal(useEvidence: boolean) {
-    const body: FirstConversationUpdate | null =
-      currentView.onboarding_step === 'portrait'
-        ? {
-            action: 'confirm',
-            version: currentView.onboarding_version,
-            ...(useEvidence && { use_assessment: true as const }),
-          }
-        : useEvidence
-          ? { action: 'refresh_proposal', version: currentView.onboarding_version }
-          : null;
-    if (body) await action.send<void>(firstConversationApi, { method: 'PATCH', body }, true);
-    navigate(firstConversationPath);
+    let version = currentView.onboarding_version;
+    if (currentView.onboarding_step === 'portrait') {
+      if (useEvidence) {
+        await action.send<void>(
+          firstConversationApi,
+          { method: 'PATCH', body: { action: 'complete', version } },
+          true,
+        );
+        version += 1;
+        if (session?.speaking_result?.source === 'ai') {
+          await action.send<void>(
+            firstConversationApi,
+            { method: 'PATCH', body: { action: 'refresh_proposal', version } },
+            true,
+          );
+        }
+      } else {
+        await action.send<void>(
+          firstConversationApi,
+          { method: 'PATCH', body: { action: 'confirm', version } },
+          true,
+        );
+        version += 1;
+        await action.send<void>(
+          firstConversationApi,
+          { method: 'PATCH', body: { action: 'complete', version } },
+          true,
+        );
+      }
+    } else if (currentView.onboarding_step === 'proposal') {
+      if (useEvidence) {
+        await action.send<void>(
+          firstConversationApi,
+          { method: 'PATCH', body: { action: 'refresh_proposal', version } },
+          true,
+        );
+        version += 1;
+      }
+      await action.send<void>(
+        firstConversationApi,
+        { method: 'PATCH', body: { action: 'complete', version } },
+        true,
+      );
+    } else if (currentView.onboarding_step === 'completed' && useEvidence) {
+      await action.send<void>(
+        firstConversationApi,
+        { method: 'PATCH', body: { action: 'refresh_proposal', version } },
+        true,
+      );
+    }
+    invalidateFirstConversationCache();
+    invalidateStudentPceRoadmapCache();
+    navigate('/student', { replace: true });
   }
 
   function run(work: () => Promise<void>) {

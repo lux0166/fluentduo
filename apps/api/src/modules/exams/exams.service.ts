@@ -3,8 +3,13 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import type { Actor } from '../../shared/authorization/actor';
+import {
+  MemoryThrottleStore,
+  Throttle,
+  ThrottleStore,
+} from '../../shared/authorization/throttle-store';
 import { Clock } from '../../shared/clock/clock';
-import { Database } from '../../shared/database/database';
+import { Database, runBestEffortWithSavepoint } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import {
@@ -14,22 +19,59 @@ import {
 } from '../../shared/storage/file-policy';
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { enrollmentFor } from '../academics/academics.public';
-import { AiProviderException, AiProviderRegistry } from '../ai/infrastructure/ai-provider';
+import { requireFirstPurchasePayment } from '../academics/first-purchase.policy';
+import {
+  AiProviderException,
+  AiProviderRegistry,
+  type AiAudioInput,
+} from '../ai/infrastructure/ai-provider';
 import { AiSettingsService, type ResolvedAiConfig } from '../ai/application/ai-settings.service';
 import { KnowledgeGraphService } from '../ai/application/knowledge-graph.service';
 import type { KnowledgeGraphAiSnapshot } from '../ai/knowledge-graph.dto';
+import { inspectAudioBuffer } from '../ai/domain/audio-inspector';
+import { batchUpsertReviewCards } from '../ai/infrastructure/review-card-sync';
 import { appendAudit } from '../audit/audit.public';
 import type { Skill } from '../learning/learning.public';
 import type { UploadedFileInput } from '../learning/application/attachments.service';
 import { deliverNotification } from '../notifications/notifications.public';
+import {
+  CAT_MAX_ITEMS,
+  CAT_MIN_ITEMS,
+  CAT_SE_THRESHOLD,
+  estimateThetaEap,
+  selectNextAdaptiveItem,
+  shouldStopAdaptiveTest,
+  thetaToCefr,
+  toAdaptiveSummary,
+  type AdaptiveHistoryEntry,
+  type AdaptivePoolItem,
+  type AdaptiveSkill,
+  type AdaptiveState,
+} from './adaptive-cat.policy';
 import { ExamContentStore } from './exam-content.store';
 import {
+  buildFixtureRubricGrade,
+  buildRubricGradingPrompt,
+  computePostSubmitSummary,
+  extractExamErrorReviewCards,
+  mergeExamIntoPceLearnerProfile,
+  validateRubricGradingOutput,
+  type RubricGradeOutput,
+} from './exam-feedback-loop.policy';
+import {
   learningPackageMetaOutputSchema,
+  type CefrLevel,
+  type ExamPostSubmitSummary,
+  type ExamTrack,
   type assignExamPaperInput,
   type createTeacherPaperInput,
   type generateAiExamInput,
+  type generateTeacherAiExamInput,
+  type publishAndAssignPaperInput,
   type saveAttemptAnswersInput,
+  type startAdaptiveAttemptInput,
   type startExamAttemptInput,
+  type submitAdaptiveAnswerInput,
   type submitExamAttemptInput,
   type teacherAttemptsQuery,
   type teacherGradeAttemptInput,
@@ -40,7 +82,6 @@ import {
   buildAiExamGapPrompt,
   buildAiExamPrompt,
   buildFixtureAiExamDraft,
-  buildFixtureEssayGrade,
   buildFixtureGapQuestions,
   computePercentScore,
   gradeAttemptObjective,
@@ -100,7 +141,11 @@ function extractKgFocusTopics(snapshot: KnowledgeGraphAiSnapshot | null): string
   return Array.from(new Set(raw)).slice(0, 6);
 }
 
-function normalizeQuestionInputs(questions: z.infer<typeof createTeacherPaperInput>['questions']) {
+function normalizeQuestionInputs(
+  questions: z.infer<typeof createTeacherPaperInput>['questions'],
+  allowedExistingIds?: ReadonlySet<string>,
+) {
+  const seenPreservedIds = new Set<string>();
   return questions.map((q) => {
     const cleanOptions = (q.options ?? []).map((opt) => ({
       key: opt.key.trim(),
@@ -117,7 +162,15 @@ function normalizeQuestionInputs(questions: z.infer<typeof createTeacherPaperInp
     } else if (q.question_type === 'short_answer' && !rawCorrect) {
       throw new AppError(422, 'VALIDATION_FAILED');
     }
+    const preservedId =
+      q.id && (!allowedExistingIds || allowedExistingIds.has(q.id)) && !seenPreservedIds.has(q.id)
+        ? q.id
+        : undefined;
+    if (preservedId) {
+      seenPreservedIds.add(preservedId);
+    }
     return {
+      ...(preservedId ? { id: preservedId } : {}),
       skill: q.skill,
       question_type: q.question_type,
       passage: q.passage?.trim() || null,
@@ -126,6 +179,13 @@ function normalizeQuestionInputs(questions: z.infer<typeof createTeacherPaperInp
       correct_answer: q.question_type === 'essay' ? null : rawCorrect,
       explanation: (q.explanation ?? '').trim(),
       points: q.points,
+      ...(q.rubric !== undefined ? { rubric: q.rubric } : {}),
+      ...(q.transcript !== undefined ? { transcript: q.transcript } : {}),
+      ...(q.audio_attachment_id !== undefined
+        ? { audio_attachment_id: q.audio_attachment_id }
+        : {}),
+      ...(q.provenance !== undefined ? { provenance: q.provenance } : {}),
+      ...(q.source_paper_id !== undefined ? { source_paper_id: q.source_paper_id } : {}),
     };
   });
 }
@@ -266,14 +326,23 @@ function toAttachmentDto(row: ExamAttachmentRow, canDelete: boolean) {
   };
 }
 
-function toAttemptDto(row: ExamAttemptRow) {
+function toAttemptDto(row: ExamAttemptRow, speakingAudioEnabled?: boolean) {
+  const audioKeys =
+    row.speaking_audio_r2_keys && typeof row.speaking_audio_r2_keys === 'object'
+      ? Object.keys(row.speaking_audio_r2_keys)
+      : [];
+  const adaptiveSummary = toAdaptiveSummary(row.adaptive_state);
+  const effectivePaperTitle =
+    row.attempt_mode === 'adaptive' && adaptiveSummary
+      ? `Kiểm tra thích ứng CAT · ${adaptiveSummary.target_track.toUpperCase()}`
+      : row.paper_title;
   return {
     id: row.id,
     paper_id: row.paper_id,
-    paper_title: row.paper_title,
+    paper_title: effectivePaperTitle,
     source_type: row.source_type,
-    exam_track: row.exam_track,
-    cefr_level: row.cefr_level,
+    exam_track: adaptiveSummary ? adaptiveSummary.target_track : row.exam_track,
+    cefr_level: adaptiveSummary ? adaptiveSummary.estimated_cefr : row.cefr_level,
     duration_minutes: row.duration_minutes,
     pass_percent: row.pass_percent,
     enrollment_id: row.enrollment_id,
@@ -298,6 +367,12 @@ function toAttemptDto(row: ExamAttemptRow) {
     started_at: row.started_at.toISOString(),
     expires_at: row.expires_at ? row.expires_at.toISOString() : null,
     submitted_at: row.submitted_at ? row.submitted_at.toISOString() : null,
+    ...(row.post_submit_summary !== undefined
+      ? { post_submit_summary: row.post_submit_summary ?? null }
+      : {}),
+    ...(row.adaptive_state !== undefined ? { adaptive_summary: adaptiveSummary } : {}),
+    ...(audioKeys.length > 0 ? { speaking_audio_question_ids: audioKeys } : {}),
+    ...(speakingAudioEnabled !== undefined ? { speaking_audio_enabled: speakingAudioEnabled } : {}),
     version: row.version,
   };
 }
@@ -320,8 +395,13 @@ function canManagePaperAttachments(actor: Actor, paper: ExamPaperRow): boolean {
   );
 }
 
+const TEACHER_AI_EXAM_LIMIT_PER_HOUR = 20;
+const TEACHER_AI_EXAM_WINDOW_MS = 60 * 60 * 1000;
+
 @Injectable()
 export class ExamsService {
+  private readonly teacherAiExamThrottle: Throttle;
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
@@ -331,7 +411,16 @@ export class ExamsService {
     @Optional() @Inject(KnowledgeGraphService) private readonly kg?: KnowledgeGraphService,
     @Optional() @Inject(AiProviderRegistry) private readonly ai?: AiProviderRegistry,
     @Optional() @Inject(AiSettingsService) private readonly aiSettings?: AiSettingsService,
-  ) {}
+    @Optional()
+    @Inject(ThrottleStore)
+    throttleStore: ThrottleStore = new MemoryThrottleStore(),
+  ) {
+    this.teacherAiExamThrottle = new Throttle(
+      throttleStore,
+      TEACHER_AI_EXAM_LIMIT_PER_HOUR,
+      TEACHER_AI_EXAM_WINDOW_MS,
+    );
+  }
 
   private async resolveLiveAiConfig(): Promise<ResolvedAiConfig | null> {
     if (this.aiSettings) {
@@ -350,7 +439,7 @@ export class ExamsService {
   private async assertAiConsentAndDailyQuota(
     sql: SqlClient,
     actor: Actor,
-    enrollmentId: string,
+    enrollmentId: string | null,
     aiCfg: ResolvedAiConfig,
     now: Date,
     options?: { lockQuota?: boolean; additionalInFlight?: number },
@@ -359,18 +448,20 @@ export class ExamsService {
       throw new AppError(503, 'AI_DISABLED');
     }
 
-    const consentRow = (
-      await sql.query<{ allowed: boolean }>(
-        `SELECT allowed FROM ai_consents WHERE enrollment_id = $1${options?.lockQuota ? ' FOR SHARE' : ''}`,
-        [enrollmentId],
-      )
-    ).rows[0];
-    const consentDefault = this.aiSettings
-      ? await this.aiSettings.resolveConsentDefault(sql)
-      : aiCfg.consent_default;
-    const consentAllowed = consentRow ? consentRow.allowed : consentDefault === 'allowed';
-    if (!consentAllowed) {
-      throw new AppError(409, 'AI_CONSENT_REQUIRED');
+    if (enrollmentId) {
+      const consentRow = (
+        await sql.query<{ allowed: boolean }>(
+          `SELECT allowed FROM ai_consents WHERE enrollment_id = $1${options?.lockQuota ? ' FOR SHARE' : ''}`,
+          [enrollmentId],
+        )
+      ).rows[0];
+      const consentDefault = this.aiSettings
+        ? await this.aiSettings.resolveConsentDefault(sql)
+        : aiCfg.consent_default;
+      const consentAllowed = consentRow ? consentRow.allowed : consentDefault === 'allowed';
+      if (!consentAllowed) {
+        throw new AppError(409, 'AI_CONSENT_REQUIRED');
+      }
     }
 
     if (options?.lockQuota) {
@@ -378,7 +469,9 @@ export class ExamsService {
     }
 
     const isLearnerActor =
-      actor.roles.includes('student') && !isAdminWithPermission(actor, 'academics.manage');
+      actor.roles.includes('student') &&
+      !actor.roles.includes('teacher') &&
+      !isAdminWithPermission(actor, 'academics.manage');
     const dailyLimit = isLearnerActor ? aiCfg.learner_daily_limit : aiCfg.daily_user_limit;
     const dayStart = startOfVnDayIso(now);
     const usageSql = isLearnerActor
@@ -390,7 +483,7 @@ export class ExamsService {
          )::int AS count`
       : `SELECT (
            (SELECT COUNT(*)::int FROM ai_jobs WHERE requested_by = $1 AND created_at >= $2::timestamptz) +
-           (SELECT COUNT(*)::int FROM audit_events WHERE actor_id = $1 AND action IN ('exam.ai_generated', 'exam.attempt_submitted') AND (action = 'exam.ai_generated' OR COALESCE((safe_metadata->>'ai_essay_graded')::boolean, FALSE) = TRUE) AND created_at >= $2::timestamptz)
+           (SELECT COUNT(*)::int FROM audit_events WHERE actor_id = $1 AND action IN ('exam.ai_generated', 'exam.teacher_ai_generated', 'exam.attempt_submitted') AND (action = 'exam.ai_generated' OR (action = 'exam.teacher_ai_generated' AND COALESCE((safe_metadata->>'generated_count')::int, 1) > 0) OR COALESCE((safe_metadata->>'ai_essay_graded')::boolean, FALSE) = TRUE) AND created_at >= $2::timestamptz)
          )::int AS count`;
     const usedRow = (await sql.query<{ count: number }>(usageSql, [actor.id, dayStart])).rows[0];
     const usedToday = Number(usedRow?.count ?? 0) + (options?.additionalInFlight ?? 0);
@@ -403,11 +496,15 @@ export class ExamsService {
     const isStaffAuthor =
       isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage') ||
       (actor.roles.includes('teacher') &&
-        (paper.author_id === actor.id || paper.visibility === 'library'));
+        (paper.author_id === actor.id ||
+          (paper.visibility === 'library' && paper.status === 'published')));
     if (!isStaffAuthor) {
       if (!actor.roles.includes('student')) throw new AppError(403, 'FORBIDDEN');
-      if (paper.visibility === 'private' && paper.enrollment_id) {
-        await enrollmentFor(sql, actor, paper.enrollment_id, 'read');
+      if (paper.status !== 'published') throw new AppError(403, 'FORBIDDEN');
+      if (paper.visibility === 'private') {
+        if (!paper.enrollment_id) throw new AppError(403, 'FORBIDDEN');
+        const enrollment = await enrollmentFor(sql, actor, paper.enrollment_id, 'read');
+        if (enrollment.student_id !== actor.id) throw new AppError(403, 'FORBIDDEN');
       } else if (paper.visibility === 'assigned') {
         const check = await sql.query<{ id: string }>(
           `SELECT ea.id FROM exam_assignments ea
@@ -417,6 +514,10 @@ export class ExamsService {
           [paper.id, actor.id],
         );
         if (!check.rows[0]) throw new AppError(403, 'FORBIDDEN');
+      } else if (paper.visibility === 'library') {
+        // Published library papers are accessible to authenticated students.
+      } else {
+        throw new AppError(403, 'FORBIDDEN');
       }
     }
     return { isStaffAuthor };
@@ -472,7 +573,7 @@ export class ExamsService {
       assigned_exams,
       ai_exams,
       practice_bank,
-      recent_attempts: attempts.slice(0, 15).map(toAttemptDto),
+      recent_attempts: attempts.slice(0, 15).map((a) => toAttemptDto(a)),
       summary: {
         pending_assigned: pendingAssigned,
         avg_percent: avgPercent,
@@ -533,17 +634,17 @@ export class ExamsService {
         };
       }
 
+      const retrievalLimit = (input.question_count ?? 10) > 12 ? 120 : 80;
       const candidatePapers = await this.repo.listPublishedBankPapersForRetrieval(
         tx,
         input.exam_track,
         input.focus_skills,
         input.cefr_level,
+        retrievalLimit,
       );
       const paperIds = candidatePapers.map((p) => p.id);
-      const [questionsByPaper, attachmentsByPaper] = await Promise.all([
-        this.repo.listQuestionsForPapers(tx, paperIds),
-        this.repo.listAttachmentsForPapers(tx, paperIds),
-      ]);
+      const questionsByPaper = await this.repo.listQuestionsForPapers(tx, paperIds);
+      const attachmentsByPaper = await this.repo.listAttachmentsForPapers(tx, paperIds);
 
       return {
         enrollmentId: enrollment.id,
@@ -601,6 +702,7 @@ export class ExamsService {
             cefr_level: input.cefr_level,
             focus_skills: input.focus_skills,
             duration_minutes: input.duration_minutes,
+            question_count: input.question_count,
             topic_hint: input.topic_hint,
             weak_topics: prep.weakTopics,
             candidates: hydratedCandidates,
@@ -608,7 +710,16 @@ export class ExamsService {
           });
 
     const retrievedItems = retrieval?.retrieved ?? [];
-    const needsGeneration = strategy === 'generate_only' || (retrieval?.missingTotal ?? 1) > 0;
+    if (strategy === 'retrieval_only' && retrievedItems.length === 0) {
+      throw new AppError(
+        422,
+        'NO_R2_EXAM_MATCH',
+        'Kho đề R2 hiện chưa có câu hỏi khớp bộ lọc này. Hãy chọn chế độ Kết hợp R2 + AI hoặc AI tạo mới.',
+      );
+    }
+    const needsGeneration =
+      strategy === 'generate_only' ||
+      (strategy === 'retrieval_first' && (retrieval?.missingTotal ?? 1) > 0);
 
     // Phase 3: Generation Second — only invoke AI Generator when verified R2 bank has gaps.
     let generatedQuestions: AiExamDraftQuestion[] = [];
@@ -661,6 +772,7 @@ export class ExamsService {
               cefr_level: input.cefr_level,
               missing_by_skill: retrieval.missingBySkill,
               duration_minutes: input.duration_minutes,
+              objective: input.objective,
               topic_hint: input.topic_hint,
               weak_topics: prep.weakTopics,
               existing_prompts: existingPrompts,
@@ -670,12 +782,15 @@ export class ExamsService {
               cefr_level: input.cefr_level,
               focus_skills: input.focus_skills,
               duration_minutes: input.duration_minutes,
+              question_count: input.question_count,
+              objective: input.objective,
               topic_hint: input.topic_hint,
               weak_topics: prep.weakTopics,
             });
         try {
           const result = await this.ai.generateStructuredJson({
             modelTier: 'deep',
+            routingHint: 'exam_generation',
             system: prompt.system,
             user: prompt.user,
             schemaName: isHybridGap ? 'fluentduo_ai_exam_gap' : 'fluentduo_ai_exam',
@@ -931,15 +1046,6 @@ export class ExamsService {
     if (!isAdminWithPermission(actor, 'academics.manage') && !actor.roles.includes('teacher')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    const normalizedQuestions = input.questions
-      ? normalizeQuestionInputs(input.questions)
-      : undefined;
-    const focusSkills = normalizedQuestions
-      ? Array.from(new Set<Skill>(normalizedQuestions.map((q) => q.skill)))
-      : undefined;
-    const totalPoints = normalizedQuestions
-      ? normalizedQuestions.reduce((acc, q) => acc + q.points, 0)
-      : undefined;
 
     const existingSnapshot = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
@@ -949,8 +1055,21 @@ export class ExamsService {
         throw new AppError(403, 'FORBIDDEN');
       }
       checkVersion(existing.version, input.version);
-      return existing;
+      const currentQuestions = input.questions
+        ? await this.repo.listPaperQuestions(tx, paperId)
+        : [];
+      return { existing, existingQuestionIds: new Set(currentQuestions.map((q) => q.id)) };
     });
+
+    const normalizedQuestions = input.questions
+      ? normalizeQuestionInputs(input.questions, existingSnapshot.existingQuestionIds)
+      : undefined;
+    const focusSkills = normalizedQuestions
+      ? Array.from(new Set<Skill>(normalizedQuestions.map((q) => q.skill)))
+      : undefined;
+    const totalPoints = normalizedQuestions
+      ? normalizedQuestions.reduce((acc, q) => acc + q.points, 0)
+      : undefined;
 
     const stored = normalizedQuestions
       ? await this.contentStore.writePaperQuestions(paperId, normalizedQuestions)
@@ -1008,10 +1127,10 @@ export class ExamsService {
 
     if (
       stored &&
-      existingSnapshot.content_r2_key &&
-      existingSnapshot.content_r2_key !== stored.r2Key
+      existingSnapshot.existing.content_r2_key &&
+      existingSnapshot.existing.content_r2_key !== stored.r2Key
     ) {
-      await this.contentStore.deleteBestEffort(existingSnapshot.content_r2_key);
+      await this.contentStore.deleteBestEffort(existingSnapshot.existing.content_r2_key);
     }
 
     const fullQuestions = stored
@@ -1036,6 +1155,9 @@ export class ExamsService {
     return this.db.transaction(async (tx) => {
       const paper = required(await this.repo.findPaper(tx, paperId, true));
       if (paper.status !== 'published') throw new AppError(409, 'INVALID_STATE');
+      if (paper.visibility === 'private' || paper.source_type === 'ai') {
+        throw new AppError(403, 'FORBIDDEN');
+      }
       if (
         paper.source_type === 'teacher' &&
         !isAdminWithPermission(actor, 'academics.manage') &&
@@ -1077,6 +1199,465 @@ export class ExamsService {
     });
   }
 
+  async generateTeacherAiExam(actor: Actor, input: z.infer<typeof generateTeacherAiExamInput>) {
+    if (!isAdminWithPermission(actor, 'academics.manage') && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    const now = this.clock.now();
+    const strategy = input.generation_mode ?? 'retrieval_first';
+    const aiCfg = await this.resolveLiveAiConfig();
+    if (
+      strategy === 'generate_only' &&
+      (this.ai || this.aiSettings) &&
+      (!aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled')
+    ) {
+      throw new AppError(503, 'AI_DISABLED');
+    }
+
+    const prep = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      let weakTopics: string[] = [];
+      let targetEnrollmentId: string | null = null;
+      if (input.target_enrollment_id) {
+        const enrollment = await enrollmentFor(tx, actor, input.target_enrollment_id, 'mentor');
+        if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+        targetEnrollmentId = enrollment.id;
+        const snapshot = this.kg ? await this.kg.loadAiSnapshot(tx, enrollment.id, now) : null;
+        weakTopics = extractKgFocusTopics(snapshot);
+      }
+
+      if (aiCfg && strategy === 'generate_only') {
+        await this.assertAiConsentAndDailyQuota(tx, actor, targetEnrollmentId, aiCfg, now);
+      }
+
+      if (strategy === 'generate_only') {
+        return {
+          targetEnrollmentId,
+          weakTopics,
+          candidatePapers: [] as ExamPaperRow[],
+          questionsByPaper: new Map<string, ExamQuestionRecord[]>(),
+          attachmentsByPaper: new Map<string, ExamAttachmentRow[]>(),
+        };
+      }
+
+      const retrievalLimit = (input.question_count ?? 10) > 12 ? 120 : 80;
+      const candidatePapers = await this.repo.listPublishedBankPapersForRetrieval(
+        tx,
+        input.exam_track,
+        input.focus_skills,
+        input.cefr_level,
+        retrievalLimit,
+      );
+      const paperIds = candidatePapers.map((p) => p.id);
+      const questionsByPaper = await this.repo.listQuestionsForPapers(tx, paperIds);
+      const attachmentsByPaper = await this.repo.listAttachmentsForPapers(tx, paperIds);
+
+      return {
+        targetEnrollmentId,
+        weakTopics,
+        candidatePapers,
+        questionsByPaper,
+        attachmentsByPaper,
+      };
+    });
+
+    const hydratedCandidates: BankCandidatePaper[] = [];
+    for (let i = 0; i < prep.candidatePapers.length; i += 8) {
+      const batch = await Promise.all(
+        prep.candidatePapers.slice(i, i + 8).map(async (paper) => {
+          const inlineQs = prep.questionsByPaper.get(paper.id) ?? [];
+          const fullQs = await this.contentStore.readPaperQuestionsOrFallback(
+            inlineQs,
+            paper.content_r2_key,
+          );
+          const atts = (prep.attachmentsByPaper.get(paper.id) ?? []).map((a) => ({
+            id: a.id,
+            paper_id: a.paper_id,
+            question_id: a.question_id,
+            file_name: a.file_name,
+            mime_type: a.mime_type,
+            size_bytes: a.size_bytes,
+            sha256: a.sha256,
+            r2_key: a.r2_key,
+          }));
+          return {
+            id: paper.id,
+            title: paper.title,
+            summary: paper.summary,
+            exam_track: paper.exam_track,
+            cefr_level: paper.cefr_level,
+            focus_skills: paper.focus_skills,
+            content_r2_key: paper.content_r2_key,
+            topics: extractPaperTopics(paper),
+            source_attribution: extractSourceAttribution(paper),
+            questions: fullQs,
+            attachments: atts,
+          };
+        }),
+      );
+      hydratedCandidates.push(...batch);
+    }
+
+    const retrieval =
+      strategy === 'generate_only'
+        ? null
+        : retrieveBankQuestionsForLearner({
+            exam_track: input.exam_track,
+            cefr_level: input.cefr_level,
+            focus_skills: input.focus_skills,
+            duration_minutes: input.duration_minutes,
+            question_count: input.question_count,
+            topic_hint: input.topic_hint,
+            weak_topics: prep.weakTopics,
+            candidates: hydratedCandidates,
+            recently_answered_question_ids: new Set(),
+          });
+
+    const retrievedItems = retrieval?.retrieved ?? [];
+    if (strategy === 'retrieval_only' && retrievedItems.length === 0) {
+      throw new AppError(
+        422,
+        'NO_R2_EXAM_MATCH',
+        'Kho đề R2 hiện chưa có câu hỏi khớp bộ lọc này. Hãy chọn chế độ Kết hợp R2 + AI hoặc AI tạo mới.',
+      );
+    }
+    const needsGeneration =
+      strategy === 'generate_only' ||
+      (strategy === 'retrieval_first' && (retrieval?.missingTotal ?? 1) > 0);
+
+    let generatedQuestions: AiExamDraftQuestion[] = [];
+    let generatedTitle: string | undefined;
+    let generatedSummary: string | undefined;
+    let providerLabel = 'r2_practice_bank';
+    let modelLabel = 'retrieval-first-v1';
+
+    if (needsGeneration) {
+      const isHybridGap = retrievedItems.length > 0 && retrieval && retrieval.missingTotal > 0;
+      const existingPrompts = retrievedItems.map((r) => r.question.prompt);
+      const fallbackDraft = isHybridGap
+        ? buildFixtureGapQuestions({
+            exam_track: input.exam_track,
+            cefr_level: input.cefr_level,
+            missing_by_skill: retrieval.missingBySkill,
+            topic_hint: input.topic_hint,
+            weak_topics: prep.weakTopics,
+            existing_prompts: existingPrompts,
+          })
+        : buildFixtureAiExamDraft({
+            exam_track: input.exam_track,
+            cefr_level: input.cefr_level,
+            focus_skills: input.focus_skills,
+            duration_minutes: input.duration_minutes,
+            topic_hint: input.topic_hint,
+            weak_topics: prep.weakTopics,
+          });
+
+      providerLabel = 'deterministic_fixture';
+      modelLabel = 'fluentduo-fixture-v1';
+      let aiDraft = fallbackDraft;
+
+      if (this.ai || this.aiSettings) {
+        if (!aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled') {
+          throw new AppError(503, 'AI_DISABLED');
+        }
+        if (strategy !== 'generate_only') {
+          await this.db.transaction(async (tx) => {
+            await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            await this.assertAiConsentAndDailyQuota(tx, actor, prep.targetEnrollmentId, aiCfg, now);
+          });
+        }
+      }
+      await this.teacherAiExamThrottle.hit(`teacher-ai-exam:user:${actor.id}`, now.getTime());
+
+      if (this.ai) {
+        const prompt = isHybridGap
+          ? buildAiExamGapPrompt({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              missing_by_skill: retrieval.missingBySkill,
+              duration_minutes: input.duration_minutes,
+              objective: input.objective,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+              existing_prompts: existingPrompts,
+            })
+          : buildAiExamPrompt({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              focus_skills: input.focus_skills,
+              duration_minutes: input.duration_minutes,
+              question_count: input.question_count,
+              objective: input.objective,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+            });
+        try {
+          const result = await this.ai.generateStructuredJson({
+            modelTier: 'deep',
+            routingHint: 'exam_generation',
+            system: prompt.system,
+            user: prompt.user,
+            schemaName: isHybridGap ? 'fluentduo_teacher_exam_gap' : 'fluentduo_teacher_exam',
+            jsonSchema: prompt.jsonSchema,
+            temperature: 0.35,
+            fixtureOutput: () => fallbackDraft,
+            validate: (raw) => {
+              const checked = validateAiExamDraft(raw);
+              if (!checked.ok) {
+                return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: checked.reason };
+              }
+              return { ok: true, data: checked.data };
+            },
+          });
+          aiDraft = result.data;
+          providerLabel = result.provider;
+          modelLabel = result.model;
+        } catch (error) {
+          mapAiError(error);
+        }
+      }
+
+      generatedQuestions = aiDraft.questions.filter((q) => q.skill !== 'listening');
+      if (generatedQuestions.length === 0) {
+        generatedQuestions = fallbackDraft.questions.filter((q) => q.skill !== 'listening');
+        providerLabel = 'deterministic_fixture';
+        modelLabel = 'fluentduo-fixture-v1';
+      }
+      if (!isHybridGap) {
+        generatedTitle = aiDraft.title;
+        generatedSummary = aiDraft.summary;
+      }
+    }
+
+    let assembled = assembleLearningPackage({
+      strategy,
+      exam_track: input.exam_track,
+      cefr_level: input.cefr_level,
+      duration_minutes: input.duration_minutes,
+      topic_hint: input.topic_hint,
+      weak_topics: prep.weakTopics,
+      retrieved: retrievedItems,
+      generatedQuestions,
+      generatedTitle,
+      generatedSummary,
+      nowIso: now.toISOString(),
+    });
+
+    if (!assembled.validation.passed && generatedQuestions.length > 0) {
+      const safeFallback =
+        retrievedItems.length > 0 && retrieval
+          ? buildFixtureGapQuestions({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              missing_by_skill: retrieval.missingBySkill,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+              existing_prompts: retrievedItems.map((r) => r.question.prompt),
+            })
+          : buildFixtureAiExamDraft({
+              exam_track: input.exam_track,
+              cefr_level: input.cefr_level,
+              focus_skills: input.focus_skills,
+              duration_minutes: input.duration_minutes,
+              topic_hint: input.topic_hint,
+              weak_topics: prep.weakTopics,
+            });
+      providerLabel = 'deterministic_fixture';
+      modelLabel = 'fluentduo-fixture-v1';
+      assembled = assembleLearningPackage({
+        strategy,
+        exam_track: input.exam_track,
+        cefr_level: input.cefr_level,
+        duration_minutes: input.duration_minutes,
+        topic_hint: input.topic_hint,
+        weak_topics: prep.weakTopics,
+        retrieved: retrievedItems,
+        generatedQuestions: safeFallback.questions.filter((q) => q.skill !== 'listening'),
+        nowIso: now.toISOString(),
+      });
+    }
+
+    if (!assembled.validation.passed || assembled.questions.length === 0) {
+      throw new AppError(
+        422,
+        'CONTENT_VALIDATION_FAILED',
+        assembled.validation.issues[0]?.message ?? 'Generated teacher exam draft failed validation',
+      );
+    }
+
+    const paperId = randomUUID();
+    const totalPoints = assembled.questions.reduce((acc, q) => acc + q.points, 0);
+    const stored = await this.contentStore.writePaperQuestions(paperId, assembled.questions, {
+      paper: { learning_package: assembled.learningPackage },
+      validation: assembled.validation,
+    });
+
+    try {
+      return await this.db.transaction(async (tx) => {
+        if (needsGeneration && aiCfg) {
+          await this.assertAiConsentAndDailyQuota(tx, actor, prep.targetEnrollmentId, aiCfg, now, {
+            lockQuota: true,
+          });
+        }
+        const focusSkills = Array.from(new Set<Skill>(assembled.questions.map((q) => q.skill)));
+        const paper = await this.repo.insertPaperWithQuestions(tx, {
+          id: paperId,
+          source_type: 'teacher',
+          status: 'draft',
+          visibility: 'assigned',
+          title: assembled.title,
+          summary: assembled.summary,
+          exam_track: input.exam_track,
+          cefr_level: input.cefr_level,
+          focus_skills: focusSkills,
+          duration_minutes: input.duration_minutes,
+          pass_percent: 70,
+          is_timed: true,
+          author_id: actor.id,
+          enrollment_id: null,
+          ai_metadata: {
+            provider: providerLabel,
+            model: modelLabel,
+            target_enrollment_id: prep.targetEnrollmentId,
+            weak_topics: prep.weakTopics,
+            source_question_ids: retrievedItems.map((r) => r.originalQuestionId),
+            learning_package: assembled.learningPackage,
+          },
+          content_r2_key: stored.r2Key,
+          content_sha256: stored.sha256,
+          total_points: totalPoints,
+          questions: stored.inlineQuestions,
+        });
+
+        const linkedAttachments: ExamAttachmentRow[] = [];
+        for (const link of assembled.attachmentsToLink) {
+          const insertedAtt = await this.repo.insertAttachment(tx, {
+            id: link.attachmentId,
+            paper_id: paper.id,
+            question_id: link.targetQuestionId,
+            uploaded_by: actor.id,
+            file_name: link.sourceAttachment.file_name,
+            mime_type: link.sourceAttachment.mime_type,
+            size_bytes: link.sourceAttachment.size_bytes,
+            sha256: link.sourceAttachment.sha256,
+            r2_key: link.sourceAttachment.r2_key,
+          });
+          linkedAttachments.push(insertedAtt);
+        }
+
+        await appendAudit(tx, actor, 'exam.teacher_ai_generated', 'exam_paper', paper.id, {
+          target_enrollment_id: prep.targetEnrollmentId,
+          exam_track: input.exam_track,
+          provenance: assembled.provenance,
+          retrieved_count: assembled.retrievedCount,
+          generated_count: assembled.generatedCount,
+          question_count: paper.question_count,
+        });
+
+        return {
+          ...toPaperSummaryDto({ ...paper, attachment_count: linkedAttachments.length }),
+          questions: stored.fullQuestions.map((q) => maskQuestionForStudent(q, true)),
+          attachments: linkedAttachments.map((a) => toAttachmentDto(a, true)),
+        };
+      });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(stored.r2Key);
+      throw error;
+    }
+  }
+
+  async publishAndAssignPaper(
+    actor: Actor,
+    paperId: string,
+    input: z.infer<typeof publishAndAssignPaperInput>,
+  ) {
+    if (!isAdminWithPermission(actor, 'academics.manage') && !actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    const now = this.clock.now();
+    const uniqueEnrollmentIds = Array.from(new Set(input.enrollment_ids));
+
+    return this.db.transaction(async (tx) => {
+      const paper = required(await this.repo.findPaper(tx, paperId, true));
+      if (paper.source_type === 'ai' || paper.visibility === 'private') {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      if (
+        !isAdminWithPermission(actor, 'academics.manage') &&
+        (paper.source_type !== 'teacher' || paper.author_id !== actor.id)
+      ) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      if (paper.status === 'archived') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      if (paper.question_count <= 0) {
+        throw new AppError(409, 'EMPTY_EXAM_PAPER');
+      }
+
+      const published = required(
+        await this.repo.updatePaper(tx, paper.id, {
+          status: 'published',
+          visibility: input.visibility,
+        }),
+      );
+      if (published.visibility === 'library') {
+        await syncExamPaperToLearningContentIndex(tx, published.id);
+      }
+
+      const assignments: Array<{
+        id: string;
+        paper_id: string;
+        enrollment_id: string;
+        assigned_by: string;
+        due_at: string | null;
+        max_attempts: number;
+        note: string;
+        created_at: string;
+      }> = [];
+
+      for (const enrollmentId of uniqueEnrollmentIds) {
+        const enrollment = await enrollmentFor(tx, actor, enrollmentId, 'mentor', true);
+        if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+        const row = await this.repo.upsertAssignment(tx, {
+          paper_id: published.id,
+          enrollment_id: enrollment.id,
+          assigned_by: actor.id,
+          due_at: input.due_at ? new Date(input.due_at) : null,
+          max_attempts: input.max_attempts,
+          note: input.note,
+        });
+        await deliverNotification(tx, {
+          userId: enrollment.student_id,
+          dedupeKey: `exam:${published.id}:assigned:${enrollment.id}:${row.created_at.toISOString()}`,
+          title: `Đề kiểm tra mới: ${published.title}`,
+          body: `Giảng viên đã giao đề kiểm tra (${published.question_count} câu · ${published.duration_minutes} phút). Hãy vào mục Thi & Luyện đề để làm bài.`,
+          now,
+        });
+        assignments.push({
+          id: row.id,
+          paper_id: row.paper_id,
+          enrollment_id: row.enrollment_id,
+          assigned_by: row.assigned_by,
+          due_at: row.due_at ? row.due_at.toISOString() : null,
+          max_attempts: row.max_attempts,
+          note: row.note,
+          created_at: row.created_at.toISOString(),
+        });
+      }
+
+      await appendAudit(tx, actor, 'exam.published_and_assigned', 'exam_paper', published.id, {
+        visibility: published.visibility,
+        enrollment_count: assignments.length,
+      });
+
+      return {
+        paper: toPaperSummaryDto(published),
+        assignments,
+      };
+    });
+  }
+
   async listTeacherPendingAttempts(actor: Actor, query: z.infer<typeof teacherAttemptsQuery>) {
     if (!canReadTeacherPapers(actor)) {
       throw new AppError(403, 'FORBIDDEN');
@@ -1089,7 +1670,7 @@ export class ExamsService {
     });
     const hydrated = await this.contentStore.hydrateAttempts(rawAttempts);
     return {
-      attempts: hydrated.map(toAttemptDto),
+      attempts: hydrated.map((a) => toAttemptDto(a)),
     };
   }
 
@@ -1212,11 +1793,110 @@ export class ExamsService {
       return { attempt, paper, assignment };
     });
 
+    const speakingAudioEnabled =
+      this.ai?.speakingMode() === 'live' && Boolean(this.storage?.isEnabled());
     return {
-      attempt: toAttemptDto(inserted.attempt),
+      attempt: toAttemptDto(inserted.attempt, speakingAudioEnabled),
       paper: toPaperSummaryDto(inserted.paper, [], inserted.assignment),
       questions: selectedQuestions.map((q) => maskQuestionForStudent(q, false)),
       attachments: prep.attachments.map((a) => toAttachmentDto(a, false)),
+    };
+  }
+
+  async getAttemptContextForCoach(
+    actor: Actor,
+    attemptId: string,
+  ): Promise<{
+    attemptId: string;
+    paperTitle: string;
+    percentScore: number;
+    summaryText: string;
+  }> {
+    const raw = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
+      const enrollment = await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
+      if (attempt.student_id !== actor.id || enrollment.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
+      const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
+      return { attempt, paper, inlineQuestions };
+    });
+
+    const attempt = await this.contentStore.hydrateAttempt(raw.attempt);
+    const adaptiveServed =
+      attempt.attempt_mode === 'adaptive' && attempt.adaptive_state?.served_questions
+        ? attempt.question_ids
+            .map((qid) => attempt.adaptive_state?.served_questions?.[qid])
+            .filter((q): q is ExamQuestionRecord => Boolean(q))
+        : null;
+    const questions =
+      adaptiveServed && adaptiveServed.length > 0
+        ? adaptiveServed
+        : await this.contentStore.readPaperQuestionsOrFallback(
+            raw.inlineQuestions,
+            raw.paper.content_r2_key,
+          );
+    const idSet = new Set(attempt.question_ids);
+    const activeQs =
+      adaptiveServed && adaptiveServed.length > 0
+        ? adaptiveServed
+        : idSet.size > 0
+          ? questions.filter((q) => idSet.has(q.id))
+          : questions;
+    const details = attempt.grading_details ?? {};
+    const answers = attempt.answers ?? {};
+
+    const lines: string[] = [
+      `Đề thi: ${raw.paper.title} (${raw.paper.exam_track.toUpperCase()} ${raw.paper.cefr_level})`,
+      `Trạng thái: ${attempt.status} · Điểm: ${attempt.total_score}/${attempt.max_score} (${attempt.percent_score}%)`,
+    ];
+
+    if (attempt.post_submit_summary) {
+      const s = attempt.post_submit_summary;
+      const skillText = Object.entries(s.skill_percents)
+        .map(([k, v]) => `${k}: ${v}%`)
+        .join(', ');
+      if (skillText) lines.push(`Điểm theo kỹ năng: ${skillText}`);
+      if (s.weak_topics.length > 0) lines.push(`Chủ đề yếu: ${s.weak_topics.join(', ')}`);
+      if (s.weak_criteria.length > 0) {
+        lines.push(
+          `Tiêu chí Rubric yếu: ${s.weak_criteria.map((c) => `${c.title} (${c.percent}%)`).join('; ')}`,
+        );
+      }
+    }
+
+    const wrongHighlights: string[] = [];
+    for (const q of activeQs) {
+      if (wrongHighlights.length >= 4) break;
+      const d = details[q.id];
+      if (!d) continue;
+      if (q.question_type === 'essay' && (d.comment || d.ai_suggestion?.comment)) {
+        const errs = (d.highlighted_errors ?? d.ai_suggestion?.highlighted_errors ?? [])
+          .slice(0, 2)
+          .map((e) => `"${e.quote}" -> "${e.correction}"`)
+          .join('; ');
+        const commentText = (d.comment ?? d.ai_suggestion?.comment ?? '').slice(0, 140);
+        wrongHighlights.push(
+          `- Tự luận (${q.skill}, ${d.awarded_points}/${d.max_points}đ): ${commentText}${errs ? ` | Lỗi nổi bật: ${errs}` : ''}`,
+        );
+      } else if (d.is_correct === false && !d.needs_manual) {
+        const stuAns = (answers[q.id] ?? '(bỏ trống)').slice(0, 60);
+        wrongHighlights.push(
+          `- Câu sai (${q.skill}): "${q.prompt.slice(0, 90)}" | Học viên chọn: ${stuAns} | Đáp án đúng: ${q.correct_answer ?? '?'}`,
+        );
+      }
+    }
+    if (wrongHighlights.length > 0) {
+      lines.push('Chi tiết câu sai / cần chữa:\n' + wrongHighlights.join('\n'));
+    }
+
+    return {
+      attemptId: attempt.id,
+      paperTitle: raw.paper.title,
+      percentScore: Number(attempt.percent_score),
+      summaryText: lines.join('\n').slice(0, 1600),
     };
   }
 
@@ -1233,26 +1913,742 @@ export class ExamsService {
       if (!isTeacherOrAdmin && attempt.student_id !== actor.id) {
         throw new AppError(403, 'FORBIDDEN');
       }
-      const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
-      const attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
+      const inlineQuestions =
+        attempt.attempt_mode === 'adaptive' && attempt.adaptive_state?.served_questions
+          ? []
+          : await this.repo.listPaperQuestions(tx, paper.id);
+      let attachments: ExamAttachmentRow[];
+      if (attempt.attempt_mode === 'adaptive' && attempt.adaptive_state) {
+        const servedPaperIds = Array.from(
+          new Set<string>([
+            paper.id,
+            ...attempt.adaptive_state.history.map((h) => h.paper_id),
+            ...attempt.adaptive_state.candidate_pool
+              .filter((p) => attempt.question_ids.includes(p.question_id))
+              .map((p) => p.paper_id),
+          ]),
+        );
+        const byPaper = await this.repo.listAttachmentsForPapers(tx, servedPaperIds);
+        attachments = Array.from(byPaper.values()).flat();
+      } else {
+        attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
+      }
       return { attempt, paper, inlineQuestions, attachments };
     });
 
     const attempt = await this.contentStore.hydrateAttempt(raw.attempt);
-    const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
-      raw.inlineQuestions,
-      raw.paper.content_r2_key,
+    const adaptiveServed =
+      attempt.attempt_mode === 'adaptive' && attempt.adaptive_state?.served_questions
+        ? attempt.question_ids
+            .map((qid, idx) => {
+              const q = attempt.adaptive_state?.served_questions?.[qid];
+              return q ? { ...q, order_index: idx + 1 } : null;
+            })
+            .filter((q): q is ExamQuestionRecord => Boolean(q))
+        : null;
+    const resolvedQuestions =
+      attempt.attempt_mode === 'adaptive'
+        ? (adaptiveServed ?? [])
+        : await (async () => {
+            const allQuestions = await this.contentStore.readPaperQuestionsOrFallback(
+              raw.inlineQuestions,
+              raw.paper.content_r2_key,
+            );
+            const idSet = new Set(attempt.question_ids);
+            return idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
+          })();
+    const masked = resolvedQuestions.map((q) =>
+      maskQuestionForStudent(q, attempt.submitted_at !== null),
     );
-    const idSet = new Set(attempt.question_ids);
-    const questions = idSet.size > 0 ? allQuestions.filter((q) => idSet.has(q.id)) : allQuestions;
-    const masked = questions.map((q) => maskQuestionForStudent(q, attempt.submitted_at !== null));
     const canDelete = canManagePaperAttachments(actor, raw.paper);
+    const speakingAudioEnabled =
+      this.ai?.speakingMode() === 'live' && Boolean(this.storage?.isEnabled());
 
     return {
-      attempt: toAttemptDto(attempt),
+      attempt: toAttemptDto(attempt, speakingAudioEnabled),
       paper: toPaperSummaryDto(raw.paper),
       questions: masked,
       attachments: raw.attachments.map((a) => toAttachmentDto(a, canDelete)),
+    };
+  }
+
+  private async hydrateSingleAdaptiveQuestion(
+    poolItem: AdaptivePoolItem,
+    inlineFallback: readonly ExamQuestionRecord[],
+    orderIndex: number,
+  ): Promise<ExamQuestionRecord> {
+    let found: ExamQuestionRecord | undefined;
+    if (poolItem.content_r2_key) {
+      const payload = await this.contentStore.readPaperPayload(poolItem.content_r2_key);
+      if (payload && Array.isArray(payload.questions)) {
+        const hit = payload.questions.find((q) => q.id === poolItem.question_id);
+        if (hit) {
+          found = {
+            id: hit.id,
+            order_index: orderIndex,
+            skill: hit.skill,
+            question_type: hit.question_type,
+            passage: hit.passage ?? null,
+            prompt: hit.prompt,
+            options: Array.isArray(hit.options) ? hit.options : [],
+            correct_answer: hit.correct_answer ?? null,
+            ...(Array.isArray(hit.accepted_answers) && hit.accepted_answers.length > 0
+              ? { accepted_answers: hit.accepted_answers }
+              : {}),
+            explanation: typeof hit.explanation === 'string' ? hit.explanation : '',
+            points: hit.points,
+            cefr_level: hit.cefr_level ?? poolItem.cefr_level,
+            ...(hit.transcript !== undefined ? { transcript: hit.transcript } : {}),
+            audio_attachment_id: hit.audio_attachment_id ?? poolItem.audio_attachment_id,
+            provenance: hit.provenance ?? 'bank',
+            source_paper_id: hit.source_paper_id ?? poolItem.paper_id,
+          };
+        }
+      }
+    }
+    if (!found) {
+      const inlineHit = inlineFallback.find((q) => q.id === poolItem.question_id);
+      if (inlineHit) {
+        found = {
+          ...inlineHit,
+          order_index: orderIndex,
+          cefr_level: inlineHit.cefr_level ?? poolItem.cefr_level,
+          audio_attachment_id: inlineHit.audio_attachment_id ?? poolItem.audio_attachment_id,
+          provenance: inlineHit.provenance ?? 'bank',
+          source_paper_id: inlineHit.source_paper_id ?? poolItem.paper_id,
+        };
+      }
+    }
+    if (!found) {
+      throw new AppError(409, 'ADAPTIVE_ITEM_UNAVAILABLE', 'Không thể tải câu hỏi từ kho đề R2.');
+    }
+    return found;
+  }
+
+  private async finalizeAdaptiveAttemptInternal(
+    actor: Actor,
+    params: {
+      rawAttempt: ExamAttemptRow;
+      paper: ExamPaperRow;
+      state: AdaptiveState;
+      questionIds: string[];
+      answers: Record<string, string>;
+      gradingDetails: Record<string, QuestionGradingDetail>;
+      attachments: ExamAttachmentRow[];
+    },
+  ) {
+    const activeQuestions = params.questionIds
+      .map((qid, idx) => {
+        const q = params.state.served_questions[qid];
+        return q ? { ...q, order_index: idx + 1 } : null;
+      })
+      .filter((q): q is ExamQuestionRecord => Boolean(q));
+
+    const autoScore = roundScore(
+      Object.values(params.gradingDetails).reduce((acc, d) => acc + Number(d.awarded_points), 0),
+    );
+    const maxScore = roundScore(activeQuestions.reduce((acc, q) => acc + q.points, 0));
+    const percentScore = computePercentScore(autoScore, maxScore);
+
+    const finalState: AdaptiveState = {
+      ...params.state,
+      is_complete: true,
+      current_question_id: null,
+      candidate_pool: [],
+    };
+
+    const storedAnswers = await this.contentStore.writeAttemptAnswers(
+      params.paper.id,
+      params.rawAttempt.id,
+      params.answers,
+    );
+    let storedGrading;
+    try {
+      storedGrading = await this.contentStore.writeAttemptGrading(
+        params.paper.id,
+        params.rawAttempt.id,
+        params.gradingDetails,
+        '',
+      );
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
+      throw error;
+    }
+
+    const submittedAt = this.clock.now();
+    let postSubmitSummary: ExamPostSubmitSummary | null = null;
+    let saved: ExamAttemptRow;
+    try {
+      saved = await this.db.transaction(async (tx) => {
+        const locked = required(await this.repo.findAttempt(tx, params.rawAttempt.id, true));
+        checkVersion(locked.version, params.rawAttempt.version);
+        if (locked.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
+        if (activeQuestions.length > 0) {
+          postSubmitSummary = await this.runPostSubmitSyncLoop(tx, {
+            attemptId: locked.id,
+            enrollmentId: locked.enrollment_id,
+            studentId: locked.student_id,
+            questions: activeQuestions,
+            answers: params.answers,
+            gradingDetails: params.gradingDetails,
+            now: submittedAt,
+          });
+        }
+        const finalized = required(
+          await this.repo.finalizeAttemptSubmission(tx, locked.id, {
+            status: 'graded',
+            answers: storedAnswers.inlineAnswers,
+            grading_details: storedGrading.inlineGrading,
+            auto_score: autoScore,
+            manual_score: 0,
+            total_score: autoScore,
+            max_score: maxScore,
+            percent_score: percentScore,
+            needs_teacher_review: false,
+            submitted_at: submittedAt,
+            answers_r2_key: storedAnswers.r2Key,
+            answers_sha256: storedAnswers.sha256,
+            grading_r2_key: storedGrading.r2Key,
+            grading_sha256: storedGrading.sha256,
+            post_submit_summary: postSubmitSummary,
+            question_ids: params.questionIds,
+            adaptive_state: finalState,
+          }),
+        );
+        await appendAudit(tx, actor, 'exam.adaptive_completed', 'exam_attempt', locked.id, {
+          target_track: finalState.target_track,
+          estimated_cefr: finalState.estimated_cefr,
+          theta: finalState.theta,
+          se: finalState.se,
+          answered_count: finalState.history.length,
+          percent_score: percentScore,
+          fsrs_cards_created: postSubmitSummary?.fsrs_cards_created ?? 0,
+          pce_synced: postSubmitSummary?.pce_synced ?? false,
+        });
+        return finalized;
+      });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(storedAnswers.r2Key);
+      await this.contentStore.deleteBestEffort(storedGrading.r2Key);
+      throw error;
+    }
+
+    return {
+      attempt: toAttemptDto({
+        ...saved,
+        answers: params.answers,
+        grading_details: params.gradingDetails,
+        adaptive_state: finalState,
+        post_submit_summary: postSubmitSummary ?? saved.post_submit_summary ?? null,
+      }),
+      paper: toPaperSummaryDto(params.paper),
+      questions: activeQuestions.map((q) => maskQuestionForStudent(q, true)),
+      attachments: params.attachments.map((a) => toAttachmentDto(a, false)),
+    };
+  }
+
+  async startAdaptiveAttempt(actor: Actor, input: z.infer<typeof startAdaptiveAttemptInput>) {
+    if (!isAdminWithPermission(actor, 'academics.manage') && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    const now = this.clock.now();
+    const focusSkills = Array.from(new Set<AdaptiveSkill>(input.focus_skills));
+
+    const prep = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'read');
+      if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+      if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+      await requireFirstPurchasePayment(tx, enrollment.id);
+      const pool = await this.repo.listAdaptiveBankPool(tx, focusSkills);
+      if (pool.length === 0) {
+        throw new AppError(
+          422,
+          'NO_R2_EXAM_MATCH',
+          'Kho đề R2 chưa có câu hỏi khách quan phù hợp để khởi tạo phiên kiểm tra thích ứng CAT.',
+        );
+      }
+      const firstItem = selectNextAdaptiveItem({
+        pool,
+        askedQuestionIds: new Set(),
+        theta: 0,
+        targetTrack: input.exam_track,
+        focusSkills,
+        askedSkillCounts: { listening: 0, reading: 0 },
+      });
+      if (!firstItem) {
+        throw new AppError(422, 'NO_R2_EXAM_MATCH');
+      }
+      const firstPaper = required(await this.repo.findPaper(tx, firstItem.paper_id));
+      const inlineQs =
+        firstItem.content_r2_key && this.storage?.isEnabled()
+          ? []
+          : await this.repo.listPaperQuestions(tx, firstItem.paper_id);
+      const attachments = await this.repo.listAttachmentsForPaper(tx, firstItem.paper_id);
+      return { enrollment, pool, firstItem, firstPaper, inlineQs, attachments };
+    });
+
+    // Hydrate ONLY item #1 (at most 1 R2 object read).
+    const firstQuestion = await this.hydrateSingleAdaptiveQuestion(
+      prep.firstItem,
+      prep.inlineQs,
+      1,
+    );
+
+    const adaptiveState: AdaptiveState = {
+      target_track: input.exam_track,
+      focus_skills: focusSkills,
+      theta: 0,
+      se: 1.0,
+      estimated_cefr: thetaToCefr(0),
+      min_items: CAT_MIN_ITEMS,
+      max_items: CAT_MAX_ITEMS,
+      se_threshold: CAT_SE_THRESHOLD,
+      is_complete: false,
+      current_question_id: firstQuestion.id,
+      history: [],
+      candidate_pool: prep.pool,
+      served_questions: { [firstQuestion.id]: firstQuestion },
+    };
+
+    const inserted = await this.db.transaction(async (tx) => {
+      const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'read', true);
+      if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+      if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+      await requireFirstPurchasePayment(tx, enrollment.id);
+      const attempt = await this.repo.insertAttempt(tx, {
+        paper_id: prep.firstPaper.id,
+        enrollment_id: enrollment.id,
+        student_id: enrollment.student_id,
+        assignment_id: null,
+        attempt_mode: 'adaptive',
+        question_ids: [firstQuestion.id],
+        max_score: firstQuestion.points,
+        started_at: now,
+        expires_at: null,
+        adaptive_state: adaptiveState,
+      });
+      await appendAudit(tx, actor, 'exam.adaptive_started', 'exam_attempt', attempt.id, {
+        target_track: input.exam_track,
+        focus_skills: focusSkills.join(','),
+        pool_size: prep.pool.length,
+      });
+      return attempt;
+    });
+
+    return {
+      attempt: toAttemptDto({ ...inserted, adaptive_state: adaptiveState }),
+      paper: toPaperSummaryDto(prep.firstPaper),
+      questions: [maskQuestionForStudent(firstQuestion, false)],
+      attachments: prep.attachments.map((a) => toAttachmentDto(a, false)),
+    };
+  }
+
+  async submitAdaptiveAnswer(
+    actor: Actor,
+    attemptId: string,
+    input: z.infer<typeof submitAdaptiveAnswerInput>,
+  ) {
+    if (!isAdminWithPermission(actor, 'academics.manage') && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+
+    const raw = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
+      await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
+      if (attempt.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      if (attempt.attempt_mode !== 'adaptive' || attempt.status !== 'in_progress') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const state = attempt.adaptive_state;
+      if (!state || state.is_complete || state.current_question_id !== input.question_id) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
+      return { attempt, paper, state };
+    });
+
+    const hydratedAttempt = await this.contentStore.hydrateAttempt(raw.attempt);
+    const state = raw.state;
+    const currentQuestion = state.served_questions[input.question_id];
+    const currentPoolItem = state.candidate_pool.find((p) => p.question_id === input.question_id);
+    if (!currentQuestion || !currentPoolItem) {
+      throw new AppError(409, 'INVALID_STATE');
+    }
+
+    const singleGrade = gradeAttemptObjective([currentQuestion], {
+      [currentQuestion.id]: input.answer,
+    });
+    const detail = singleGrade.details[currentQuestion.id];
+    const isCorrect = Boolean(detail?.is_correct);
+
+    const mergedAnswers: Record<string, string> = {
+      ...(hydratedAttempt.answers ?? {}),
+      [currentQuestion.id]: input.answer,
+    };
+    const mergedGrading: Record<string, QuestionGradingDetail> = {
+      ...(hydratedAttempt.grading_details ?? {}),
+      ...(detail ? { [currentQuestion.id]: detail } : {}),
+    };
+
+    const nextResponses = [
+      ...state.history.map((h) => ({ b: h.b, is_correct: h.is_correct })),
+      { b: currentPoolItem.b, is_correct: isCorrect },
+    ];
+    const est = estimateThetaEap(nextResponses);
+
+    const historyEntry: AdaptiveHistoryEntry = {
+      question_id: currentQuestion.id,
+      paper_id: currentPoolItem.paper_id,
+      skill: currentPoolItem.skill,
+      cefr_level: currentPoolItem.cefr_level,
+      exam_track: currentPoolItem.exam_track,
+      b: currentPoolItem.b,
+      is_correct: isCorrect,
+      theta_after: est.theta,
+      se_after: est.se,
+    };
+    const nextHistory = [...state.history, historyEntry];
+
+    const askedSet = new Set<string>(hydratedAttempt.question_ids);
+    askedSet.add(currentQuestion.id);
+    const askedSkillCounts: Record<AdaptiveSkill, number> = { listening: 0, reading: 0 };
+    for (const h of nextHistory) {
+      askedSkillCounts[h.skill] = (askedSkillCounts[h.skill] ?? 0) + 1;
+    }
+
+    const remainingEligible = state.candidate_pool.filter(
+      (item) => !askedSet.has(item.question_id) && state.focus_skills.includes(item.skill),
+    );
+    const shouldStop = shouldStopAdaptiveTest(nextHistory.length, est.se, remainingEligible.length);
+
+    const nextItem = shouldStop
+      ? null
+      : selectNextAdaptiveItem({
+          pool: state.candidate_pool,
+          askedQuestionIds: askedSet,
+          theta: est.theta,
+          targetTrack: state.target_track,
+          focusSkills: state.focus_skills,
+          askedSkillCounts,
+        });
+
+    if (shouldStop || !nextItem) {
+      const servedPaperIds = Array.from(
+        new Set<string>([raw.paper.id, ...nextHistory.map((h) => h.paper_id)]),
+      );
+      const attachments = await this.db.transaction(async (tx) => {
+        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        const map = await this.repo.listAttachmentsForPapers(tx, servedPaperIds);
+        return Array.from(map.values()).flat();
+      });
+      const updatedState: AdaptiveState = {
+        ...state,
+        theta: est.theta,
+        se: est.se,
+        estimated_cefr: est.estimated_cefr,
+        history: nextHistory,
+      };
+      return this.finalizeAdaptiveAttemptInternal(actor, {
+        rawAttempt: hydratedAttempt,
+        paper: raw.paper,
+        state: updatedState,
+        questionIds: hydratedAttempt.question_ids,
+        answers: mergedAnswers,
+        gradingDetails: mergedGrading,
+        attachments,
+      });
+    }
+
+    // Hydrate ONLY the single next item (<= 1 R2 read).
+    const nextInlineQs =
+      nextItem.content_r2_key && this.storage?.isEnabled()
+        ? []
+        : await this.db.transaction(async (tx) => {
+            await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            return this.repo.listPaperQuestions(tx, nextItem.paper_id);
+          });
+    const nextQuestionIds = [...hydratedAttempt.question_ids, nextItem.question_id];
+    const nextQuestion = await this.hydrateSingleAdaptiveQuestion(
+      nextItem,
+      nextInlineQs,
+      nextQuestionIds.length,
+    );
+
+    const nextServed = {
+      ...state.served_questions,
+      [nextQuestion.id]: nextQuestion,
+    };
+    const nextState: AdaptiveState = {
+      ...state,
+      theta: est.theta,
+      se: est.se,
+      estimated_cefr: est.estimated_cefr,
+      is_complete: false,
+      current_question_id: nextQuestion.id,
+      history: nextHistory,
+      served_questions: nextServed,
+    };
+
+    const autoScore = roundScore(
+      Object.values(mergedGrading).reduce((acc, d) => acc + Number(d.awarded_points), 0),
+    );
+    const maxScore = roundScore(
+      nextQuestionIds.reduce((acc, qid) => acc + (nextServed[qid]?.points ?? 1), 0),
+    );
+    const percentScore = computePercentScore(autoScore, maxScore);
+
+    const servedPaperIds = Array.from(
+      new Set<string>([raw.paper.id, ...nextHistory.map((h) => h.paper_id), nextItem.paper_id]),
+    );
+
+    const saved = await this.db.transaction(async (tx) => {
+      const locked = required(await this.repo.findAttempt(tx, attemptId, true));
+      checkVersion(locked.version, hydratedAttempt.version);
+      if (locked.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
+      const updated = required(
+        await this.repo.updateAdaptiveAttemptStep(tx, locked.id, {
+          question_ids: nextQuestionIds,
+          answers: mergedAnswers,
+          grading_details: mergedGrading,
+          auto_score: autoScore,
+          total_score: autoScore,
+          max_score: maxScore,
+          percent_score: percentScore,
+          adaptive_state: nextState,
+        }),
+      );
+      const attMap = await this.repo.listAttachmentsForPapers(tx, servedPaperIds);
+      return { updated, attachments: Array.from(attMap.values()).flat() };
+    });
+
+    const orderedQuestions = nextQuestionIds
+      .map((qid, idx) => {
+        const q = nextServed[qid];
+        return q ? { ...q, order_index: idx + 1 } : null;
+      })
+      .filter((q): q is ExamQuestionRecord => Boolean(q));
+
+    return {
+      attempt: toAttemptDto({
+        ...saved.updated,
+        answers: mergedAnswers,
+        grading_details: mergedGrading,
+        adaptive_state: nextState,
+      }),
+      paper: toPaperSummaryDto(raw.paper),
+      questions: orderedQuestions.map((q) => maskQuestionForStudent(q, false)),
+      attachments: saved.attachments.map((a) => toAttachmentDto(a, false)),
+    };
+  }
+
+  async finishAdaptiveAttempt(actor: Actor, attemptId: string) {
+    if (!isAdminWithPermission(actor, 'academics.manage') && !actor.roles.includes('student')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    const raw = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
+      await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
+      if (attempt.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      if (attempt.attempt_mode !== 'adaptive' || attempt.status !== 'in_progress') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      const state = attempt.adaptive_state;
+      if (!state) throw new AppError(409, 'INVALID_STATE');
+      if (state.history.length === 0) {
+        throw new AppError(
+          409,
+          'ADAPTIVE_MIN_ANSWERS_REQUIRED',
+          'Cần trả lời ít nhất 1 câu trước khi chốt kết quả kiểm tra thích ứng.',
+        );
+      }
+      const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
+      const servedPaperIds = Array.from(
+        new Set<string>([paper.id, ...state.history.map((h) => h.paper_id)]),
+      );
+      const attMap = await this.repo.listAttachmentsForPapers(tx, servedPaperIds);
+      return { attempt, paper, state, attachments: Array.from(attMap.values()).flat() };
+    });
+
+    const hydratedAttempt = await this.contentStore.hydrateAttempt(raw.attempt);
+    const answeredIds = new Set(raw.state.history.map((h) => h.question_id));
+    const finalizedQuestionIds = hydratedAttempt.question_ids.filter((qid) => answeredIds.has(qid));
+
+    return this.finalizeAdaptiveAttemptInternal(actor, {
+      rawAttempt: hydratedAttempt,
+      paper: raw.paper,
+      state: raw.state,
+      questionIds: finalizedQuestionIds,
+      answers: hydratedAttempt.answers ?? {},
+      gradingDetails: hydratedAttempt.grading_details ?? {},
+      attachments: raw.attachments,
+    });
+  }
+
+  async assertCanUploadAttemptSpeakingAudio(
+    actor: Actor,
+    attemptId: string,
+    questionId: string,
+  ): Promise<void> {
+    if (!this.ai || this.ai.speakingMode() === 'unavailable') {
+      throw new AppError(
+        503,
+        'AI_AUDIO_UNAVAILABLE',
+        'Speaking audio grading is not enabled on this server',
+      );
+    }
+    if (!this.storage || !this.storage.isEnabled()) {
+      throw new AppError(
+        503,
+        'R2_STORAGE_DISABLED',
+        'Object storage is currently disabled in server configuration',
+      );
+    }
+    await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const attempt = required(await this.repo.findAttempt(tx, attemptId));
+      await enrollmentFor(tx, actor, attempt.enrollment_id, 'read');
+      if (attempt.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      if (attempt.status !== 'in_progress') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      if (attempt.question_ids.length > 0 && !attempt.question_ids.includes(questionId)) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+    });
+  }
+
+  async uploadAttemptSpeakingAudio(
+    actor: Actor,
+    attemptId: string,
+    questionId: string,
+    file: UploadedFileInput,
+  ) {
+    await this.assertCanUploadAttemptSpeakingAudio(actor, attemptId, questionId);
+    const storage = this.storage;
+    if (!storage || !storage.isEnabled()) {
+      throw new AppError(503, 'R2_STORAGE_DISABLED');
+    }
+    const inspected = inspectAudioBuffer(file.buffer, file.reportedMimeType ?? 'audio/wav', {
+      maxBytes: Math.min(storage.maxUploadBytes, 10 * 1024 * 1024),
+      maxDurationSeconds: 240,
+      minDurationSeconds: 0.5,
+    });
+
+    const attempt = await this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      return required(await this.repo.findAttempt(tx, attemptId));
+    });
+
+    const ext =
+      inspected.normalizedMimeType === 'audio/mpeg'
+        ? 'mp3'
+        : inspected.normalizedMimeType === 'audio/webm'
+          ? 'webm'
+          : 'wav';
+    const stored = await storage.putObject({
+      relativeKey: `exams/${attempt.paper_id}/attempts/${attempt.id}/speaking-${questionId}-${randomUUID()}.${ext}`,
+      body: file.buffer,
+      contentType: inspected.normalizedMimeType,
+    });
+
+    try {
+      await this.db.transaction(async (tx) => {
+        const locked = required(await this.repo.findAttempt(tx, attemptId, true));
+        if (locked.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        if (locked.status !== 'in_progress') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        await this.repo.setAttemptSpeakingAudioKey(tx, locked.id, questionId, stored.key);
+      });
+    } catch (error) {
+      await this.contentStore.deleteBestEffort(stored.key);
+      throw error;
+    }
+
+    return {
+      attempt_id: attempt.id,
+      question_id: questionId,
+      r2_key: stored.key,
+      mime_type: inspected.normalizedMimeType,
+      size_bytes: file.buffer.byteLength,
+      duration_seconds: roundScore(inspected.durationSeconds),
+    };
+  }
+
+  private async runPostSubmitSyncLoop(
+    tx: SqlClient,
+    params: {
+      attemptId: string;
+      enrollmentId: string;
+      studentId: string;
+      questions: readonly ExamQuestionRecord[];
+      answers: Readonly<Record<string, string>>;
+      gradingDetails: Readonly<Record<string, QuestionGradingDetail>>;
+      now: Date;
+    },
+  ): Promise<ExamPostSubmitSummary> {
+    const cards = extractExamErrorReviewCards({
+      attemptId: params.attemptId,
+      enrollmentId: params.enrollmentId,
+      studentId: params.studentId,
+      questions: params.questions,
+      answers: params.answers,
+      gradingDetails: params.gradingDetails,
+      now: params.now,
+    });
+    if (cards.length > 0) {
+      await batchUpsertReviewCards(tx, cards);
+    }
+
+    const preliminary = computePostSubmitSummary({
+      questions: params.questions,
+      gradingDetails: params.gradingDetails,
+      fsrsCardsCreated: cards.length,
+      kgSynced: true,
+      pceSynced: false,
+      completedAt: params.now,
+    });
+
+    const pceSyncResult = await runBestEffortWithSavepoint(tx, 'exam_pce_sync', async () => {
+      const fwRow = (
+        await tx.query<{ id: string; learner_profile_json: Record<string, unknown> | null }>(
+          `SELECT id, learner_profile_json
+           FROM curriculum_frameworks
+           WHERE student_id = $1 AND status <> 'superseded'
+           ORDER BY COALESCE(enrollment_id = $2, FALSE) DESC, created_at DESC, id DESC
+           LIMIT 1
+           FOR UPDATE`,
+          [params.studentId, params.enrollmentId],
+        )
+      ).rows[0];
+      if (!fwRow) return false;
+      const mergedProfile = mergeExamIntoPceLearnerProfile(fwRow.learner_profile_json, preliminary);
+      await tx.query(
+        `UPDATE curriculum_frameworks
+         SET learner_profile_json = $1::jsonb,
+             updated_at = CURRENT_TIMESTAMP,
+             version = version + 1
+         WHERE id = $2`,
+        [JSON.stringify(mergedProfile), fwRow.id],
+      );
+      return true;
+    });
+    const pceSynced = pceSyncResult.ok && pceSyncResult.value;
+
+    return {
+      ...preliminary,
+      pce_synced: pceSynced,
     };
   }
 
@@ -1343,7 +2739,9 @@ export class ExamsService {
       if (attempt.student_id !== actor.id && !isAdminWithPermission(actor, 'academics.manage')) {
         throw new AppError(403, 'FORBIDDEN');
       }
-      if (attempt.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
+      if (attempt.status !== 'in_progress' || attempt.attempt_mode === 'adaptive') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
       const paper = required(await this.repo.findPaper(tx, attempt.paper_id));
       const inlineQuestions = await this.repo.listPaperQuestions(tx, paper.id);
       const attachments = await this.repo.listAttachmentsForPaper(tx, paper.id);
@@ -1364,10 +2762,8 @@ export class ExamsService {
       ...(input.answers ?? {}),
     };
     const objectiveResult = gradeAttemptObjective(activeQuestions, mergedAnswers);
-    const shouldTryAiEssayGrade =
-      objectiveResult.needsManualReview &&
-      (raw.paper.source_type === 'ai' || raw.paper.source_type === 'bank') &&
-      Boolean(this.ai);
+    const isTeacherPaper = raw.paper.source_type === 'teacher';
+    const shouldTryAiEssayGrade = objectiveResult.needsManualReview && Boolean(this.ai);
     const liveAiCfg = shouldTryAiEssayGrade ? await this.resolveLiveAiConfig() : null;
     const needsAiEssayGrade = Boolean(
       shouldTryAiEssayGrade &&
@@ -1384,63 +2780,143 @@ export class ExamsService {
     let aiEssayGraded = false;
 
     if (needsAiEssayGrade) {
-      let summedEssay = 0;
-      let stillNeedsManual = false;
-      let gradedEssaysCount = 0;
-      for (const q of activeQuestions) {
-        if (q.question_type !== 'essay') continue;
-        const studentAnswer = (mergedAnswers[q.id] ?? '').trim();
-        if (!studentAnswer) {
-          finalDetails[q.id] = {
-            awarded_points: 0,
-            max_points: q.points,
-            is_correct: false,
-            needs_manual: false,
-            comment: 'Học viên để trống câu tự luận.',
-          };
-          continue;
-        }
-        let aiGrade: { awarded_points: number; comment: string } | null = null;
-        try {
-          aiGrade = await this.gradeEssayWithAi(
-            actor,
-            raw.enrollment.id,
-            q,
-            studentAnswer,
-            gradedEssaysCount,
-          );
-        } catch (err) {
+      const essayQuestions = activeQuestions.filter((q) => q.question_type === 'essay');
+      const aiResults = new Map<string, RubricGradeOutput | null>();
+      let quotaStopped = false;
+      let nextIdx = 0;
+      const concurrency = Math.min(2, essayQuestions.length);
+
+      const runWorker = async (): Promise<void> => {
+        while (!quotaStopped && nextIdx < essayQuestions.length) {
+          const idx = nextIdx;
+          nextIdx += 1;
+          const q = essayQuestions[idx];
+          if (!q) continue;
+          const studentAnswer = (mergedAnswers[q.id] ?? '').trim();
+          const audioR2Key = hydratedAttempt.speaking_audio_r2_keys?.[q.id] ?? null;
+          if (!studentAnswer && !audioR2Key) continue;
+
+          let audioInput: AiAudioInput | undefined;
           if (
-            err instanceof AppError &&
-            (err.code === 'AI_DISABLED' ||
-              err.code === 'AI_CONSENT_REQUIRED' ||
-              err.code === 'AI_DAILY_LIMIT')
+            q.skill === 'speaking' &&
+            audioR2Key &&
+            this.storage?.isEnabled() &&
+            this.ai?.speakingMode() === 'live'
           ) {
-            stillNeedsManual = true;
-            break;
+            try {
+              const obj = await this.storage.getObject(audioR2Key);
+              const inspected = inspectAudioBuffer(obj.body, obj.contentType || 'audio/wav', {
+                maxBytes: 10 * 1024 * 1024,
+                maxDurationSeconds: 240,
+                minDurationSeconds: 0.5,
+              });
+              audioInput = {
+                mimeType: inspected.normalizedMimeType,
+                dataBase64: obj.body.toString('base64'),
+                durationSeconds: inspected.durationSeconds,
+              };
+            } catch {
+              audioInput = undefined;
+            }
           }
-          throw err;
+
+          try {
+            const graded = await this.gradeEssayWithAi(
+              actor,
+              raw.enrollment.id,
+              q,
+              studentAnswer || '(Audio response submitted without transcript)',
+              idx,
+              {
+                examTrack: raw.paper.exam_track,
+                cefrLevel: raw.paper.cefr_level,
+                ...(audioInput ? { audioInput } : {}),
+              },
+            );
+            aiResults.set(q.id, graded);
+          } catch (err) {
+            if (
+              err instanceof AppError &&
+              (err.code === 'AI_DISABLED' ||
+                err.code === 'AI_CONSENT_REQUIRED' ||
+                err.code === 'AI_DAILY_LIMIT')
+            ) {
+              quotaStopped = true;
+              break;
+            }
+            if (!isTeacherPaper) {
+              throw err;
+            }
+          }
         }
-        if (aiGrade) {
-          gradedEssaysCount += 1;
-          const clamped = Math.min(q.points, Math.max(0, roundScore(aiGrade.awarded_points)));
-          summedEssay += clamped;
-          finalDetails[q.id] = {
-            awarded_points: clamped,
-            max_points: q.points,
-            is_correct: clamped >= q.points * 0.7,
-            needs_manual: false,
-            comment: aiGrade.comment,
-          };
-        } else {
-          stillNeedsManual = true;
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+
+      if (isTeacherPaper) {
+        // Hybrid HITL: store AI rubric grade as draft suggestion; keep needs_teacher_review = true.
+        for (const q of essayQuestions) {
+          const aiGrade = aiResults.get(q.id) ?? null;
+          if (aiGrade) {
+            finalDetails[q.id] = {
+              awarded_points: 0,
+              max_points: q.points,
+              is_correct: null,
+              needs_manual: true,
+              comment: null,
+              ai_suggestion: aiGrade,
+            };
+            aiEssayGraded = true;
+          }
         }
+        remainingManual = true;
+        manualScore = null;
+        totalScore = objectiveResult.autoScore;
+        percentScore = objectiveResult.percentScore;
+      } else {
+        let summedEssay = 0;
+        let stillNeedsManual = false;
+        for (const q of essayQuestions) {
+          const studentAnswer = (mergedAnswers[q.id] ?? '').trim();
+          const audioR2Key = hydratedAttempt.speaking_audio_r2_keys?.[q.id] ?? null;
+          if (!studentAnswer && !audioR2Key) {
+            finalDetails[q.id] = {
+              awarded_points: 0,
+              max_points: q.points,
+              is_correct: false,
+              needs_manual: false,
+              grading_mode: 'deterministic',
+              comment: 'Học viên để trống câu tự luận.',
+            };
+            continue;
+          }
+          const aiGrade = aiResults.get(q.id) ?? null;
+          if (aiGrade) {
+            const clamped = Math.min(q.points, Math.max(0, roundScore(aiGrade.awarded_points)));
+            summedEssay += clamped;
+            finalDetails[q.id] = {
+              awarded_points: clamped,
+              max_points: q.points,
+              is_correct: clamped >= q.points * 0.7,
+              needs_manual: false,
+              comment: aiGrade.comment,
+              grading_mode: aiGrade.grading_mode,
+              criterion_scores: aiGrade.criterion_scores,
+              strengths: aiGrade.strengths,
+              improvements: aiGrade.improvements,
+              highlighted_errors: aiGrade.highlighted_errors,
+              suggested_band: aiGrade.suggested_band ?? null,
+            };
+          } else {
+            stillNeedsManual = true;
+          }
+        }
+        remainingManual = stillNeedsManual;
+        manualScore = stillNeedsManual ? null : roundScore(summedEssay);
+        totalScore = roundScore(objectiveResult.autoScore + roundScore(summedEssay));
+        percentScore = computePercentScore(totalScore, objectiveResult.maxScore);
+        aiEssayGraded = aiResults.size > 0;
       }
-      remainingManual = stillNeedsManual;
-      manualScore = stillNeedsManual ? null : roundScore(summedEssay);
-      totalScore = roundScore(objectiveResult.autoScore + roundScore(summedEssay));
-      percentScore = computePercentScore(totalScore, objectiveResult.maxScore);
-      aiEssayGraded = !stillNeedsManual;
     }
 
     const storedAnswers = await this.contentStore.writeAttemptAnswers(
@@ -1464,11 +2940,25 @@ export class ExamsService {
     const finalStatus = remainingManual ? 'submitted' : 'graded';
     const submittedAt = this.clock.now();
     let saved: ExamAttemptRow;
+    let postSubmitSummary: ExamPostSubmitSummary | null = null;
     try {
       saved = await this.db.transaction(async (tx) => {
         const locked = required(await this.repo.findAttempt(tx, attemptId, true));
         checkVersion(locked.version, hydratedAttempt.version);
-        if (locked.status !== 'in_progress') throw new AppError(409, 'INVALID_STATE');
+        if (locked.status !== 'in_progress' || locked.attempt_mode === 'adaptive') {
+          throw new AppError(409, 'INVALID_STATE');
+        }
+        if (!remainingManual) {
+          postSubmitSummary = await this.runPostSubmitSyncLoop(tx, {
+            attemptId: locked.id,
+            enrollmentId: locked.enrollment_id,
+            studentId: locked.student_id,
+            questions: activeQuestions,
+            answers: mergedAnswers,
+            gradingDetails: finalDetails,
+            now: submittedAt,
+          });
+        }
         const finalized = required(
           await this.repo.finalizeAttemptSubmission(tx, locked.id, {
             status: finalStatus,
@@ -1485,6 +2975,7 @@ export class ExamsService {
             answers_sha256: storedAnswers.sha256,
             grading_r2_key: storedGrading.r2Key,
             grading_sha256: storedGrading.sha256,
+            post_submit_summary: postSubmitSummary,
           }),
         );
         if (remainingManual && raw.paper.source_type === 'teacher') {
@@ -1501,6 +2992,8 @@ export class ExamsService {
           status: finalStatus,
           percent_score: percentScore,
           ai_essay_graded: aiEssayGraded,
+          fsrs_cards_created: postSubmitSummary?.fsrs_cards_created ?? 0,
+          pce_synced: postSubmitSummary?.pce_synced ?? false,
           stored_in_r2: Boolean(storedAnswers.r2Key && storedGrading.r2Key),
         });
         return finalized;
@@ -1519,13 +3012,19 @@ export class ExamsService {
     }
 
     const canDelete = canManagePaperAttachments(actor, raw.paper);
+    const speakingAudioEnabled =
+      this.ai?.speakingMode() === 'live' && Boolean(this.storage?.isEnabled());
     return {
-      attempt: toAttemptDto({
-        ...saved,
-        answers: mergedAnswers,
-        grading_details: finalDetails,
-        teacher_feedback: hydratedAttempt.teacher_feedback,
-      }),
+      attempt: toAttemptDto(
+        {
+          ...saved,
+          answers: mergedAnswers,
+          grading_details: finalDetails,
+          teacher_feedback: hydratedAttempt.teacher_feedback,
+          post_submit_summary: postSubmitSummary ?? saved.post_submit_summary ?? null,
+        },
+        speakingAudioEnabled,
+      ),
       paper: toPaperSummaryDto(raw.paper),
       questions: activeQuestions.map((q) => maskQuestionForStudent(q, true)),
       attachments: raw.attachments.map((a) => toAttachmentDto(a, canDelete)),
@@ -1538,7 +3037,12 @@ export class ExamsService {
     question: ExamQuestionRecord,
     answer: string,
     additionalUsageInFlight = 0,
-  ): Promise<{ awarded_points: number; comment: string } | null> {
+    options?: {
+      examTrack?: ExamTrack | undefined;
+      cefrLevel?: CefrLevel | undefined;
+      audioInput?: AiAudioInput | undefined;
+    },
+  ): Promise<RubricGradeOutput | null> {
     const aiCfg = await this.resolveLiveAiConfig();
     if (!this.ai || !aiCfg || !aiCfg.ai_enabled || aiCfg.execution_mode === 'disabled') {
       throw new AppError(503, 'AI_DISABLED');
@@ -1550,53 +3054,33 @@ export class ExamsService {
         additionalInFlight: additionalUsageInFlight,
       });
     });
+
+    const examTrack: ExamTrack = options?.examTrack ?? 'ielts';
+    const cefrLevel: CefrLevel = options?.cefrLevel ?? question.cefr_level ?? 'B1';
+    const hasAudio = Boolean(options?.audioInput);
+    const prompt = buildRubricGradingPrompt(question, answer, {
+      hasAudio,
+      examTrack,
+      cefrLevel,
+    });
+
     try {
       const result = await this.ai.generateStructuredJson({
-        modelTier: 'fast',
-        system:
-          'You are an English writing examiner. Grade the student paragraph fairly from 0 to max_points and provide concise actionable feedback in Vietnamese.',
-        user: JSON.stringify({
-          prompt: question.prompt,
-          skill: question.skill,
-          rubric_notes: question.explanation,
-          structured_rubric: question.rubric
-            ? {
-                scale: question.rubric.scale,
-                min_words: question.rubric.min_words,
-                max_words: question.rubric.max_words,
-                criteria: question.rubric.criteria,
-              }
-            : null,
-          max_points: question.points,
-          student_answer: answer,
-        }),
-        schemaName: 'fluentduo_essay_grade',
-        jsonSchema: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['awarded_points', 'comment'],
-          properties: {
-            awarded_points: { type: 'number', minimum: 0, maximum: question.points },
-            comment: { type: 'string' },
-          },
-        },
+        modelTier: 'deep',
+        routingHint: 'rubric_grading',
+        system: prompt.system,
+        user: prompt.user,
+        schemaName: 'fluentduo_exam_rubric_grade',
+        jsonSchema: prompt.jsonSchema,
         temperature: 0.2,
-        fixtureOutput: () => buildFixtureEssayGrade(question.points, answer),
+        ...(options?.audioInput ? { audioInput: options.audioInput } : {}),
+        fixtureOutput: () => buildFixtureRubricGrade(question, answer, { hasAudio, examTrack }),
         validate: (raw) => {
-          if (!raw || typeof raw !== 'object') {
-            return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: 'Must be object' };
+          const checked = validateRubricGradingOutput(raw, question, { hasAudio, examTrack });
+          if (!checked.ok) {
+            return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: checked.reason };
           }
-          const rec = raw as Record<string, unknown>;
-          const pts = typeof rec.awarded_points === 'number' ? rec.awarded_points : NaN;
-          const comment = typeof rec.comment === 'string' ? rec.comment.trim() : '';
-          if (!Number.isFinite(pts) || pts < 0 || pts > question.points || !comment) {
-            return {
-              ok: false,
-              errorCode: 'AI_INVALID_OUTPUT',
-              reason: 'Invalid score or comment',
-            };
-          }
-          return { ok: true, data: { awarded_points: pts, comment } };
+          return { ok: true, data: checked.data };
         },
       });
       return result.data;
@@ -1670,11 +3154,23 @@ export class ExamsService {
 
     const now = this.clock.now();
     let updated: ExamAttemptRow;
+    let postSubmitSummary: ExamPostSubmitSummary | null = null;
     try {
       updated = await this.db.transaction(async (tx) => {
         const locked = required(await this.repo.findAttempt(tx, attemptId, true));
         checkVersion(locked.version, hydratedAttempt.version);
         if (locked.status === 'in_progress') throw new AppError(409, 'INVALID_STATE');
+        if (!computed.needsTeacherReview) {
+          postSubmitSummary = await this.runPostSubmitSyncLoop(tx, {
+            attemptId: locked.id,
+            enrollmentId: locked.enrollment_id,
+            studentId: locked.student_id,
+            questions: activeQuestions,
+            answers: hydratedAttempt.answers ?? {},
+            gradingDetails: computed.details,
+            now,
+          });
+        }
         const nextRow = required(
           await this.repo.applyTeacherReview(tx, locked.id, {
             grading_details: storedGrading.inlineGrading,
@@ -1688,6 +3184,7 @@ export class ExamsService {
             reviewed_at: now,
             grading_r2_key: storedGrading.r2Key,
             grading_sha256: storedGrading.sha256,
+            post_submit_summary: postSubmitSummary,
           }),
         );
         if (!computed.needsTeacherReview) {
@@ -1702,6 +3199,8 @@ export class ExamsService {
         await appendAudit(tx, actor, 'exam.attempt_graded', 'exam_attempt', locked.id, {
           total_score: computed.totalScore,
           percent_score: computed.percentScore,
+          fsrs_cards_created: postSubmitSummary?.fsrs_cards_created ?? 0,
+          pce_synced: postSubmitSummary?.pce_synced ?? false,
         });
         return nextRow;
       });
@@ -1719,6 +3218,7 @@ export class ExamsService {
       answers: hydratedAttempt.answers,
       grading_details: computed.details,
       teacher_feedback: input.teacher_feedback,
+      post_submit_summary: postSubmitSummary ?? updated.post_submit_summary ?? null,
     });
   }
 

@@ -450,7 +450,7 @@ export function AdminVietQrCard({
                               );
                             } else {
                               setNotice(
-                                `Đã gửi giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) vào Hộp thư đối soát Admin.`,
+                                `Đã ghi nhận giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) để quản trị kiểm tra.`,
                               );
                             }
                             onOrdersChanged?.();

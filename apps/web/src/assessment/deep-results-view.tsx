@@ -574,9 +574,9 @@ export function DeepResultsView({
                   onClick={onOpenProposal}
                 >
                   <span>
-                    {view.onboarding_step !== 'portrait'
-                      ? 'Cập nhật đề xuất'
-                      : 'Xem đề xuất lộ trình cá nhân'}
+                    {view.onboarding_step === 'completed'
+                      ? 'Cập nhật lộ trình & về không gian học'
+                      : 'Xem lộ trình & nhận học thử'}
                   </span>
                   <span aria-hidden="true">→</span>
                 </button>
@@ -709,9 +709,9 @@ export function DeepResultsView({
                           onClick={onOpenProposal}
                         >
                           <span>
-                            {view.onboarding_step !== 'portrait'
-                              ? 'Cập nhật đề xuất'
-                              : 'Xem đề xuất lộ trình'}
+                            {view.onboarding_step === 'completed'
+                              ? 'Cập nhật lộ trình & về không gian học'
+                              : 'Xem lộ trình & nhận học thử'}
                           </span>
                           <span aria-hidden="true">→</span>
                         </button>

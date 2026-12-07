@@ -5,6 +5,7 @@ import {
   buildMcqChoices,
   checkClozeAnswer,
   formatFsrsIntervalLabel,
+  fsrsSourceTypeLabel,
   fsrsStateLabel,
   normalizeReviewCard,
   stripOptionPrefix,
@@ -121,4 +122,17 @@ test('normalizeReviewCard accepts learner_saved cards alongside system sources',
   assert.equal(normalized.promptFront, 'sustainable urbanism');
   assert.equal(normalized.targetAnswer, 'Cities embrace sustainable urbanism.');
   assert.equal(normalized.explanation, 'đô thị hóa bền vững');
+
+  assert.equal(fsrsSourceTypeLabel('exam_error'), 'Lỗi bài thi thử');
+  const examCard = makeCard({
+    id: 'c-exam',
+    source_type: 'exam_error',
+    skill: 'writing',
+    category: 'grammar',
+    prompt_front: 'Sửa lỗi bài thi (grammar): "Public transport reduce"',
+    answer_back: 'Public transport reduces — Chủ ngữ không đếm được chia số ít.',
+    example_sentence: 'Public transport reduces congestion.',
+  });
+  const normExam = normalizeReviewCard(examCard);
+  assert.equal(normExam.targetAnswer, 'Public transport reduces congestion.');
 });

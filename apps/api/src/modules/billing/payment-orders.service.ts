@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
@@ -36,10 +36,11 @@ import {
   MIN_PAYMENT_ORDER_UNITS,
 } from './payment.policy';
 import type { GatewayProvider } from './payment.policy';
+import { PCE_PAYMENT_SETTLED_TRIGGER, type PaidEnrollmentPceTrigger } from './billing.public';
 import { GatewayAdapterRegistry } from './gateways/payment-gateway.adapter';
 import { PaymentOrdersRepository } from './payment-orders.repository';
 import type { PaymentOrderRow } from './payment-orders.repository';
-import { VouchersService } from './vouchers.service';
+import { VouchersService, releaseVoucherRedemptionForOrderInTx } from './vouchers.service';
 import { WebhookReconciliationService } from './webhook-reconciliation.service';
 
 export type PaymentOrderDto = z.infer<typeof paymentOrderOutput>;
@@ -85,6 +86,8 @@ export function toPaymentOrderDto(
 
 @Injectable()
 export class PaymentOrdersService {
+  private readonly logger = new Logger(PaymentOrdersService.name);
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Pagination) private readonly pages: Pagination,
@@ -110,6 +113,9 @@ export class PaymentOrdersService {
     @Optional()
     @Inject(RealtimeBusService)
     private readonly realtime?: RealtimeBusService,
+    @Optional()
+    @Inject(PCE_PAYMENT_SETTLED_TRIGGER)
+    private readonly pcePaymentTrigger?: PaidEnrollmentPceTrigger,
   ) {}
 
   private isSandboxCheckoutEnabled(): boolean {
@@ -424,6 +430,7 @@ export class PaymentOrdersService {
           throw new AppError(409, 'INVALID_STATE');
         }
         const updated = await this.repo.markCancelled(tx, order.id, now);
+        await releaseVoucherRedemptionForOrderInTx(tx, order.id, now);
         await appendAudit(tx, actor, 'payment_order.cancelled', 'payment_order', order.id, {
           status: updated.status,
           reason: input.reason,
@@ -583,6 +590,18 @@ export class PaymentOrdersService {
       .then(async (result) => {
         if (postCommit.checkout) {
           const payment = postCommit.checkout;
+          if (payment.amountVnd > 0 && this.pcePaymentTrigger) {
+            try {
+              await this.pcePaymentTrigger.onPaidEnrollmentSettled(
+                payment.enrollmentId,
+                payment.studentId,
+              );
+            } catch (error) {
+              this.logger.warn(
+                `Non-blocking post-payment PCE sync failed for enrollment ${payment.enrollmentId}: ${error instanceof Error ? error.message : 'unknown'}`,
+              );
+            }
+          }
           if (this.realtime) {
             await this.realtime.publishAfterCommit(payment.studentId, 'payment_order.updated', {
               order_id: payment.orderId,

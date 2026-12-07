@@ -80,6 +80,9 @@ export const courseInput = z
   .strict()
   .refine((v) => validCefrRange(v.cefr_from, v.cefr_to), {
     path: ['cefr_to'],
+  })
+  .refine((v) => v.price_vnd > 0 || v.package_units === 1, {
+    path: ['package_units'],
   });
 export const coursePatch = z
   .object({
@@ -128,7 +131,17 @@ export const coursePatch = z
   )
   .refine((v) => validCefrRange(v.cefr_from, v.cefr_to), {
     path: ['cefr_to'],
-  });
+  })
+  .refine(
+    (v) =>
+      v.price_vnd === undefined ||
+      v.package_units === undefined ||
+      v.price_vnd > 0 ||
+      v.package_units === 1,
+    {
+      path: ['package_units'],
+    },
+  );
 export const courseQuery = pageInput
   .extend({ status: z.enum(['active', 'inactive']).optional(), q: text(120).optional() })
   .strict();

@@ -252,6 +252,24 @@ const envSchema = z
     ),
     AI_MODEL: z.string().trim().min(1).max(120).default('fluentduo-fixture-v1'),
     AI_FAST_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    AI_FAST_API_URL: emptyToUndefined(
+      z
+        .url()
+        .refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL without credentials required')
+        .optional(),
+    ),
+    AI_FAST_API_KEY: emptyToUndefined(
+      z
+        .string()
+        .min(8)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example key')
+        .optional(),
+    ),
+    AI_FAST_TIMEOUT_MS: emptyToUndefined(z.coerce.number().int().min(1000).max(120000).optional()),
+    AI_FAST_STREAM: booleanEnv('true'),
+    AI_FAST_MAX_INPUT_TOKENS: z.coerce.number().int().min(100).max(32000).default(900),
+    AI_FAST_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(64).max(16000).default(450),
+    AI_FAST_CIRCUIT_COOLDOWN_MS: z.coerce.number().int().min(5000).max(600000).default(120000),
     AI_FALLBACK_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     AI_REASONING_EFFORT: emptyToUndefined(z.enum(['minimal', 'low', 'medium', 'high']).optional()),
     AI_DAILY_USER_LIMIT: z.coerce.number().int().min(1).max(1000).default(30),
@@ -470,6 +488,20 @@ const envSchema = z
         code: 'custom',
         path: ['AI_API_KEY'],
         message: 'AI_API_KEY is required when AI_EXECUTION_MODE=live',
+      });
+    }
+    if (data.AI_FAST_API_URL && !data.AI_FAST_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AI_FAST_API_KEY'],
+        message: 'AI_FAST_API_KEY is required when AI_FAST_API_URL is set',
+      });
+    }
+    if (data.AI_FAST_API_URL && !data.AI_FAST_MODEL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AI_FAST_MODEL'],
+        message: 'AI_FAST_MODEL is required when AI_FAST_API_URL is set',
       });
     }
     if (data.NODE_ENV === 'production' && data.MEETING_LINK_PROVIDER === 'google_meet_sandbox') {

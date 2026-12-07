@@ -185,9 +185,6 @@ export function AdminSchedule() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link to="/admin/lich-hoc/khieu-nai">Khiếu nại buổi học</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
             <Link to="/admin/gio-ranh">
               <IconCalendarTime data-icon="inline-start" />
               Giờ rảnh giáo viên
@@ -966,7 +963,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b px-4 pb-3">
             <CardTitle className="text-base">Khiếu nại của buổi học</CardTitle>
             <Button asChild variant="outline" size="sm">
-              <Link to="/admin/lich-hoc/khieu-nai">Mở hàng đợi khiếu nại</Link>
+              <Link to="/admin/lich-hoc/khieu-nai">Xem chi tiết phản hồi</Link>
             </Button>
           </CardHeader>
           <CardContent className="px-4">

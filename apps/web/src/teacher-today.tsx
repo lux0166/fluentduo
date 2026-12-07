@@ -1,13 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { IconArrowRight } from '@tabler/icons-react';
+import { IconArrowRight, IconSparkles } from '@tabler/icons-react';
 import { request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Output, User } from './api';
 import { skillNames } from './assessment-data';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay, timeLabel, timeRange } from './dates';
 import { avatarTone, studentInitials } from './teacher-schedule-data';
+import { TeacherPreLessonBriefCard } from './teacher-pre-lesson-brief';
 import { Empty, Heading, LoadState, Notice, lessonStatus } from './ui';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 type TeacherDashboard = Output<'/api/v1/teacher/dashboard'>;
 
@@ -34,6 +43,11 @@ const AI_STATUS_LABELS: Record<string, string> = {
 export function TeacherToday({ user }: { user: User }) {
   const [bulkNotice, setBulkNotice] = useState('');
   const [bulkMissingDefaultUrl, setBulkMissingDefaultUrl] = useState(false);
+  const [briefLesson, setBriefLesson] = useState<{
+    id: string;
+    studentName: string;
+    timeSlot: string;
+  } | null>(null);
   const bulkAction = useAction();
   const { result, reload } = useLoad('teacher:dashboard:' + user.id, (signal) =>
     request<TeacherDashboard>('/teacher/dashboard', { signal }),
@@ -156,6 +170,23 @@ export function TeacherToday({ user }: { user: User }) {
                 <span className={'pill ' + (lesson.status === 'scheduled' ? 'positive' : '')}>
                   {lessonStatus[lesson.status]}
                 </span>
+                {lesson.status === 'scheduled' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setBriefLesson({
+                        id: lesson.id,
+                        studentName: lesson.student_name,
+                        timeSlot: timeRange(lesson.starts_at, lesson.ends_at),
+                      })
+                    }
+                  >
+                    <IconSparkles data-icon="inline-start" aria-hidden="true" />
+                    Tóm tắt
+                  </Button>
+                )}
                 <Link className="button secondary" to={'/teacher/buoi-hoc/' + lesson.id}>
                   Mở buổi học
                 </Link>
@@ -376,6 +407,21 @@ export function TeacherToday({ user }: { user: User }) {
           ))}
         </section>
       )}
+
+      <Dialog open={Boolean(briefLesson)} onOpenChange={(open) => !open && setBriefLesson(null)}>
+        <DialogContent workspaceShell="teacher" className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Tóm tắt nhanh trước buổi học · {briefLesson?.studentName}</DialogTitle>
+            <DialogDescription>
+              Khung giờ {briefLesson?.timeSlot} · Dữ liệu đồng bộ tự động từ bài thi thử, FSRS và
+              bài tập gần nhất.
+            </DialogDescription>
+          </DialogHeader>
+          {briefLesson && (
+            <TeacherPreLessonBriefCard lessonId={briefLesson.id} canApplyAgenda={false} compact />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

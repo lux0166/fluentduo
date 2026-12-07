@@ -32,6 +32,7 @@ import {
   gradeModuleEvaluationInputSchema,
   gradeModuleEvaluationOutputSchema,
   lessonPcePackagesOutputSchema,
+  regeneratePceModuleInputSchema,
   reviewPceModuleInputSchema,
   reviewPceModuleOutputSchema,
   reviewPcePackageInputSchema,
@@ -40,6 +41,7 @@ import {
   startContinuationOutputSchema,
   studentCompetencyReportOutputSchema,
   studentPceRoadmapOutputSchema,
+  studentPceRoadmapQuerySchema,
   submitModuleEvaluationInputSchema,
   submitModuleEvaluationOutputSchema,
   teacherEnrollmentEvaluationsOutputSchema,
@@ -59,9 +61,13 @@ export class PceController {
 
   @Get('student/pce/roadmap')
   @Header('Cache-Control', 'no-store')
+  @ApiQueryInput(studentPceRoadmapQuerySchema)
   @ApiOutput(studentPceRoadmapOutputSchema)
-  getStudentRoadmap(@Req() req: AuthRequest) {
-    return this.approval.getStudentRoadmap(actorFrom(req));
+  getStudentRoadmap(@Req() req: AuthRequest, @Query() rawQuery: unknown) {
+    return this.approval.getStudentRoadmap(
+      actorFrom(req),
+      parse(studentPceRoadmapQuerySchema, rawQuery ?? {}),
+    );
   }
 
   @Post('student/pce/roadmap/generate')
@@ -92,6 +98,24 @@ export class PceController {
       parse(id, rawModuleId),
       parse(reviewPceModuleInputSchema, body),
     );
+  }
+
+  @Post('teacher/pce/modules/:moduleId/regenerate')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiInput(regeneratePceModuleInputSchema)
+  @ApiOutput(reviewPceModuleOutputSchema, 200)
+  regenerateModule(
+    @Req() req: AuthRequest,
+    @Param('moduleId') rawModuleId: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = parse(regeneratePceModuleInputSchema, body);
+    return this.approval.reviewModule(actorFrom(req), parse(id, rawModuleId), {
+      action: 'regenerate',
+      version: parsed.version,
+      ...(parsed.review_note !== undefined ? { review_note: parsed.review_note } : {}),
+    });
   }
 
   @Get('lessons/:lessonId/pce-packages')

@@ -23,8 +23,10 @@ export function deriveOnboardingStatus(input: {
   hasEffectivePublishedAssessment: boolean;
   hasPublishedPlan: boolean;
   hasScheduledOrCompletedLesson: boolean;
+  hasCompletedEntryAssessment?: boolean | undefined;
 }): OnboardingStatus {
   if (input.policy === 'flexible') return 'not_applicable';
+  if (input.hasCompletedEntryAssessment) return 'ready';
   if (input.hasEffectivePublishedAssessment && input.hasPublishedPlan) return 'ready';
   if (input.hasScheduledOrCompletedLesson) return 'awaiting_plan';
   return 'awaiting_diagnostic';

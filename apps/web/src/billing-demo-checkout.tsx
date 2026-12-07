@@ -44,7 +44,7 @@ export const DEMO_CARD_PRESETS: readonly DemoCardPreset[] = [
   {
     id: 'amount_mismatch',
     label: 'Thẻ lệch số tiền',
-    outcomeBadge: 'Đẩy đối soát Admin',
+    outcomeBadge: 'Cần kiểm tra',
     badgeVariant: 'warning',
     cardNumber: '4000 0000 0000 0099',
     expiry: '12/29',
@@ -143,8 +143,8 @@ export function DemoCardCheckoutPanel({
             <Badge variant="warning">Không trừ tiền thật</Badge>
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Dành cho giảng viên / QA kiểm thử nhanh đối soát tự động mà không cần chuyển khoản thật.
-            Chọn nhanh 1 thẻ mẫu bên dưới hoặc tự nhập đúng số thẻ, hạn thẻ và CVV demo.
+            Dành cho giảng viên / QA kiểm thử nhanh thanh toán tự động mà không cần chuyển khoản
+            thật. Chọn nhanh 1 thẻ mẫu bên dưới hoặc tự nhập đúng số thẻ, hạn thẻ và CVV demo.
           </p>
         </div>
         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
@@ -184,7 +184,7 @@ export function DemoCardCheckoutPanel({
         className="m-0 text-xs leading-relaxed text-muted-foreground"
       >
         Quy ước CVV test: 123 = thành công cộng buổi ngay · 000 = từ chối giao dịch (422) · 999 = mô
-        phỏng lệch số tiền (đẩy vào hàng đợi đối soát Admin).
+        phỏng lệch số tiền (chờ quản trị kiểm tra).
       </p>
 
       {action.error && <Notice error>{action.error}</Notice>}

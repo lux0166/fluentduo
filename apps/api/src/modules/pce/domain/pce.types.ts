@@ -353,6 +353,15 @@ const skillScoresRecordSchema = z
   })
   .strict();
 
+const learnerSkillScoresRecordSchema = z
+  .object({
+    listening: z.number().min(0).max(100).nullable(),
+    speaking: z.number().min(0).max(100).nullable(),
+    reading: z.number().min(0).max(100).nullable(),
+    writing: z.number().min(0).max(100).nullable(),
+  })
+  .strict();
+
 const skillCefrRecordSchema = z
   .object({
     listening: cefrBandSchema,
@@ -362,14 +371,23 @@ const skillCefrRecordSchema = z
   })
   .strict();
 
+const learnerSkillCefrRecordSchema = z
+  .object({
+    listening: cefrBandSchema.nullable(),
+    speaking: cefrBandSchema.nullable(),
+    reading: cefrBandSchema.nullable(),
+    writing: cefrBandSchema.nullable(),
+  })
+  .strict();
+
 export const learnerGapProfileSchema = z
   .object({
     assessment_mode: pceAssessmentModeSchema,
     entry_cefr: cefrBandSchema,
     target_cefr: cefrBandSchema,
     confidence: z.enum(['high', 'moderate', 'low']),
-    skill_scores: skillScoresRecordSchema,
-    skill_cefr: skillCefrRecordSchema,
+    skill_scores: learnerSkillScoresRecordSchema,
+    skill_cefr: learnerSkillCefrRecordSchema,
     estimated_skills: z.array(pceSkillSchema).optional(),
     strengths: z.array(z.string().trim().min(1).max(200)),
     priority_gaps: z.array(learnerPriorityGapSchema),

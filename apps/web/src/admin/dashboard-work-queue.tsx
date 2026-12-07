@@ -31,7 +31,7 @@ type UnifiedQueueRow = {
 const REFUND_STATUS_LABEL = {
   pending: 'Chờ duyệt',
   approved: 'Đã duyệt',
-  reconciliation_required: 'Cần đối soát',
+  reconciliation_required: 'Cần kiểm tra',
 } as const;
 
 const LESSON_STATUS_LABEL = {

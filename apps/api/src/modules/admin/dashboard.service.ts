@@ -79,7 +79,7 @@ export class DashboardService {
           FROM generate_series($1::timestamptz, $2::timestamptz - interval '1 day', interval '1 day') AS gs
         ), daily_receipts AS (
           SELECT to_char((confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,'YYYY-MM-DD') AS day, COALESCE(SUM(amount_vnd),0)::bigint AS amount_vnd
-          FROM payment_records WHERE status='confirmed' AND confirmed_at >= $1 AND confirmed_at < $2
+          FROM payment_records WHERE status='confirmed' AND method <> 'complimentary' AND amount_vnd > 0 AND confirmed_at >= $1 AND confirmed_at < $2
           GROUP BY 1
         ), daily_refunds AS (
           SELECT to_char((paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,'YYYY-MM-DD') AS day, COALESCE(SUM(amount_vnd),0)::bigint AS amount_vnd
@@ -112,14 +112,14 @@ export class DashboardService {
             'active_enrollments',(SELECT COUNT(*) FROM enrollments WHERE status='active'),
             'active_courses',(SELECT COUNT(*) FROM courses WHERE active)),
           'receipts',(SELECT jsonb_build_object('amount_vnd',COALESCE(SUM(amount_vnd),0),'count',COUNT(*))
-            FROM payment_records WHERE status='confirmed' AND confirmed_at >= $1 AND confirmed_at < $2),
+            FROM payment_records WHERE status='confirmed' AND method <> 'complimentary' AND amount_vnd > 0 AND confirmed_at >= $1 AND confirmed_at < $2),
           'refunds',(SELECT jsonb_build_object('amount_vnd',COALESCE(SUM(amount_vnd),0),'count',COUNT(*))
             FROM refund_requests WHERE status='paid' AND paid_at >= $1 AND paid_at < $2),
           'previous_period',jsonb_build_object(
             'from',$8::text,
             'to',$9::text,
             'receipts',(SELECT jsonb_build_object('amount_vnd',COALESCE(SUM(amount_vnd),0),'count',COUNT(*))
-              FROM payment_records WHERE status='confirmed' AND confirmed_at >= $6 AND confirmed_at < $7),
+              FROM payment_records WHERE status='confirmed' AND method <> 'complimentary' AND amount_vnd > 0 AND confirmed_at >= $6 AND confirmed_at < $7),
             'refunds',(SELECT jsonb_build_object('amount_vnd',COALESCE(SUM(amount_vnd),0),'count',COUNT(*))
               FROM refund_requests WHERE status='paid' AND paid_at >= $6 AND paid_at < $7)
           ),

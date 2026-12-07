@@ -346,7 +346,7 @@ export class VouchersService {
       const existing = (
         await tx.query<PromoVoucherRow>(
           `SELECT ${VOUCHER_COLUMNS} FROM promo_vouchers WHERE code = $1`,
-          [params.code],
+          [normalizedCode],
         )
       ).rows[0];
       if (!existing) {
@@ -390,6 +390,11 @@ export class VouchersService {
         params.now,
       ],
     );
+  }
+
+  /** Idempotently releases an unreleased voucher redemption when its order is cancelled or expired. */
+  async releaseRedemptionForOrderInTx(tx: SqlClient, orderId: string, now: Date): Promise<boolean> {
+    return releaseVoucherRedemptionForOrderInTx(tx, orderId, now);
   }
 
   async getMyReferrals(actor: Actor): Promise<z.infer<typeof referralSummaryOutput>> {
@@ -514,7 +519,10 @@ export class VouchersService {
           `SELECT 1
            FROM payment_records p
            JOIN enrollments e ON e.id = p.enrollment_id
-           WHERE e.student_id = $1 AND p.status = 'confirmed'
+           WHERE e.student_id = $1
+             AND p.status = 'confirmed'
+             AND p.method <> 'complimentary'
+             AND p.amount_vnd > 0
            LIMIT 1`,
           [actor.id],
         );
@@ -562,7 +570,32 @@ export class VouchersService {
   }
 }
 
-/** Issues a single-use reward voucher to the referrer when a referred student confirms their first payment. */
+/** Atomically & idempotently marks a voucher redemption released and decrements used_count. */
+export async function releaseVoucherRedemptionForOrderInTx(
+  tx: SqlClient,
+  orderId: string,
+  now: Date,
+): Promise<boolean> {
+  const res = await tx.query<{ id: string }>(
+    `WITH released AS (
+       UPDATE voucher_redemptions
+       SET released_at = $2
+       WHERE order_id = $1 AND released_at IS NULL
+       RETURNING voucher_id
+     )
+     UPDATE promo_vouchers pv
+     SET used_count = GREATEST(0, pv.used_count - 1),
+         version = pv.version + 1,
+         updated_at = $2
+     FROM released r
+     WHERE pv.id = r.voucher_id
+     RETURNING pv.id`,
+    [orderId, now],
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
+/** Issues a single-use reward voucher to the referrer when a referred student confirms their first paid payment. */
 export async function rewardReferrerOnFirstPaymentInTx(
   tx: SqlClient,
   params: {
@@ -571,6 +604,16 @@ export async function rewardReferrerOnFirstPaymentInTx(
     now: Date;
   },
 ): Promise<void> {
+  const paymentRow = (
+    await tx.query<{ method: string; amount_vnd: number }>(
+      'SELECT method, amount_vnd FROM payment_records WHERE id = $1',
+      [params.paymentId],
+    )
+  ).rows[0];
+  if (!paymentRow || paymentRow.method === 'complimentary' || Number(paymentRow.amount_vnd) <= 0) {
+    return;
+  }
+
   const enrollmentRow = (
     await tx.query<{ student_id: string }>('SELECT student_id FROM enrollments WHERE id=$1', [
       params.enrollmentId,

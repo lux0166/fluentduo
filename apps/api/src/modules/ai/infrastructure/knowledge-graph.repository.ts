@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
-import type { SqlClient } from '../../../shared/database/database';
+import { runBestEffortWithSavepoint, type SqlClient } from '../../../shared/database/database';
 import type { ListeningResult, SpeakingResult } from '../../first-conversation/assessment.schemas';
 import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
 import { SKILLS } from '../../learning/learning.public';
@@ -335,7 +335,7 @@ export class KnowledgeGraphRepository {
       const fwProfile = frameworkSeedRes.rows[0]?.learner_profile_json ?? null;
       const entryRow = entryAssessmentRes.rows[0] ?? null;
 
-      let seededSkillScores: Partial<Record<Skill, number>> | null = null;
+      let seededSkillScores: Partial<Record<Skill, number | null>> | null = null;
       let seededNodes: KgSeedNode[] = [];
 
       if (fwProfile && typeof fwProfile === 'object') {
@@ -406,6 +406,7 @@ export class KnowledgeGraphRepository {
       if (criterionScores.length === 0 && seededNodes.length > 0) {
         const seenKeys = new Set<string>();
         for (const node of seededNodes.slice(0, 16)) {
+          if (node.mastery_state === 'unassessed') continue;
           if (seenKeys.has(node.node_key)) continue;
           seenKeys.add(node.node_key);
           criterionScores.push({
@@ -419,6 +420,121 @@ export class KnowledgeGraphRepository {
           });
         }
       }
+    }
+
+    // Merge inline post_submit_summary from up to 5 recent graded exam attempts (0 R2 reads).
+    // Wrapped in a PostgreSQL SAVEPOINT so a caught query error never aborts an enclosing tx (25P02).
+    const recentExamSummaryRes = await runBestEffortWithSavepoint(
+      sql,
+      'kg_exam_summary',
+      async () =>
+        (
+          await sql.query<{
+            id: string;
+            post_submit_summary: {
+              skill_percents?: Record<string, number>;
+              weak_criteria?: Array<{
+                skill?: string;
+                criterion_code?: string;
+                title?: string;
+                percent?: number;
+              }>;
+            } | null;
+            submitted_at: Date | string | null;
+          }>(
+            `SELECT id, post_submit_summary, submitted_at
+           FROM exam_attempts
+           WHERE enrollment_id = $1
+             AND post_submit_summary IS NOT NULL
+           ORDER BY submitted_at DESC NULLS LAST, id DESC
+           LIMIT 5`,
+            [enrollment.id],
+          )
+        ).rows,
+    );
+
+    if (recentExamSummaryRes.ok && recentExamSummaryRes.value.length > 0) {
+      const recentExamAttempts = recentExamSummaryRes.value;
+      const examSkillSums = new Map<Skill, { sum: number; count: number }>();
+      const seenCriterionKeys = new Set(
+        criterionScores.map((c) => `${c.skill}:${c.criterion_code.toLowerCase()}`),
+      );
+      const latestExamTime = recentExamAttempts[0]?.submitted_at
+        ? new Date(recentExamAttempts[0].submitted_at).getTime()
+        : Number.NEGATIVE_INFINITY;
+      const latestAssessmentTime = latestAssessment?.assessed_at
+        ? new Date(latestAssessment.assessed_at).getTime()
+        : Number.NEGATIVE_INFINITY;
+
+      for (const row of recentExamAttempts) {
+        const summary = row.post_submit_summary;
+        if (!summary || typeof summary !== 'object') continue;
+        if (summary.skill_percents && typeof summary.skill_percents === 'object') {
+          for (const skill of SKILLS) {
+            const val = summary.skill_percents[skill];
+            if (typeof val === 'number' && Number.isFinite(val)) {
+              const prev = examSkillSums.get(skill) ?? { sum: 0, count: 0 };
+              examSkillSums.set(skill, { sum: prev.sum + val, count: prev.count + 1 });
+            }
+          }
+        }
+        if (Array.isArray(summary.weak_criteria)) {
+          for (const c of summary.weak_criteria.slice(0, 4)) {
+            if (
+              !c ||
+              typeof c.skill !== 'string' ||
+              !SKILL_SET.has(c.skill) ||
+              typeof c.criterion_code !== 'string' ||
+              typeof c.title !== 'string' ||
+              typeof c.percent !== 'number'
+            ) {
+              continue;
+            }
+            const normCode = c.criterion_code.trim().toLowerCase();
+            if (!normCode) continue;
+            const dedupeKey = `${c.skill}:${normCode}`;
+            if (seenCriterionKeys.has(dedupeKey)) continue;
+            seenCriterionKeys.add(dedupeKey);
+            criterionScores.push({
+              criterion_id: `exam:${c.skill}:${normCode}`,
+              skill: c.skill as Skill,
+              task_code: 'exam_rubric',
+              criterion_code: c.criterion_code,
+              title: c.title.slice(0, 180),
+              score: scalePercentToRubric(c.percent, rubricRow),
+              rationale: 'Ghi nhận từ tiêu chí yếu trong bài thi thử gần đây',
+            });
+          }
+        }
+      }
+
+      const scoreBySkill = new Map(skillScores.map((entry) => [entry.skill, entry]));
+      for (const [skill, agg] of examSkillSums.entries()) {
+        if (agg.count <= 0) continue;
+        const avgPct = agg.sum / agg.count;
+        const existing = scoreBySkill.get(skill);
+        if (!existing) {
+          scoreBySkill.set(skill, {
+            skill,
+            score: scalePercentToRubric(avgPct, rubricRow),
+            rationale: `Tổng hợp từ ${agg.count} bài thi thử gần đây`,
+          });
+        } else if (Number.isFinite(latestExamTime) && latestExamTime > latestAssessmentTime) {
+          const existingPct =
+            rubricRow.scale_max > rubricRow.scale_min
+              ? ((existing.score - rubricRow.scale_min) /
+                  (rubricRow.scale_max - rubricRow.scale_min)) *
+                100
+              : avgPct;
+          const blendedPct = existingPct * 0.65 + avgPct * 0.35;
+          scoreBySkill.set(skill, {
+            skill,
+            score: scalePercentToRubric(blendedPct, rubricRow),
+            rationale: `${existing.rationale} · cập nhật sau thi thử`,
+          });
+        }
+      }
+      skillScores.splice(0, skillScores.length, ...scoreBySkill.values());
     }
 
     const planItems = planRow

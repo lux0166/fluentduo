@@ -108,7 +108,11 @@ export class RefundsRepository {
         `SELECT p.id
          FROM payment_records p
          LEFT JOIN payment_credit_lots l ON l.payment_id = p.id
-         WHERE p.enrollment_id = $1 AND p.status = 'confirmed' AND l.id IS NULL
+         WHERE p.enrollment_id = $1
+           AND p.status = 'confirmed'
+           AND p.method <> 'complimentary'
+           AND p.amount_vnd > 0
+           AND l.id IS NULL
          ORDER BY p.created_at ASC, p.id ASC`,
         [enrollmentId],
       )

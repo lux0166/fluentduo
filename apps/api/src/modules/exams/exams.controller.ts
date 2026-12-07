@@ -41,10 +41,16 @@ import {
   examAttemptRunnerOutputSchema,
   examPaperDetailOutputSchema,
   generateAiExamInput,
+  generateTeacherAiExamInput,
+  publishAndAssignPaperInput,
+  publishAndAssignPaperOutputSchema,
   saveAttemptAnswersInput,
+  speakingAudioUploadOutputSchema,
+  startAdaptiveAttemptInput,
   startExamAttemptInput,
   studentExamHubOutputSchema,
   studentExamHubQuery,
+  submitAdaptiveAnswerInput,
   submitExamAttemptInput,
   teacherAttemptsOutputSchema,
   teacherAttemptsQuery,
@@ -89,6 +95,31 @@ export class ExamsController {
   @ApiOutput(examPaperDetailOutputSchema, 201)
   createTeacherPaper(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.exams.createTeacherPaper(actorFrom(req), parse(createTeacherPaperInput, body));
+  }
+
+  @Post('teacher/ai-generate')
+  @ApiInput(generateTeacherAiExamInput)
+  @ApiOutput(examPaperDetailOutputSchema, 201)
+  generateTeacherAiExam(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.exams.generateTeacherAiExam(
+      actorFrom(req),
+      parse(generateTeacherAiExamInput, body),
+    );
+  }
+
+  @Post('teacher/papers/:id/publish-and-assign')
+  @ApiInput(publishAndAssignPaperInput)
+  @ApiOutput(publishAndAssignPaperOutputSchema)
+  publishAndAssignPaper(
+    @Req() req: AuthRequest,
+    @Param('id') rawId: string,
+    @Body() body: unknown,
+  ) {
+    return this.exams.publishAndAssignPaper(
+      actorFrom(req),
+      parse(id, rawId),
+      parse(publishAndAssignPaperInput, body),
+    );
   }
 
   @Patch('teacher/papers/:id')
@@ -316,6 +347,43 @@ export class ExamsController {
     return this.exams.checkPracticeQuestion(actorFrom(req), attemptId);
   }
 
+  @Post('attempts/:id/speaking-audio/:questionId')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiOutput(speakingAudioUploadOutputSchema, 201)
+  async uploadAttemptSpeakingAudio(
+    @Req() req: AuthRequest,
+    @Param('id') rawAttemptId: string,
+    @Param('questionId') rawQuestionId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const actor = actorFrom(req);
+    const attemptId = parse(id, rawAttemptId);
+    const questionId = parse(id, rawQuestionId);
+    await this.exams.assertCanUploadAttemptSpeakingAudio(actor, attemptId, questionId);
+    const file = await parseExamFile(
+      req,
+      response,
+      Math.min(this.storage?.maxUploadBytes ?? 10 * 1024 * 1024, 10 * 1024 * 1024),
+    );
+    const uploaded = await this.exams.uploadAttemptSpeakingAudio(
+      actor,
+      attemptId,
+      questionId,
+      file,
+    );
+    response.status(201);
+    return uploaded;
+  }
+
   @Post('attempts/:id/submit')
   @ApiInput(submitExamAttemptInput)
   @ApiOutput(examAttemptRunnerOutputSchema)
@@ -325,5 +393,33 @@ export class ExamsController {
       parse(id, rawId),
       parse(submitExamAttemptInput, body),
     );
+  }
+
+  @Post('adaptive/start')
+  @ApiInput(startAdaptiveAttemptInput)
+  @ApiOutput(examAttemptRunnerOutputSchema, 201)
+  startAdaptiveAttempt(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.exams.startAdaptiveAttempt(actorFrom(req), parse(startAdaptiveAttemptInput, body));
+  }
+
+  @Post('adaptive/:attemptId/answer')
+  @ApiInput(submitAdaptiveAnswerInput)
+  @ApiOutput(examAttemptRunnerOutputSchema)
+  submitAdaptiveAnswer(
+    @Req() req: AuthRequest,
+    @Param('attemptId') rawAttemptId: string,
+    @Body() body: unknown,
+  ) {
+    return this.exams.submitAdaptiveAnswer(
+      actorFrom(req),
+      parse(id, rawAttemptId),
+      parse(submitAdaptiveAnswerInput, body),
+    );
+  }
+
+  @Post('adaptive/:attemptId/finish')
+  @ApiOutput(examAttemptRunnerOutputSchema)
+  finishAdaptiveAttempt(@Req() req: AuthRequest, @Param('attemptId') rawAttemptId: string) {
+    return this.exams.finishAdaptiveAttempt(actorFrom(req), parse(id, rawAttemptId));
   }
 }

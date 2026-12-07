@@ -867,6 +867,316 @@ export class AiPracticeRepository {
     };
   }
 
+  async findLearnerEntryProfileForCoach(
+    sql: SqlClient,
+    studentId: string,
+    enrollmentId: string,
+  ): Promise<{
+    entryCefr: string | null;
+    targetCefr: string | null;
+    goalSummary: string | null;
+    barriers: string[];
+    recommendedFocus: string | null;
+    preferredSkills: string[];
+    diagnosticSummary: string | null;
+  } | null> {
+    const profileRes = await sql.query<{
+      cefr_target: string | null;
+      target_description: string;
+      preferred_skills: string[] | null;
+    }>(
+      `SELECT cefr_target, target_description, preferred_skills
+       FROM student_profiles
+       WHERE user_id=$1
+       LIMIT 1`,
+      [studentId],
+    );
+    const fwRes = await sql.query<{
+      entry_cefr: string;
+      target_cefr: string;
+    }>(
+      `SELECT entry_cefr, target_cefr
+       FROM curriculum_frameworks
+       WHERE student_id=$1 AND status <> 'superseded'
+       ORDER BY (enrollment_id = $2) DESC, created_at DESC, id DESC
+       LIMIT 1`,
+      [studentId, enrollmentId],
+    );
+    const sessionRes = await sql.query<{
+      answers: Record<string, unknown> | null;
+      ai_profile_summary: Record<string, unknown> | null;
+    }>(
+      `SELECT answers, ai_profile_summary
+       FROM first_conversation_sessions
+       WHERE student_id=$1
+       LIMIT 1`,
+      [studentId],
+    );
+    const entryAssessRes = await sql.query<{
+      blueprint: string;
+      listening_result: Record<string, unknown> | null;
+      speaking_result: Record<string, unknown> | null;
+      writing_result: Record<string, unknown> | null;
+      diagnostic_result: Record<string, unknown> | null;
+    }>(
+      `SELECT blueprint, listening_result, speaking_result, writing_result, diagnostic_result
+       FROM first_conversation_assessments
+       WHERE student_id=$1
+       LIMIT 1`,
+      [studentId],
+    );
+
+    const profile = profileRes.rows[0] ?? null;
+    const fw = fwRes.rows[0] ?? null;
+    const session = sessionRes.rows[0] ?? null;
+    const assess = entryAssessRes.rows[0] ?? null;
+
+    const aiSummary =
+      session?.ai_profile_summary && typeof session.ai_profile_summary === 'object'
+        ? session.ai_profile_summary
+        : null;
+    const answers =
+      session?.answers && typeof session.answers === 'object' ? session.answers : null;
+    const diag =
+      assess?.diagnostic_result && typeof assess.diagnostic_result === 'object'
+        ? assess.diagnostic_result
+        : null;
+
+    const strOrNull = (val: unknown): string | null =>
+      typeof val === 'string' && val.trim().length > 0 ? val.trim() : null;
+
+    const entryCefr = fw?.entry_cefr ?? strOrNull(diag?.['indicative_band']) ?? null;
+    const targetCefr = fw?.target_cefr ?? profile?.cefr_target ?? null;
+
+    const goalSummary =
+      strOrNull(aiSummary?.['headline']) ??
+      strOrNull(profile?.target_description) ??
+      strOrNull(answers?.['goal']);
+
+    const barriers: string[] = [];
+    if (Array.isArray(aiSummary?.['barriers'])) {
+      for (const b of aiSummary['barriers']) {
+        const s = strOrNull(b);
+        if (s) barriers.push(s);
+      }
+    } else {
+      const b = strOrNull(answers?.['barrier']);
+      if (b) barriers.push(b);
+    }
+
+    const recommendedFocus = strOrNull(aiSummary?.['recommended_focus']);
+    const preferredSkills = Array.isArray(profile?.preferred_skills)
+      ? profile.preferred_skills.filter((s): s is string => typeof s === 'string' && s.length > 0)
+      : [];
+
+    const diagParts: string[] = [];
+    if (diag) {
+      const tc = Number(diag['total_correct']);
+      const tq = Number(diag['total_questions']);
+      const tp = Number(diag['total_percent']);
+      const lc = Number(diag['listening_correct']);
+      const lt = Number(diag['listening_total']);
+      const rc = Number(diag['reading_correct']);
+      const rt = Number(diag['reading_total']);
+      const band = strOrNull(diag['indicative_band']);
+      if (Number.isFinite(tc) && Number.isFinite(tq) && tq > 0) {
+        diagParts.push(
+          `Deep Test: ${tc}/${tq} (${Number.isFinite(tp) ? `${tp}%` : ''}${band ? `, band ${band}` : ''}, Nghe ${lc}/${lt}, Đọc ${rc}/${rt})`,
+        );
+      }
+      if (Array.isArray(diag['priority_gaps']) && diag['priority_gaps'].length > 0) {
+        const parts = diag['priority_gaps']
+          .slice(0, 3)
+          .map((p) => `Part ${String(p)}`)
+          .join(', ');
+        diagParts.push(`Lỗ hổng ưu tiên: ${parts}`);
+      }
+    } else if (assess) {
+      const lr = assess.listening_result;
+      const sr = assess.speaking_result;
+      const wr = assess.writing_result;
+      if (lr && typeof lr['correct'] === 'number' && typeof lr['total'] === 'number') {
+        diagParts.push(`Quick Check Nghe: ${lr['correct']}/${lr['total']}`);
+      }
+      if (sr && typeof sr['band'] === 'string') {
+        diagParts.push(`Quick Check Nói: ${sr['band']}`);
+      }
+      if (wr && typeof wr['band'] === 'string') {
+        diagParts.push(`Viết đầu vào: ${wr['band']}`);
+      }
+    }
+
+    const diagnosticSummary = diagParts.length > 0 ? diagParts.join('; ') : null;
+
+    if (
+      !entryCefr &&
+      !targetCefr &&
+      !goalSummary &&
+      barriers.length === 0 &&
+      !recommendedFocus &&
+      preferredSkills.length === 0 &&
+      !diagnosticSummary
+    ) {
+      return null;
+    }
+
+    return {
+      entryCefr,
+      targetCefr,
+      goalSummary,
+      barriers: barriers.slice(0, 3),
+      recommendedFocus,
+      preferredSkills: preferredSkills.slice(0, 4),
+      diagnosticSummary,
+    };
+  }
+
+  async findRecentCompletedWorkForCoach(
+    sql: SqlClient,
+    studentId: string,
+    enrollmentId: string,
+  ): Promise<{
+    assignments: Array<{
+      title: string;
+      status: 'reviewed' | 'submitted' | 'revision_requested';
+      score: number | null;
+      feedback: string | null;
+    }>;
+    exams: Array<{
+      title: string;
+      track: string;
+      cefrLevel: string;
+      percentScore: number;
+      sourceLabel: string | null;
+      needsTeacherReview: boolean;
+    }>;
+    practiceSessions: Array<{
+      skill: Skill;
+      topicTitle: string;
+      score: number | null;
+    }>;
+  } | null> {
+    const asgRows = (
+      await sql.query<{
+        title: string;
+        score: number | null;
+        feedback: string | null;
+        reviewed_at: Date | string | null;
+        revision_request_id: string | null;
+      }>(
+        `SELECT a.title,
+                s.score::float8 AS score,
+                s.feedback,
+                s.reviewed_at,
+                s.revision_request_id
+         FROM submission_details s
+         JOIN assignment_details a ON a.id = s.assignment_id
+         WHERE a.enrollment_id = $1
+           AND s.student_id = $2
+           AND s.submitted_at IS NOT NULL
+         ORDER BY COALESCE(s.reviewed_at, s.submitted_at) DESC, s.id DESC
+         LIMIT 3`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+
+    const examRows = (
+      await sql.query<{
+        title: string;
+        exam_track: string;
+        cefr_level: string;
+        percent_score: number;
+        source_type: string;
+        ai_metadata: Record<string, unknown> | null;
+        needs_teacher_review: boolean;
+      }>(
+        `SELECT ep.title,
+                ep.exam_track,
+                ep.cefr_level,
+                ea.percent_score::float8 AS percent_score,
+                ep.source_type,
+                ep.ai_metadata,
+                ea.needs_teacher_review
+         FROM exam_attempts ea
+         JOIN exam_papers ep ON ep.id = ea.paper_id
+         WHERE ea.enrollment_id = $1
+           AND ea.student_id = $2
+           AND ea.status IN ('submitted', 'graded', 'expired')
+         ORDER BY COALESCE(ea.submitted_at, ea.started_at) DESC, ea.id DESC
+         LIMIT 3`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+
+    const practiceRows = (
+      await sql.query<{
+        skill: Skill;
+        topic_title: string;
+        score: number | null;
+      }>(
+        `SELECT ps.skill,
+                ps.topic_title,
+                pa.overall_band_estimate::float8 AS score
+         FROM ai_practice_attempts pa
+         JOIN ai_practice_sessions ps ON ps.id = pa.session_id
+         WHERE ps.enrollment_id = $1
+           AND ps.student_id = $2
+           AND pa.status = 'succeeded'
+         ORDER BY COALESCE(pa.completed_at, pa.created_at) DESC, pa.id DESC
+         LIMIT 3`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+
+    const assignments = asgRows.map((row) => ({
+      title: row.title,
+      status: (row.revision_request_id
+        ? 'revision_requested'
+        : row.reviewed_at
+          ? 'reviewed'
+          : 'submitted') as 'reviewed' | 'submitted' | 'revision_requested',
+      score: row.score != null && Number.isFinite(row.score) ? row.score : null,
+      feedback:
+        typeof row.feedback === 'string' && row.feedback.trim() ? row.feedback.trim() : null,
+    }));
+
+    const exams = examRows.map((row) => {
+      const lp =
+        row.ai_metadata && typeof row.ai_metadata['learning_package'] === 'object'
+          ? (row.ai_metadata['learning_package'] as Record<string, unknown>)
+          : null;
+      const prov = typeof lp?.['provenance'] === 'string' ? lp['provenance'] : null;
+      const sourceLabel =
+        prov === 'retrieved' || row.source_type === 'bank'
+          ? 'kho R2'
+          : prov === 'hybrid'
+            ? 'R2+AI'
+            : prov === 'generated' || row.source_type === 'ai'
+              ? 'AI'
+              : 'GV';
+      return {
+        title: row.title,
+        track: row.exam_track,
+        cefrLevel: row.cefr_level,
+        percentScore: Math.round(row.percent_score),
+        sourceLabel,
+        needsTeacherReview: Boolean(row.needs_teacher_review),
+      };
+    });
+
+    const practiceSessions = practiceRows.map((row) => ({
+      skill: row.skill,
+      topicTitle: row.topic_title,
+      score: row.score != null && Number.isFinite(row.score) ? row.score : null,
+    }));
+
+    if (assignments.length === 0 && exams.length === 0 && practiceSessions.length === 0) {
+      return null;
+    }
+
+    return { assignments, exams, practiceSessions };
+  }
+
   async findPublishedPlanSummary(
     sql: SqlClient,
     enrollmentId: string,
@@ -1801,6 +2111,57 @@ export class AiPracticeRepository {
          ) t
          ORDER BY t.ts DESC`,
         [enrollmentId, studentId, sinceIso],
+      )
+    ).rows;
+  }
+
+  async listEnrollmentDailyActivityCounts(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    sinceIso: string,
+    untilExclusiveIso: string,
+  ): Promise<Array<{ date_key: string; activity_count: number }>> {
+    return (
+      await sql.query<{ date_key: string; activity_count: number }>(
+        `SELECT to_char(t.ts AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS date_key,
+                COUNT(*)::int AS activity_count
+         FROM (
+           SELECT l.ended_at AS ts
+           FROM lessons l
+           WHERE l.enrollment_id=$1
+             AND l.status='completed'
+             AND l.ended_at IS NOT NULL
+             AND l.ended_at>=$3::timestamptz
+             AND l.ended_at<$4::timestamptz
+           UNION ALL
+           SELECT sa.created_at AS ts
+           FROM submission_attempts sa
+           JOIN submissions s ON s.id=sa.submission_id
+           JOIN assignments a ON a.id=s.assignment_id
+           WHERE a.enrollment_id=$1
+             AND sa.created_at>=$3::timestamptz
+             AND sa.created_at<$4::timestamptz
+           UNION ALL
+           SELECT COALESCE(pa.completed_at, pa.created_at) AS ts
+           FROM ai_practice_attempts pa
+           JOIN ai_practice_sessions ps ON ps.id=pa.session_id
+           WHERE ps.enrollment_id=$1
+             AND ps.student_id=$2
+             AND pa.status='succeeded'
+             AND COALESCE(pa.completed_at, pa.created_at)>=$3::timestamptz
+             AND COALESCE(pa.completed_at, pa.created_at)<$4::timestamptz
+           UNION ALL
+           SELECT rl.reviewed_at AS ts
+           FROM ai_practice_review_logs rl
+           WHERE rl.enrollment_id=$1
+             AND rl.student_id=$2
+             AND rl.reviewed_at>=$3::timestamptz
+             AND rl.reviewed_at<$4::timestamptz
+         ) t
+         GROUP BY 1
+         ORDER BY 1 ASC`,
+        [enrollmentId, studentId, sinceIso, untilExclusiveIso],
       )
     ).rows;
   }

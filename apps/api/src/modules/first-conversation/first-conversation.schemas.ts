@@ -45,6 +45,7 @@ const draftCapacity = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('known'), days: days.nullable(), minutes: minutes.nullable() }),
 ]);
 
+export const selectableOnboardingAssessmentMode = z.enum(['full', 'quick']);
 export const onboardingAssessmentMode = z.enum(['full', 'quick', 'policy_skip']);
 
 export const aiProfileSummarySchema = z.strictObject({
@@ -101,29 +102,11 @@ const draft = z.discriminatedUnion('step', [
   barrierAnswer,
 ]);
 
-const selectAssessmentModeInput = z
-  .strictObject({
-    action: z.literal('select_assessment_mode'),
-    version,
-    mode: onboardingAssessmentMode,
-    skip_reason: z.string().trim().max(500).optional(),
-    declared_certificate: z.string().trim().max(240).optional(),
-  })
-  .superRefine((value, ctx) => {
-    if (value.mode === 'policy_skip') {
-      const reason = value.skip_reason?.trim() ?? '';
-      if (reason.length < 8) {
-        ctx.addIssue({
-          code: 'too_small',
-          minimum: 8,
-          origin: 'string',
-          inclusive: true,
-          path: ['skip_reason'],
-          message: 'Policy skip requires a reason of at least 8 characters',
-        });
-      }
-    }
-  });
+const selectAssessmentModeInput = z.strictObject({
+  action: z.literal('select_assessment_mode'),
+  version,
+  mode: selectableOnboardingAssessmentMode,
+});
 
 export const firstConversationInput = z.discriminatedUnion('action', [
   z.strictObject({

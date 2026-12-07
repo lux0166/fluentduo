@@ -24,6 +24,60 @@ export class Transaction implements SqlClient {
   }
 }
 
+const SAVEPOINT_NAME_RE = /^[a-z_][a-z0-9_]{0,62}$/;
+
+/**
+ * Executes best-effort SQL inside a PostgreSQL SAVEPOINT when running within a transaction,
+ * so a caught query error rolls back only the subtransaction and never poisons the enclosing
+ * transaction with PG `25P02` (`current transaction is aborted`).
+ * Skips `SAVEPOINT` when invoked directly against a `Database` pool outside a transaction block.
+ */
+export async function runBestEffortWithSavepoint<T>(
+  sql: SqlClient,
+  savepoint: string,
+  work: () => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  if (!SAVEPOINT_NAME_RE.test(savepoint)) {
+    throw new Error(`Invalid savepoint name: ${savepoint}`);
+  }
+  if (sql instanceof Database) {
+    try {
+      return { ok: true, value: await work() };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  let savepointActive = false;
+  try {
+    await sql.query(`SAVEPOINT ${savepoint}`);
+    savepointActive = true;
+  } catch (error) {
+    const pgCode = (error as { code?: unknown } | null)?.code;
+    if (pgCode !== '25P01') {
+      return { ok: false };
+    }
+  }
+
+  try {
+    const value = await work();
+    if (savepointActive) {
+      await sql.query(`RELEASE SAVEPOINT ${savepoint}`);
+    }
+    return { ok: true, value };
+  } catch {
+    if (savepointActive) {
+      try {
+        await sql.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        await sql.query(`RELEASE SAVEPOINT ${savepoint}`);
+      } catch {
+        // Best-effort savepoint cleanup if connection or mock is unusable.
+      }
+    }
+    return { ok: false };
+  }
+}
+
 @Injectable()
 export class Database implements SqlClient, OnApplicationShutdown {
   private readonly pool: Pool;

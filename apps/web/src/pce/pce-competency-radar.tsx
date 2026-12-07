@@ -6,10 +6,10 @@ import {
   CEFR_SCALE_ORDER,
   compactChipLabel,
   formatPceSkill,
+  resolveEstimatedSkills,
   type PceCefrBand,
   type PceCoreSkill,
   type PceLearnerProfile,
-  type PceSpiderAxis,
   type PceStage6SkillDelta,
 } from './pce-data';
 
@@ -20,17 +20,6 @@ const CY = 142;
 const RADIUS = 88;
 const LABEL_RADIUS = 110;
 const RINGS = [25, 50, 75, 100] as const;
-
-function axisPointColor(state: PceSpiderAxis['state']): string {
-  switch (state) {
-    case 'mastered':
-      return '#166534';
-    case 'in_progress':
-      return '#b45309';
-    case 'weak':
-      return '#b93824';
-  }
-}
 
 function labelLayout(angle: number): {
   x: number;
@@ -74,14 +63,17 @@ export function PceCompetencyVisualizer({
   entryCefr,
   targetCefr,
   hideFootnote = false,
+  compact = false,
 }: {
   profile: PceLearnerProfile | null;
   entryCefr: PceCefrBand;
   targetCefr: PceCefrBand;
   hideFootnote?: boolean | undefined;
+  compact?: boolean | undefined;
 }) {
   const spider = buildPceSpiderModel(profile, entryCefr, targetCefr);
   const skillBars = buildPceSkillBars(profile, entryCefr, targetCefr);
+  const estimatedSet = resolveEstimatedSkills(profile);
   const axisCount = spider.axes.length;
 
   const ringPolygons = RINGS.map((pct) => ({
@@ -112,7 +104,11 @@ export function PceCompetencyVisualizer({
   const targetRank = Math.max(entryRank, CEFR_SCALE_ORDER.indexOf(targetCefr));
 
   const ariaLabel = `${spider.title}: ${spider.axes
-    .map((a) => `${a.shortLabel} ${a.score}%`)
+    .map((a) =>
+      spider.mode === 'skills_4' && estimatedSet.has(a.id as PceCoreSkill)
+        ? `${a.shortLabel} chưa đo`
+        : `${a.shortLabel} ${a.score}%`,
+    )
     .join(', ')}. Mục tiêu ${targetCefr} (${spider.targetScore}%).`;
 
   // Derive concise strength & priority micro-tags directly from real data
@@ -138,7 +134,11 @@ export function PceCompetencyVisualizer({
           .slice(0, 3);
 
   return (
-    <div className="pce-viz-stage" data-testid="pce-competency-radar">
+    <div
+      className="pce-viz-stage"
+      data-compact={compact ? 'true' : undefined}
+      data-testid="pce-competency-radar"
+    >
       <div className="pce-radar-panel">
         <div className="pce-viz-head">
           <span className="pce-viz-title">{spider.title}</span>
@@ -193,16 +193,22 @@ export function PceCompetencyVisualizer({
           {actualPoly.points.map((pt, idx) => {
             const axis = spider.axes[idx];
             if (!axis) return null;
+            const unmeasuredAxis =
+              spider.mode === 'skills_4' && estimatedSet.has(axis.id as PceCoreSkill);
             return (
               <circle
                 key={axis.id}
                 cx={pt.x}
                 cy={pt.y}
                 r={4.25}
-                fill={axisPointColor(axis.state)}
+                data-state={unmeasuredAxis ? 'unmeasured' : axis.state}
                 className="pce-radar-node"
               >
-                <title>{`${axis.fullLabel}: ${axis.score}%`}</title>
+                <title>
+                  {unmeasuredAxis
+                    ? `${axis.fullLabel}: Chưa đo · GV xác nhận buổi 1`
+                    : `${axis.fullLabel}: ${axis.score}%`}
+                </title>
               </circle>
             );
           })}
@@ -211,7 +217,13 @@ export function PceCompetencyVisualizer({
             const axis = spider.axes[idx];
             if (!axis) return null;
             const pos = labelLayout(pt.angle);
-            const scoreLine = axis.cefr ? `${axis.score}% · ${axis.cefr}` : `${axis.score}%`;
+            const unmeasuredAxis =
+              spider.mode === 'skills_4' && estimatedSet.has(axis.id as PceCoreSkill);
+            const scoreLine = unmeasuredAxis
+              ? 'Chưa đo'
+              : axis.cefr
+                ? `${axis.score}% · ${axis.cefr}`
+                : `${axis.score}%`;
             return (
               <text
                 key={`lbl-${axis.id}`}
@@ -223,7 +235,12 @@ export function PceCompetencyVisualizer({
                 <tspan x={pos.x} dy="0">
                   {axis.shortLabel}
                 </tspan>
-                <tspan x={pos.x} dy="13" className="pce-radar-score" data-state={axis.state}>
+                <tspan
+                  x={pos.x}
+                  dy="13"
+                  className="pce-radar-score"
+                  data-state={unmeasuredAxis ? 'unmeasured' : axis.state}
+                >
                   {scoreLine}
                 </tspan>
               </text>
@@ -265,44 +282,44 @@ export function PceCompetencyVisualizer({
         </div>
 
         <div className="pce-skill-bars" aria-label="Chỉ số 4 kỹ năng">
-          {skillBars.map((bar) => (
-            <div
-              key={bar.skill}
-              className="pce-bar-row"
-              data-estimated={bar.estimated ? 'true' : undefined}
-            >
-              <div className="pce-bar-label">
-                <span className="pce-bar-name">{bar.label}</span>
-                {bar.cefr && <span className="pce-bar-cefr">{bar.cefr}</span>}
-                {bar.estimated && <span className="pce-bar-est">Ước lượng</span>}
+          {skillBars.map((bar) =>
+            bar.estimated ? (
+              <div key={bar.skill} className="pce-bar-row" data-estimated="true">
+                <div className="pce-bar-label">
+                  <span className="pce-bar-name">{bar.label}</span>
+                </div>
+                <div className="pce-bar-track pce-bar-track-unmeasured" aria-hidden="true" />
+                <span className="pce-bar-unmeasured">Chưa đo · GV xác nhận buổi 1</span>
               </div>
-              <div className="pce-bar-track">
-                <div
-                  className="pce-bar-fill"
-                  data-state={bar.state}
-                  data-estimated={bar.estimated ? 'true' : undefined}
-                  style={{ inlineSize: `${Math.max(4, bar.score)}%` }}
-                />
-                <span
-                  className="pce-bar-target"
-                  style={{ insetInlineStart: `${bar.target}%` }}
-                  aria-hidden="true"
-                />
+            ) : (
+              <div key={bar.skill} className="pce-bar-row">
+                <div className="pce-bar-label">
+                  <span className="pce-bar-name">{bar.label}</span>
+                  {bar.cefr && <span className="pce-bar-cefr">{bar.cefr}</span>}
+                </div>
+                <div className="pce-bar-track">
+                  <div
+                    className="pce-bar-fill"
+                    data-state={bar.state}
+                    style={{ inlineSize: `${Math.max(4, bar.score)}%` }}
+                  />
+                  <span
+                    className="pce-bar-target"
+                    style={{ insetInlineStart: `${bar.target}%` }}
+                    aria-hidden="true"
+                  />
+                </div>
+                <span className="pce-bar-value" data-state={bar.state}>
+                  {bar.score}%
+                </span>
               </div>
-              <span
-                className="pce-bar-value"
-                data-state={bar.state}
-                data-estimated={bar.estimated ? 'true' : undefined}
-              >
-                {bar.score}%
-              </span>
-            </div>
-          ))}
+            ),
+          )}
         </div>
         {!hideFootnote && skillBars.some((bar) => bar.estimated) && (
           <p className="pce-bar-footnote">
-            Kỹ năng gắn nhãn Ước lượng chưa được đo trực tiếp trong bài test và sẽ được giáo viên
-            xác nhận ở buổi học thử.
+            Kỹ năng chưa đo trực tiếp trong bài đánh giá đầu vào sẽ được giáo viên xác nhận ở buổi
+            học thử 1–1.
           </p>
         )}
 
@@ -474,7 +491,7 @@ export function PceEntryExitSpider({
                 cx={pt.x}
                 cy={pt.y}
                 r={4.25}
-                fill={axis.improved ? '#166534' : '#b93824'}
+                data-state={axis.improved ? 'mastered' : 'weak'}
                 className="pce-radar-node"
               >
                 <title>{`${axis.label}: ${axis.entry}% → ${axis.exit}%`}</title>

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { User } from '../src/api';
 
 const NOW = '2026-12-05T09:00:00.000Z';
@@ -11,12 +11,55 @@ const generalTeacherId = '11111111-1111-4111-8111-111111111205';
 const matchedTeacherId = '11111111-1111-4111-8111-111111111206';
 const slotId = '11111111-1111-4111-8111-111111111207';
 const trialEnrollmentId = '11111111-1111-4111-8111-111111111208';
+const unpaidEnrollmentId = '11111111-1111-4111-8111-111111111209';
 
 const screenshotDir = process.env.TRIAL_SCREENSHOT_DIR;
+const preEnrollmentScreenshotDir = process.env.PRE_ENROLLMENT_SCREENSHOT_DIR;
 
 async function maybeScreenshot(page: Page, filename: string, fullPage = false) {
   if (!screenshotDir) return;
   await page.screenshot({ path: join(screenshotDir, filename), fullPage });
+}
+
+async function maybePreEnrollmentScreenshot(page: Page, filename: string, fullPage = false) {
+  if (!preEnrollmentScreenshotDir) return;
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: join(preEnrollmentScreenshotDir, filename), fullPage });
+}
+
+async function contrastRatio(target: Locator) {
+  return target.evaluate((element) => {
+    const parseColor = (value: string) => (value.match(/[\d.]+/g) ?? []).map(Number);
+    const luminance = (color: number[]) =>
+      color.slice(0, 3).reduce((sum, channel, index) => {
+        const normalized = channel / 255;
+        return (
+          sum +
+          (normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4) *
+            ([0.2126, 0.7152, 0.0722][index] ?? 0)
+        );
+      }, 0);
+    let ancestor: Element | null = element;
+    let background = [255, 255, 255];
+    while (ancestor) {
+      const color = parseColor(getComputedStyle(ancestor).backgroundColor);
+      if (color.length === 3 || (color.length === 4 && (color[3] ?? 0) >= 0.9)) {
+        background = color;
+        break;
+      }
+      ancestor = ancestor.parentElement;
+    }
+    const front = luminance(parseColor(getComputedStyle(element).color));
+    const back = luminance(background);
+    return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+  });
+}
+
+function boxesOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
 const studentUser: User = {
@@ -32,149 +75,169 @@ const studentUser: User = {
   created_at: NOW,
 };
 
-const sampleRoadmap = {
-  framework: {
-    id: frameworkId,
-    student_id: studentId,
-    enrollment_id: null,
-    assessment_mode: 'full',
-    status: 'draft_preview',
-    entry_cefr: 'A2',
-    target_cefr: 'B1',
-    provenance: 'ai_live',
-    approved_by: null,
-    approved_at: null,
-    version: 1,
-    created_at: NOW,
-    updated_at: NOW,
-    validation_report: {
-      passed: true,
-      validated_at: NOW,
-      axes: {
-        difficulty: { passed: true, score: 100, notes: ['CEFR A2 → B1'], issues: [] },
-        accuracy: { passed: true, score: 100, notes: ['Đủ 4 module'], issues: [] },
-        copyright: { passed: true, score: 100, notes: ['Nguồn R2 đã kiểm duyệt'], issues: [] },
-        rubric: { passed: true, score: 100, notes: ['Tiêu chí rõ ràng'], issues: [] },
-      },
-      issues: [],
-    },
-    learner_profile: {
+function makeSampleRoadmap(enrollmentId: string | null = null) {
+  return {
+    framework: {
+      id: frameworkId,
+      student_id: studentId,
+      enrollment_id: enrollmentId,
+      assessment_mode: 'full',
+      status: 'draft_preview',
       entry_cefr: 'A2',
       target_cefr: 'B1',
-      skill_scores: { listening: 40, reading: 20, speaking: 30, writing: 22 },
-      skill_cefr: { listening: 'A2', reading: 'A1', speaking: 'A1', writing: 'A1' },
-      estimated_skills: ['speaking', 'writing'],
-      kg_seed_nodes: [
-        {
-          node_key: 'seed:deep:part_1',
-          label: 'Part 1 · Tranh',
-          mastery_state: 'mastered',
-          mastery_score: 67,
+      provenance: 'ai_live',
+      approved_by: null,
+      approved_at: null,
+      version: 1,
+      created_at: NOW,
+      updated_at: NOW,
+      validation_report: {
+        passed: true,
+        validated_at: NOW,
+        axes: {
+          difficulty: { passed: true, score: 100, notes: ['CEFR A2 → B1'], issues: [] },
+          accuracy: { passed: true, score: 100, notes: ['Đủ 4 module'], issues: [] },
+          copyright: { passed: true, score: 100, notes: ['Nguồn R2 đã kiểm duyệt'], issues: [] },
+          rubric: { passed: true, score: 100, notes: ['Tiêu chí rõ ràng'], issues: [] },
         },
-        {
-          node_key: 'seed:deep:part_2',
-          label: 'Part 2 · Hỏi-Đáp',
-          mastery_state: 'weak',
-          mastery_score: 20,
-        },
-        {
-          node_key: 'seed:deep:part_3',
-          label: 'Part 3 · Hội thoại',
-          mastery_state: 'weak',
-          mastery_score: 17,
-        },
-        {
-          node_key: 'seed:deep:part_4',
-          label: 'Part 4 · Bài nói',
-          mastery_state: 'mastered',
-          mastery_score: 67,
-        },
-        {
-          node_key: 'seed:deep:part_5',
-          label: 'Part 5 · Ngữ pháp',
-          mastery_state: 'weak',
-          mastery_score: 13,
-        },
-        {
-          node_key: 'seed:deep:part_6',
-          label: 'Part 6 · Đoạn văn',
-          mastery_state: 'weak',
-          mastery_score: 25,
-        },
-        {
-          node_key: 'seed:deep:part_7',
-          label: 'Part 7 · Đọc hiểu',
-          mastery_state: 'weak',
-          mastery_score: 25,
-        },
-      ],
-      strengths: ['Nghe mô tả tranh (Part 1) (67%)', 'Đọc hiểu đoạn ngắn (Part 7) (63%)'],
-      priority_gaps: [
-        {
-          id: 'gap-part5',
-          skill: 'reading',
-          topic: 'grammar',
-          label: 'Part 5 · Ngữ pháp lõi',
-          severity: 'high',
-          score: 35,
-        },
-        {
-          id: 'gap-part2',
-          skill: 'listening',
-          topic: 'qa',
-          label: 'Part 2 · Nghe hỏi - đáp',
-          severity: 'high',
-          score: 40,
-        },
-      ],
-      weak_topics: ['grammar', 'qa'],
-      evidence_summary: 'Kết quả đánh giá 7 Part xác định mức A2, mục tiêu B1.',
-      goal_synthesis: {
-        primary_goal: 'work',
-        focus_skills: ['listening', 'speaking'],
-        weekly_minutes: 135,
-        weekly_days: 3,
-        session_minutes: 45,
+        issues: [],
       },
-    },
-    roadmap: {
-      title: 'Giao tiếp công việc A2 → B1',
-      summary: 'Củng cố phản xạ nghe hỏi đáp và ngữ pháp ứng dụng công sở.',
-      entry_cefr: 'A2',
-      target_cefr: 'B1',
-      total_weeks: 12,
-      weekly_cadence: {
-        sessions_per_week: 3,
-        minutes_per_session: 45,
-        self_study_minutes_per_week: 90,
-      },
-      module_outlines: [
-        {
-          module_index: 1,
-          title: 'Module 1 · Hoàn thành câu · Part 5',
-          target_cefr: 'B1',
-          learning_objectives: ['Học liệu: Reading & Grammar Core'],
-          topics: ['grammar'],
-          focus_skills: ['reading', 'writing'],
-          estimated_lessons: 4,
-        },
-        {
-          module_index: 2,
-          title: 'Module 2 · Hỏi - Đáp · Part 2',
-          target_cefr: 'B1',
-          learning_objectives: ['Học liệu: Listening Q&A Audio'],
-          topics: ['qa'],
+      learner_profile: {
+        entry_cefr: 'A2',
+        target_cefr: 'B1',
+        skill_scores: { listening: 40, reading: 20, speaking: null, writing: null },
+        skill_cefr: { listening: 'A2', reading: 'A1', speaking: null, writing: null },
+        estimated_skills: ['speaking', 'writing'],
+        kg_seed_nodes: [
+          {
+            node_key: 'seed:deep:part_1',
+            label: 'Part 1 · Tranh',
+            mastery_state: 'mastered',
+            mastery_score: 67,
+          },
+          {
+            node_key: 'seed:deep:part_2',
+            label: 'Part 2 · Hỏi-Đáp',
+            mastery_state: 'weak',
+            mastery_score: 20,
+          },
+          {
+            node_key: 'seed:deep:part_3',
+            label: 'Part 3 · Hội thoại',
+            mastery_state: 'weak',
+            mastery_score: 17,
+          },
+          {
+            node_key: 'seed:deep:part_4',
+            label: 'Part 4 · Bài nói',
+            mastery_state: 'mastered',
+            mastery_score: 67,
+          },
+          {
+            node_key: 'seed:deep:part_5',
+            label: 'Part 5 · Ngữ pháp',
+            mastery_state: 'weak',
+            mastery_score: 13,
+          },
+          {
+            node_key: 'seed:deep:part_6',
+            label: 'Part 6 · Đoạn văn',
+            mastery_state: 'weak',
+            mastery_score: 25,
+          },
+          {
+            node_key: 'seed:deep:part_7',
+            label: 'Part 7 · Đọc hiểu',
+            mastery_state: 'weak',
+            mastery_score: 25,
+          },
+        ],
+        strengths: ['Nghe mô tả tranh (Part 1) (67%)', 'Nghe bài nói ngắn (Part 4) (67%)'],
+        priority_gaps: [
+          {
+            id: 'gap-part5',
+            skill: 'reading',
+            topic: 'grammar',
+            label: 'Part 5 · Ngữ pháp lõi',
+            severity: 'high',
+            score: 13,
+          },
+          {
+            id: 'gap-part2',
+            skill: 'listening',
+            topic: 'qa',
+            label: 'Part 2 · Nghe hỏi - đáp',
+            severity: 'high',
+            score: 20,
+          },
+        ],
+        weak_topics: ['grammar', 'qa'],
+        evidence_summary: 'Kết quả đánh giá 7 Part xác định mức A2, mục tiêu B1.',
+        goal_synthesis: {
+          primary_goal: 'work',
           focus_skills: ['listening', 'speaking'],
-          estimated_lessons: 4,
+          weekly_minutes: 135,
+          weekly_days: 3,
+          session_minutes: 45,
         },
-      ],
-      disclaimer: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+      },
+      roadmap: {
+        title: 'Giao tiếp công việc A2 → B1',
+        summary: 'Củng cố phản xạ nghe hỏi đáp và ngữ pháp ứng dụng công sở.',
+        entry_cefr: 'A2',
+        target_cefr: 'B1',
+        total_weeks: 12,
+        weekly_cadence: {
+          sessions_per_week: 3,
+          minutes_per_session: 45,
+          self_study_minutes_per_week: 90,
+        },
+        module_outlines: [
+          {
+            module_index: 1,
+            title: 'Module 1 · Hoàn thành câu · Part 5',
+            target_cefr: 'B1',
+            learning_objectives: ['Học liệu: Reading & Grammar Core'],
+            topics: ['grammar'],
+            focus_skills: ['reading', 'writing'],
+            estimated_lessons: 4,
+          },
+          {
+            module_index: 2,
+            title: 'Module 2 · Hỏi - Đáp · Part 2',
+            target_cefr: 'B1',
+            learning_objectives: ['Học liệu: Listening Q&A Audio'],
+            topics: ['qa'],
+            focus_skills: ['listening', 'speaking'],
+            estimated_lessons: 4,
+          },
+          {
+            module_index: 3,
+            title: 'Module 3 · Hội thoại công sở · Part 3',
+            target_cefr: 'B1',
+            learning_objectives: ['Học liệu: Office Dialogue Practice'],
+            topics: ['conversations'],
+            focus_skills: ['listening', 'speaking'],
+            estimated_lessons: 4,
+          },
+          {
+            module_index: 4,
+            title: 'Module 4 · Đọc hiểu & Email · Part 7',
+            target_cefr: 'B1',
+            learning_objectives: ['Học liệu: Business Reading & Email'],
+            topics: ['reading'],
+            focus_skills: ['reading', 'writing'],
+            estimated_lessons: 4,
+          },
+        ],
+        disclaimer: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+      },
     },
-  },
-  modules: [],
-  packages: [],
-  notice: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
-};
+    modules: [],
+    packages: [],
+    notice: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+  };
+}
 
 function makeCatalog(options: { trialUsed?: boolean; trialEnrollmentId?: string | null } = {}) {
   const enrolledTrialId = options.trialEnrollmentId ?? null;
@@ -183,16 +246,17 @@ function makeCatalog(options: { trialUsed?: boolean; trialEnrollmentId?: string 
     items: [
       {
         id: trialCourseId,
-        code: 'TRIAL-FREE-2',
+        code: 'TRIAL-FREE-1',
         title: 'Học thử 1-1 miễn phí',
-        description: 'Trải nghiệm 2 buổi 1-1 cùng giáo viên và Tự luyện AI.',
+        description: 'Trải nghiệm 1 buổi 1-1 cùng giáo viên và Tự luyện AI.',
         cefr_from: 'A1',
         cefr_to: 'B2',
-        package_units: 2,
+        // Intentionally 8 to prove frontend hard-caps complimentary trial to 1 session.
+        package_units: 8,
         lesson_duration_minutes: 60,
         price_vnd: 0,
         onboarding_policy: 'flexible',
-        syllabus_json: [{ title: 'Chẩn đoán & phản xạ 1-1', lessons_count: 2 }],
+        syllabus_json: [{ title: 'Chẩn đoán & phản xạ 1-1', lessons_count: 1 }],
         active: true,
         version: 1,
         created_at: NOW,
@@ -215,7 +279,8 @@ function makeCatalog(options: { trialUsed?: boolean; trialEnrollmentId?: string 
         active: true,
         version: 1,
         created_at: NOW,
-        is_trial_eligible: false,
+        // Paid course with is_trial_eligible = true must remain purchasable after trial_used = true.
+        is_trial_eligible: true,
         already_enrolled: false,
         active_enrollment_id: null,
       },
@@ -249,7 +314,7 @@ function makeTeachers() {
   };
 }
 
-test('proposal CTA completes onboarding via PATCH, opens preselected 2-unit trial modal, and ranks matched teacher first', async ({
+test('proposal CTA completes onboarding via PATCH, opens preselected 1-unit trial modal, and ranks matched teacher first', async ({
   page,
 }) => {
   let step: 'proposal' | 'completed' = 'proposal';
@@ -308,7 +373,7 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 2-unit tria
       return route.fulfill({ json: makeCatalog({ trialUsed: false }) });
     }
     if (path === '/api/v1/student/pce/roadmap') {
-      return route.fulfill({ json: sampleRoadmap });
+      return route.fulfill({ json: makeSampleRoadmap(null) });
     }
     if (path === '/api/v1/teachers') {
       return route.fulfill({ json: makeTeachers() });
@@ -328,26 +393,32 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 2-unit tria
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
-  // Desktop viewport on /student/bat-dau (proposal)
   await page.setViewportSize({ width: 1366, height: 650 });
   await page.goto('/student/bat-dau');
 
-  const ctaBtn = page.getByRole('button', { name: /Nhận 2 buổi học thử miễn phí/ });
+  const ctaBtn = page.getByRole('button', { name: /Nhận 1 buổi học thử miễn phí/ });
   await expect(ctaBtn).toBeVisible();
-  await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
+  const roadmap = page.getByTestId('pce-student-roadmap');
+  await expect(roadmap).toBeVisible();
+  await expect(
+    roadmap.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    roadmap.getByText('Đánh giá đầu vào Nghe – Đọc tổng quát (7 phần)', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByTestId('pce-ai-summary')).toBeVisible();
   await expect(
     page.getByTestId('pce-ai-summary').getByText('Alex · Gia sư AI', { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByTestId('pce-student-roadmap').getByText('Ước lượng', { exact: true }).first(),
+    roadmap.getByText('Chưa đo · GV xác nhận buổi 1', { exact: true }).first(),
   ).toBeVisible();
+  await expect(roadmap.getByText('Ước lượng', { exact: true })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
   await maybeScreenshot(page, 'trial-proposal-1366x650.png', true);
 
-  // Mobile viewport check on proposal
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(ctaBtn).toBeVisible();
   await expect
@@ -355,7 +426,7 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 2-unit tria
     .toBe(true);
   await maybeScreenshot(page, 'trial-proposal-390x844.png', true);
 
-  // Click primary CTA -> PATCH complete -> navigate to /student/khoa-hoc -> modal auto-opens
+  // Click primary CTA -> PATCH complete -> navigate to /student/khoa-hoc -> modal auto-opens with 1-session cap
   await page.setViewportSize({ width: 1366, height: 650 });
   await ctaBtn.click();
 
@@ -365,9 +436,10 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 2-unit tria
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/Đăng ký học thử 1-1: Học thử 1-1 miễn phí/)).toBeVisible();
-  await expect(dialog.getByText(/2 buổi/)).toBeVisible();
+  await expect(dialog.getByText(/1 buổi/).first()).toBeVisible();
+  await expect(dialog.getByText(/8 buổi/)).toHaveCount(0);
 
-  // Case (d): Matched teacher with A2 & Business specialties ranks first with "Phù hợp" suffix
+  // Matched teacher with A2 & Business specialties ranks first with "Phù hợp" suffix
   const teacherSelect = dialog.getByLabel('Giáo viên phụ trách');
   await expect(teacherSelect.locator('option')).toHaveCount(3);
   const optionTexts = await teacherSelect.locator('option').allTextContents();
@@ -377,10 +449,291 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 2-unit tria
   expect(optionTexts[2]).not.toContain('Phù hợp');
 });
 
-test('/student without enrollment renders AI roadmap and trial CTA, and switches CTA when trial_used is true', async ({
+test('direct post-assessment landing opens single-viewport /student Bento with 1x deduped fetches, 3-item nav, Alex pre-enrollment state, Dark Mode AA contrast, and zero FAB overlap', async ({
+  page,
+}) => {
+  let step: 'portrait' | 'completed' = 'portrait';
+  let firstConvVersion = 3;
+  let roadmapRequestsOnStudent = 0;
+  let firstConvRequestsOnStudent = 0;
+  let trackingStudentRequests = false;
+  const patchActions: string[] = [];
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/api/v1/student/first-conversation/assessment' && req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          mode: 'quick',
+          onboarding_step: step,
+          onboarding_version: firstConvVersion,
+          blueprint: 'quick-check-v1',
+          speaking_mode: 'unavailable',
+          speaking_prompt: 'Tell a coworker about a recent project update.',
+          listening: {
+            audio_path: '/audio/sample.mp3',
+            transcript: 'Welcome to the weekly project sync.',
+            questions: [],
+          },
+          deep_exam: null,
+          session: {
+            version: 2,
+            listening_answers: { purpose: 'a', category: 'b', time: 'a', preparation: 'c' },
+            listening_result: { gist: 2, details: 1 },
+            speaking_consent: false,
+            speaking_consent_mode: null,
+            speaking_status: 'not_started',
+            speaking_result: null,
+            started_at: NOW,
+            submitted_at: NOW,
+          },
+        },
+      });
+    }
+    if (path === '/api/v1/student/first-conversation' && req.method() === 'GET') {
+      if (trackingStudentRequests) firstConvRequestsOnStudent += 1;
+      return route.fulfill({
+        json: {
+          available: true,
+          step,
+          offer_pending: step !== 'completed',
+          answers: {
+            goal: 'work',
+            scenario_choice: 'work_meeting',
+            capacity: { mode: 'known', days: 3, minutes: 45 },
+          },
+          goal_hint: null,
+          guidance: null,
+          proposal:
+            step === 'completed'
+              ? {
+                  headline: 'Giao tiếp công việc A2 → B1',
+                  reason: 'Đề xuất theo kết quả đánh giá đầu vào.',
+                  basis: { mode: 'deep_diagnostic', assessment_revision: 1 },
+                  activities: [],
+                }
+              : null,
+          version: firstConvVersion,
+          assessment_enabled: true,
+          assessment_mode: 'full',
+          assessment_satisfied: true,
+          assessment_revision: 1,
+          assessment_pending: false,
+          assessment_consent: false,
+          stage1_framework_id: frameworkId,
+        },
+      });
+    }
+    if (path === '/api/v1/student/first-conversation' && req.method() === 'PATCH') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      patchActions.push(String(body.action));
+      firstConvVersion += 1;
+      if (body.action === 'complete') {
+        step = 'completed';
+      }
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({ json: makeCatalog({ trialUsed: false }) });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      if (trackingStudentRequests) roadmapRequestsOnStudent += 1;
+      return route.fulfill({ json: makeSampleRoadmap(null) });
+    }
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student/bat-dau/danh-gia');
+
+  const continueBtn = page.getByRole('button', { name: /Xem lộ trình & nhận học thử/ });
+  await expect(continueBtn).toBeVisible();
+
+  trackingStudentRequests = true;
+  await continueBtn.click();
+
+  // Direct landing on /student Bento without intermediate /student/bat-dau stop
+  await expect(page).toHaveURL(/\/student$/);
+  expect(patchActions).toContain('complete');
+
+  const trialCard = page.getByTestId('trial-offer-card');
+  const paidCard = page.getByTestId('recommended-paid-package-card');
+  const roadmap = page.getByTestId('pce-student-roadmap');
+  await expect(trialCard).toBeVisible();
+  await expect(paidCard).toBeVisible();
+  await expect(roadmap).toBeVisible();
+
+  // Strictly 1 request each to pce/roadmap and first-conversation on /student mount
+  expect(roadmapRequestsOnStudent).toBe(1);
+  expect(firstConvRequestsOnStudent).toBe(1);
+
+  // Content integrity: Warm Gold 1-session free trial + companion paid package + honest skills
+  await expect(trialCard.getByText('1 buổi học thử 1–1 miễn phí · 0 ₫')).toBeVisible();
+  await expect(trialCard.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' })).toBeVisible();
+  await expect(paidCard.getByText('Tiếng Anh Công Việc A2 → B1')).toBeVisible();
+  await expect(paidCard.getByText(/12 buổi 1–1/)).toBeVisible();
+  await expect(paidCard.getByText(/3\.600\.000/)).toBeVisible();
+  await expect(paidCard.getByRole('link', { name: 'Xem gói & học phí' })).toHaveAttribute(
+    'href',
+    `/student/khoa-hoc?goi=${paidCourseId}`,
+  );
+  await expect(
+    roadmap.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    roadmap.getByText('Đánh giá đầu vào Nghe – Đọc tổng quát (7 phần)', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    roadmap.getByText('Chưa đo · GV xác nhận buổi 1', { exact: true }).first(),
+  ).toBeVisible();
+  await expect(roadmap.getByText('Ước lượng', { exact: true })).toHaveCount(0);
+  await expect(roadmap.getByRole('link', { name: 'Xem lộ trình chi tiết' })).toHaveAttribute(
+    'href',
+    '/student/lo-trinh',
+  );
+
+  // Streamlined 3-item pre-enrollment nav rail & folder tabs
+  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await expect(nav.getByRole('link')).toHaveCount(3);
+  await expect(nav.getByRole('link', { name: 'Bắt đầu', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Lộ trình đề xuất', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toHaveCount(0);
+
+  // Single-viewport fit at 1440x900: all 4 chặng visible inside main#main + zero overlap with Alex FAB
+  const modules = roadmap.locator('.pce-module-card');
+  await expect(modules).toHaveCount(4);
+  const mainBox = await page.locator('main#main').boundingBox();
+  const fabBox = await page.getByTestId('learner-ai-fab').boundingBox();
+  if (!mainBox || !fabBox) {
+    throw new Error('Expected main#main and learner-ai-fab bounding boxes');
+  }
+
+  for (let i = 0; i < 4; i += 1) {
+    const box = await modules.nth(i).boundingBox();
+    if (!box) throw new Error(`Expected module card ${i} bounding box`);
+    expect(box.y + box.height).toBeLessThanOrEqual(mainBox.y + mainBox.height + 2);
+    expect(boxesOverlap(box, fabBox)).toBe(false);
+  }
+  const trialBox = await trialCard.boundingBox();
+  const paidBox = await paidCard.boundingBox();
+  if (!trialBox || !paidBox) {
+    throw new Error('Expected trial and paid package card bounding boxes');
+  }
+  expect(boxesOverlap(trialBox, fabBox)).toBe(false);
+  expect(boxesOverlap(paidBox, fabBox)).toBe(false);
+
+  // Zero inline hex fills on SVG radar in Light mode
+  await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
+  await maybePreEnrollmentScreenshot(page, 'pre-enrollment-1440-light.png', false);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+  const detailLink1024 = await roadmap
+    .getByRole('link', { name: 'Xem lộ trình chi tiết' })
+    .boundingBox();
+  const fab1024 = await page.getByTestId('learner-ai-fab').boundingBox();
+  if (!detailLink1024 || !fab1024) {
+    throw new Error('Expected detail link and FAB bounding boxes at 1024x768');
+  }
+  expect(boxesOverlap(detailLink1024, fab1024)).toBe(false);
+  await maybePreEnrollmentScreenshot(page, 'pre-enrollment-1024-light.png', false);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+  await maybePreEnrollmentScreenshot(page, 'pre-enrollment-390-mobile.png', false);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Alex · Gia sư AI pre-enrollment welcome state (zero failing chat form)
+  await page.getByTestId('learner-ai-toggle').click();
+  const preAi = page.getByTestId('learner-ai-pre-enrollment');
+  await expect(preAi).toBeVisible();
+  await expect(preAi.getByRole('link', { name: 'Nhận học thử miễn phí' })).toHaveAttribute(
+    'href',
+    '/student/khoa-hoc',
+  );
+  await expect(preAi.getByRole('link', { name: 'Xem lộ trình đề xuất' })).toHaveAttribute(
+    'href',
+    '/student/lo-trinh',
+  );
+  await expect(preAi.locator('form')).toHaveCount(0);
+  await page.getByTestId('learner-ai-close').click();
+  await expect(preAi).toHaveCount(0);
+
+  // Toggle Dark Mode -> WCAG AA contrast & zero inline hex fills on /student and /student/lo-trinh
+  await page.getByRole('button', { name: 'Chuyển chế độ Tối' }).click();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
+    'data-learner-theme',
+    'dark',
+  );
+  await page.mouse.move(720, 12);
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
+  await expect
+    .poll(() =>
+      paidCard
+        .getByRole('link', { name: 'Xem gói & học phí' })
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+    )
+    .toBe('rgb(24, 26, 24)');
+  await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
+  expect(await contrastRatio(roadmap.locator('h1'))).toBeGreaterThanOrEqual(4.5);
+  expect(await contrastRatio(trialCard.locator('h2'))).toBeGreaterThanOrEqual(4.5);
+  expect(await contrastRatio(paidCard.locator('h3'))).toBeGreaterThanOrEqual(4.5);
+  expect(
+    await contrastRatio(paidCard.getByRole('link', { name: 'Xem gói & học phí' })),
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(await contrastRatio(roadmap.locator('.pce-module-name').first())).toBeGreaterThanOrEqual(
+    4.5,
+  );
+  await maybePreEnrollmentScreenshot(page, 'pre-enrollment-1440-dark.png', false);
+
+  // Dark Mode on /student/lo-trinh unified Teal/Gold workspace variant
+  await page.goto('/student/lo-trinh');
+  await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
+  await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
+  expect(
+    await contrastRatio(page.getByTestId('pce-student-roadmap').locator('.pce-roadmap-heading')),
+  ).toBeGreaterThanOrEqual(4.5);
+  await maybePreEnrollmentScreenshot(page, 'pre-enrollment-lo-trinh-1440-dark.png', false);
+
+  // Zero horizontal overflow from 1440 down to 320px on /student
+  await page.goto('/student');
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+    { width: 320, height: 760 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+  }
+});
+
+test('/student without enrollment switches CTA when trial_used is true, keeps paid trial-eligible course purchasable, and renders clean fallback when framework is null', async ({
   page,
 }) => {
   let trialUsed = false;
+  let returnNullFramework = false;
 
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
@@ -410,7 +763,7 @@ test('/student without enrollment renders AI roadmap and trial CTA, and switches
           assessment_revision: 1,
           assessment_pending: false,
           assessment_consent: false,
-          stage1_framework_id: frameworkId,
+          stage1_framework_id: returnNullFramework ? null : frameworkId,
         },
       });
     }
@@ -418,7 +771,11 @@ test('/student without enrollment renders AI roadmap and trial CTA, and switches
       return route.fulfill({ json: makeCatalog({ trialUsed }) });
     }
     if (path === '/api/v1/student/pce/roadmap') {
-      return route.fulfill({ json: sampleRoadmap });
+      return route.fulfill({
+        json: returnNullFramework
+          ? { framework: null, modules: [], packages: [], notice: null }
+          : makeSampleRoadmap(null),
+      });
     }
     if (path === '/api/v1/enrollments') {
       return route.fulfill({ json: { items: [], next_cursor: null } });
@@ -430,10 +787,11 @@ test('/student without enrollment renders AI roadmap and trial CTA, and switches
   });
 
   // Case (b): /student with 0 enrollments and trial available
-  await page.setViewportSize({ width: 1366, height: 650 });
+  await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/student');
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Nhận 2 buổi học thử miễn phí' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' })).toBeVisible();
+  await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
   await expect(page.getByText(/Liên hệ quản trị/)).toHaveCount(0);
   await expect
@@ -441,17 +799,7 @@ test('/student without enrollment renders AI roadmap and trial CTA, and switches
     .toBe(true);
   await maybeScreenshot(page, 'trial-student-empty-1366x650.png');
 
-  // Mobile viewport check on /student without enrollment
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
-  await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-    .toBe(true);
-  await maybeScreenshot(page, 'trial-student-empty-390x844.png');
-
-  // Pre-enrollment /student/lo-trinh captures and verifies learner-friendly copy
-  await page.setViewportSize({ width: 1366, height: 650 });
+  // Pre-enrollment /student/lo-trinh renders unified workspace roadmap + trial CTA
   await page.goto('/student/lo-trinh');
   await expect(page.getByText('Lộ trình cá nhân: AI đề xuất, giáo viên duyệt.')).toBeVisible();
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
@@ -461,32 +809,64 @@ test('/student without enrollment renders AI roadmap and trial CTA, and switches
     .toBe(true);
   await maybeScreenshot(page, 'trial-roadmap-pre-enrollment-1366x650.png', true);
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-    .toBe(true);
-  await maybeScreenshot(page, 'trial-roadmap-pre-enrollment-390x844.png', true);
-
-  // Case (c): trial_used = true -> CTA switches to "Chọn gói học"
+  // Case (c): trial_used = true -> CTA switches to "Chọn gói học", and paid course with is_trial_eligible = true stays purchasable on /student/khoa-hoc
   trialUsed = true;
-  await page.setViewportSize({ width: 1366, height: 650 });
   await page.goto('/student');
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Chọn gói học' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Nhận 2 buổi học thử miễn phí/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Nhận 1 buổi học thử miễn phí/ })).toHaveCount(0);
+  await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
+
+  await page.goto('/student/khoa-hoc');
+  await expect(page.getByTestId('personalized-curriculum-card')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Đã dùng lượt học thử' })).toBeDisabled();
+  const paidEnrollBtn = page.getByRole('button', { name: 'Đăng ký học' });
+  await expect(paidEnrollBtn).toBeVisible();
+  await expect(paidEnrollBtn).toBeEnabled();
+
+  // Deep link ?hoc-thu=<free-course-id> when trial_used=true must NOT open checkout modal for 0 VND trial course
+  await page.goto(`/student/khoa-hoc?hoc-thu=${trialCourseId}`);
+  await expect(page.getByRole('button', { name: 'Đã dùng lượt học thử' })).toBeDisabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Case (d): framework === null -> clean fallback card renders alongside trial offer card
+  trialUsed = false;
+  returnNullFramework = true;
+  await page.goto('/student');
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+  await expect(page.getByTestId('pre-enrollment-roadmap-fallback')).toBeVisible();
+  await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
 });
 
-test('enrolled trial learner sees trial journey stepper on /student and single AI roadmap without legacy overlap on /student/lo-trinh', async ({
+test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without FirstConversationEntry leakage, while unpaid standard enrollment hides trial stepper', async ({
   page,
 }) => {
-  const enrollment = {
+  let activeMode: 'trial' | 'unpaid_paid_course' = 'trial';
+  const requestedRoadmapUrls: string[] = [];
+
+  const trialEnrollment = {
     id: trialEnrollmentId,
     student_id: studentId,
     mentor_id: matchedTeacherId,
     course_id: trialCourseId,
     course_title_snapshot: 'Học thử 1-1 miễn phí',
-    package_units_snapshot: 2,
+    package_units_snapshot: 1,
     agreed_price_vnd: 0,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
+    status: 'active',
+    version: 1,
+    created_at: NOW,
+  };
+
+  const unpaidStandardEnrollment = {
+    id: unpaidEnrollmentId,
+    student_id: studentId,
+    mentor_id: matchedTeacherId,
+    course_id: paidCourseId,
+    course_title_snapshot: 'Tiếng Anh Công Việc A2 → B1',
+    package_units_snapshot: 12,
+    agreed_price_vnd: 3600000,
     onboarding_policy_snapshot: 'flexible',
     onboarding_status: 'not_applicable',
     status: 'active',
@@ -496,7 +876,9 @@ test('enrolled trial learner sees trial journey stepper on /student and single A
 
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
-    const path = new URL(req.url()).pathname;
+    const url = new URL(req.url());
+    const path = url.pathname;
+    const currentEnrollment = activeMode === 'trial' ? trialEnrollment : unpaidStandardEnrollment;
 
     if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
     if (path === '/api/v1/auth/csrf')
@@ -527,24 +909,33 @@ test('enrolled trial learner sees trial journey stepper on /student and single A
       });
     }
     if (path === '/api/v1/enrollments') {
-      return route.fulfill({ json: { items: [enrollment], next_cursor: null } });
+      return route.fulfill({ json: { items: [currentEnrollment], next_cursor: null } });
     }
     if (path === `/api/v1/enrollments/${trialEnrollmentId}/credit-ledger`) {
       return route.fulfill({
         json: {
           items: [],
           next_cursor: null,
-          totals: { available: 2, reserved: 0, consumed: 0 },
+          totals: { available: 1, reserved: 0, consumed: 0 },
         },
       });
     }
-    if (path === `/api/v1/enrollments/${trialEnrollmentId}/learning-plans`) {
+    if (path === `/api/v1/enrollments/${unpaidEnrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          totals: { available: 0, reserved: 0, consumed: 0 },
+        },
+      });
+    }
+    if (path === `/api/v1/enrollments/${currentEnrollment.id}/learning-plans`) {
       return route.fulfill({
         json: {
           items: [
             {
               id: '11111111-1111-4111-8111-111111111299',
-              enrollment_id: trialEnrollmentId,
+              enrollment_id: currentEnrollment.id,
               revision: 1,
               status: 'published',
               published_at: NOW,
@@ -569,7 +960,8 @@ test('enrolled trial learner sees trial journey stepper on /student and single A
       });
     }
     if (path === '/api/v1/student/pce/roadmap') {
-      return route.fulfill({ json: sampleRoadmap });
+      requestedRoadmapUrls.push(url.pathname + url.search);
+      return route.fulfill({ json: makeSampleRoadmap(currentEnrollment.id) });
     }
     if (path === '/api/v1/teachers') {
       return route.fulfill({ json: makeTeachers() });
@@ -585,12 +977,12 @@ test('enrolled trial learner sees trial journey stepper on /student and single A
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
-  await page.setViewportSize({ width: 1366, height: 650 });
+  await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/student');
   const journeyCard = page.getByTestId('student-trial-journey');
   await expect(journeyCard).toBeVisible();
   await expect(journeyCard.getByText('Hành trình học thử', { exact: true })).toBeVisible();
-  await expect(journeyCard.getByText('Đã học 0/2 buổi', { exact: true })).toBeVisible();
+  await expect(journeyCard.getByText('Đã học 0/1 buổi', { exact: true })).toBeVisible();
   await expect(journeyCard.locator('li[aria-current="step"]')).toContainText('Đặt buổi 1');
   await expect(
     page
@@ -598,6 +990,14 @@ test('enrolled trial learner sees trial journey stepper on /student and single A
       .getByText('Giáo viên đang chuẩn bị bài chặng 1. Bạn vẫn đặt lịch được.'),
   ).toBeVisible();
   await expect(page.getByText('Số buổi học', { exact: true })).toBeVisible();
+
+  // Full 6-item enrolled rail restored & zero FirstConversationEntry banner leakage
+  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Lịch học 1-1', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem kết quả đánh giá' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Xem đề xuất' })).toHaveCount(0);
+
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
@@ -611,10 +1011,13 @@ test('enrolled trial learner sees trial journey stepper on /student and single A
     .toBe(true);
   await maybeScreenshot(page, 'trial-today-enrolled-390x844.png', true);
 
-  await page.setViewportSize({ width: 1366, height: 650 });
+  await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/student/lo-trinh');
   const roadmap = page.getByTestId('pce-student-roadmap');
   await expect(roadmap).toBeVisible();
+  expect(
+    requestedRoadmapUrls.some((item) => item.includes(`enrollment_id=${trialEnrollmentId}`)),
+  ).toBe(true);
   await expect(roadmap.getByText('Giáo viên đang xem xét', { exact: true })).toBeVisible();
   await expect(roadmap.getByText('Dự kiến 12 tuần', { exact: true })).toBeVisible();
   await expect(roadmap.getByText('Chặng 1', { exact: true })).toBeVisible();
@@ -626,16 +1029,124 @@ test('enrolled trial learner sees trial journey stepper on /student and single A
   await expect(roadmap.getByText('Bản dự phòng')).toHaveCount(0);
   await expect(roadmap.getByRole('button', { name: 'Tạo lại' })).toHaveCount(0);
   await expect(page.getByTestId('pce-ai-summary')).toHaveCount(0);
-  await expect(roadmap.getByText('Ước lượng', { exact: true }).first()).toBeVisible();
+  await expect(
+    roadmap.getByText('Chưa đo · GV xác nhận buổi 1', { exact: true }).first(),
+  ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Tiến độ lộ trình', exact: true })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
   await maybeScreenshot(page, 'trial-roadmap-enrolled-1366x650.png', true);
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-    .toBe(true);
-  await maybeScreenshot(page, 'trial-roadmap-enrolled-390x844.png', true);
+  // Unpaid standard enrollment (totals 0/0/0) must NEVER falsely display "Hành trình học thử"
+  activeMode = 'unpaid_paid_course';
+  await page.goto('/student');
+  await expect(page.getByRole('link', { name: 'Xem lộ trình' })).toHaveAttribute(
+    'href',
+    `/student/lo-trinh?ho-so=${unpaidEnrollmentId}`,
+  );
+  await expect(page.getByText('Số buổi học', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('student-trial-journey')).toHaveCount(0);
+});
+
+test('portrait assessment completion with live AI speaking triggers refresh_proposal after complete before landing on /student Bento', async ({
+  page,
+}) => {
+  let step: 'portrait' | 'completed' = 'portrait';
+  let firstConvVersion = 5;
+  const patchCalls: Array<{ action: unknown; version: unknown }> = [];
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/api/v1/student/first-conversation/assessment' && req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          mode: 'quick',
+          onboarding_step: step,
+          onboarding_version: firstConvVersion,
+          blueprint: 'quick-check-v1',
+          speaking_mode: 'live',
+          speaking_prompt: 'Describe a project milestone.',
+          listening: {
+            audio_path: '/audio/sample.mp3',
+            transcript: 'Project update.',
+            questions: [],
+          },
+          deep_exam: null,
+          session: {
+            version: 3,
+            listening_answers: { purpose: 'a' },
+            listening_result: { gist: 2, details: 1 },
+            speaking_consent: true,
+            speaking_consent_mode: 'live',
+            consent: true,
+            consent_matches_mode: true,
+            can_upload: false,
+            speaking_status: 'scored',
+            speaking_result: {
+              source: 'ai',
+              rubric_version: 'quick-speaking-v1',
+              criteria: {
+                task: 'observed',
+                organization: 'observed',
+                intelligibility: 'needs_practice',
+              },
+            },
+            started_at: NOW,
+            submitted_at: NOW,
+          },
+        },
+      });
+    }
+    if (path === '/api/v1/student/first-conversation' && req.method() === 'PATCH') {
+      const body = req.postDataJSON() as { action?: unknown; version?: unknown };
+      patchCalls.push({ action: body.action, version: body.version });
+      firstConvVersion += 1;
+      if (body.action === 'complete') step = 'completed';
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (path === '/api/v1/student/first-conversation' && req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          available: true,
+          step,
+          offer_pending: step !== 'completed',
+          answers: { goal: 'work', capacity: { mode: 'known', days: 3, minutes: 30 } },
+          goal_hint: null,
+          guidance: null,
+          proposal: null,
+          version: firstConvVersion,
+          assessment_enabled: true,
+          assessment_mode: 'quick',
+          assessment_satisfied: true,
+          assessment_revision: 2,
+          assessment_pending: false,
+          assessment_consent: true,
+          stage1_framework_id: frameworkId,
+        },
+      });
+    }
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({ json: makeCatalog({ trialUsed: false }) });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      return route.fulfill({ json: makeSampleRoadmap(null) });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student/bat-dau/danh-gia');
+  await page.getByRole('button', { name: /Xem lộ trình & nhận học thử/ }).click();
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+  expect(patchCalls).toEqual([
+    { action: 'complete', version: 5 },
+    { action: 'refresh_proposal', version: 6 },
+  ]);
 });

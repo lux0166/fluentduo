@@ -192,6 +192,8 @@ const errors: Record<string, string> = {
   AI_INVALID_OUTPUT:
     'Phản hồi AI không đạt kiểm tra cấu trúc hoặc trích dẫn nguyên văn nên đã bị chặn.',
   AI_PROVIDER_ERROR: 'Dịch vụ AI tạm thời gặp lỗi kết nối. Bạn vẫn có thể thao tác thủ công.',
+  AI_STREAM_INTERRUPTED:
+    'Kết nối với Alex bị gián đoạn trước khi hoàn tất câu trả lời. Bạn hãy thử gửi lại.',
   INVALID_AI_ENDPOINT: 'URL endpoint AI phải là đường dẫn HTTPS công khai hợp lệ.',
   INVALID_AI_CONFIGURATION: 'Chế độ Trực tiếp không thể sử dụng nhà cung cấp Mô phỏng kiểm thử.',
   AI_API_KEY_REQUIRED: 'Cần có khóa API khi bật chế độ thực thi Trực tiếp.',
@@ -254,17 +256,16 @@ const errors: Record<string, string> = {
   INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ hoặc vượt quá giới hạn cho phép.',
   SNIPPET_LIMIT_REACHED:
     'Bạn đã đạt giới hạn tối đa 50 mẫu nhận xét đã lưu. Hãy chỉnh sửa hoặc xóa bớt mẫu cũ.',
-  R2_STORAGE_DISABLED:
-    'Kho lưu trữ tệp đính kèm (Cloudflare R2) hiện đang tắt trong cấu hình máy chủ.',
+  R2_STORAGE_DISABLED: 'Kho lưu trữ tệp đính kèm hiện đang tắt trong cấu hình máy chủ.',
   ATTACHMENT_TOO_LARGE: 'Dung lượng tệp đính kèm vượt quá giới hạn cho phép của hệ thống.',
   UNSUPPORTED_FILE_TYPE:
     'Định dạng tệp chưa được hỗ trợ. Hỗ trợ PDF, TXT/MD, DOCX/PPTX/XLSX, PNG/JPG/WebP/GIF và MP3/WAV/M4A/OGG/WebM.',
   INVALID_FILE_SIGNATURE:
     'Nội dung tệp không khớp với phần mở rộng đã chọn hoặc tệp bị lỗi. Vui lòng kiểm tra lại.',
   ATTACHMENT_LIMIT_REACHED: 'Đã đạt giới hạn tối đa 10 tệp đính kèm cho mục này.',
-  R2_UPLOAD_FAILED: 'Tải tệp lên Cloudflare R2 thất bại. Vui lòng thử lại.',
-  R2_DOWNLOAD_FAILED: 'Không thể tải tệp từ Cloudflare R2. Vui lòng thử lại.',
-  R2_REQUEST_ERROR: 'Lỗi kết nối đến dịch vụ lưu trữ Cloudflare R2.',
+  R2_UPLOAD_FAILED: 'Tải tệp lên hệ thống lưu trữ thất bại. Vui lòng thử lại.',
+  R2_DOWNLOAD_FAILED: 'Không thể tải tệp từ hệ thống lưu trữ. Vui lòng thử lại.',
+  R2_REQUEST_ERROR: 'Lỗi kết nối đến dịch vụ lưu trữ tệp.',
   PRACTICE_BANK_INVALID_FILE: 'Tệp có mục cần xem lại. Hãy kiểm tra lại nội dung trước khi lưu.',
   PRACTICE_BANK_IMPORT_CONFLICT:
     'Một đề đã có cùng ID nhưng nội dung khác. Hãy cập nhật ID trong tệp.',

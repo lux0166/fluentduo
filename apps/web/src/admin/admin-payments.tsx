@@ -389,7 +389,7 @@ export function AdminPaymentsHub({
             <p className="text-xs text-muted-foreground tabular-nums">
               {result.state === 'ready'
                 ? `${pendingPayments.length} giao dịch chờ xử lý`
-                : 'Đang kiểm tra hàng đợi'}
+                : 'Đang tải giao dịch'}
             </p>
           </CardContent>
         </Card>

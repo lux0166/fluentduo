@@ -49,6 +49,27 @@ export interface WeeklyStudyWindow {
   days: WeeklyStudyDay[];
 }
 
+export interface ActivityHeatmapDay {
+  date: string;
+  activity_count: number;
+}
+
+export interface ActivityHeatmapWindow {
+  startDate: string;
+  endDate: string;
+  todayKey: string;
+  sinceIso: string;
+  untilExclusiveIso: string;
+  weeks: number;
+}
+
+export interface DailyActivityCount {
+  date_key: string;
+  activity_count: number;
+}
+
+export type ActivityHeatmapInput = Date | string | DailyActivityCount;
+
 export interface StudyStageItem {
   item_id: string;
   sequence_no: number;
@@ -100,6 +121,7 @@ export interface RoadmapFocusSummary {
   total_goals: number;
   overdue_goals: number;
   focus_goal: RoadmapFocusGoal | null;
+  goals?: RoadmapFocusGoal[];
   reassessment_due: boolean;
 }
 
@@ -263,6 +285,68 @@ export function computeWeeklyStudyWindow(
   };
 }
 
+export function computeActivityHeatmapWindow(now: Date, weeks = 36): ActivityHeatmapWindow {
+  const safeWeeks = Math.max(1, Math.min(52, Math.trunc(weeks)));
+  const todayKey = toVietnamDateKey(now);
+  const utcDay = new Date(`${todayKey}T00:00:00Z`).getUTCDay();
+  const mondayOffset = utcDay === 0 ? -6 : 1 - utcDay;
+  const currentWeekStart = shiftCalendarDate(todayKey, mondayOffset);
+  const startDate = shiftCalendarDate(currentWeekStart, -(safeWeeks - 1) * 7);
+  const endDate = shiftCalendarDate(currentWeekStart, 6);
+  const nextDayKey = shiftCalendarDate(todayKey, 1);
+
+  return {
+    startDate,
+    endDate,
+    todayKey,
+    sinceIso: new Date(`${startDate}T00:00:00+07:00`).toISOString(),
+    untilExclusiveIso: new Date(`${nextDayKey}T00:00:00+07:00`).toISOString(),
+    weeks: safeWeeks,
+  };
+}
+
+export function computeActivityHeatmap(
+  activities: readonly ActivityHeatmapInput[],
+  now: Date,
+  weeks = 36,
+): ActivityHeatmapDay[] {
+  const {
+    startDate,
+    endDate,
+    todayKey,
+    weeks: safeWeeks,
+  } = computeActivityHeatmapWindow(now, weeks);
+
+  const counts = new Map<string, number>();
+  for (const entry of activities) {
+    if (typeof entry === 'object' && entry !== null && !(entry instanceof Date)) {
+      const key = toVietnamDateKey(entry.date_key);
+      const increment = Number.isFinite(entry.activity_count)
+        ? Math.max(0, Math.trunc(entry.activity_count))
+        : 0;
+      if (increment > 0 && key >= startDate && key <= endDate && key <= todayKey) {
+        counts.set(key, (counts.get(key) ?? 0) + increment);
+      }
+      continue;
+    }
+    const key = toVietnamDateKey(entry);
+    if (key >= startDate && key <= endDate && key <= todayKey) {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+
+  const totalDays = safeWeeks * 7;
+  const days: ActivityHeatmapDay[] = [];
+  for (let i = 0; i < totalDays; i += 1) {
+    const date = shiftCalendarDate(startDate, i);
+    days.push({
+      date,
+      activity_count: counts.get(date) ?? 0,
+    });
+  }
+  return days;
+}
+
 function isReassessmentDue(
   checkpoint: OpenReassessmentCheckpoint | null,
   todayKey: string,
@@ -346,6 +430,20 @@ export function resolveRoadmapFocus(input: {
     phase = 'active_plan';
   }
 
+  const goals: RoadmapFocusGoal[] = plan
+    ? [...plan.stageSummary.items]
+        .sort((a, b) => a.sequence_no - b.sequence_no)
+        .map((item) => ({
+          id: item.item_id,
+          sequence_no: item.sequence_no,
+          skill: item.skill,
+          objective: item.objective,
+          status: item.status,
+          overdue: item.overdue,
+          target_date: item.target_date,
+        }))
+    : [];
+
   return {
     phase,
     plan_id: plan?.id ?? null,
@@ -356,6 +454,7 @@ export function resolveRoadmapFocus(input: {
     total_goals: plan?.stageSummary.summary.total ?? 0,
     overdue_goals: plan?.stageSummary.summary.overdue ?? 0,
     focus_goal: plan ? selectFocusGoal(plan.stageSummary) : null,
+    goals,
     reassessment_due: reassessmentDue,
   };
 }

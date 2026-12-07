@@ -119,11 +119,13 @@ export async function loadTeachers(
 
 export function EnrollmentArea({
   scope,
+  userId,
   heading,
   resetParamsOnEnrollmentChange = [],
   children,
 }: {
   scope: string;
+  userId?: string | undefined;
   heading?: { title: string; description?: string | undefined; hint?: string | undefined };
   resetParamsOnEnrollmentChange?: string[] | undefined;
   children: (enrollment: Enrollment, updated: (row: Enrollment) => void) => ReactNode;
@@ -251,9 +253,12 @@ export function EnrollmentArea({
           : undefined;
   const loadingDefault = !selected && findDefault && active.result.state === 'loading';
 
+  const suppressEmptyStudentTodayHeading =
+    !current && scope === 'student:today' && !selected && !listError;
+
   return (
     <>
-      {!current && heading && (
+      {!current && heading && !suppressEmptyStudentTodayHeading && (
         <Heading
           title={heading.title}
           {...(heading.description !== undefined && { description: heading.description })}
@@ -402,7 +407,12 @@ export function EnrollmentArea({
         <Empty>Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.</Empty>
       ) : scope.startsWith('student:') ? (
         <Suspense fallback={<LoadState />}>
-          <StudentStartPanel showRoadmap={scope === 'student:today' || scope === 'student:plan'} />
+          <StudentStartPanel
+            mode={
+              scope === 'student:today' ? 'bento' : scope === 'student:plan' ? 'roadmap' : 'compact'
+            }
+            userId={userId}
+          />
         </Suspense>
       ) : (
         <Empty>

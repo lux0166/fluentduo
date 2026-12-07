@@ -146,67 +146,12 @@ function transition(row: SessionRow, input: FirstConversationInput, evidence?: Q
       if (row.step !== 'deadline' && row.step !== 'barrier')
         throw new AppError(409, 'INVALID_STATE');
       return { ...baseRow, step: 'portrait' as const, answers: mergeAnswer(row, input.draft) };
-    case 'select_assessment_mode': {
-      if (input.mode === 'policy_skip') {
-        const reason = input.skip_reason?.trim() ?? '';
-        if (reason.length < 8) {
-          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
-            { path: ['skip_reason'], code: 'TOO_SMALL' },
-          ]);
-        }
-        const declaredCertificate =
-          input.declared_certificate !== undefined
-            ? input.declared_certificate.trim() || null
-            : (row.answers.declared_certificate ?? null);
-        const updatedAnswers: ConversationAnswers = {
-          ...row.answers,
-          ...(declaredCertificate !== null
-            ? { declared_certificate: declaredCertificate }
-            : input.declared_certificate !== undefined
-              ? { declared_certificate: null }
-              : {}),
-        };
-        const synthesizedSummary = buildDeterministicAiProfileSummary(updatedAnswers, {
-          assessmentMode: 'policy_skip',
-          policySkipReason: reason,
-          declaredCertificate,
-        });
-        if (row.step === 'portrait' || row.step === 'proposal') {
-          const capacityParsed = conversationCapacity.safeParse(updatedAnswers.capacity);
-          const effectiveGoal = updatedAnswers.goal ?? 'explore';
-          const effectiveCapacity = capacityParsed.success
-            ? capacityParsed.data
-            : ({ mode: 'unknown' } as const);
-          const proposal = buildFirstConversationProposal(
-            effectiveGoal,
-            effectiveCapacity,
-            updatedAnswers.scenario_choice,
-            updatedAnswers,
-          );
-          return {
-            ...baseRow,
-            step: 'proposal' as const,
-            answers: updatedAnswers,
-            proposal,
-            assessment_mode: 'policy_skip' as const,
-            policy_skip_reason: reason,
-            ai_profile_summary: synthesizedSummary,
-          };
-        }
-        return {
-          ...baseRow,
-          answers: updatedAnswers,
-          assessment_mode: 'policy_skip' as const,
-          policy_skip_reason: reason,
-          ai_profile_summary: synthesizedSummary,
-        };
-      }
+    case 'select_assessment_mode':
       return {
         ...baseRow,
         assessment_mode: input.mode,
         policy_skip_reason: null,
       };
-    }
     case 'confirm':
     case 'refresh_proposal': {
       const capacity = conversationCapacity.safeParse(row.answers.capacity);
@@ -246,9 +191,37 @@ function transition(row: SessionRow, input: FirstConversationInput, evidence?: Q
     case 'update_portrait':
       if (row.step !== 'portrait') throw new AppError(409, 'INVALID_STATE');
       return { ...baseRow, answers: updateAnswer(row.answers, input.answer) };
-    case 'complete':
-      if (row.step !== 'proposal') throw new AppError(409, 'INVALID_STATE');
-      return { ...baseRow, step: 'completed' as const };
+    case 'complete': {
+      if (row.step === 'proposal') {
+        return { ...baseRow, step: 'completed' as const };
+      }
+      if (row.step === 'portrait' && evidence && evidence.revision > 0) {
+        const capacity = conversationCapacity.safeParse(row.answers.capacity);
+        const effectiveGoal = row.answers.goal ?? 'explore';
+        const effectiveCapacity = capacity.success ? capacity.data : ({ mode: 'unknown' } as const);
+        const baseProposal = buildFirstConversationProposal(
+          effectiveGoal,
+          effectiveCapacity,
+          row.answers.scenario_choice,
+          row.answers,
+        );
+        const nextSummary =
+          aiProfileSummary && aiProfileSummary.provenance === 'ai_live'
+            ? aiProfileSummary
+            : buildDeterministicAiProfileSummary(row.answers, {
+                assessmentMode,
+                policySkipReason,
+                declaredCertificate: row.answers.declared_certificate ?? null,
+              });
+        return {
+          ...baseRow,
+          step: 'completed' as const,
+          proposal: applyQuickEvidence(baseProposal, row.version, evidence),
+          ai_profile_summary: nextSummary,
+        };
+      }
+      throw new AppError(409, 'INVALID_STATE');
+    }
   }
 }
 
@@ -386,9 +359,14 @@ export class FirstConversationService {
         checkVersion(current.version, input.version);
         const useEvidence =
           input.action === 'refresh_proposal' ||
-          (input.action === 'confirm' && input.use_assessment);
-        if (useEvidence && !this.assessments.enabled()) throw new AppError(404, 'NOT_FOUND');
-        const evidence = useEvidence ? await this.assessments.evidence(tx, actor.id) : undefined;
+          (input.action === 'confirm' && input.use_assessment) ||
+          (input.action === 'complete' && current.step === 'portrait');
+        if (useEvidence && input.action !== 'complete' && !this.assessments.enabled())
+          throw new AppError(404, 'NOT_FOUND');
+        const evidence =
+          useEvidence && this.assessments.enabled()
+            ? await this.assessments.evidence(tx, actor.id)
+            : undefined;
         const next = transition(current, input, evidence);
         await tx.query(
           `UPDATE first_conversation_sessions
@@ -412,7 +390,9 @@ export class FirstConversationService {
         if (
           input.action === 'confirm' ||
           input.action === 'refresh_proposal' ||
-          (input.action === 'select_assessment_mode' && input.mode === 'policy_skip')
+          (input.action === 'complete' &&
+            current.step === 'portrait' &&
+            !current.stage1_framework_id)
         ) {
           shouldTriggerStage1 = true;
         }
@@ -426,10 +406,7 @@ export class FirstConversationService {
     if (shouldTriggerStage1 && this.stage1Trigger) {
       try {
         await this.stage1Trigger.generateStage1Framework(actor.id, {
-          trigger:
-            input.action === 'select_assessment_mode'
-              ? 'policy_skip'
-              : `first_conversation:${input.action}`,
+          trigger: `first_conversation:${input.action}`,
         });
       } catch (error) {
         this.logger.warn(

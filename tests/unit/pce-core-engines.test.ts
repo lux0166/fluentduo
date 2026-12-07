@@ -180,8 +180,11 @@ test('analyzeLearnerGaps merges Deep 7-Part breakdown, interview barriers, and K
   assert.equal(profileA.skill_scores.reading, 40);
   assert.equal(profileA.skill_cefr.reading, 'A2');
   assert.equal(profileA.skill_cefr.listening, 'B2');
-  assert.ok(profileA.skill_scores.speaking >= 0 && profileA.skill_scores.speaking <= 100);
-  assert.ok(profileA.skill_scores.writing >= 0 && profileA.skill_scores.writing <= 100);
+  assert.equal(profileA.skill_scores.speaking, null);
+  assert.equal(profileA.skill_cefr.speaking, null);
+  assert.equal(profileA.skill_scores.writing, null);
+  assert.equal(profileA.skill_cefr.writing, null);
+  assert.deepEqual(profileA.estimated_skills, ['speaking', 'writing']);
 
   assert.ok(profileA.strengths.length >= 2);
   assert.ok(
@@ -229,7 +232,15 @@ test('analyzeLearnerGaps handles quick check and policy_skip modes cleanly', () 
 
   assert.equal(quickProfile.assessment_mode, 'quick');
   assert.equal(quickProfile.confidence, 'moderate');
-  assert.ok(quickProfile.skill_scores.listening > quickProfile.skill_scores.speaking);
+  assert.ok(
+    typeof quickProfile.skill_scores.listening === 'number' &&
+      typeof quickProfile.skill_scores.speaking === 'number' &&
+      quickProfile.skill_scores.listening > quickProfile.skill_scores.speaking,
+  );
+  assert.equal(quickProfile.skill_scores.reading, null);
+  assert.equal(quickProfile.skill_scores.writing, null);
+  assert.equal(quickProfile.skill_cefr.reading, null);
+  assert.equal(quickProfile.skill_cefr.writing, null);
   assert.ok(
     quickProfile.priority_gaps.some((g) => g.skill === 'speaking' && g.source === 'quick_check'),
   );
@@ -260,12 +271,49 @@ test('analyzeLearnerGaps handles quick check and policy_skip modes cleanly', () 
   assert.ok(skipProfile.kg_seed_nodes.length >= 4);
 });
 
-test('analyzeLearnerGaps records estimated_skills honestly per assessment mode and remains backward-compatible', () => {
+test('analyzeLearnerGaps records unmeasured skills honestly as null (no synthetic scores/CEFR) and ranks focus skills from measured scores + interview', () => {
   const fullNoSpeaking = analyzeLearnerGaps({
     assessment_mode: 'full',
     deep_diagnostic: makeSampleDeepDiagnostic(),
+    interview: {
+      goal: 'study',
+      scenario_choice: 'study_materials',
+      barrier: 'listening',
+      capacity: { mode: 'known', days: 3, minutes: 45 },
+    },
   });
   assert.deepEqual(fullNoSpeaking.estimated_skills, ['speaking', 'writing']);
+  assert.equal(fullNoSpeaking.skill_scores.listening, 75);
+  assert.equal(fullNoSpeaking.skill_scores.reading, 40);
+  assert.equal(fullNoSpeaking.skill_scores.speaking, null);
+  assert.equal(fullNoSpeaking.skill_scores.writing, null);
+  assert.equal(fullNoSpeaking.skill_cefr.listening, 'B2');
+  assert.equal(fullNoSpeaking.skill_cefr.reading, 'A2');
+  assert.equal(fullNoSpeaking.skill_cefr.speaking, null);
+  assert.equal(fullNoSpeaking.skill_cefr.writing, null);
+  // Weak measured Reading (40 -> weight 60) + study/study_materials boost outranks unmeasured Speaking/Writing (neutral 50)
+  assert.equal(fullNoSpeaking.goal_synthesis.focus_skills[0], 'reading');
+
+  // With communication goal + finding_words barrier and strong measured Listening/Reading, speaking focus is driven by declared goal/barrier (not fake score)
+  const commProfile = analyzeLearnerGaps({
+    assessment_mode: 'full',
+    deep_diagnostic: {
+      ...makeSampleDeepDiagnostic(),
+      listening_correct: 16,
+      listening_total: 20,
+      reading_correct: 16,
+      reading_total: 20,
+    },
+    interview: {
+      goal: 'communication',
+      scenario_choice: 'communication_small_talk',
+      barrier: 'finding_words',
+      capacity: { mode: 'known', days: 3, minutes: 45 },
+    },
+  });
+  assert.equal(commProfile.skill_scores.speaking, null);
+  assert.equal(commProfile.skill_scores.writing, null);
+  assert.equal(commProfile.goal_synthesis.focus_skills[0], 'speaking');
 
   const fullWithSpeaking = analyzeLearnerGaps({
     assessment_mode: 'full',
@@ -279,21 +327,45 @@ test('analyzeLearnerGaps records estimated_skills honestly per assessment mode a
     },
   });
   assert.deepEqual(fullWithSpeaking.estimated_skills, ['writing']);
+  assert.equal(typeof fullWithSpeaking.skill_scores.speaking, 'number');
+  assert.ok(fullWithSpeaking.skill_cefr.speaking !== null);
+  assert.equal(fullWithSpeaking.skill_scores.writing, null);
+  assert.equal(fullWithSpeaking.skill_cefr.writing, null);
 
   const quickListeningOnly = analyzeLearnerGaps({
     assessment_mode: 'quick',
     quick_check: { listening_result: { gist: 2, details: 1 } },
   });
   assert.deepEqual(quickListeningOnly.estimated_skills, ['speaking', 'reading', 'writing']);
+  assert.equal(typeof quickListeningOnly.skill_scores.listening, 'number');
+  assert.equal(quickListeningOnly.skill_scores.speaking, null);
+  assert.equal(quickListeningOnly.skill_scores.reading, null);
+  assert.equal(quickListeningOnly.skill_scores.writing, null);
 
   const policySkip = analyzeLearnerGaps({
     assessment_mode: 'policy_skip',
     policy_skip: { declared_cefr: 'B1' },
   });
   assert.deepEqual(policySkip.estimated_skills, ['listening', 'speaking', 'reading', 'writing']);
+  assert.deepEqual(policySkip.skill_scores, {
+    listening: null,
+    speaking: null,
+    reading: null,
+    writing: null,
+  });
+  assert.deepEqual(policySkip.skill_cefr, {
+    listening: null,
+    speaking: null,
+    reading: null,
+    writing: null,
+  });
 
-  // Existing production JSONB rows without estimated_skills must still pass strict schema validation
-  const legacyProfile = { ...fullNoSpeaking };
+  // Existing production JSONB rows with 4 numeric scores and without estimated_skills must still pass strict schema validation
+  const legacyProfile: Record<string, unknown> = {
+    ...fullNoSpeaking,
+    skill_scores: { listening: 75, speaking: 47, reading: 40, writing: 30 },
+    skill_cefr: { listening: 'B2', speaking: 'A2', reading: 'A2', writing: 'A1' },
+  };
   delete legacyProfile.estimated_skills;
   assert.equal(learnerGapProfileSchema.safeParse(legacyProfile).success, true);
   assert.equal(learnerGapProfileSchema.safeParse(fullNoSpeaking).success, true);

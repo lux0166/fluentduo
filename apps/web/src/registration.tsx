@@ -515,8 +515,11 @@ export function Registration({ kind }: { kind: Kind }) {
               ]
             : [
                 ['Gửi đăng ký', 'Điền thông tin và đặt mật khẩu cho tài khoản.'],
-                ['Xác minh email', 'Mở liên kết trong email và nhập mật khẩu bạn đã đặt.'],
-                ['Bắt đầu', 'Chia sẻ mục tiêu để nhận gợi ý học phù hợp.'],
+                ['Xác minh email', 'Mở liên kết trong email để kích hoạt tài khoản ngay lập tức.'],
+                [
+                  'Đánh giá & Học thử 1–1',
+                  'Làm bài đánh giá đầu vào trực tuyến để nhận lộ trình đề xuất và 1 buổi học thử miễn phí (0 ₫).',
+                ],
               ]
           ).map(([heading, description], index) => (
             <li key={heading}>
@@ -537,7 +540,7 @@ export function Registration({ kind }: { kind: Kind }) {
           <p>
             {tutor
               ? 'Hồ sơ cần được duyệt trước khi bạn nhận lớp.'
-              : 'Gửi đăng ký chưa phát sinh học phí. Giáo viên ghi nhận kết quả đánh giá trước khi lên lộ trình.'}
+              : 'Gửi đăng ký chưa phát sinh học phí. Sau khi xác minh email, bạn làm đánh giá đầu vào trực tuyến ngay trên web và nhận 1 buổi học thử 1–1 miễn phí (0 ₫).'}
           </p>
         </div>
       </aside>

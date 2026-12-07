@@ -164,7 +164,9 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
         className={cn('flex h-full flex-col gap-4 p-5', !visibility.billing && 'lg:col-span-3')}
       >
         <CardHeader className="p-0">
-          <CardTitle className="text-base font-semibold">Vận hành &amp; hàng đợi</CardTitle>
+          <CardTitle className="text-base font-semibold">
+            Tình hình buổi học &amp; đăng ký
+          </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-4 p-0">
           {visibility.scheduling &&
@@ -226,7 +228,7 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
                       to="/admin/dang-ky?trang-thai=pending"
                       className="min-w-[84px] text-right text-xs font-medium text-foreground underline-offset-4 hover:underline"
                     >
-                      Xem hàng đợi
+                      Xem danh sách
                     </Link>
                   </div>
                 </div>

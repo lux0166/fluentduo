@@ -36,15 +36,38 @@ function useChart() {
   return context;
 }
 
+const DARK_CHART_SELECTORS = [
+  "[data-theme='dark']",
+  "[data-learner-theme='dark']",
+  "[data-admin-theme='dark']",
+] as const;
+
 function buildChartCssVars(config: ChartConfig, extraStyle?: CSSProperties): CSSProperties {
   const vars: Record<string, string> = {};
   for (const [key, item] of Object.entries(config)) {
-    const color = item.theme ? item.theme.light : item.color;
-    if (color) {
-      vars[`--color-${key}`] = color;
+    if (!item.theme && item.color) {
+      vars[`--color-${key}`] = item.color;
     }
   }
   return { ...(vars as CSSProperties), ...extraStyle };
+}
+
+function buildChartThemeCss(chartId: string, config: ChartConfig): string | null {
+  const themedEntries = Object.entries(config).filter(([, item]) => Boolean(item.theme));
+  if (themedEntries.length === 0) return null;
+  const safeId = chartId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const lightRules = themedEntries
+    .map(([key, item]) => (item.theme?.light ? `  --color-${key}: ${item.theme.light};` : null))
+    .filter(Boolean)
+    .join('\n');
+  const darkRules = themedEntries
+    .map(([key, item]) => (item.theme?.dark ? `  --color-${key}: ${item.theme.dark};` : null))
+    .filter(Boolean)
+    .join('\n');
+  const darkSelector = DARK_CHART_SELECTORS.map((sel) => `${sel} [data-chart="${safeId}"]`).join(
+    ',\n',
+  );
+  return `[data-chart="${safeId}"] {\n${lightRules}\n}\n${darkSelector} {\n${darkRules}\n}`;
 }
 
 function ChartContainer({
@@ -64,8 +87,9 @@ function ChartContainer({
   };
 }) {
   const uniqueId = useId();
-  const chartId = `chart-${id ?? uniqueId.replace(/:/g, '')}`;
+  const chartId = `chart-${(id ?? uniqueId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const chartStyle = useMemo(() => buildChartCssVars(config, style), [config, style]);
+  const themeCss = useMemo(() => buildChartThemeCss(chartId, config), [chartId, config]);
 
   return (
     <ChartContext.Provider value={{ config }}>
@@ -79,6 +103,7 @@ function ChartContainer({
         )}
         {...props}
       >
+        {themeCss && <style>{themeCss}</style>}
         <RechartsPrimitive.ResponsiveContainer initialDimension={initialDimension}>
           {children}
         </RechartsPrimitive.ResponsiveContainer>

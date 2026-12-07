@@ -59,13 +59,14 @@ export const GOAL_MATCH_KEYWORDS: Readonly<Record<TrialTrackId, readonly string[
 
 /**
  * Matches backend `complimentaryTrialUnitsForCourse`:
- * 0 VND courses grant their full `package_units`, paid courses grant 1 trial unit.
+ * Every student gets strictly 1 complimentary 1-on-1 free trial session (0 VND).
  */
-export function complimentaryTrialUnits(course: {
+export function complimentaryTrialUnits(course?: {
   price_vnd: number;
   package_units: number;
 }): number {
-  return course.price_vnd === 0 ? Math.max(1, course.package_units) : 1;
+  const configured = course && Number.isFinite(course.package_units) ? course.package_units : 1;
+  return Math.max(1, Math.min(1, Math.trunc(configured)));
 }
 
 export function placementFromRoadmap(
@@ -146,7 +147,7 @@ export function resolveTrialJourneyForEnrollment(
 ): TrialJourneyState | null {
   if (!Number.isFinite(trialUnits) || trialUnits < 1 || !totals) return null;
   const totalCredits = totals.available + totals.reserved + totals.consumed;
-  if (totalCredits > trialUnits) return null;
+  if (totalCredits <= 0 || totalCredits > trialUnits) return null;
   return resolveTrialJourney(totals, trialUnits);
 }
 
@@ -157,7 +158,7 @@ export function resolveNextPaidCourse<T extends TrialOfferCourse>(
 ): T | null {
   const indexedCandidates = items
     .map((course, index) => ({ course, index }))
-    .filter(({ course }) => !course.is_trial_eligible && !course.already_enrolled);
+    .filter(({ course }) => course.price_vnd > 0 && !course.already_enrolled);
 
   if (indexedCandidates.length === 0) return null;
 

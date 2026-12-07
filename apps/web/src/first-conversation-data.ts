@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { request, type Input, type Output } from './api';
+import { registerSessionCacheClearer, request, type Input, type Output } from './api';
 
 export const firstConversationPath = '/student/bat-dau';
 export const firstConversationApi = '/student/first-conversation';
@@ -80,6 +80,104 @@ export function resolveStudentGateDestination(session: StudentGateInput): string
   return null;
 }
 
-export function loadFirstConversation(signal?: AbortSignal) {
-  return request<Availability>(firstConversationApi, signal ? { signal } : {});
+const FIRST_CONVERSATION_CACHE_TTL_MS = 2_000;
+let cachedFirstConversation: { value: Availability; expiresAt: number } | undefined;
+let firstConversationInFlight:
+  | {
+      promise: Promise<Availability>;
+      controller: AbortController;
+      callers: number;
+      generation: number;
+    }
+  | undefined;
+let firstConversationGeneration = 0;
+
+export function invalidateFirstConversationCache() {
+  firstConversationGeneration += 1;
+  cachedFirstConversation = undefined;
+  if (firstConversationInFlight) {
+    firstConversationInFlight.controller.abort();
+    firstConversationInFlight = undefined;
+  }
+}
+
+registerSessionCacheClearer(invalidateFirstConversationCache);
+
+export function loadFirstConversation(
+  signal?: AbortSignal,
+  options?: { force?: boolean },
+): Promise<Availability> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  if (
+    !options?.force &&
+    cachedFirstConversation &&
+    cachedFirstConversation.expiresAt > Date.now()
+  ) {
+    return Promise.resolve(cachedFirstConversation.value);
+  }
+  if (options?.force) {
+    invalidateFirstConversationCache();
+  }
+  let entry = firstConversationInFlight;
+  if (!entry) {
+    const generation = firstConversationGeneration;
+    const controller = new AbortController();
+    const created = {
+      controller,
+      callers: 0,
+      generation,
+      promise: Promise.resolve<Availability>({ available: false }),
+    };
+    created.promise = request<Availability>(firstConversationApi, { signal: controller.signal })
+      .then((value) => {
+        if (firstConversationGeneration === generation) {
+          cachedFirstConversation = {
+            value,
+            expiresAt: Date.now() + FIRST_CONVERSATION_CACHE_TTL_MS,
+          };
+        }
+        return value;
+      })
+      .finally(() => {
+        if (firstConversationInFlight === created) {
+          firstConversationInFlight = undefined;
+        }
+      });
+    entry = created;
+    firstConversationInFlight = entry;
+  }
+  entry.callers += 1;
+  const activeEntry = entry;
+  return new Promise<Availability>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.callers = Math.max(0, activeEntry.callers - 1);
+      if (activeEntry.callers === 0) {
+        activeEntry.controller.abort();
+        if (firstConversationInFlight === activeEntry) {
+          firstConversationInFlight = undefined;
+        }
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    activeEntry.promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { FirstPurchaseEntry } from './first-purchase';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { ApiError, useAction, useLoad } from './api';
 import { errorMessage } from './copy';
@@ -7,10 +6,10 @@ import {
   firstConversationApi,
   firstConversationAssessmentApi,
   firstConversationAssessmentPath,
+  invalidateFirstConversationCache,
   isAssessmentSatisfied,
   loadFirstConversation,
   useAssessmentPolling,
-  type AssessmentModeChoice,
   type ConversationCapacity,
   type FirstConversationSession,
   type FirstConversationUpdate,
@@ -25,7 +24,6 @@ import {
   GoalFields,
   ScenarioFields,
 } from './first-conversation-fields';
-import { validatePolicySkipReason } from './pce/pce-data';
 import { StudentRoadmapView } from './pce/student-roadmap-view';
 import { PublicPage, PublicStatus } from './public-page';
 import { useTrialOffer } from './trial-offer-cta';
@@ -69,18 +67,15 @@ function ConversationStep({
   const { step, answers, proposal, guidance } = session;
   const satisfied = isAssessmentSatisfied(session);
   const assessmentLabel =
-    session.assessment_mode === 'policy_skip'
-      ? 'Đề xuất theo hồ sơ miễn đánh giá đầu vào' +
-        (session.policy_skip_reason ? ' · ' + session.policy_skip_reason : '')
-      : proposal?.basis?.mode === 'deep_diagnostic_speaking'
-        ? 'Đề xuất theo kết quả bài kiểm tra đầu vào và phần Nói'
-        : proposal?.basis?.mode === 'deep_diagnostic'
-          ? 'Đề xuất theo kết quả bài kiểm tra đầu vào (chưa có phần Nói)'
-          : proposal?.basis?.mode === 'listening_speaking'
-            ? 'Đề xuất theo kết quả Nghe và Nói'
-            : proposal?.basis?.mode === 'listening'
-              ? 'Đề xuất theo kết quả Nghe (Nói chưa đánh giá trong đề xuất này)'
-              : 'Đề xuất sơ bộ theo quy tắc (Năng lực chưa đánh giá)';
+    proposal?.basis?.mode === 'deep_diagnostic_speaking'
+      ? 'Đề xuất theo kết quả bài kiểm tra đầu vào và phần Nói'
+      : proposal?.basis?.mode === 'deep_diagnostic'
+        ? 'Đề xuất theo kết quả bài kiểm tra đầu vào (chưa có phần Nói)'
+        : proposal?.basis?.mode === 'listening_speaking'
+          ? 'Đề xuất theo kết quả Nghe và Nói'
+          : proposal?.basis?.mode === 'listening'
+            ? 'Đề xuất theo kết quả Nghe (Nói chưa đánh giá trong đề xuất này)'
+            : 'Đề xuất sơ bộ theo quy tắc (Năng lực chưa đánh giá)';
   const hasNewEvidence =
     session.assessment_enabled &&
     session.assessment_revision > (proposal?.basis?.assessment_revision ?? 0);
@@ -92,12 +87,9 @@ function ConversationStep({
   const [deadline, setDeadline] = useState(answers.deadline);
   const [barrier, setBarrier] = useState(answers.barrier);
   const [editing, setEditing] = useState<Field | null>(null);
-  const [assessmentMode, setAssessmentMode] = useState<AssessmentModeChoice>(
-    session.assessment_mode ?? 'full',
+  const [assessmentMode, setAssessmentMode] = useState<'full' | 'quick'>(
+    session.assessment_mode === 'quick' ? 'quick' : 'full',
   );
-  const [skipReason, setSkipReason] = useState(session.policy_skip_reason ?? '');
-  const [declaredCertificate, setDeclaredCertificate] = useState('');
-  const [skipError, setSkipError] = useState('');
   const [pceRoadmapLoaded, setPceRoadmapLoaded] = useState(Boolean(session.stage1_framework_id));
   const { offer: trialOffer } = useTrialOffer(
     `proposal:${session.version}:${session.stage1_framework_id ?? 'none'}`,
@@ -411,13 +403,10 @@ function ConversationStep({
                           name="pce_assessment_mode"
                           value="full"
                           checked={assessmentMode === 'full'}
-                          onChange={() => {
-                            setAssessmentMode('full');
-                            setSkipError('');
-                          }}
+                          onChange={() => setAssessmentMode('full')}
                         />
                         <span className="pce-mode-copy">
-                          <span className="pce-mode-title">Full 7-Part</span>
+                          <span className="pce-mode-title">Nghe – Đọc 7 phần</span>
                           <span className="pce-mode-meta">40 câu, ~25 phút</span>
                         </span>
                       </label>
@@ -427,95 +416,19 @@ function ConversationStep({
                           name="pce_assessment_mode"
                           value="quick"
                           checked={assessmentMode === 'quick'}
-                          onChange={() => {
-                            setAssessmentMode('quick');
-                            setSkipError('');
-                          }}
+                          onChange={() => setAssessmentMode('quick')}
                         />
                         <span className="pce-mode-copy">
                           <span className="pce-mode-title">Quick</span>
                           <span className="pce-mode-meta">4 câu, ~3 phút</span>
                         </span>
                       </label>
-                      <label className="pce-mode-option">
-                        <input
-                          type="radio"
-                          name="pce_assessment_mode"
-                          value="policy_skip"
-                          checked={assessmentMode === 'policy_skip'}
-                          onChange={() => {
-                            setAssessmentMode('policy_skip');
-                            setSkipError('');
-                          }}
-                        />
-                        <span className="pce-mode-copy">
-                          <span className="pce-mode-title">Bỏ qua theo chính sách</span>
-                          <span className="pce-mode-meta">Có chứng chỉ</span>
-                        </span>
-                      </label>
                     </div>
-                    {assessmentMode === 'policy_skip' && (
-                      <div className="pce-skip-panel">
-                        <div className="first-conversation-field">
-                          <label htmlFor="pce-skip-certificate">Chứng chỉ</label>
-                          <input
-                            id="pce-skip-certificate"
-                            type="text"
-                            maxLength={200}
-                            value={declaredCertificate}
-                            placeholder="IELTS 6.5, TOEIC 750"
-                            onChange={(event) => setDeclaredCertificate(event.target.value)}
-                          />
-                        </div>
-                        <div className="first-conversation-field">
-                          <label htmlFor="pce-skip-reason">Lý do miễn *</label>
-                          <input
-                            id="pce-skip-reason"
-                            type="text"
-                            maxLength={500}
-                            value={skipReason}
-                            onChange={(event) => {
-                              setSkipReason(event.target.value);
-                              if (skipError) setSkipError('');
-                            }}
-                          />
-                        </div>
-                        {skipError && (
-                          <p className="first-conversation-error" role="alert">
-                            {skipError}
-                          </p>
-                        )}
-                      </div>
-                    )}
                   </fieldset>
                 )}
                 <div className="first-conversation-actions">
                   {session.assessment_enabled ? (
-                    assessmentMode === 'policy_skip' ? (
-                      <button
-                        type="button"
-                        className="journey-button button-primary"
-                        disabled={busy}
-                        onClick={() => {
-                          const reasonErr = validatePolicySkipReason(skipReason);
-                          if (reasonErr) {
-                            setSkipError(reasonErr);
-                            return;
-                          }
-                          setSkipError('');
-                          onCommand({
-                            action: 'select_assessment_mode',
-                            mode: 'policy_skip',
-                            skip_reason: skipReason.trim(),
-                            ...(declaredCertificate.trim()
-                              ? { declared_certificate: declaredCertificate.trim() }
-                              : {}),
-                          });
-                        }}
-                      >
-                        Xác nhận miễn đánh giá <span aria-hidden="true">→</span>
-                      </button>
-                    ) : assessmentMode === (session.assessment_mode ?? 'full') ? (
+                    assessmentMode === (session.assessment_mode ?? 'full') ? (
                       <Link
                         className="journey-button button-primary"
                         to={firstConversationAssessmentPath}
@@ -588,7 +501,6 @@ function ConversationStep({
                 </ol>
               </>
             )}
-            <FirstPurchaseEntry scope="first-conversation-proposal" inline />
             <div className="first-conversation-actions first-conversation-proposal-footer">
               <div className="first-conversation-primary-slot">
                 {session.assessment_enabled && !satisfied ? (
@@ -727,6 +639,12 @@ export function FirstConversationPage({ userId }: { userId: string }) {
   }
   if (result.data.available !== true) return <Navigate to="/student" replace />;
   const session = result.data;
+  if (
+    session.step === 'completed' &&
+    (!session.assessment_enabled || isAssessmentSatisfied(session))
+  ) {
+    return <Navigate to="/student" replace />;
+  }
 
   function submit(command: Command) {
     setConflict(false);
@@ -734,9 +652,10 @@ export function FirstConversationPage({ userId }: { userId: string }) {
     void action.run(
       async () => {
         await action.send<void>(firstConversationApi, { method: 'PATCH', body }, true);
+        invalidateFirstConversationCache();
         if (command.action === 'defer' || command.action === 'complete') {
           navigate('/student', { replace: true });
-        } else if (command.action === 'select_assessment_mode' && command.mode !== 'policy_skip') {
+        } else if (command.action === 'select_assessment_mode') {
           navigate(firstConversationAssessmentPath);
         } else {
           reload();
@@ -759,6 +678,7 @@ export function FirstConversationPage({ userId }: { userId: string }) {
     void action.run(
       async () => {
         await action.send<void>(firstConversationApi, { method: 'PATCH', body }, true);
+        invalidateFirstConversationCache();
         void navigate(path, { replace: true });
       },
       (error) => {
@@ -782,6 +702,7 @@ export function FirstConversationPage({ userId }: { userId: string }) {
         const body: QuickCheckUpdate = { action: 'revoke_consent' };
         void action.run(async () => {
           await action.send<void>(firstConversationAssessmentApi, { method: 'PATCH', body }, true);
+          invalidateFirstConversationCache();
           reload();
         }, errorMessage);
       }}
