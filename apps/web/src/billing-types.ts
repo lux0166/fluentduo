@@ -671,7 +671,7 @@ export function generateQrMatrix(payload: string): boolean[][] {
 }
 
 export function isFreeTrialBillingEnrollment(enrollment: {
-  agreed_price_vnd?: number | null;
+  agreed_price_vnd?: number | null | undefined;
 }): boolean {
   return enrollment.agreed_price_vnd === 0;
 }

@@ -75,8 +75,10 @@ export function mergeStudentProfileWithRoadmap(
 
   const rawFocusSkills = gapProfile?.goal_synthesis?.focus_skills ?? [];
   const fallbackSkills = rawFocusSkills.filter((sk): sk is SkillValue => VALID_SKILL_SET.has(sk));
-  const preferredSkills =
-    (profile.preferred_skills?.length ?? 0) > 0 ? profile.preferred_skills : fallbackSkills;
+  const preferredSkills: SkillValue[] =
+    profile.preferred_skills && profile.preferred_skills.length > 0
+      ? profile.preferred_skills
+      : fallbackSkills;
 
   const roadmapDays =
     gapProfile?.goal_synthesis?.weekly_days ?? plan?.weekly_cadence?.sessions_per_week;

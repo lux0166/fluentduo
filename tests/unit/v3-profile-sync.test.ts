@@ -72,12 +72,14 @@ test('V3-06: syncStudentProfileFromOnboarding guards manual edits (version = 1) 
     preferredSkills: ['speaking', 'listening'],
   });
   assert.equal(queries.length, 2);
-  assert.match(queries[0]!.text, /INSERT INTO student_profiles/i);
-  assert.match(queries[1]!.text, /version = 1/i);
-  assert.match(queries[1]!.text, /BTRIM\(target_description\) = ''/i);
-  assert.match(queries[1]!.text, /cefr_target IS NULL/i);
-  assert.match(queries[1]!.text, /CARDINALITY\(preferred_skills\) = 0/i);
-  assert.deepEqual(queries[1]!.params, [
+  const [insertQuery, updateQuery] = queries;
+  assert.ok(insertQuery && updateQuery);
+  assert.match(insertQuery.text, /INSERT INTO student_profiles/i);
+  assert.match(updateQuery.text, /version = 1/i);
+  assert.match(updateQuery.text, /BTRIM\(target_description\) = ''/i);
+  assert.match(updateQuery.text, /cefr_target IS NULL/i);
+  assert.match(updateQuery.text, /CARDINALITY\(preferred_skills\) = 0/i);
+  assert.deepEqual(updateQuery.params, [
     'student-1',
     'Tiếng Anh công việc: Phỏng vấn công việc',
     'B2',
