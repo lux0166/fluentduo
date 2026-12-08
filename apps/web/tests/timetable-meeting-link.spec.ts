@@ -143,6 +143,29 @@ test('student, admin, and teacher timetables expose direct Google Meet links wit
   await expect(gridMeetLink).toBeVisible();
   await expect(gridMeetLink).toHaveAttribute('target', '_blank');
   await expect(gridMeetLink).toContainText('Google Meet');
+  const desktopMeetBox = await gridMeetLink.boundingBox();
+  expect(desktopMeetBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  // Desktop TimetableLessonBlock also exposes a direct >=44px "Vào lớp học trực tiếp" link
+  const desktopClassroomLink = timetable
+    .getByRole('link', { name: 'Vào lớp học trực tiếp', exact: true })
+    .first();
+  await expect(desktopClassroomLink).toBeVisible();
+  await expect(desktopClassroomLink).toHaveAttribute(
+    'href',
+    `/student/lop-hoc/${lessonId}?ho-so=${enrollmentId}`,
+  );
+  const desktopClassroomBox = await desktopClassroomLink.boundingBox();
+  expect(desktopClassroomBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  // Separated all-time credit ledger vs weekly schedule summary
+  const creditsSummary = page.getByTestId('schedule-credits-summary');
+  await expect(creditsSummary).toContainText('8 buổi');
+  await expect(creditsSummary).toContainText('1 buổi');
+  await expect(creditsSummary).toContainText('0 buổi');
+  const weekSummary = page.getByTestId('schedule-week-summary');
+  await expect(weekSummary).toContainText('Đã đặt tuần này');
+  await expect(weekSummary).toContainText('1 buổi');
 
   await timetable.getByRole('radio', { name: 'Danh sách', exact: true }).click();
   const listMeetLink = timetable.locator(`a[href="${meetUrl}"]`).first();
@@ -167,4 +190,68 @@ test('student, admin, and teacher timetables expose direct Google Meet links wit
   await expect(adminMeetLink).toBeVisible();
   await expect(adminMeetLink).toHaveAttribute('target', '_blank');
   await expect(adminMeetLink).toContainText('Google Meet');
+});
+
+test('student schedule still populates all-time credit KPIs when enrollment is awaiting_plan or paused', async ({
+  page,
+}) => {
+  const createdAt = '2026-10-01T00:00:00Z';
+  const studentId = '00000000-0000-4000-8000-000000000751';
+  const teacherId = '00000000-0000-4000-8000-000000000752';
+  const enrollmentId = '00000000-0000-4000-8000-000000000754';
+
+  const studentUser: User = {
+    id: studentId,
+    display_name: 'Nguyễn Hà',
+    email: 'ha@example.invalid',
+    status: 'active',
+    roles: ['student'],
+    permissions: [],
+    admin_roles: [],
+    must_change_password: false,
+    version: 1,
+    created_at: createdAt,
+  };
+
+  const awaitingPlanEnrollment: Enrollment = {
+    id: enrollmentId,
+    student_id: studentId,
+    mentor_id: teacherId,
+    course_id: '00000000-0000-4000-8000-000000000756',
+    course_title_snapshot: 'IELTS Speaking 1–1',
+    package_units_snapshot: 12,
+    onboarding_policy_snapshot: 'diagnostic_required',
+    onboarding_status: 'awaiting_plan',
+    status: 'active',
+    version: 1,
+    created_at: createdAt,
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+    if (path === '/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'mock-csrf' } });
+    if (path === '/enrollments')
+      return route.fulfill({ json: { items: [awaitingPlanEnrollment], next_cursor: null } });
+    if (path === '/enrollments/' + enrollmentId)
+      return route.fulfill({ json: awaitingPlanEnrollment });
+    if (path === '/enrollments/' + enrollmentId + '/credit-ledger') {
+      return route.fulfill({
+        json: { items: [], next_cursor: null, totals: { available: 9, reserved: 2, consumed: 1 } },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/student/lich-hoc?ho-so=${enrollmentId}`);
+
+  await expect(page.getByText('Chờ công bố lộ trình', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Đặt buổi học', exact: true })).toHaveCount(0);
+  const creditsSummary = page.getByTestId('schedule-credits-summary');
+  await expect(creditsSummary).toContainText('9 buổi');
+  await expect(creditsSummary).toContainText('2 buổi');
+  await expect(creditsSummary).toContainText('1 buổi');
+  await expect(page.getByRole('link', { name: 'Còn 9 buổi', exact: true })).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useState } from 'react';
 import {
   Link,
   Navigate,
@@ -481,11 +481,11 @@ function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
   const { result: booking, reload: retryBooking } = useLoad(
     enrollment.id + ':schedule-booking:' + enrollment.status + ':' + enrollment.onboarding_status,
     async (signal) => {
-      if (!bookingActionLabel(enrollment, 1)) return {};
       const credits = await ledger(enrollment.id, signal);
+      const totals = credits?.totals;
       return {
-        label: bookingActionLabel(enrollment, credits.totals.available),
-        credits: credits.totals,
+        label: totals ? bookingActionLabel(enrollment, totals.available) : undefined,
+        credits: totals,
       };
     },
   );
@@ -616,13 +616,10 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <TextLink direction="back" to={backHref}>
-          Về lịch học
-        </TextLink>
-      </div>
       <LearnerDetailHeader
         kindLabel="Buổi học 1-1"
+        title="Chi tiết buổi học"
+        subtitle={`${fullDay(lesson.starts_at)} (${timeRange(lesson.starts_at, lesson.ends_at)})`}
         currentTitle={`${fullDay(lesson.starts_at)} · ${timeRange(lesson.starts_at, lesson.ends_at)}`}
         currentId={lesson.id}
         switchOptions={lessonSwitchOptions}
@@ -630,9 +627,8 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
         activeTab={activeTab}
         onTabChange={(next) => setActiveTab(next as 'all' | 'overview' | 'notes' | 'feedback')}
         backTo={backHref}
-        backLabel="Đóng chi tiết buổi học"
+        backLabel="Về lịch học"
       />
-      <Heading title="Chi tiết buổi học" />
       {confirmation && <Notice>{confirmation}</Notice>}
       {action.error && !cancel && <Notice error>{action.error}</Notice>}
       {(activeTab === 'all' || activeTab === 'overview') && (
@@ -936,10 +932,19 @@ function LessonCredits({ enrollmentId, revision }: { enrollmentId: string; revis
 
 function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   const [params, setParams] = useSearchParams();
-  const [hasPceFramework, setHasPceFramework] = useState<boolean | null>(null);
-  useEffect(() => {
-    setHasPceFramework(null);
-  }, [enrollment.id, enrollment.version]);
+  const roadmapScopeKey = enrollment.id + ':' + enrollment.version;
+  const [pceFrameworkState, setPceFrameworkState] = useState<{
+    scopeKey: string;
+    hasFramework: boolean;
+  } | null>(null);
+  const hasPceFramework =
+    pceFrameworkState?.scopeKey === roadmapScopeKey ? pceFrameworkState.hasFramework : null;
+  const handleFrameworkChange = useCallback(
+    (hasFramework: boolean) => {
+      setPceFrameworkState({ scopeKey: roadmapScopeKey, hasFramework });
+    },
+    [roadmapScopeKey],
+  );
   const { result, reload } = useLoad(
     enrollment.id + ':' + enrollment.onboarding_status,
     async (signal) => {
@@ -976,7 +981,6 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         baselinePublished,
         checkpoints: checkpointsPage?.items ?? [],
         availableCredits: creditsSnapshot?.totals?.available,
-        consumedCredits: creditsSnapshot?.totals?.consumed ?? 0,
       };
     },
   );
@@ -987,7 +991,6 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   const baselinePublished = result.state === 'ready' ? result.data.baselinePublished : undefined;
   const checkpoints = result.state === 'ready' ? result.data.checkpoints : [];
   const availableCredits = result.state === 'ready' ? result.data.availableCredits : undefined;
-  const consumedCredits = result.state === 'ready' ? result.data.consumedCredits : 0;
   const current =
     result.state === 'ready'
       ? selected
@@ -1016,35 +1019,18 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         }
       />
       <LearningLinks role="student" enrollment={enrollment} />
-      {result.state === 'ready' && enrollment.package_units_snapshot > 0 && (
-        <Card className="mb-4">
-          <CardHeader className="items-center py-4">
-            <CardTitle className="text-base">{enrollment.course_title_snapshot}</CardTitle>
-            <CardAction>
-              <Badge variant="outline">
-                Đã học {consumedCredits}/{enrollment.package_units_snapshot} buổi
-              </Badge>
-              <Badge variant="info">
-                Buổi tiếp theo: Bài{' '}
-                {Math.min(enrollment.package_units_snapshot, consumedCredits + 1)}/
-                {enrollment.package_units_snapshot}
-              </Badge>
-            </CardAction>
-          </CardHeader>
-        </Card>
-      )}
       <div className="mb-4 flex flex-col gap-4">
         <Suspense fallback={null}>
           <StudentRoadmapView
-            scopeKey={enrollment.id + ':' + enrollment.version}
+            scopeKey={roadmapScopeKey}
             enrollmentId={enrollment.id}
             variant="workspace"
-            onFrameworkChange={setHasPceFramework}
+            onFrameworkChange={handleFrameworkChange}
           />
           <StudentPceProgressionSection enrollmentId={enrollment.id} />
         </Suspense>
       </div>
-      {hasPceFramework === false &&
+      {(plans.length > 0 || hasPceFramework === false) &&
         (result.state !== 'ready' ? (
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}

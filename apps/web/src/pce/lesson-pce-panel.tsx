@@ -21,6 +21,7 @@ import {
   loadLessonPcePackages,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
+  normalizeStudentProvenanceBadge,
   resolvePackageItemLicense,
   resolvePackageItemMime,
   resolvePackageItemStreamUrl,
@@ -125,7 +126,7 @@ export function PceValidationStrip({
 export function PcePackageAssetList({
   assets,
   newTabHintId,
-  heading = 'Học liệu R2',
+  heading = 'Học liệu bài học',
 }: {
   assets: readonly PceDisplayAsset[];
   newTabHintId: string;
@@ -153,7 +154,7 @@ export function PcePackageAssetList({
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-describedby={newTabHintId}
-                      className="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4"
+                      className="inline-flex min-h-11 items-center gap-1 text-xs font-medium underline underline-offset-4"
                     >
                       <span>{isPdf ? 'Mở PDF' : 'Xem nguồn'}</span>
                       <IconExternalLink size={14} aria-hidden="true" />
@@ -319,17 +320,23 @@ export function Stage3PlanPreview({
         </div>
       )}
 
-      <PcePackageAssetList assets={assets} newTabHintId={newTabHintId} />
+      <PcePackageAssetList
+        assets={assets}
+        newTabHintId={newTabHintId}
+        heading={role === 'student' ? 'Học liệu bài học' : 'Học liệu R2'}
+      />
     </div>
   );
 }
 
 export function Stage4RemedialPreview({
   pkg,
+  role = 'teacher',
   newTabHintId,
   citations = [],
 }: {
   pkg: PceLearningPackageView;
+  role?: 'teacher' | 'student' | undefined;
   newTabHintId: string;
   citations?: readonly PceCitationView[] | undefined;
 }) {
@@ -385,7 +392,11 @@ export function Stage4RemedialPreview({
         </div>
       )}
 
-      <PcePackageAssetList assets={assets} newTabHintId={newTabHintId} />
+      <PcePackageAssetList
+        assets={assets}
+        newTabHintId={newTabHintId}
+        heading={role === 'student' ? 'Học liệu bài học' : 'Học liệu R2'}
+      />
     </div>
   );
 }
@@ -431,7 +442,10 @@ function PackageMetaBadges({
   role: 'teacher' | 'student';
   enrollmentId: string;
 }) {
-  const provenanceBadge = normalizeProvenanceBadge(pkg.provenance);
+  const provenanceBadge =
+    role === 'student'
+      ? normalizeStudentProvenanceBadge(pkg.provenance)
+      : normalizeProvenanceBadge(pkg.provenance);
   const statusBadge = normalizeFrameworkStatusBadge(pkg.review_status);
   const syncedId = pkg.synced_assignment_id;
   const syncedHref = syncedId
@@ -657,7 +671,7 @@ export function LessonPcePanelContent({
           {stage4 ? (
             <>
               {role === 'teacher' && <PceValidationStrip report={stage4.validation_report} />}
-              <Stage4RemedialPreview pkg={stage4} newTabHintId={newTabHintId} />
+              <Stage4RemedialPreview pkg={stage4} role={role} newTabHintId={newTabHintId} />
               {role === 'teacher' && canManage && onReviewPackage && (
                 <div className="pce-review-actions">
                   {(stage4.review_status === 'pending_review' ||

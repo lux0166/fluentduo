@@ -37,6 +37,7 @@ import {
   mapGoalToTrialTrack,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
+  normalizeStudentProvenanceBadge,
   normalizeStudentRoadmapResponse,
   parseObjectivesText,
   resolveEstimatedSkills,
@@ -286,6 +287,12 @@ test('PCE real-state provenance, status badges, and stripModulePrefix avoid boil
   assert.equal(normalizeProvenanceBadge(undefined), null);
   assert.notEqual(normalizeProvenanceBadge('ai_live')?.label, 'AI');
   assert.notEqual(normalizeProvenanceBadge('ai_live')?.label, 'LIVE');
+
+  assert.equal(normalizeStudentProvenanceBadge('hybrid')?.label, 'Giáo trình tuyển chọn');
+  assert.equal(normalizeStudentProvenanceBadge('bank_only')?.label, 'Giáo trình tuyển chọn');
+  assert.equal(normalizeStudentProvenanceBadge('ai_live')?.label, 'Biên soạn cá nhân');
+  assert.equal(normalizeStudentProvenanceBadge('deterministic_fallback'), null);
+  assert.equal(normalizeStudentProvenanceBadge(undefined), null);
 
   assert.equal(normalizeFrameworkStatusBadge('draft_preview').label, 'Chờ GV xác nhận');
   assert.equal(normalizeFrameworkStatusBadge('approved').label, 'Đã duyệt');
@@ -889,8 +896,10 @@ test('LessonPcePanelContent enforces student RBAC filtering and renders teacher 
   assert.ok(teacherHtml.includes('Tự phát hành sau buổi học'));
   assert.ok(teacherHtml.includes('Đã đồng bộ bài tập'));
   assert.ok(teacherHtml.includes('Yesterday we shipped the patch.'));
+  assert.ok(teacherHtml.includes('Kho R2 + AI'));
+  assert.ok(teacherHtml.includes('Học liệu R2'));
 
-  // Student sees approved Stage 3 + auto_released Stage 4 WITHOUT GV cues or teacher controls
+  // Student sees approved Stage 3 + auto_released Stage 4 WITHOUT GV cues, teacher controls, or internal R2 labels
   const visibleStudentHtml = renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -910,6 +919,10 @@ test('LessonPcePanelContent enforces student RBAC filtering and renders teacher 
   assert.equal(visibleStudentHtml.includes('Ghi chú lỗi đuôi -ed cho GV'), false);
   assert.equal(visibleStudentHtml.includes('pce-axis-strip'), false);
   assert.equal(visibleStudentHtml.includes('Tự phát hành sau buổi học'), false);
+  assert.ok(visibleStudentHtml.includes('Giáo trình tuyển chọn'));
+  assert.ok(visibleStudentHtml.includes('Học liệu bài học'));
+  assert.equal(visibleStudentHtml.includes('Kho R2'), false);
+  assert.equal(visibleStudentHtml.includes('Học liệu R2'), false);
   assert.ok(visibleStudentHtml.includes('/student/bai-tap/cccccccc-cccc-4ccc-8ccc-ccccccccccc1'));
 });
 

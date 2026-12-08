@@ -702,7 +702,7 @@ export function StudentRoadmapView({
     } else if (result.state === 'error') {
       onFrameworkChange?.(false);
     }
-  }, [result.state, hasFramework, onFrameworkChange]);
+  }, [scopeKey, enrollmentId, result.state, hasFramework, onFrameworkChange]);
 
   if (!hasFramework || result.state !== 'ready' || !result.data) {
     return null;

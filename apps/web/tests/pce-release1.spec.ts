@@ -809,6 +809,196 @@ test('Flow B: student /student/lo-trinh shows Stage 1 minimal 2x2 preview, appro
   await captureViewportScreenshot(page, 'pce-v2-student-roadmap-mobile-390x844.png');
 });
 
+test('Flow B2: /student/lo-trinh coexists with teacher-published LearnerRoadmap, exposes desktop analytics links, and survives cached enrollment switches without blanking', async ({
+  page,
+}) => {
+  const secondEnrollmentId = '00000000-0000-4000-8000-000000000955';
+  const teacherPlanId = '00000000-0000-4000-8000-000000000956';
+  const enrollmentA = {
+    id: enrollmentId,
+    student_id: studentId,
+    mentor_id: teacherId,
+    course_id: courseId,
+    course_title_snapshot: 'Tiếng Anh Công Việc 1-1',
+    package_units_snapshot: 12,
+    agreed_price_vnd: 3600000,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'ready',
+    status: 'active',
+    version: 1,
+    created_at: NOW,
+    student_display_name: 'Minh Học Viên',
+    mentor_display_name: 'Cô Lan',
+  };
+  const enrollmentB = {
+    ...enrollmentA,
+    id: secondEnrollmentId,
+    course_title_snapshot: 'Giao tiếp thực chiến 1-1',
+  };
+  const publishedTeacherPlan = {
+    id: teacherPlanId,
+    enrollment_id: enrollmentId,
+    revision: 1,
+    status: 'published',
+    goal: 'Hoàn thiện thuyết trình dự án bằng tiếng Anh',
+    version: 1,
+    created_at: NOW,
+    published_at: NOW,
+    retired_at: null,
+    items: [
+      {
+        id: '00000000-0000-4000-8000-000000000957',
+        sequence_no: 1,
+        skill: 'speaking',
+        objective: 'Trình bày báo cáo tiến độ tuần trong 3 phút',
+        target_score: 75,
+        target_date: '2026-12-30',
+      },
+    ],
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/api/v1/student/first-conversation')
+      return route.fulfill({ json: { available: false } });
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({ json: { items: [enrollmentA, enrollmentB], next_cursor: null } });
+    }
+    if (path === `/api/v1/enrollments/${enrollmentId}`) return route.fulfill({ json: enrollmentA });
+    if (path === `/api/v1/enrollments/${secondEnrollmentId}`)
+      return route.fulfill({ json: enrollmentB });
+    if (path === `/api/v1/enrollments/${enrollmentId}/learning-plans`) {
+      const status = url.searchParams.get('status');
+      return route.fulfill({
+        json: { items: status === 'published' ? [publishedTeacherPlan] : [], next_cursor: null },
+      });
+    }
+    if (path === `/api/v1/learning-plans/${teacherPlanId}/stage-progress`) {
+      return route.fulfill({
+        json: {
+          plan_id: teacherPlanId,
+          as_of_date: '2026-12-08',
+          prior_completed_count: 0,
+          suggested_mode: null,
+          recommendation: 'continue_plan',
+          summary: {
+            total: 1,
+            completed: 0,
+            in_progress: 1,
+            not_started: 0,
+            overdue: 0,
+            completion_percent: 0,
+          },
+          items: [
+            {
+              item_id: '00000000-0000-4000-8000-000000000957',
+              sequence_no: 1,
+              skill: 'speaking',
+              objective: 'Trình bày báo cáo tiến độ tuần trong 3 phút',
+              status: 'in_progress',
+              reason: '',
+              updated_at: NOW,
+              version: 1,
+              target_date: '2026-12-30',
+              overdue: false,
+              qualifying_evidence_count: 0,
+              goal_requirement: null,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      const reqEnrollment = url.searchParams.get('enrollment_id');
+      if (reqEnrollment === secondEnrollmentId) {
+        return route.fulfill({
+          json: { framework: null, modules: [], packages: [], notice: null },
+        });
+      }
+      return route.fulfill({
+        json: {
+          framework: {
+            id: frameworkId,
+            student_id: studentId,
+            enrollment_id: enrollmentId,
+            assessment_mode: 'full',
+            status: 'active',
+            entry_cefr: 'A2',
+            target_cefr: 'B1',
+            provenance: 'ai_live',
+            approved_by: teacherId,
+            approved_at: NOW,
+            version: 1,
+            created_at: NOW,
+            updated_at: NOW,
+            validation_report: PASSING_VALIDATION,
+            learner_profile: {
+              entry_cefr: 'A2',
+              target_cefr: 'B1',
+              strengths: [],
+              priority_gaps: [],
+            },
+            roadmap: {
+              title: 'Giao tiếp công việc A2 → B1',
+              entry_cefr: 'A2',
+              target_cefr: 'B1',
+              total_weeks: 8,
+              module_outlines: [],
+            },
+          },
+          modules: [],
+          packages: [],
+          notice: null,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/student/lo-trinh?ho-so=${enrollmentId}`);
+
+  // 1. Both PCE roadmap and teacher-published LearnerRoadmap render cleanly, with no redundant summary card
+  await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
+  await expect(
+    page.getByRole('heading', {
+      name: 'Hoàn thiện thuyết trình dự án bằng tiếng Anh',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText(/Buổi tiếp theo: Bài/)).toHaveCount(0);
+
+  // 2. Desktop 1-click links to analytics views are visible
+  const linksNav = page.getByRole('navigation', { name: 'Nội dung hồ sơ học', exact: true });
+  await expect(linksNav.getByRole('link', { name: 'Năng lực', exact: true })).toHaveAttribute(
+    'href',
+    `/student/nang-luc?ho-so=${enrollmentId}`,
+  );
+  await expect(linksNav.getByRole('link', { name: 'Tiến bộ', exact: true })).toHaveAttribute(
+    'href',
+    `/student/tien-bo?ho-so=${enrollmentId}`,
+  );
+  await expect(
+    linksNav.getByRole('link', { name: 'Lịch sử buổi học', exact: true }),
+  ).toHaveAttribute('href', `/student/lich-su-hoc?ho-so=${enrollmentId}`);
+
+  // 3. Switch to enrollment B (no PCE framework, no teacher plan) -> empty state renders (never blank)
+  const enrollmentSelect = page.getByLabel('Hồ sơ học', { exact: true });
+  await enrollmentSelect.selectOption(secondEnrollmentId);
+  await expect(page.getByTestId('pce-student-roadmap')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Nội dung lộ trình', exact: true })).toBeVisible();
+
+  // 4. Switch back to A and back to B (cached PCE roadmap) -> still renders cleanly, never blanks
+  await enrollmentSelect.selectOption(enrollmentId);
+  await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
+  await enrollmentSelect.selectOption(secondEnrollmentId);
+  await expect(page.getByRole('region', { name: 'Nội dung lộ trình', exact: true })).toBeVisible();
+});
+
 test('Flow C: teacher reviews pending Module 1 on /teacher/kiem-duyet-noi-dung with compact 4-pill strip, edits cleanly, approves, and stays overflow-free', async ({
   page,
 }) => {

@@ -424,15 +424,16 @@ export function LessonBooking({
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.75fr)]">
           <Card>
             <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
-              <div className="grid gap-2 rounded-lg border border-border/80 bg-muted/35 p-3 text-xs sm:grid-cols-3">
-                <div className="font-medium text-foreground">
+              <ol
+                aria-label="Các bước đặt lịch"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border pb-3 text-xs text-muted-foreground tabular-nums"
+              >
+                <li className="font-medium text-foreground">
                   1. Chọn giáo viên &amp; số buổi ({options.credits.available} buổi khả dụng)
-                </div>
-                <div className="text-muted-foreground">2. Chọn ngày có chấm xanh lịch trống</div>
-                <div className="text-muted-foreground">
-                  3. Chọn giờ học 1-1 ({lessonDurationMinutes} phút)
-                </div>
-              </div>
+                </li>
+                <li>2. Chọn ngày có lịch trống</li>
+                <li>3. Chọn khung giờ ({lessonDurationMinutes} phút)</li>
+              </ol>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-semibold tracking-tight text-foreground">
@@ -568,8 +569,8 @@ export function LessonBooking({
                 : (selectedTeacher?.display_name ?? '')}
             </p>
             <p className="tabular-nums text-muted-foreground">
-              {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)} (
-              {timezoneDisplayLabel(viewerTimezone)}) · {lessonDurationMinutes} phút
+              {fullDay(slot.starts_at)}, {timeRange(slot.starts_at, slot.ends_at)} (
+              {timezoneDisplayLabel(viewerTimezone)}, {lessonDurationMinutes} phút)
             </p>
             {selectedTeacher?.timezone && selectedTeacher.timezone !== viewerTimezone && (
               <p className="text-xs tabular-nums text-muted-foreground">
@@ -663,11 +664,13 @@ export function LessonBooking({
               ? teachers.result.data.find((row) => row.id === seriesPreview.teacher_id)
                   ?.display_name
               : ''}
-            {' · '}Khung giờ {seriesPreview.local_time} hàng tuần (
+          </p>
+          <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+            Khung giờ {seriesPreview.local_time} hàng tuần (
             {selectedTeacher?.timezone
               ? timezoneDisplayLabel(selectedTeacher.timezone)
               : timezoneDisplayLabel(viewerTimezone)}
-            ) · {lessonDurationMinutes} phút/buổi
+            , {lessonDurationMinutes} phút/buổi)
           </p>
           <p className="mt-1 text-xs tabular-nums text-muted-foreground">
             Buổi còn lại: {seriesPreview.credits_available} · Đã chọn: {selectedSeriesItems.length}{' '}

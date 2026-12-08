@@ -475,6 +475,22 @@ export function normalizeProvenanceBadge(
   }
 }
 
+export function normalizeStudentProvenanceBadge(
+  provenance: PceProvenance | undefined,
+): PceBadgeMeta | null {
+  switch (provenance) {
+    case 'hybrid':
+    case 'bank_only':
+      return { label: 'Giáo trình tuyển chọn', tone: 'info' };
+    case 'ai_live':
+    case 'ai_only':
+      return { label: 'Biên soạn cá nhân', tone: 'secondary' };
+    case 'deterministic_fallback':
+    default:
+      return null;
+  }
+}
+
 export function normalizeFrameworkStatusBadge(
   status: PceFrameworkStatus | PceModuleStatus | PceReviewStatus | undefined,
 ): PceBadgeMeta {

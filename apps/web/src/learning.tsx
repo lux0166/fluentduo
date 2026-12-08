@@ -864,11 +864,13 @@ export function AssignmentDetail({
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <TextLink direction="back" to={backHref}>
-          {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
-        </TextLink>
-      </div>
+      {(role !== 'student' || result.state !== 'ready') && (
+        <div>
+          <TextLink direction="back" to={backHref}>
+            {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
+          </TextLink>
+        </div>
+      )}
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
@@ -877,6 +879,13 @@ export function AssignmentDetail({
             <>
               <LearnerDetailHeader
                 kindLabel="Bài tập 4 kỹ năng"
+                title={result.data.assignment.title}
+                subtitle={
+                  'Hạn nộp ' +
+                  fullDay(result.data.assignment.due_at) +
+                  ' · ' +
+                  timeLabel(result.data.assignment.due_at)
+                }
                 currentTitle={result.data.assignment.title}
                 currentId={result.data.assignment.id}
                 switchOptions={switchOptions}
@@ -884,7 +893,7 @@ export function AssignmentDetail({
                 activeTab={activeTab}
                 onTabChange={(next) => setActiveTab(next as 'all' | 'task' | 'history' | 'goals')}
                 backTo={backHref}
-                backLabel="Đóng chi tiết bài tập"
+                backLabel="Về bài tập"
                 trailingAction={
                   result.data.assignment.focus_skill ? (
                     <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
@@ -901,15 +910,6 @@ export function AssignmentDetail({
                       </Link>
                     </Button>
                   ) : undefined
-                }
-              />
-              <Heading
-                title={result.data.assignment.title}
-                description={
-                  'Hạn nộp ' +
-                  fullDay(result.data.assignment.due_at) +
-                  ' · ' +
-                  timeLabel(result.data.assignment.due_at)
                 }
               />
 

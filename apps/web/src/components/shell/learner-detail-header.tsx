@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { IconX } from '@tabler/icons-react';
+import { IconArrowLeft } from '@tabler/icons-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/native-select';
 
 export interface DetailSwitchOption {
@@ -19,6 +18,8 @@ export interface DetailPillTab {
 
 export function LearnerDetailHeader({
   kindLabel,
+  title,
+  subtitle,
   currentTitle,
   switchOptions,
   currentId,
@@ -30,6 +31,8 @@ export function LearnerDetailHeader({
   trailingAction,
 }: {
   kindLabel: string;
+  title?: string | undefined;
+  subtitle?: string | undefined;
   currentTitle: string;
   switchOptions?: ReadonlyArray<DetailSwitchOption> | undefined;
   currentId?: string | undefined;
@@ -42,19 +45,25 @@ export function LearnerDetailHeader({
 }) {
   const navigate = useNavigate();
   const hasMultipleOptions = Boolean(switchOptions && switchOptions.length > 1);
+  const headingTitle = title ?? currentTitle;
 
   return (
     <section
       aria-label={`Điều hướng ${kindLabel}`}
       data-testid="learner-detail-header"
-      className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3.5 sm:p-4"
+      className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <Badge variant="info" className="shrink-0">
-            {kindLabel}
-          </Badge>
-          {hasMultipleOptions && switchOptions ? (
+          <Link
+            to={backTo}
+            data-testid="learner-detail-close"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <IconArrowLeft size={16} stroke={1.75} aria-hidden="true" />
+            <span>{backLabel}</span>
+          </Link>
+          {hasMultipleOptions && switchOptions && (
             <div className="min-w-0 flex-1 sm:max-w-sm">
               <NativeSelect
                 aria-label={`Chuyển nhanh ${kindLabel}`}
@@ -75,31 +84,26 @@ export function LearnerDetailHeader({
                 ))}
               </NativeSelect>
             </div>
-          ) : (
-            <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
-              {currentTitle}
-            </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {trailingAction}
-          <Link
-            to={backTo}
-            aria-label={backLabel}
-            data-testid="learner-detail-close"
-            className="inline-flex size-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <IconX size={18} stroke={1.75} aria-hidden="true" />
-          </Link>
-        </div>
+        {trailingAction && (
+          <div className="flex flex-wrap items-center gap-2">{trailingAction}</div>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+          {headingTitle}
+        </h1>
+        {subtitle && <p className="text-sm text-muted-foreground tabular-nums">{subtitle}</p>}
       </div>
 
       {tabs.length > 0 && (
         <div
           role="group"
           aria-label={`Phân khu ${kindLabel}`}
-          className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2.5"
+          className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-3"
         >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;

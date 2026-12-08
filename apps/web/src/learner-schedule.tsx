@@ -279,7 +279,7 @@ function LessonReadinessCue({
         title="Phòng học sẵn sàng"
       >
         <IconVideo size={13} stroke={2} aria-hidden="true" />
-        <span className="sr-only"> — Phòng học sẵn sàng</span>
+        <span className="sr-only">, Phòng học sẵn sàng</span>
       </span>
     );
   }
@@ -302,7 +302,7 @@ function LessonReadinessCue({
         title="Đã có ghi chú buổi học"
       >
         <IconNotes size={13} stroke={2} aria-hidden="true" />
-        <span className="sr-only"> — Đã có ghi chú buổi học</span>
+        <span className="sr-only">, Đã có ghi chú buổi học</span>
       </span>
     );
   }
@@ -314,10 +314,12 @@ function TimetableLessonBlock({
   lesson,
   teacherName,
   href,
+  classroomHref,
 }: {
   lesson: Lesson;
   teacherName?: string | undefined;
   href: string;
+  classroomHref?: string | undefined;
 }) {
   const newTabHintId = useId();
   const meetingLink = lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
@@ -355,6 +357,15 @@ function TimetableLessonBlock({
           <LessonMetadataBadges lesson={lesson} compact />
         </div>
       </Link>
+      {classroomHref && (
+        <Link
+          to={classroomHref}
+          className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-2 py-1.5 text-center text-[11px] font-semibold leading-tight text-[color:var(--learner-accent-ink)] transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <IconVideo size={13} stroke={2} aria-hidden="true" className="shrink-0" />
+          <span>Vào lớp học trực tiếp</span>
+        </Link>
+      )}
       {meetingLink && meetLabel && (
         <>
           <a
@@ -364,7 +375,7 @@ function TimetableLessonBlock({
             title={meetingLink.href}
             aria-label={`Vào ${meetLabel} lúc ${timeRange(lesson.starts_at, lesson.ends_at)}`}
             aria-describedby={newTabHintId}
-            className="inline-flex min-w-0 items-center justify-between gap-1 rounded-lg border border-status-info-border/70 bg-card/90 px-2 py-1 text-[11px] font-semibold text-status-info-fg transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="inline-flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border border-status-info-border/70 bg-card/90 px-2 py-1.5 text-[11px] font-semibold text-status-info-fg transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <span className="inline-flex min-w-0 items-center gap-1 truncate">
               <IconVideo size={13} stroke={2} aria-hidden="true" className="shrink-0" />
@@ -390,9 +401,6 @@ function TimetableEmptyPanel({
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2.5 px-6 py-14 text-center">
-      <div className="flex size-12 items-center justify-center rounded-2xl border border-border bg-muted/60 text-muted-foreground">
-        <IconCalendarEvent size={22} stroke={1.75} aria-hidden="true" />
-      </div>
       <p className="text-sm font-semibold text-foreground">Tuần này chưa có buổi học.</p>
       <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
         Chuyển sang tuần khác để xem lịch đã đặt hoặc chọn khung giờ mới phù hợp.
@@ -621,6 +629,14 @@ function DesktopTimetableMatrix({
                             lesson={lesson}
                             teacherName={teacherNames.get(lesson.teacher_id)}
                             href={lessonDetailHref(lesson.id, enrollment, weekParam)}
+                            classroomHref={
+                              lesson.status === 'scheduled'
+                                ? buildWithEnrollment(
+                                    '/student/lop-hoc/' + encodeURIComponent(lesson.id),
+                                    enrollment,
+                                  )
+                                : undefined
+                            }
                           />
                         ))}
                       </div>
@@ -825,7 +841,7 @@ function MobileWeekStripTimetable({
                               '/student/lop-hoc/' + encodeURIComponent(lesson.id),
                               enrollment,
                             )}
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-3 py-2 text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                           >
                             <IconVideo size={15} stroke={2} aria-hidden="true" />
                             <span>Vào lớp học trực tiếp</span>
@@ -975,7 +991,7 @@ function ScheduleAgendaList({
                       )}
                       <Link
                         to={buildWithEnrollment('/student/tu-luyen', enrollment)}
-                        className="fleet-pill-btn"
+                        className="fleet-pill-btn inline-flex min-h-11 items-center"
                       >
                         Chuẩn bị bài
                       </Link>
@@ -1061,7 +1077,8 @@ export function LearnerScheduleTimetable({
       : booking.state === 'error'
         ? bookingFallbackLabel
         : undefined;
-  const availableCredits = booking.state === 'ready' ? booking.data.credits?.available : undefined;
+  const credits = booking.state === 'ready' ? booking.data.credits : undefined;
+  const availableCredits = credits?.available;
 
   const { result, reload } = lessonsLoad;
   const model = buildTimetableModel(
@@ -1144,34 +1161,59 @@ export function LearnerScheduleTimetable({
         <LoadState message="Chưa kiểm tra được số buổi còn lại." retry={retryBooking} />
       )}
 
-      <section className="fleet-surface flex flex-col gap-3" aria-label="Lịch học 1-1 và Sổ buổi">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold tracking-tight text-foreground">
-            Lịch học 1-1 và Sổ buổi
-          </h2>
-          <Badge variant="info" className="tabular-nums">
-            {availableCredits !== undefined ? `Khả dụng ${availableCredits} buổi` : 'Gói học 1-1'}
-          </Badge>
+      <section
+        className="divide-y divide-border rounded-2xl border border-border bg-[color:var(--learner-surface-card)] lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0"
+        aria-label="Sổ buổi toàn gói và thống kê tuần"
+      >
+        <div
+          className="flex min-w-0 flex-col gap-3 p-4 sm:px-5"
+          data-testid="schedule-credits-summary"
+        >
+          <h2 className="text-sm font-semibold text-foreground">Sổ buổi toàn gói</h2>
+          <dl className="m-0 grid grid-cols-3 gap-3">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">Khả dụng</dt>
+              <dd className="m-0 text-lg font-semibold tracking-tight text-foreground tabular-nums">
+                {credits !== undefined ? `${credits.available} buổi` : '—'}
+              </dd>
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">Đang giữ chỗ</dt>
+              <dd className="m-0 text-lg font-semibold tracking-tight text-foreground tabular-nums">
+                {credits !== undefined ? `${credits.reserved} buổi` : '—'}
+              </dd>
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">Đã học</dt>
+              <dd className="m-0 text-lg font-semibold tracking-tight text-foreground tabular-nums">
+                {credits !== undefined ? `${credits.consumed} buổi` : '—'}
+              </dd>
+            </div>
+          </dl>
         </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <div className="fleet-row-wrap flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">Khả dụng</span>
-            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
-              {availableCredits !== undefined ? `${availableCredits} buổi` : '—'}
-            </strong>
+
+        <div
+          className="flex min-w-0 flex-col gap-3 p-4 sm:px-5"
+          data-testid="schedule-week-summary"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Tuần đang xem</h2>
+            <span className="text-xs text-muted-foreground tabular-nums">{weekHeading}</span>
           </div>
-          <div className="fleet-row-wrap flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">Đang giữ chỗ</span>
-            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
-              {result.state === 'ready' ? `${model.counts.scheduled} buổi` : '—'}
-            </strong>
-          </div>
-          <div className="fleet-row-wrap flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">Đã hoàn thành</span>
-            <strong className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
-              {result.state === 'ready' ? `${model.counts.completed} buổi` : '—'}
-            </strong>
-          </div>
+          <dl className="m-0 grid grid-cols-2 gap-3">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">Đã đặt tuần này</dt>
+              <dd className="m-0 text-lg font-semibold tracking-tight text-foreground tabular-nums">
+                {result.state === 'ready' ? `${model.counts.scheduled} buổi` : '—'}
+              </dd>
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">Hoàn thành tuần này</dt>
+              <dd className="m-0 text-lg font-semibold tracking-tight text-foreground tabular-nums">
+                {result.state === 'ready' ? `${model.counts.completed} buổi` : '—'}
+              </dd>
+            </div>
+          </dl>
         </div>
       </section>
 

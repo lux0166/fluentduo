@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input as TextInput } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
 type TokenResponse = Output<'/api/v1/lessons/{id}/classroom/token', 'post'>;
@@ -156,8 +157,11 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const [activeTab, setActiveTab] = useState<SidebarTab>('agenda');
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
   const [mediaNotice, setMediaNotice] = useState('');
   const [mediaStream, setMediaStream] = useState<MediaStream | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const lessonLoad = useLoad(`classroom-lesson:${lessonId}`, (signal) =>
@@ -218,15 +222,85 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   }, [mediaStream]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      mediaStream?.getTracks().forEach((track) => track.stop());
+      mountedRef.current = false;
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
     };
-  }, [mediaStream]);
+  }, [lessonId]);
+
+  async function toggleMic() {
+    if (mediaBusy) return;
+    setMediaNotice('');
+    const nextEnabled = !micEnabled;
+    const currentStream = mediaStreamRef.current;
+
+    if (!currentStream) {
+      setMicEnabled(nextEnabled);
+      return;
+    }
+
+    const audioTracks = currentStream.getAudioTracks();
+    if (!nextEnabled) {
+      audioTracks.forEach((track) => {
+        track.enabled = false;
+      });
+      setMicEnabled(false);
+      return;
+    }
+
+    const liveAudioTracks = audioTracks.filter((track) => track.readyState === 'live');
+    if (liveAudioTracks.length > 0) {
+      liveAudioTracks.forEach((track) => {
+        track.enabled = true;
+      });
+      setMicEnabled(true);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMediaNotice('Trình duyệt hoặc môi trường hiện tại không hỗ trợ micro cục bộ.');
+      return;
+    }
+
+    setMediaBusy(true);
+    try {
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const newTracks = audioStream.getAudioTracks();
+      if (!mountedRef.current || mediaStreamRef.current !== currentStream) {
+        newTracks.forEach((track) => track.stop());
+        return;
+      }
+      audioTracks.forEach((track) => {
+        currentStream.removeTrack(track);
+      });
+      newTracks.forEach((track) => {
+        track.enabled = true;
+        currentStream.addTrack(track);
+      });
+      if (newTracks.length === 0) {
+        setMediaNotice('Không tìm thấy thiết bị micro hoạt động.');
+        return;
+      }
+      setMicEnabled(true);
+    } catch {
+      if (mountedRef.current) {
+        setMediaNotice('Không thể truy cập micro. Kiểm tra quyền trình duyệt rồi thử lại.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setMediaBusy(false);
+      }
+    }
+  }
 
   async function toggleCameraPreview() {
+    if (mediaBusy) return;
     setMediaNotice('');
-    if (camEnabled && mediaStream) {
-      mediaStream.getTracks().forEach((track) => track.stop());
+    if (camEnabled && mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
       setMediaStream(null);
       setCamEnabled(false);
       return;
@@ -235,15 +309,30 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
       setMediaNotice('Trình duyệt hoặc môi trường hiện tại không hỗ trợ camera/micro cục bộ.');
       return;
     }
+    setMediaBusy(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: true,
         audio: micEnabled,
       });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      stream.getAudioTracks().forEach((track) => {
+        track.enabled = micEnabled;
+      });
+      mediaStreamRef.current = stream;
       setMediaStream(stream);
       setCamEnabled(true);
     } catch {
-      setMediaNotice('Không thể truy cập camera/micro. Kiểm tra quyền trình duyệt rồi thử lại.');
+      if (mountedRef.current) {
+        setMediaNotice('Không thể truy cập camera/micro. Kiểm tra quyền trình duyệt rồi thử lại.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setMediaBusy(false);
+      }
     }
   }
 
@@ -282,7 +371,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         <div className="flex items-center gap-2">
           {tokenResult?.state === 'ready' && (
             <Badge variant="info" className="pill">
-              {tokenResult.data.provider === 'daily' ? 'Daily WebRTC' : 'LiveKit WebRTC'}
+              Phòng học sẵn sàng
             </Badge>
           )}
           <Button
@@ -339,16 +428,16 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                     />
                   ) : (
                     <div className="flex flex-col items-center gap-2 px-6 text-center">
-                      <div className="flex size-14 items-center justify-center rounded-2xl bg-slate-800 text-slate-100">
-                        <IconVideo size={28} stroke={1.75} aria-hidden="true" />
-                      </div>
-                      <p className="text-sm font-semibold">
-                        Sẵn sàng kết nối phòng học (
-                        {tokenResult.data.provider === 'daily' ? 'Daily' : 'LiveKit'})
-                      </p>
+                      <IconVideo
+                        size={28}
+                        stroke={1.75}
+                        className="text-slate-300"
+                        aria-hidden="true"
+                      />
+                      <p className="text-sm font-semibold">Sẵn sàng vào lớp học 1-1</p>
                       <p className="max-w-md text-xs text-slate-300">
-                        Phòng học 1-1 đã xác thực token bảo mật cho {user.display_name}. Bật camera
-                        để kiểm tra hình ảnh hoặc mở trực tiếp bằng liên kết dự phòng nếu cần.
+                        Phòng học đã sẵn sàng cho {user.display_name}. Bật camera để kiểm tra hình
+                        ảnh trước khi bắt đầu.
                       </p>
                     </div>
                   )}
@@ -362,7 +451,9 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                       type="button"
                       variant={micEnabled ? 'outline' : 'destructive'}
                       size="sm"
-                      onClick={() => setMicEnabled((prev) => !prev)}
+                      aria-pressed={micEnabled}
+                      disabled={mediaBusy}
+                      onClick={() => void toggleMic()}
                     >
                       {micEnabled ? (
                         <IconMicrophone data-icon="inline-start" stroke={1.75} aria-hidden="true" />
@@ -379,6 +470,8 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                       type="button"
                       variant={camEnabled ? 'default' : 'outline'}
                       size="sm"
+                      aria-pressed={camEnabled}
+                      disabled={mediaBusy}
                       onClick={() => void toggleCameraPreview()}
                     >
                       {camEnabled ? (
@@ -423,8 +516,10 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                  <span className="truncate">Phòng: {tokenResult.data.room_url}</span>
-                  <span>Hiệu lực tới {timeLabel(tokenResult.data.expires_at)}</span>
+                  <span>Kết nối trực tiếp 1-1 đã sẵn sàng</span>
+                  <span className="tabular-nums">
+                    Phiên học có hiệu lực tới {timeLabel(tokenResult.data.expires_at)}
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -461,45 +556,34 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
 
           <aside className="flex flex-col gap-3" data-testid="classroom-sidebar">
             <Card>
-              <CardContent className="flex flex-col gap-4 p-4">
-                <div
-                  role="tablist"
-                  aria-label="Công cụ trong phòng học"
-                  className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1"
+              <CardContent className="p-4">
+                <Tabs
+                  value={activeTab}
+                  onValueChange={(next) => setActiveTab(next as SidebarTab)}
+                  className="flex flex-col gap-4"
                 >
-                  {(
-                    [
-                      { id: 'agenda', label: 'Agenda' },
-                      { id: 'notes', label: 'Ghi chú' },
-                      { id: 'vocab', label: 'Từ vựng' },
-                      { id: 'chat', label: 'Chat nhanh' },
-                    ] as const
-                  ).map((tab) => {
-                    const selected = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={
-                          selected
-                            ? 'min-h-10 rounded-lg bg-card px-2 py-1.5 text-xs font-semibold text-foreground shadow-xs'
-                            : 'min-h-10 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground'
-                        }
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                  <TabsList
+                    aria-label="Công cụ trong phòng học"
+                    className="flex h-auto w-full flex-wrap justify-start gap-1 rounded-2xl p-1"
+                  >
+                    <TabsTrigger value="agenda" className="min-h-11 flex-1 px-2.5 text-xs">
+                      Nội dung buổi học
+                    </TabsTrigger>
+                    <TabsTrigger value="notes" className="min-h-11 flex-1 px-2.5 text-xs">
+                      Ghi chú
+                    </TabsTrigger>
+                    <TabsTrigger value="vocab" className="min-h-11 flex-1 px-2.5 text-xs">
+                      Từ vựng
+                    </TabsTrigger>
+                    <TabsTrigger value="chat" className="min-h-11 flex-1 px-2.5 text-xs">
+                      Chat nhanh
+                    </TabsTrigger>
+                  </TabsList>
 
-                <div role="tabpanel">
-                  {activeTab === 'agenda' && (
+                  <TabsContent value="agenda" className="mt-0">
                     <LessonAgendaPanel lesson={lesson} revision={lesson.version} />
-                  )}
-                  {activeTab === 'notes' && (
+                  </TabsContent>
+                  <TabsContent value="notes" className="mt-0">
                     <LessonNotes
                       key={lesson.id}
                       lessonId={lesson.id}
@@ -507,9 +591,9 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                       revision={lesson.version}
                       hasNotes={lesson.has_notes}
                     />
-                  )}
-                  {activeTab === 'vocab' &&
-                    (canTeach ? (
+                  </TabsContent>
+                  <TabsContent value="vocab" className="mt-0">
+                    {canTeach ? (
                       <LessonVocabPushPanel
                         lessonId={lesson.id}
                         enrollmentId={lesson.enrollment_id}
@@ -524,11 +608,12 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                         enrollmentId={lesson.enrollment_id}
                         revision={lesson.version}
                       />
-                    ))}
-                  {activeTab === 'chat' && (
+                    )}
+                  </TabsContent>
+                  <TabsContent value="chat" className="mt-0">
                     <QuickLessonChat user={user} enrollmentId={lesson.enrollment_id} />
-                  )}
-                </div>
+                  </TabsContent>
+                </Tabs>
               </CardContent>
             </Card>
           </aside>
