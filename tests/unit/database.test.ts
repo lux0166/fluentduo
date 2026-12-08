@@ -94,3 +94,39 @@ test('pool error handler logs error code', () => {
   assert.match(String(errors[0]?.[0]), /code=57P01/);
   assert.match(String(errors[1]?.[0]), /code=unknown/);
 });
+
+test('onApplicationShutdown waits for active clients to be removed and suppresses 57P01 teardown noise', async () => {
+  const listeners = new Map<string, (...args: unknown[]) => void>();
+  let removed = false;
+  const fakeClient = {};
+  const fakePool = {
+    on: (event: string, fn: (...args: unknown[]) => void) => {
+      listeners.set(event, fn);
+      return fakePool;
+    },
+    end: async () => {
+      setTimeout(() => {
+        removed = true;
+        listeners.get('remove')?.(fakeClient);
+      }, 15);
+    },
+  } as unknown as Pool;
+  const errors: unknown[][] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args);
+  };
+  try {
+    const db = new Database(makeConfig(), fakePool);
+    listeners.get('connect')?.(fakeClient);
+    const shutdown = db.onApplicationShutdown();
+    const err57P01: Error & { code?: string } = new Error('admin shutdown');
+    err57P01.code = '57P01';
+    listeners.get('error')?.(err57P01);
+    await shutdown;
+  } finally {
+    console.error = origError;
+  }
+  assert.equal(removed, true);
+  assert.equal(errors.length, 0);
+});

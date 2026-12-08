@@ -81,6 +81,9 @@ export async function runBestEffortWithSavepoint<T>(
 @Injectable()
 export class Database implements SqlClient, OnApplicationShutdown {
   private readonly pool: Pool;
+  private readonly liveClients = new Set<object>();
+  private onClientsDrained: (() => void) | undefined;
+  private shuttingDown = false;
   constructor(@Inject(AppConfig) config: AppConfig, @Optional() pool?: Pool) {
     this.pool =
       pool ??
@@ -91,7 +94,19 @@ export class Database implements SqlClient, OnApplicationShutdown {
         idleTimeoutMillis: 10000,
         statement_timeout: 10000,
       });
+    this.pool.on('connect', (client) => {
+      this.liveClients.add(client);
+    });
+    this.pool.on('remove', (client) => {
+      this.liveClients.delete(client);
+      if (this.liveClients.size === 0 && this.onClientsDrained) {
+        const notify = this.onClientsDrained;
+        this.onClientsDrained = undefined;
+        notify();
+      }
+    });
     this.pool.on('error', (error: Error & { code?: string }) => {
+      if (this.shuttingDown && error?.code === '57P01') return;
       console.error(`Database pool connection error code=${error?.code ?? 'unknown'}`);
     });
   }
@@ -127,6 +142,24 @@ export class Database implements SqlClient, OnApplicationShutdown {
     }
   }
   async onApplicationShutdown(): Promise<void> {
-    await this.pool.end();
+    this.shuttingDown = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const drained =
+      this.liveClients.size === 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 1000);
+            timer.unref();
+            this.onClientsDrained = () => {
+              resolve();
+            };
+          });
+    try {
+      await this.pool.end();
+      await drained;
+    } finally {
+      if (timer) clearTimeout(timer);
+      this.onClientsDrained = undefined;
+    }
   }
 }

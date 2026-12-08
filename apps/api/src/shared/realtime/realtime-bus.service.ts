@@ -105,6 +105,7 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
     this.listenClient = undefined;
     if (client) {
       client.removeAllListeners();
+      client.on('error', () => undefined);
       await client.end().catch(() => undefined);
     }
   }
@@ -120,6 +121,7 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
           this.listenClient = undefined;
         }
         client.removeAllListeners();
+        client.on('error', () => undefined);
         void client.end().catch(() => undefined);
         if (!this.destroyed) {
           this.scheduleReconnect();

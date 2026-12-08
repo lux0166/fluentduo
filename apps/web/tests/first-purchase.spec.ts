@@ -196,11 +196,15 @@ test('retired /student/mua-buoi-dau redirects unenrolled learner to standalone /
 
   await page.getByRole('button', { name: 'Đăng ký học' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: 'Xác nhận và thanh toán' })).toBeDisabled();
-  await dialog.getByLabel('Giáo viên phụ trách').selectOption(teacherId);
+  const teacherSelect = dialog.getByLabel('Giáo viên phụ trách');
+  await expect(teacherSelect).toHaveValue(teacherId);
   expect(firstPurchaseTeacherRequests).toBeGreaterThan(0);
+  await teacherSelect.selectOption('');
+  await expect(dialog.getByRole('button', { name: 'Xác nhận và thanh toán' })).toBeDisabled();
+  await teacherSelect.selectOption(teacherId);
   await expect(dialog.getByText('Luyện giao tiếp và thuyết trình')).toBeVisible();
   await expect(dialog.getByText(/6 buổi, 600\.000/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Xác nhận và thanh toán' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Xác nhận và thanh toán' }).click();
 
   await expect(page).toHaveURL('/student/hoc-phi?ho-so=' + enrollmentId);

@@ -43,6 +43,24 @@ export async function testApp(databaseEnv = process.env, envOverrides: NodeJS.Pr
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
   const fixtures = new Pool({ connectionString: migrator, max: 4 });
+  let closing = false;
+  const liveFixtureClients = new Set<object>();
+  let onFixturesDrained: (() => void) | undefined;
+  fixtures.on('connect', (client) => {
+    liveFixtureClients.add(client);
+  });
+  fixtures.on('remove', (client) => {
+    liveFixtureClients.delete(client);
+    if (liveFixtureClients.size === 0 && onFixturesDrained) {
+      const notify = onFixturesDrained;
+      onFixturesDrained = undefined;
+      notify();
+    }
+  });
+  fixtures.on('error', (error: Error & { code?: string }) => {
+    if (closing && error?.code === '57P01') return;
+    console.error(`Test fixture pool error code=${error?.code ?? 'unknown'}`);
+  });
   await fixtures.query(
     "DELETE FROM throttle_hits WHERE key LIKE 'csrf:%' OR key LIKE 'auth-fail:%' OR key LIKE 'login:%'",
   );
@@ -133,8 +151,26 @@ export async function testApp(databaseEnv = process.env, envOverrides: NodeJS.Pr
     actor,
     client,
     async close() {
+      closing = true;
       await app.close();
-      await fixtures.end();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const drained =
+        liveFixtureClients.size === 0
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 1000);
+              timer.unref();
+              onFixturesDrained = () => {
+                resolve();
+              };
+            });
+      try {
+        await fixtures.end();
+        await drained;
+      } finally {
+        if (timer) clearTimeout(timer);
+        onFixturesDrained = undefined;
+      }
     },
   };
 }
