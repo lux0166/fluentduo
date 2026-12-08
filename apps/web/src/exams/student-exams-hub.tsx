@@ -362,7 +362,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
           {data.assigned_exams.length === 0 ? (
             <Empty>
               Giảng viên chưa giao bài kiểm tra nào cho hồ sơ này. Bạn có thể chọn đề ở Kho luyện đề
-              hoặc bấm AI ra đề kiểm tra.
+              hoặc bấm Tạo đề thi.
             </Empty>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">

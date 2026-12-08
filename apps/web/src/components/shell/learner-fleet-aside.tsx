@@ -1233,7 +1233,6 @@ export function LearnerDefaultCoachPanel() {
       : null;
   const [coachTab, setCoachTab] = useState<'chat' | 'feed' | 'goals'>('chat');
   const [draft, setDraft] = useState('');
-  const [dismissedIndex, setDismissedIndex] = useState(0);
   const [enrollmentRefreshTick, setEnrollmentRefreshTick] = useState(0);
   const [cachedDash, setCachedDash] = useState<CachedDashboardCoachData | null>(null);
   const prevEnrollmentIdRef = useRef<string | undefined>(undefined);
@@ -1378,7 +1377,6 @@ export function LearnerDefaultCoachPanel() {
       prevEnrollmentIdRef.current !== enrollmentId
     ) {
       setDraft('');
-      setDismissedIndex(0);
     }
     if (enrollmentId) {
       prevEnrollmentIdRef.current = enrollmentId;
@@ -1400,15 +1398,7 @@ export function LearnerDefaultCoachPanel() {
   const practiceHref = '/student/tu-luyen' + suffix;
   const convoBaseHref =
     '/student/tu-luyen' + (suffix ? suffix + '&che-do=tro-chuyen' : '?che-do=tro-chuyen');
-  const activeRec = recList.length > 0 ? recList[dismissedIndex % recList.length] : undefined;
-  const applyHref = activeRec
-    ? practiceHref +
-      (practiceHref.includes('?') ? '&' : '?') +
-      'ky-nang=' +
-      encodeURIComponent(activeRec.skill) +
-      '&chu-de=' +
-      encodeURIComponent(activeRec.topic_title)
-    : practiceHref;
+  const activeRec = recList[0];
 
   const planTotal =
     dashboardCtx?.totalStages ??
@@ -1582,12 +1572,6 @@ export function LearnerDefaultCoachPanel() {
     );
   }
 
-  const hasActiveChat =
-    coachChat.replies.length > 0 ||
-    Boolean(coachChat.streaming) ||
-    coachChat.asking ||
-    Boolean(coachChat.activeEntity);
-
   return (
     <div
       role={dashboardCtx ? 'region' : undefined}
@@ -1631,67 +1615,7 @@ export function LearnerDefaultCoachPanel() {
           value="chat"
           className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-0.5"
         >
-          {dashboardCtx ? (
-            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 shadow-none">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-foreground">Mục tiêu năng lực</span>
-                  {dashboardCtx.weakestSkillLabel && (
-                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
-                      Ưu tiên: {dashboardCtx.weakestSkillLabel}
-                    </span>
-                  )}
-                </div>
-                <Badge variant="info">{dashboardCtx.overallBadgeText}</Badge>
-              </div>
-              <ThresholdSparkChart
-                values={dashboardCtx.thresholdPoints}
-                targetRatio={dashboardCtx.targetRatio}
-                targetLabel={dashboardCtx.targetLabel}
-                summaryText={dashboardCtx.thresholdSummary}
-                emptyText={dashboardCtx.thresholdEmptyText}
-              />
-              <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
-                <div className="flex items-center gap-4 text-xs">
-                  <div>
-                    <span className="block text-muted-foreground">
-                      {dashboardCtx.bestStatLabel}
-                    </span>
-                    <strong className="font-semibold text-foreground tabular-nums">
-                      {dashboardCtx.bestStatValue}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="block text-muted-foreground">Thẻ đến hạn</span>
-                    <strong className="font-semibold text-foreground tabular-nums">
-                      {dueReviewCount} thẻ
-                    </strong>
-                  </div>
-                </div>
-                <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
-                  <Link to={'/student/nang-luc' + suffix}>Chi tiết</Link>
-                </Button>
-              </div>
-            </div>
-          ) : (
-            (planTotal > 0 || dueReviewCount > 0 || dailyLimit !== null) && (
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                {planTotal > 0 && (
-                  <Badge variant="outline">
-                    {completedStages}/{planTotal} chặng
-                  </Badge>
-                )}
-                {dueReviewCount > 0 && <Badge variant="info">{dueReviewCount} thẻ đến hạn</Badge>}
-                {dailyLimit !== null && (
-                  <Badge variant="secondary">
-                    {dailyUsed}/{dailyLimit} lượt AI
-                  </Badge>
-                )}
-              </div>
-            )
-          )}
-
-          {dashboardCtx?.recsError && (
+          {dashboardCtx?.recsError ? (
             <div className="flex shrink-0 flex-col items-start gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
               <Notice error>Không tải được gợi ý tự luyện AI. {dashboardCtx.recsError}</Notice>
               <Button
@@ -1705,90 +1629,40 @@ export function LearnerDefaultCoachPanel() {
                 <span>Tải lại gợi ý AI</span>
               </Button>
             </div>
-          )}
-
-          {!dashboardCtx?.recsError &&
-            (hasActiveChat ? (
-              <div
-                data-testid="learner-coach-rec-compact"
-                className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-border bg-[color:var(--learner-surface-card)] py-0 pr-1 pl-3"
-              >
-                <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
-                  Gợi ý:{' '}
-                  <span className="font-semibold text-foreground">
-                    {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
-                  </span>
+          ) : (
+            <div
+              data-testid="learner-coach-context-strip"
+              className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-border bg-[color:var(--learner-surface-card)] py-0 pr-1 pl-3"
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <IconTargetArrow
+                  size={14}
+                  stroke={1.8}
+                  className="shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <span className="truncate text-foreground">
+                  {activeRec
+                    ? activeRec.topic_title
+                    : dashboardCtx
+                      ? dashboardCtx.overallBadgeText
+                      : 'Tự luyện theo mục tiêu'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setCoachTab('feed')}
-                  className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full px-3 text-xs font-semibold text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Xem
-                </button>
-              </div>
-            ) : (
-              <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
-                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                    <IconTargetArrow size={15} stroke={1.75} aria-hidden="true" />
-                    <span>Gợi ý tiếp theo</span>
+                {dailyLimit !== null && (
+                  <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                    · {dailyUsed}/{dailyLimit}
                   </span>
-                  {dailyLimit !== null && (
-                    <span className="tabular-nums">
-                      {dailyUsed}/{dailyLimit} lượt
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-foreground">
-                    {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
-                  </span>
-                  <Badge variant="info">
-                    {activeRec
-                      ? (skillNames[activeRec.skill] ?? activeRec.skill)
-                      : dueReviewCount > 0
-                        ? `${dueReviewCount} thẻ`
-                        : '4 kỹ năng'}
-                  </Badge>
-                </div>
-                {activeRec?.rationale && (
-                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                    {activeRec.rationale}
-                  </p>
                 )}
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant={dashboardCtx ? 'default' : 'outline'}
-                    size="sm"
-                    className={cn(
-                      'min-h-11 rounded-full',
-                      !dashboardCtx && 'bg-[color:var(--secondary)]',
-                    )}
-                    asChild
-                  >
-                    <Link to={activeRec ? applyHref : practiceHref}>
-                      {activeRec ? 'Áp dụng' : 'Tự luyện AI'}
-                    </Link>
-                  </Button>
-                  {recList.length > 1 ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="min-h-11 rounded-full"
-                      onClick={() => setDismissedIndex((n) => n + 1)}
-                    >
-                      Để sau
-                    </Button>
-                  ) : (
-                    <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
-                      <Link to={'/student/lo-trinh' + suffix}>Xem lộ trình</Link>
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCoachTab(recList.length > 0 ? 'feed' : 'goals')}
+                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full px-3 text-xs font-semibold text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {recList.length > 0 ? 'Gợi ý' : 'Mục tiêu'}
+              </button>
+            </div>
+          )}
 
           <LearnerCoachThreadFeed coachChat={coachChat} profileHref={'/student/ho-so' + suffix} />
 
@@ -1893,7 +1767,7 @@ export function LearnerDefaultCoachPanel() {
           value="goals"
           className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-0.5"
         >
-          {plan ? (
+          {plan && (
             <>
               <div className="shrink-0 rounded-2xl border border-border bg-card p-3">
                 <span className="text-xs font-medium text-muted-foreground">Mục tiêu chính</span>
@@ -1920,9 +1794,51 @@ export function LearnerDefaultCoachPanel() {
                 <Link to={'/student/lo-trinh' + suffix}>Mở lộ trình đầy đủ</Link>
               </Button>
             </>
-          ) : (
-            <Empty>Chưa có lộ trình.</Empty>
           )}
+          {dashboardCtx && (
+            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 shadow-none">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-foreground">Mục tiêu năng lực</span>
+                  {dashboardCtx.weakestSkillLabel && (
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
+                      Ưu tiên: {dashboardCtx.weakestSkillLabel}
+                    </span>
+                  )}
+                </div>
+                <Badge variant="info">{dashboardCtx.overallBadgeText}</Badge>
+              </div>
+              <ThresholdSparkChart
+                values={dashboardCtx.thresholdPoints}
+                targetRatio={dashboardCtx.targetRatio}
+                targetLabel={dashboardCtx.targetLabel}
+                summaryText={dashboardCtx.thresholdSummary}
+                emptyText={dashboardCtx.thresholdEmptyText}
+              />
+              <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                <div className="flex items-center gap-4 text-xs">
+                  <div>
+                    <span className="block text-muted-foreground">
+                      {dashboardCtx.bestStatLabel}
+                    </span>
+                    <strong className="font-semibold text-foreground tabular-nums">
+                      {dashboardCtx.bestStatValue}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="block text-muted-foreground">Thẻ đến hạn</span>
+                    <strong className="font-semibold text-foreground tabular-nums">
+                      {dueReviewCount} thẻ
+                    </strong>
+                  </div>
+                </div>
+                <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
+                  <Link to={'/student/nang-luc' + suffix}>Chi tiết</Link>
+                </Button>
+              </div>
+            </div>
+          )}
+          {!plan && !dashboardCtx && <Empty>Chưa có lộ trình.</Empty>}
         </TabsContent>
       </Tabs>
 

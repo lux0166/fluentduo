@@ -15,6 +15,10 @@ import { resolveDistinctDailyTip } from '../src/student-daily-plan';
 import { sanitizeDisplayDashes } from '../src/pce/student-roadmap-view';
 import { resolveJourneyRoadmapSubtitle, resolvePceDashboardFallback } from '../src/trial-offer';
 import { mergeStudentProfileWithRoadmap } from '../src/student-profile';
+import {
+  resolveCatalogHeaderDescription,
+  shouldShowCatalogBillingLink,
+} from '../src/student-catalog';
 import { resolveDefaultExamLevelId, STUDIO_LEVEL_OPTIONS } from '../src/exams/exam-studio-shared';
 import type { PceRoadmapResponse } from '../src/pce/pce-data';
 
@@ -314,4 +318,22 @@ test('V3-06: STUDIO_LEVEL_OPTIONS includes B1_B2 and resolveDefaultExamLevelId a
   assert.equal(resolveDefaultExamLevelId('B2', 'C1'), 'C1');
   assert.equal(resolveDefaultExamLevelId('B1', null), 'B1');
   assert.equal(resolveDefaultExamLevelId(null, null), 'A2_B1');
+});
+
+test('V3-12: student catalog omits free-trial promise when trialUsed and hides Học phí link on enrolled 0 VND trial', () => {
+  const beforeTrial = resolveCatalogHeaderDescription(false);
+  const afterTrial = resolveCatalogHeaderDescription(true);
+  assert.ok(beforeTrial.includes('học thử 1-1 miễn phí (0 ₫)'));
+  assert.equal(afterTrial.includes('học thử 1-1 miễn phí'), false);
+  assert.equal(afterTrial.includes('0 ₫'), false);
+
+  assert.equal(shouldShowCatalogBillingLink({ already_enrolled: true, price_vnd: 0 }), false);
+  assert.equal(
+    shouldShowCatalogBillingLink({ already_enrolled: true, price_vnd: 2_400_000 }),
+    true,
+  );
+  assert.equal(
+    shouldShowCatalogBillingLink({ already_enrolled: false, price_vnd: 2_400_000 }),
+    false,
+  );
 });

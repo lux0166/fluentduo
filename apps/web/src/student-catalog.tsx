@@ -309,6 +309,20 @@ function EnrollCourseModal({
   );
 }
 
+export function resolveCatalogHeaderDescription(trialUsed: boolean): string {
+  if (trialUsed) {
+    return 'Chọn trình độ và mục tiêu để hệ thống gợi ý đúng lộ trình và khóa học chính thức phù hợp với bạn.';
+  }
+  return 'Chọn trình độ và mục tiêu để hệ thống gợi ý đúng gói học phù hợp và đặt 1 buổi học thử 1-1 miễn phí (0 ₫).';
+}
+
+export function shouldShowCatalogBillingLink(course: {
+  already_enrolled: boolean;
+  price_vnd: number;
+}): boolean {
+  return course.already_enrolled && course.price_vnd > 0;
+}
+
 export function StudentCatalogPage({
   userId,
   backTo = '/student',
@@ -517,13 +531,15 @@ export function StudentCatalogPage({
                     Mở hồ sơ học
                   </Link>
                 </Button>
-                <Button variant="ghost" size="sm" className="rounded-xl font-medium" asChild>
-                  <Link
-                    to={'/student/hoc-phi?ho-so=' + encodeURIComponent(course.active_enrollment_id)}
-                  >
-                    Học phí
-                  </Link>
-                </Button>
+                {shouldShowCatalogBillingLink(course) && (
+                  <Button variant="ghost" size="sm" className="rounded-xl font-medium" asChild>
+                    <Link
+                      to={'/student/hoc-phi?ho-so=' + encodeURIComponent(course.active_enrollment_id)}
+                    >
+                      Học phí
+                    </Link>
+                  </Button>
+                )}
               </>
             ) : trialBlocked ? (
               <Button type="button" size="sm" className="rounded-xl font-medium" disabled>
@@ -579,7 +595,7 @@ export function StudentCatalogPage({
     <div className="flex flex-col gap-5" data-testid="student-catalog-page">
       <Heading
         title="Khóa học & Học thử 1-1"
-        description="Chọn trình độ và mục tiêu để hệ thống gợi ý đúng gói học phù hợp và đặt 1 buổi học thử 1-1 miễn phí (0 ₫)."
+        description={resolveCatalogHeaderDescription(trialUsed)}
         aside={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" className="rounded-xl font-medium" asChild>

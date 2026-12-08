@@ -321,10 +321,10 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
       <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* Left column: Cấu hình đề thi */}
         <Card className="h-fit border-border bg-card shadow-xs">
-          <CardHeader className="pb-4">
+          <CardHeader className="pb-2.5">
             <CardTitle className="text-base">Cấu hình đề thi</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-5">
+          <CardContent className="flex flex-col gap-3.5">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="exam-gen-goal" className="text-xs font-semibold text-foreground">
                 Mục tiêu
@@ -604,16 +604,18 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               )}
             </div>
 
-            <Button
-              type="button"
-              size="lg"
-              disabled={action.busy}
-              onClick={handleGenerate}
-              className="w-full"
-            >
-              <IconSparkles data-icon="inline-start" aria-hidden="true" />
-              {action.busy ? 'Đang tạo đề thi…' : 'Tạo đề thi'}
-            </Button>
+            <div className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-1 border-t border-border/70 bg-card/95 px-6 py-3 backdrop-blur-xs">
+              <Button
+                type="button"
+                size="lg"
+                disabled={action.busy}
+                onClick={handleGenerate}
+                className="w-full"
+              >
+                <IconSparkles data-icon="inline-start" aria-hidden="true" />
+                {action.busy ? 'Đang tạo đề thi…' : 'Tạo đề thi'}
+              </Button>
+            </div>
           </CardContent>
         </Card>
 
