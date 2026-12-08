@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useState } from 'react';
 import {
   Link,
   Navigate,
@@ -37,6 +37,7 @@ import { loadFirstPurchase } from './first-purchase';
 import { StudentJourneyCards } from './trial-offer-cta';
 import { EnrollmentChangeActions } from './enrollment-change-modal';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
+import { useLearnerAside } from './components/shell/learner-fleet-aside';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
 import { findBaselineAssessment } from './learner-charts-utils';
@@ -195,6 +196,7 @@ function bookingActionLabel(enrollment: Enrollment, available: number) {
 }
 
 function Today({ enrollment }: { enrollment: Enrollment }) {
+  const asideCtx = useLearnerAside();
   const [dashboardView, setDashboardView] = useState<'overview' | 'throughput' | 'insights'>(
     'overview',
   );
@@ -284,6 +286,19 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
     result.state === 'ready'
       ? bookingActionLabel(enrollment, result.data.credits.available)
       : undefined;
+  const setDashboardPendingState = asideCtx?.setDashboardPendingState;
+  useLayoutEffect(() => {
+    setDashboardPendingState?.({
+      enrollmentId: enrollment.id,
+      status: result.state === 'loading' ? 'loading' : result.state === 'error' ? 'error' : 'idle',
+    });
+  }, [setDashboardPendingState, enrollment.id, result.state]);
+  useLayoutEffect(() => {
+    return () => {
+      setDashboardPendingState?.({ enrollmentId: null, status: 'idle' });
+    };
+  }, [setDashboardPendingState]);
+
   const showLesson = !onboardingGate || upcoming.result.state !== 'ready' || Boolean(next);
 
   return (
@@ -342,14 +357,21 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           </Badge>
           <EnrollmentChangeActions
             enrollment={enrollment}
-            size="xs"
+            size="sm"
             buttonClassName="rounded-xl font-medium"
           />
-          <Button variant="outline" size="xs" className="rounded-xl font-medium" asChild>
+          <Button variant="outline" size="sm" className="rounded-xl font-medium" asChild>
             <Link to="/student/khoa-hoc">Khóa học</Link>
           </Button>
         </div>
       </div>
+      <StudentJourneyCards
+        enrollment={enrollment}
+        sharedCredits={result.state === 'ready' ? result.data.credits : null}
+        sharedCreditsLoaded={result.state !== 'loading'}
+        sharedRoadmap={pceRoadmap}
+        sharedRoadmapLoaded={pceRoadmapLoad.result.state !== 'loading'}
+      />
       <ReassessmentReminder role="student" />
       {onboardingGate && (
         <Card className="mb-5" aria-label="Tiến trình đầu vào">
@@ -1203,12 +1225,7 @@ export function StudentArea({ user }: { user: User }) {
                 description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
               }}
             >
-              {(enrollment) => (
-                <>
-                  <StudentJourneyCards enrollment={enrollment} />
-                  <Today enrollment={enrollment} />
-                </>
-              )}
+              {(enrollment) => <Today enrollment={enrollment} />}
             </EnrollmentArea>
           }
         />

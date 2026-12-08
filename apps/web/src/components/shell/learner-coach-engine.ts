@@ -67,15 +67,14 @@ export function formatCoachEngineBadge(
   providerName?: CoachAskResponse['provider_name'] | null | undefined,
 ): { label: string; isLocalOrInternal: boolean } | null {
   if (providerName === 'deterministic_fixture') {
-    return { label: 'Thuật toán nội bộ · 0đ API', isLocalOrInternal: true };
+    return { label: 'Gợi ý nhanh', isLocalOrInternal: true };
   }
   const raw = (modelName ?? '').trim();
   if (!raw) return null;
-  const shortName = raw.includes('/') ? (raw.split('/').pop() ?? raw) : raw;
   if (LOCAL_MODEL_PATTERN.test(raw)) {
-    return { label: `${shortName} · Local`, isLocalOrInternal: true };
+    return { label: 'Trợ lý AI', isLocalOrInternal: true };
   }
-  return { label: shortName, isLocalOrInternal: false };
+  return { label: 'Trợ lý AI', isLocalOrInternal: false };
 }
 
 export type CoachStreamServerEvent =

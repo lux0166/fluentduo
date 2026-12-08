@@ -202,9 +202,7 @@ function EnrollmentChangeModal({
         )}
 
         <div className="grid gap-2 border-t border-border pt-3">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            Lịch sử yêu cầu của hồ sơ
-          </h3>
+          <h3 className="text-sm font-semibold text-foreground">Lịch sử yêu cầu của hồ sơ</h3>
           {historyLoad.result.state === 'loading' ? (
             <LoadState />
           ) : historyLoad.result.state === 'error' ? (
@@ -212,12 +210,9 @@ function EnrollmentChangeModal({
           ) : history.length === 0 ? (
             <p className="text-xs text-muted-foreground">Chưa có yêu cầu thay đổi nào.</p>
           ) : (
-            <ul className="grid max-h-56 gap-2 overflow-y-auto pr-1">
+            <ul className="flex max-h-56 list-none flex-col divide-y divide-border/70 overflow-y-auto p-0 pr-1">
               {history.map((item) => (
-                <li
-                  key={item.id}
-                  className="grid gap-1.5 rounded-lg border border-border bg-muted/30 p-3 text-xs"
-                >
+                <li key={item.id} className="grid gap-1.5 py-2.5 text-xs first:pt-1 last:pb-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-foreground">{KIND_LABELS[item.kind]}</span>
                     <Badge variant={STATUS_VARIANTS[item.status]}>

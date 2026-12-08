@@ -181,17 +181,17 @@ test('createSseFrameParser reassembles SSE frames split across arbitrary chunks'
   assert.deepEqual(JSON.parse(frames[4]?.data ?? '{}').answer, 'Xin chào bạn!');
 });
 
-test('formatCoachEngineBadge distinguishes local Qwen, internal engine, and cloud models', () => {
+test('formatCoachEngineBadge returns calm student-facing labels without raw model IDs or 0đ API jargon', () => {
   assert.deepEqual(formatCoachEngineBadge('qwen2.5-1.5b-instruct', 'openai_compatible'), {
-    label: 'qwen2.5-1.5b-instruct · Local',
+    label: 'Trợ lý AI',
     isLocalOrInternal: true,
   });
   assert.deepEqual(formatCoachEngineBadge('fluentduo-fixture-v1', 'deterministic_fixture'), {
-    label: 'Thuật toán nội bộ · 0đ API',
+    label: 'Gợi ý nhanh',
     isLocalOrInternal: true,
   });
   assert.deepEqual(formatCoachEngineBadge('nvidia/nemotron-3.5-super', 'openai_compatible'), {
-    label: 'nemotron-3.5-super',
+    label: 'Trợ lý AI',
     isLocalOrInternal: false,
   });
   assert.equal(formatCoachEngineBadge('', undefined), null);

@@ -26,6 +26,15 @@ export interface CommandDestination {
   label: string;
   tag: string;
   to: string;
+  keywords?: string | undefined;
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
 }
 
 function appendEnrollmentQuery(target: string, enrollmentId: string | null): string {
@@ -183,18 +192,21 @@ export function LearnerCommandPalette({
   }, [open, enrollmentId]);
 
   const qLower = query.trim().toLowerCase();
+  const qFolded = normalizeSearchText(qLower);
+  const matchesQuery = (text: string | undefined) => {
+    if (!text) return false;
+    return text.toLowerCase().includes(qLower) || normalizeSearchText(text).includes(qFolded);
+  };
   const filteredDestinations = destinations.filter(
     (item) =>
-      !qLower ||
-      item.label.toLowerCase().includes(qLower) ||
-      item.tag.toLowerCase().includes(qLower),
+      !qLower || matchesQuery(item.label) || matchesQuery(item.tag) || matchesQuery(item.keywords),
   );
   const filteredAttention = attentionItems.filter(
     (item) =>
       !qLower ||
-      item.title.toLowerCase().includes(qLower) ||
-      item.subtitle.toLowerCase().includes(qLower) ||
-      item.badge.toLowerCase().includes(qLower),
+      matchesQuery(item.title) ||
+      matchesQuery(item.subtitle) ||
+      matchesQuery(item.badge),
   );
 
   return (
@@ -243,7 +255,7 @@ export function LearnerCommandPalette({
               type="text"
               value={query}
               onChange={(ev) => onQueryChange(ev.target.value)}
-              placeholder="Gõ Kanban, Knowledge Graph, Nghe..."
+              placeholder="Gõ Kanban, Nghe, Đề thi, Năng lực..."
               aria-label="Tìm nhanh bài học và màn hình"
               className="min-h-11 pl-9"
             />
@@ -252,9 +264,7 @@ export function LearnerCommandPalette({
           <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-0.5">
             {filteredAttention.length > 0 && (
               <section aria-label="Cần chú ý ngay" className="flex flex-col gap-2">
-                <p className="text-[0.6875rem] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Cần chú ý ngay
-                </p>
+                <p className="text-xs font-semibold text-muted-foreground">Cần chú ý ngay</p>
                 <div className="flex flex-col gap-2">
                   {filteredAttention.map((item) => (
                     <Link
@@ -299,13 +309,13 @@ export function LearnerCommandPalette({
                 aria-label="Cần chú ý ngay"
                 className="rounded-xl border border-dashed border-border bg-muted/35 px-3 py-2.5 text-xs text-muted-foreground"
               >
-                Không có việc khẩn cấp ngay lúc này — bạn có thể chọn nhanh màn hình luyện tập bên
+                Không có việc khẩn cấp ngay lúc này. Bạn có thể chọn nhanh màn hình luyện tập bên
                 dưới.
               </section>
             )}
 
             <section aria-label="Đi nhanh tới màn hình học" className="flex flex-col gap-2">
-              <p className="text-[0.6875rem] font-semibold tracking-wider text-muted-foreground uppercase">
+              <p className="text-xs font-semibold text-muted-foreground">
                 Đi nhanh tới màn hình học
               </p>
               {filteredDestinations.length > 0 ? (

@@ -146,7 +146,7 @@ export function LearnerDashboardThroughputView({
                   <div className="flex h-24 w-full max-w-8 items-end justify-center rounded-xl bg-muted/55 p-1">
                     <div
                       className={cn(
-                        'w-full rounded-lg transition-all',
+                        'w-full rounded-lg transition-colors',
                         day.total > 0 ? 'bg-[color:var(--learner-teal)]' : 'bg-border',
                       )}
                       style={{ height: `${barPct}%` }}
@@ -254,7 +254,7 @@ export function LearnerDashboardInsightsView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold tracking-tight text-foreground">
-              Sơ đồ luồng điểm nghẽn theo 4 kỹ năng
+              Điểm cần ưu tiên theo 4 kỹ năng
             </h2>
             <p className="text-xs text-muted-foreground">
               Theo dõi nguồn tác động (Bài tập, FSRS, Mục tiêu) đổ về từng kỹ năng để chọn việc cần
@@ -268,7 +268,7 @@ export function LearnerDashboardInsightsView({
           <svg
             viewBox="0 0 640 242"
             role="img"
-            aria-label="Biểu đồ luồng Sankey từ nguồn cần chú ý sang 4 kỹ năng"
+            aria-label="Phân bổ nguồn cần chú ý theo 4 kỹ năng"
             className="h-auto w-full min-w-[300px]"
           >
             {flows.map((flow) => {
@@ -349,7 +349,7 @@ export function LearnerDashboardInsightsView({
         <div
           className="flex flex-wrap gap-2"
           role="group"
-          aria-label="Chọn nhánh luồng Sankey để xem chi tiết"
+          aria-label="Chọn nhóm ưu tiên theo kỹ năng để xem chi tiết"
         >
           {flows.map((flow) => {
             const selected = activeFlow?.id === flow.id;
@@ -376,7 +376,7 @@ export function LearnerDashboardInsightsView({
 
         {activeFlow && (
           <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/45 px-3.5 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3"
             data-testid="learner-sankey-detail"
           >
             <div className="flex items-center gap-2 text-xs text-foreground">

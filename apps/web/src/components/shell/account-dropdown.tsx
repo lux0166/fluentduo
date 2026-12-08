@@ -113,7 +113,7 @@ export function AccountDropdown({
             <>
               <Separator className="my-2" />
               <div className="px-1.5" data-testid="account-theme-selector">
-                <p className="mb-1.5 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
+                <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
                   Giao diện hiển thị
                 </p>
                 <div

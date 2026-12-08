@@ -912,6 +912,7 @@ test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without
 }) => {
   let activeMode: 'trial' | 'unpaid_paid_course' = 'trial';
   const requestedRoadmapUrls: string[] = [];
+  let requestedTrialLedgerCount = 0;
 
   const trialEnrollment = {
     id: trialEnrollmentId,
@@ -981,6 +982,7 @@ test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without
       return route.fulfill({ json: { items: [currentEnrollment], next_cursor: null } });
     }
     if (path === `/api/v1/enrollments/${trialEnrollmentId}/credit-ledger`) {
+      requestedTrialLedgerCount += 1;
       return route.fulfill({
         json: {
           items: [],
@@ -1048,8 +1050,18 @@ test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without
 
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/student');
+  const todayHeading = page.getByRole('heading', { level: 1, name: 'Hôm nay', exact: true });
+  await expect(todayHeading).toBeVisible();
   const journeyCard = page.getByTestId('student-trial-journey');
   await expect(journeyCard).toBeVisible();
+  const h1Box = await todayHeading.boundingBox();
+  const journeyBox = await journeyCard.boundingBox();
+  expect(h1Box && journeyBox && h1Box.y < journeyBox.y).toBe(true);
+  expect(
+    requestedRoadmapUrls.filter((item) => item.includes(`enrollment_id=${trialEnrollmentId}`))
+      .length,
+  ).toBe(1);
+  expect(requestedTrialLedgerCount).toBe(1);
   await expect(journeyCard.getByText('Hành trình học thử', { exact: true })).toBeVisible();
   await expect(journeyCard.getByText('Đã học 0/1 buổi', { exact: true })).toBeVisible();
   await expect(journeyCard.locator('li[aria-current="step"]')).toContainText('Đặt buổi 1');
@@ -1134,6 +1146,95 @@ test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without
   );
   await expect(page.getByText('Số buổi học', { exact: true })).toBeVisible();
   await expect(page.getByTestId('student-trial-journey')).toHaveCount(0);
+});
+
+test('StudentJourneyCards waits for both shared credits and roadmap on staggered /student loads without flashing wrong subtitle or duplicating ledger fetch', async ({
+  page,
+}) => {
+  let ledgerCalls = 0;
+  const trialEnrollment = {
+    id: trialEnrollmentId,
+    student_id: studentId,
+    mentor_id: matchedTeacherId,
+    course_id: trialCourseId,
+    course_title_snapshot: 'Học thử 1-1 miễn phí',
+    package_units_snapshot: 1,
+    agreed_price_vnd: 0,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
+    status: 'active',
+    version: 2,
+    created_at: NOW,
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({ json: { items: [trialEnrollment], next_cursor: null } });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}/credit-ledger`) {
+      ledgerCalls += 1;
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 160));
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          totals: { available: 0, reserved: 1, consumed: 0 },
+        },
+      });
+    }
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({
+        json: makeCatalog({ trialUsed: true, trialEnrollmentId }),
+      });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      return route.fulfill({ json: makeSampleRoadmap(trialEnrollmentId) });
+    }
+    if (path === '/api/v1/teachers') {
+      return route.fulfill({ json: makeTeachers() });
+    }
+    if (path === '/api/v1/scheduling/limits') {
+      return route.fulfill({
+        json: { max_range_ms: 14 * 86_400_000, min_lead_ms: 3_600_000 },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.addInitScript(() => {
+    const win = window as unknown as { __sawUnreservedFlash?: boolean };
+    win.__sawUnreservedFlash = false;
+    const observer = new MutationObserver(() => {
+      const card = document.querySelector('[data-testid="student-today-roadmap-card"]');
+      if (card?.textContent?.includes('Bạn vẫn đặt lịch được.')) {
+        win.__sawUnreservedFlash = true;
+      }
+    });
+    window.addEventListener('DOMContentLoaded', () => {
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+  });
+
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/student');
+  const roadmapCard = page.getByTestId('student-today-roadmap-card');
+  await expect(roadmapCard).toBeVisible();
+  await expect(roadmapCard).toContainText(
+    'Đã đặt buổi học — giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.',
+  );
+  const flashed = await page.evaluate(
+    () => (window as unknown as { __sawUnreservedFlash?: boolean }).__sawUnreservedFlash ?? false,
+  );
+  expect(flashed, 'StudentJourneyCards must wait for shared credits before rendering roadmap').toBe(
+    false,
+  );
+  expect(ledgerCalls).toBe(1);
 });
 
 test('portrait assessment completion with live AI speaking triggers refresh_proposal after complete before landing on standalone /student/de-xuat', async ({

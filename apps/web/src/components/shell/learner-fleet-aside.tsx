@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router';
@@ -9,18 +17,22 @@ import {
   IconGift,
   IconHelpCircle,
   IconMessageChatbot,
+  IconMessageCircle,
   IconMicrophone,
   IconMicrophoneOff,
   IconPlus,
+  IconRefresh,
   IconSparkles,
+  IconTargetArrow,
   IconX,
 } from '@tabler/icons-react';
 import { ApiError, request, useLoad } from '@/api';
 import type { Enrollment, Output, Plan } from '@/api';
-import { skillNames } from '@/assessment-data';
+import { skillNames, type Skill } from '@/assessment-data';
 import { errorMessage } from '@/copy';
+import { formatScoreWithUnit, type RubricMetadata } from '@/rubric-catalog';
 import type { StageReport } from '@/stage-data';
-import { Notice } from '@/ui';
+import { Empty, Notice } from '@/ui';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,6 +66,37 @@ export interface PendingCoachPrompt {
   nonce: number;
 }
 
+export interface LearnerDashboardAsideContext {
+  enrollment: Enrollment;
+  plan?: Plan | undefined;
+  scale: RubricMetadata;
+  recs: RecommendationsResponse | null;
+  recsError?: string | undefined;
+  onReloadRecs: () => void;
+  studySummary: StudySummaryResponse | null;
+  overallBadgeText: string;
+  weakestSkillLabel?: string | undefined;
+  bestStatLabel: string;
+  bestStatValue: string;
+  dueReviewCount: number;
+  dailyUsed: number;
+  dailyLimit: number | null;
+  completedStages: number;
+  totalStages: number;
+  thresholdPoints: ReadonlyArray<{ label: string; ratio: number; formatted: string }>;
+  targetRatio: number | null;
+  targetLabel?: string | undefined;
+  thresholdSummary: string;
+  thresholdEmptyText?: string | undefined;
+  topRec?: { skill: Skill; topicTitle: string; rationale: string } | undefined;
+  weakestSkill?: { skill: Skill; latestScore: number | null; scaleMax: number | null } | undefined;
+}
+
+export interface LearnerDashboardPendingState {
+  enrollmentId: string | null;
+  status: 'idle' | 'loading' | 'error';
+}
+
 interface LearnerAsideContextValue {
   asideHost: HTMLDivElement | null;
   setAsideHost: (node: HTMLDivElement | null) => void;
@@ -65,6 +108,8 @@ interface LearnerAsideContextValue {
   openTour?: (() => void) | undefined;
   coachContext: CoachEntityFocus | null;
   setCoachContext: (entity: CoachEntityFocus | null) => void;
+  setDashboardContext: (ctx: LearnerDashboardAsideContext | null) => void;
+  setDashboardPendingState: (state: LearnerDashboardPendingState) => void;
   pendingCoachPrompt: PendingCoachPrompt | null;
   consumePendingCoachPrompt: () => void;
   openCoachWithContext: (opts: {
@@ -73,7 +118,15 @@ interface LearnerAsideContextValue {
   }) => void;
 }
 
+const DEFAULT_PENDING_STATE: LearnerDashboardPendingState = {
+  enrollmentId: null,
+  status: 'idle',
+};
+
 const LearnerAsideContext = createContext<LearnerAsideContextValue | null>(null);
+const LearnerDashboardDataContext = createContext<LearnerDashboardAsideContext | null>(null);
+const LearnerDashboardPendingContext =
+  createContext<LearnerDashboardPendingState>(DEFAULT_PENDING_STATE);
 
 export function useLearnerAside() {
   return useContext(LearnerAsideContext);
@@ -95,50 +148,75 @@ export function LearnerAsideProvider({
   const [asideHost, setAsideHost] = useState<HTMLDivElement | null>(null);
   const [hasCustomAside, setHasCustomAside] = useState(false);
   const [coachContext, setCoachContext] = useState<CoachEntityFocus | null>(null);
+  const [dashboardContext, setDashboardContext] = useState<LearnerDashboardAsideContext | null>(
+    null,
+  );
+  const [dashboardPendingState, setDashboardPendingState] =
+    useState<LearnerDashboardPendingState>(DEFAULT_PENDING_STATE);
   const [pendingCoachPrompt, setPendingCoachPrompt] = useState<PendingCoachPrompt | null>(null);
   const pendingNonceRef = useRef(0);
 
-  function openCoachWithContext(opts: {
-    entity?: CoachEntityFocus | null | undefined;
-    prompt?: string | undefined;
-  }) {
-    if (opts.entity !== undefined) {
-      setCoachContext(opts.entity);
-    }
-    if (opts.prompt && opts.prompt.trim()) {
-      pendingNonceRef.current += 1;
-      setPendingCoachPrompt({
-        prompt: opts.prompt.trim(),
-        entity: opts.entity,
-        nonce: pendingNonceRef.current,
-      });
-    }
-    setAiOpen(true);
-  }
+  const openCoachWithContext = useCallback(
+    (opts: { entity?: CoachEntityFocus | null | undefined; prompt?: string | undefined }) => {
+      if (opts.entity !== undefined) {
+        setCoachContext(opts.entity);
+      }
+      if (opts.prompt && opts.prompt.trim()) {
+        pendingNonceRef.current += 1;
+        setPendingCoachPrompt({
+          prompt: opts.prompt.trim(),
+          entity: opts.entity,
+          nonce: pendingNonceRef.current,
+        });
+      }
+      setAiOpen(true);
+    },
+    [setAiOpen],
+  );
 
-  function consumePendingCoachPrompt() {
+  const consumePendingCoachPrompt = useCallback(() => {
     setPendingCoachPrompt(null);
-  }
+  }, []);
+
+  const asideValue = useMemo<LearnerAsideContextValue>(
+    () => ({
+      asideHost,
+      setAsideHost,
+      hasCustomAside,
+      setHasCustomAside,
+      aiOpen,
+      setAiOpen,
+      toggleAiOpen,
+      openTour: onOpenTour,
+      coachContext,
+      setCoachContext,
+      setDashboardContext,
+      setDashboardPendingState,
+      pendingCoachPrompt,
+      consumePendingCoachPrompt,
+      openCoachWithContext,
+    }),
+    [
+      asideHost,
+      hasCustomAside,
+      aiOpen,
+      setAiOpen,
+      toggleAiOpen,
+      onOpenTour,
+      coachContext,
+      pendingCoachPrompt,
+      consumePendingCoachPrompt,
+      openCoachWithContext,
+    ],
+  );
 
   return (
-    <LearnerAsideContext.Provider
-      value={{
-        asideHost,
-        setAsideHost,
-        hasCustomAside,
-        setHasCustomAside,
-        aiOpen,
-        setAiOpen,
-        toggleAiOpen,
-        openTour: onOpenTour,
-        coachContext,
-        setCoachContext,
-        pendingCoachPrompt,
-        consumePendingCoachPrompt,
-        openCoachWithContext,
-      }}
-    >
-      {children}
+    <LearnerAsideContext.Provider value={asideValue}>
+      <LearnerDashboardPendingContext.Provider value={dashboardPendingState}>
+        <LearnerDashboardDataContext.Provider value={dashboardContext}>
+          {children}
+        </LearnerDashboardDataContext.Provider>
+      </LearnerDashboardPendingContext.Provider>
     </LearnerAsideContext.Provider>
   );
 }
@@ -223,14 +301,6 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
     abortRef.current?.abort();
     abortRef.current = null;
   }
-
-  useEffect(() => {
-    if (asideCtx && !asideCtx.aiOpen) {
-      abortInFlight();
-      setAsking(false);
-      setStreaming(null);
-    }
-  }, [asideCtx?.aiOpen]);
 
   useEffect(() => {
     return () => {
@@ -388,7 +458,11 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
         setReplies((prev) => [finalReply, ...prev].slice(0, 12));
         if (threadsSupported) {
           void listCoachThreads(enrollmentId)
-            .then((items) => setThreads(Array.isArray(items) ? items : []))
+            .then((items) => {
+              if (reqId === requestSeqRef.current) {
+                setThreads(Array.isArray(items) ? items : []);
+              }
+            })
             .catch(() => undefined);
         }
       } else if (!receivedStreamError) {
@@ -549,7 +623,7 @@ function CoachToolResultsList({ results }: { results: readonly CoachToolResult[]
           </p>
           {tool.action_to && tool.action_label && (
             <div className="flex flex-wrap gap-1.5 pt-0.5">
-              <Button variant="default" size="sm" className="min-h-9 rounded-full" asChild>
+              <Button variant="default" size="sm" className="min-h-11 rounded-full" asChild>
                 <Link to={tool.action_to}>{tool.action_label}</Link>
               </Button>
             </div>
@@ -576,7 +650,7 @@ export function LearnerCoachThreadFeed({
             aria-label="Chọn hội thoại gần đây với Alex"
             value={coachChat.activeThreadId ?? ''}
             onChange={(e) => void coachChat.selectThread(e.target.value)}
-            className="h-9 flex-1 text-xs"
+            className="min-h-11 flex-1 text-xs"
           >
             <option value="">Hội thoại mới</option>
             {coachChat.threads.map((t) => (
@@ -590,9 +664,9 @@ export function LearnerCoachThreadFeed({
             variant="outline"
             size="icon"
             aria-label="Tạo hội thoại Alex mới"
-            title="Tạo hội thoại mới"
+            title="Tạo hội thoại Alex mới"
             onClick={coachChat.startNewThread}
-            className="size-9 shrink-0 rounded-full"
+            className="size-11 min-h-11 min-w-11 shrink-0 rounded-full"
           >
             <IconPlus aria-hidden="true" />
           </Button>
@@ -602,7 +676,7 @@ export function LearnerCoachThreadFeed({
       {/* Entity Context Pill */}
       {coachChat.activeEntity && (
         <div
-          className="flex items-center justify-between gap-2 rounded-full border border-primary/30 bg-primary/8 px-3 py-1 text-xs text-foreground"
+          className="flex items-center justify-between gap-2 rounded-full border border-primary/30 bg-primary/8 py-0 pr-0.5 pl-3 text-xs text-foreground"
           data-testid="learner-coach-entity-pill"
         >
           <span className="truncate font-medium">Đang xem: {coachChat.activeEntity.label}</span>
@@ -610,9 +684,9 @@ export function LearnerCoachThreadFeed({
             type="button"
             onClick={coachChat.clearEntity}
             aria-label="Gỡ ngữ cảnh đang xem"
-            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="inline-flex size-11 min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <IconX size={13} aria-hidden="true" />
+            <IconX size={15} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -814,6 +888,7 @@ export function LearnerCoachComposer({
   onSubmitQuery,
   convoBaseHref,
   busy = false,
+  visible = true,
 }: {
   inputId: string;
   value: string;
@@ -821,12 +896,25 @@ export function LearnerCoachComposer({
   onSubmitQuery: (query: string) => CoachSubmitResult | Promise<CoachSubmitResult>;
   convoBaseHref: string;
   busy?: boolean;
+  visible?: boolean;
 }) {
   const [listening, setListening] = useState(false);
   const [micMessage, setMicMessage] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const latestValueRef = useRef(value);
   latestValueRef.current = value;
+
+  useEffect(() => {
+    if (!visible && recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // Ignore browser teardown errors when hiding panel.
+      }
+      recognitionRef.current = null;
+      setListening(false);
+    }
+  }, [visible]);
 
   useEffect(() => {
     return () => {
@@ -933,7 +1021,7 @@ export function LearnerCoachComposer({
           <button
             type="button"
             onClick={stopDictation}
-            className="min-h-8 cursor-pointer rounded-full px-2 text-xs font-semibold underline-offset-2 hover:underline"
+            className="min-h-11 cursor-pointer rounded-full px-3 text-xs font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
           >
             Dừng nghe
           </button>
@@ -959,12 +1047,13 @@ export function LearnerCoachComposer({
         value={value}
         onChange={(ev) => onChange(ev.target.value)}
         placeholder="Hỏi Alex (Gia sư AI) điều gì..."
-        className="min-h-9 w-full border-0 bg-transparent px-1 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+        className="min-h-11 w-full border-0 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-2">
-        <Button variant="outline" size="icon" className="min-h-11 min-w-11 rounded-full" asChild>
-          <Link to={convoBaseHref} aria-label="Tạo hội thoại mới">
-            <IconPlus aria-hidden="true" />
+        <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
+          <Link to={convoBaseHref} aria-label="Mở luyện nói 1-1 với AI">
+            <IconMessageCircle data-icon="inline-start" aria-hidden="true" />
+            <span>Nói 1-1</span>
           </Link>
         </Button>
         <div className="flex items-center gap-1.5">
@@ -1020,37 +1109,210 @@ export function LearnerTourTriggerButton({
   );
 }
 
+function ThresholdSparkChart({
+  values,
+  targetRatio,
+  targetLabel,
+  summaryText,
+  emptyText,
+}: {
+  values: readonly { label: string; ratio: number; formatted: string }[];
+  targetRatio: number | null;
+  targetLabel?: string | undefined;
+  summaryText: string;
+  emptyText?: string | undefined;
+}) {
+  if (values.length < 2) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+        {emptyText ?? `Chưa đủ điểm để vẽ xu hướng${targetLabel ? ` (${targetLabel})` : ''}.`}
+      </div>
+    );
+  }
+
+  const width = 280;
+  const height = 96;
+  const padX = 12;
+  const padTop = 14;
+  const padBottom = 14;
+  const plotHeight = height - padTop - padBottom;
+  const clamp = (value: number) => Math.max(0.04, Math.min(0.98, value));
+  const yFor = (ratio: number) => padTop + (1 - clamp(ratio)) * plotHeight;
+  const targetY = targetRatio !== null ? yFor(targetRatio) : null;
+
+  const stepX = (width - padX * 2) / Math.max(1, values.length - 1);
+  const points = values.map((item, index) => ({
+    x: padX + index * stepX,
+    y: yFor(item.ratio),
+  }));
+  const linePath = points
+    .map((pt, index) => `${index === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(' ');
+  const lastPoint = points[points.length - 1];
+
+  return (
+    <figure className="m-0">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-16 w-full" aria-hidden="true">
+        {targetY !== null && targetLabel && (
+          <>
+            <rect
+              x={0}
+              y={targetY}
+              width={width}
+              height={Math.max(8, height - targetY)}
+              rx={6}
+              fill="var(--learner-coral-soft)"
+            />
+            <line
+              x1={0}
+              x2={width}
+              y1={targetY}
+              y2={targetY}
+              stroke="var(--learner-dot-coral)"
+              strokeWidth="1.2"
+              strokeDasharray="4 4"
+            />
+            <text
+              x={padX}
+              y={Math.max(11, targetY - 5)}
+              fill="var(--learner-coral)"
+              fontSize="10"
+              fontWeight="600"
+            >
+              {targetLabel}
+            </text>
+          </>
+        )}
+        <path
+          d={linePath}
+          fill="none"
+          stroke="var(--primary)"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {lastPoint && (
+          <>
+            <circle
+              cx={lastPoint.x}
+              cy={lastPoint.y}
+              r="5.5"
+              fill="var(--card)"
+              stroke="var(--learner-dot-coral)"
+              strokeWidth="2"
+            />
+            <circle cx={lastPoint.x} cy={lastPoint.y} r="2.6" fill="var(--learner-dot-coral)" />
+          </>
+        )}
+      </svg>
+      <figcaption className="sr-only">{summaryText}</figcaption>
+    </figure>
+  );
+}
+
+interface CachedDashboardCoachData {
+  enrollmentId: string;
+  recs: RecommendationsResponse | undefined;
+  plan: Plan | undefined;
+  scale: RubricMetadata | undefined;
+  studySummary: StudySummaryResponse | undefined;
+}
+
 export function LearnerDefaultCoachPanel() {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const asideCtx = useLearnerAside();
+  const rawDashboardCtx = useContext(LearnerDashboardDataContext);
+  const dashboardPending = useContext(LearnerDashboardPendingContext);
+  const pendingEnrollmentId = dashboardPending.enrollmentId;
   const enrollmentParam = searchParams.get('ho-so') ?? undefined;
-  const [coachTab, setCoachTab] = useState<'chat' | 'feed'>('chat');
+  const isTodayRoute = pathname === '/student' || pathname === '/student/';
+  const dashboardCtx =
+    rawDashboardCtx && (!enrollmentParam || rawDashboardCtx.enrollment.id === enrollmentParam)
+      ? rawDashboardCtx
+      : null;
+  const [coachTab, setCoachTab] = useState<'chat' | 'feed' | 'goals'>('chat');
   const [draft, setDraft] = useState('');
   const [dismissedIndex, setDismissedIndex] = useState(0);
   const [enrollmentRefreshTick, setEnrollmentRefreshTick] = useState(0);
+  const [cachedDash, setCachedDash] = useState<CachedDashboardCoachData | null>(null);
+  const prevEnrollmentIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    const onEnrollmentsChanged = () => setEnrollmentRefreshTick((tick) => tick + 1);
+    const onEnrollmentsChanged = () => {
+      setCachedDash(null);
+      setEnrollmentRefreshTick((tick) => tick + 1);
+    };
     window.addEventListener('fluentduo:enrollments-changed', onEnrollmentsChanged);
     return () => window.removeEventListener('fluentduo:enrollments-changed', onEnrollmentsChanged);
   }, []);
 
+  useEffect(() => {
+    if (!dashboardCtx) return;
+    setCachedDash({
+      enrollmentId: dashboardCtx.enrollment.id,
+      recs: dashboardCtx.recs ?? undefined,
+      plan: dashboardCtx.plan,
+      scale: dashboardCtx.scale,
+      studySummary: dashboardCtx.studySummary ?? undefined,
+    });
+  }, [dashboardCtx, enrollmentRefreshTick]);
+
+  const waitingForTodayOwner =
+    !dashboardCtx &&
+    dashboardPending.status !== 'error' &&
+    (isTodayRoute ||
+      Boolean(
+        dashboardPending.status === 'loading' &&
+        pendingEnrollmentId &&
+        (!enrollmentParam || enrollmentParam === pendingEnrollmentId),
+      ));
+  const reusableCache =
+    cachedDash &&
+    (enrollmentParam
+      ? enrollmentParam === cachedDash.enrollmentId
+      : pendingEnrollmentId
+        ? pendingEnrollmentId === cachedDash.enrollmentId
+        : true)
+      ? cachedDash
+      : null;
+  const skipRemoteLoad = Boolean(dashboardCtx) || Boolean(reusableCache) || waitingForTodayOwner;
+
   const ctxLoad = useLoad(
-    'fleet-aside:' + (enrollmentParam ?? 'first') + ':' + enrollmentRefreshTick,
+    skipRemoteLoad
+      ? 'fleet-aside:skip:' +
+          (dashboardCtx?.enrollment.id ??
+            pendingEnrollmentId ??
+            reusableCache?.enrollmentId ??
+            'dashboard') +
+          ':' +
+          enrollmentRefreshTick
+      : 'fleet-aside:' + (enrollmentParam ?? 'first') + ':' + enrollmentRefreshTick,
     async (signal) => {
-      let enrollmentId = enrollmentParam;
-      if (!enrollmentId) {
+      if (skipRemoteLoad) {
+        return {
+          skipped: true,
+          enrollmentId:
+            dashboardCtx?.enrollment.id ?? pendingEnrollmentId ?? reusableCache?.enrollmentId,
+          recs: undefined,
+          plan: undefined,
+          stage: undefined,
+          studySummary: undefined,
+        };
+      }
+      let targetEnrollmentId = enrollmentParam;
+      if (!targetEnrollmentId) {
         const list = await request<Output<'/api/v1/enrollments'>>('/enrollments?limit=1', {
           signal,
         });
         const first: Enrollment | undefined = Array.isArray(list?.items)
           ? list.items[0]
           : undefined;
-        enrollmentId = first?.id;
+        targetEnrollmentId = first?.id;
       }
-      if (!enrollmentId) {
+      if (!targetEnrollmentId) {
         return {
+          skipped: false,
           enrollmentId: undefined,
           recs: undefined,
           plan: undefined,
@@ -1058,7 +1320,7 @@ export function LearnerDefaultCoachPanel() {
           studySummary: undefined,
         };
       }
-      const encodedId = encodeURIComponent(enrollmentId);
+      const encodedId = encodeURIComponent(targetEnrollmentId);
       const [recs, plansRes, studySummary] = await Promise.all([
         request<RecommendationsResponse>(
           '/ai-practice/recommendations?enrollment_id=' + encodedId,
@@ -1081,19 +1343,57 @@ export function LearnerDefaultCoachPanel() {
               { signal },
             ).catch(() => undefined)
           : undefined;
-      return { enrollmentId, recs, plan, stage, studySummary };
+      return { skipped: false, enrollmentId: targetEnrollmentId, recs, plan, stage, studySummary };
     },
     { retainOnReload: true },
   );
 
+  const loadedData = ctxLoad.result.state === 'ready' ? ctxLoad.result.data : undefined;
+
+  useEffect(() => {
+    if (!loadedData || loadedData.skipped || !loadedData.enrollmentId) return;
+    setCachedDash((prev) =>
+      prev?.enrollmentId === loadedData.enrollmentId
+        ? prev
+        : {
+            enrollmentId: loadedData.enrollmentId as string,
+            recs: loadedData.recs,
+            plan: loadedData.plan,
+            scale: undefined,
+            studySummary: loadedData.studySummary,
+          },
+    );
+  }, [loadedData]);
   const enrollmentId =
     enrollmentParam ??
-    (ctxLoad.result.state === 'ready' ? ctxLoad.result.data.enrollmentId : undefined);
-  const recs = ctxLoad.result.state === 'ready' ? ctxLoad.result.data.recs : undefined;
-  const plan = ctxLoad.result.state === 'ready' ? ctxLoad.result.data.plan : undefined;
-  const stage = ctxLoad.result.state === 'ready' ? ctxLoad.result.data.stage : undefined;
-  const studySummary =
-    ctxLoad.result.state === 'ready' ? ctxLoad.result.data.studySummary : undefined;
+    dashboardCtx?.enrollment.id ??
+    pendingEnrollmentId ??
+    reusableCache?.enrollmentId ??
+    loadedData?.enrollmentId;
+
+  useEffect(() => {
+    if (
+      prevEnrollmentIdRef.current &&
+      enrollmentId &&
+      prevEnrollmentIdRef.current !== enrollmentId
+    ) {
+      setDraft('');
+      setDismissedIndex(0);
+    }
+    if (enrollmentId) {
+      prevEnrollmentIdRef.current = enrollmentId;
+    }
+  }, [enrollmentId]);
+  const recs = dashboardCtx
+    ? (dashboardCtx.recs ?? undefined)
+    : (reusableCache?.recs ?? loadedData?.recs);
+  const plan = dashboardCtx ? dashboardCtx.plan : (reusableCache?.plan ?? loadedData?.plan);
+  const scale = dashboardCtx?.scale ?? reusableCache?.scale;
+  const stage = loadedData?.stage;
+  const studySummary = dashboardCtx
+    ? (dashboardCtx.studySummary ?? undefined)
+    : (reusableCache?.studySummary ?? loadedData?.studySummary);
+
   const recList = Array.isArray(recs?.recommendations) ? recs.recommendations : [];
   const hasRealRecs = Array.isArray(recs?.recommendations);
   const suffix = enrollmentId ? '?ho-so=' + encodeURIComponent(enrollmentId) : '';
@@ -1111,17 +1411,26 @@ export function LearnerDefaultCoachPanel() {
     : practiceHref;
 
   const planTotal =
-    studySummary?.roadmap?.total_goals ?? (Array.isArray(plan?.items) ? plan.items.length : 0);
+    dashboardCtx?.totalStages ??
+    studySummary?.roadmap?.total_goals ??
+    (Array.isArray(plan?.items) ? plan.items.length : 0);
   const stageItems = Array.isArray(stage?.items) ? stage.items : [];
   const completedStages =
+    dashboardCtx?.completedStages ??
     studySummary?.roadmap?.completed_goals ??
     stageItems.filter((item) => item.status === 'completed').length;
   const currentRatio =
     planTotal > 0 ? Math.min(100, Math.round((completedStages / planTotal) * 100)) : 0;
-  const dailyUsed = typeof recs?.daily_used === 'number' ? recs.daily_used : 0;
+  const dailyUsed =
+    dashboardCtx?.dailyUsed ?? (typeof recs?.daily_used === 'number' ? recs.daily_used : 0);
   const dailyLimit =
-    typeof recs?.daily_limit === 'number' && recs.daily_limit > 0 ? recs.daily_limit : null;
+    dashboardCtx !== null
+      ? dashboardCtx.dailyLimit
+      : typeof recs?.daily_limit === 'number' && recs.daily_limit > 0
+        ? recs.daily_limit
+        : null;
   const dueReviewCount =
+    dashboardCtx?.dueReviewCount ??
     studySummary?.vocab_deck?.due_count ??
     (typeof recs?.due_review_count === 'number' ? recs.due_review_count : 0);
 
@@ -1133,13 +1442,16 @@ export function LearnerDefaultCoachPanel() {
     dailyLimit,
     completedStages,
     totalStages: planTotal,
-    topRec: activeRec
-      ? {
-          skill: activeRec.skill,
-          topicTitle: activeRec.topic_title,
-          rationale: activeRec.rationale,
-        }
-      : undefined,
+    topRec:
+      dashboardCtx?.topRec ??
+      (activeRec
+        ? {
+            skill: activeRec.skill,
+            topicTitle: activeRec.topic_title,
+            rationale: activeRec.rationale,
+          }
+        : undefined),
+    weakestSkill: dashboardCtx?.weakestSkill,
   };
   const contextualPrompts = buildContextualPrompts(coachSnapshot);
   const reviewHref =
@@ -1150,7 +1462,20 @@ export function LearnerDefaultCoachPanel() {
     return coachChat.submitQuestion(query, () => setCoachTab('chat'));
   }
 
-  if (!enrollmentParam && ctxLoad.result.state === 'loading') {
+  const closeButton = asideCtx ? (
+    <button
+      type="button"
+      data-testid="learner-ai-close"
+      aria-label="Ẩn Alex · Gia sư AI"
+      title="Ẩn Alex · Gia sư AI"
+      onClick={() => asideCtx.setAiOpen(false)}
+      className="inline-flex size-11 min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+    >
+      <IconX size={17} stroke={1.9} aria-hidden="true" />
+    </button>
+  ) : null;
+
+  if (!enrollmentId && (ctxLoad.result.state === 'loading' || waitingForTodayOwner)) {
     return (
       <div
         data-testid="learner-ai-loading"
@@ -1165,18 +1490,7 @@ export function LearnerDefaultCoachPanel() {
               Alex · Gia sư AI
             </h2>
           </div>
-          {asideCtx && (
-            <button
-              type="button"
-              data-testid="learner-ai-close"
-              aria-label="Ẩn Alex · Gia sư AI"
-              title="Ẩn Alex · Gia sư AI"
-              onClick={() => asideCtx.setAiOpen(false)}
-              className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <IconX size={16} stroke={1.9} aria-hidden="true" />
-            </button>
-          )}
+          {closeButton}
         </div>
         <Skeleton className="h-28 w-full rounded-2xl" />
         <Skeleton className="h-24 w-full rounded-2xl" />
@@ -1184,7 +1498,7 @@ export function LearnerDefaultCoachPanel() {
     );
   }
 
-  if (ctxLoad.result.state === 'ready' && !enrollmentId) {
+  if (!skipRemoteLoad && ctxLoad.result.state === 'ready' && !enrollmentId) {
     return (
       <div
         data-testid="learner-ai-pre-enrollment"
@@ -1199,30 +1513,19 @@ export function LearnerDefaultCoachPanel() {
               Alex · Gia sư AI
             </h2>
           </div>
-          {asideCtx && (
-            <button
-              type="button"
-              data-testid="learner-ai-close"
-              aria-label="Ẩn Alex · Gia sư AI"
-              title="Ẩn Alex · Gia sư AI"
-              onClick={() => asideCtx.setAiOpen(false)}
-              className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <IconX size={16} stroke={1.9} aria-hidden="true" />
-            </button>
-          )}
+          {closeButton}
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-          <div className="flex flex-col gap-2 rounded-2xl border border-learner-highlight-border bg-learner-highlight p-3.5 text-learner-highlight-foreground">
-            <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[color:var(--brand-paper)] px-2.5 py-0.5 text-[0.6875rem] font-semibold text-learner-highlight-accent">
+          <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3.5 text-foreground">
+            <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-learner-accent-soft px-2.5 py-0.5 text-[0.6875rem] font-semibold text-[color:var(--learner-accent-ink)]">
               <IconGift size={13} stroke={2} aria-hidden="true" />
               <span>Mở khóa ngay sau buổi học thử</span>
             </span>
-            <h3 className="text-sm font-bold leading-snug text-learner-highlight-foreground">
+            <h3 className="text-sm font-semibold leading-snug text-foreground">
               Đồng hành cùng bạn giữa các buổi học 1–1
             </h3>
-            <p className="text-xs leading-relaxed text-learner-highlight-muted">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               Kích hoạt 1 buổi học thử 1–1 miễn phí (0 ₫) hoặc chọn gói học để mở toàn bộ không gian
               học tập, lịch học 1–1 và trợ lý Alex · Gia sư AI theo hồ sơ của bạn.
             </p>
@@ -1239,12 +1542,12 @@ export function LearnerDefaultCoachPanel() {
                 'Tạo đề thi thử bấm giờ phù hợp trình độ CEFR hiện tại',
               ].map((benefit) => (
                 <li key={benefit} className="flex items-start gap-2 leading-relaxed">
-                  <span
-                    className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-learner-teal-soft text-primary"
+                  <IconCheck
+                    size={15}
+                    stroke={2.2}
+                    className="mt-0.5 shrink-0 text-primary"
                     aria-hidden="true"
-                  >
-                    <IconCheck size={11} stroke={2.5} />
-                  </span>
+                  />
                   <span>{benefit}</span>
                 </li>
               ))}
@@ -1254,8 +1557,8 @@ export function LearnerDefaultCoachPanel() {
 
         <div className="flex shrink-0 flex-col gap-2 border-t border-border pt-3">
           <Button
-            size="xs"
-            className="h-9 w-full justify-between rounded-xl px-3.5 text-xs font-semibold"
+            size="sm"
+            className="min-h-11 w-full justify-between rounded-xl px-3.5 text-xs font-semibold"
             asChild
           >
             <Link to="/student/khoa-hoc" onClick={() => asideCtx?.setAiOpen(false)}>
@@ -1265,8 +1568,8 @@ export function LearnerDefaultCoachPanel() {
           </Button>
           <Button
             variant="outline"
-            size="xs"
-            className="h-9 w-full justify-between rounded-xl px-3.5 text-xs font-medium"
+            size="sm"
+            className="min-h-11 w-full justify-between rounded-xl px-3.5 text-xs font-medium"
             asChild
           >
             <Link to="/student/lo-trinh" onClick={() => asideCtx?.setAiOpen(false)}>
@@ -1286,128 +1589,206 @@ export function LearnerDefaultCoachPanel() {
     Boolean(coachChat.activeEntity);
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col justify-between gap-2 p-3">
+    <div
+      role={dashboardCtx ? 'region' : undefined}
+      aria-label={dashboardCtx ? 'Tự luyện AI giữa buổi học' : undefined}
+      className="flex h-full min-h-0 flex-1 flex-col justify-between gap-2 p-3"
+    >
       <Tabs
         value={coachTab}
-        onValueChange={(value) => setCoachTab(value === 'feed' ? 'feed' : 'chat')}
+        onValueChange={(value) =>
+          setCoachTab(value === 'feed' ? 'feed' : value === 'goals' ? 'goals' : 'chat')
+        }
         className="flex min-h-0 flex-1 flex-col gap-2"
       >
-        <div className="flex shrink-0 items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-[color:var(--learner-accent-ink)]">
-              <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
-            </span>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">
-              Alex · Gia sư AI
-            </h2>
+        <div className="flex shrink-0 flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-[color:var(--learner-accent-ink)]">
+                <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
+              </span>
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                Alex · Gia sư AI
+              </h2>
+            </div>
+            {closeButton}
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <TabsList aria-label="Chế độ Alex · Gia sư AI">
-              <TabsTrigger value="chat">Chat</TabsTrigger>
-              <TabsTrigger value="feed">
-                {hasRealRecs ? `Gợi ý ${recList.length}` : 'Gợi ý'}
-              </TabsTrigger>
-            </TabsList>
-            {asideCtx && (
-              <button
-                type="button"
-                data-testid="learner-ai-close"
-                aria-label="Ẩn Alex · Gia sư AI"
-                title="Ẩn Alex · Gia sư AI"
-                onClick={() => asideCtx.setAiOpen(false)}
-                className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                <IconX size={16} stroke={1.9} aria-hidden="true" />
-              </button>
-            )}
-          </div>
+
+          <TabsList aria-label="Chế độ Alex · Gia sư AI" className="w-full">
+            <TabsTrigger value="chat" className="min-h-11 flex-1">
+              Chat
+            </TabsTrigger>
+            <TabsTrigger value="feed" className="min-h-11 flex-1">
+              {hasRealRecs ? `Gợi ý ${recList.length}` : 'Gợi ý'}
+            </TabsTrigger>
+            <TabsTrigger value="goals" className="min-h-11 flex-1">
+              Mục tiêu
+            </TabsTrigger>
+          </TabsList>
         </div>
 
         <TabsContent
           value="chat"
           className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-0.5"
         >
-          {(planTotal > 0 || dueReviewCount > 0 || dailyLimit !== null) && (
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              {planTotal > 0 && (
-                <Badge variant="outline">
-                  {completedStages}/{planTotal} chặng
-                </Badge>
-              )}
-              {dueReviewCount > 0 && <Badge variant="info">{dueReviewCount} thẻ đến hạn</Badge>}
-              {dailyLimit !== null && (
-                <Badge variant="secondary">
-                  {dailyUsed}/{dailyLimit} lượt AI
-                </Badge>
-              )}
+          {dashboardCtx ? (
+            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 shadow-none">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-foreground">Mục tiêu năng lực</span>
+                  {dashboardCtx.weakestSkillLabel && (
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
+                      Ưu tiên: {dashboardCtx.weakestSkillLabel}
+                    </span>
+                  )}
+                </div>
+                <Badge variant="info">{dashboardCtx.overallBadgeText}</Badge>
+              </div>
+              <ThresholdSparkChart
+                values={dashboardCtx.thresholdPoints}
+                targetRatio={dashboardCtx.targetRatio}
+                targetLabel={dashboardCtx.targetLabel}
+                summaryText={dashboardCtx.thresholdSummary}
+                emptyText={dashboardCtx.thresholdEmptyText}
+              />
+              <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                <div className="flex items-center gap-4 text-xs">
+                  <div>
+                    <span className="block text-muted-foreground">
+                      {dashboardCtx.bestStatLabel}
+                    </span>
+                    <strong className="font-semibold text-foreground tabular-nums">
+                      {dashboardCtx.bestStatValue}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="block text-muted-foreground">Thẻ đến hạn</span>
+                    <strong className="font-semibold text-foreground tabular-nums">
+                      {dueReviewCount} thẻ
+                    </strong>
+                  </div>
+                </div>
+                <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
+                  <Link to={'/student/nang-luc' + suffix}>Chi tiết</Link>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            (planTotal > 0 || dueReviewCount > 0 || dailyLimit !== null) && (
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {planTotal > 0 && (
+                  <Badge variant="outline">
+                    {completedStages}/{planTotal} chặng
+                  </Badge>
+                )}
+                {dueReviewCount > 0 && <Badge variant="info">{dueReviewCount} thẻ đến hạn</Badge>}
+                {dailyLimit !== null && (
+                  <Badge variant="secondary">
+                    {dailyUsed}/{dailyLimit} lượt AI
+                  </Badge>
+                )}
+              </div>
+            )
+          )}
+
+          {dashboardCtx?.recsError && (
+            <div className="flex shrink-0 flex-col items-start gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+              <Notice error>Không tải được gợi ý tự luyện AI. {dashboardCtx.recsError}</Notice>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 rounded-full"
+                onClick={dashboardCtx.onReloadRecs}
+              >
+                <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                <span>Tải lại gợi ý AI</span>
+              </Button>
             </div>
           )}
 
-          {hasActiveChat ? (
-            <div
-              data-testid="learner-coach-rec-compact"
-              className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-border bg-[color:var(--learner-surface-card)] px-2.5 py-1.5"
-            >
-              <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
-                Gợi ý:{' '}
-                <span className="font-semibold text-foreground">
-                  {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setCoachTab('feed')}
-                className="shrink-0 cursor-pointer rounded-full px-2 py-0.5 text-xs font-semibold text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+          {!dashboardCtx?.recsError &&
+            (hasActiveChat ? (
+              <div
+                data-testid="learner-coach-rec-compact"
+                className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-border bg-[color:var(--learner-surface-card)] py-0 pr-1 pl-3"
               >
-                Xem
-              </button>
-            </div>
-          ) : (
-            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-foreground">
-                  {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+                <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+                  Gợi ý:{' '}
+                  <span className="font-semibold text-foreground">
+                    {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+                  </span>
                 </span>
-                <Badge variant="info">
-                  {activeRec
-                    ? (skillNames[activeRec.skill] ?? activeRec.skill)
-                    : dueReviewCount > 0
-                      ? 'Sổ từ FSRS'
-                      : 'Tự luyện AI'}
-                </Badge>
-              </div>
-              {activeRec?.rationale && (
-                <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                  {activeRec.rationale}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full bg-[color:var(--secondary)]"
-                  asChild
+                <button
+                  type="button"
+                  onClick={() => setCoachTab('feed')}
+                  className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full px-3 text-xs font-semibold text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Link to={applyHref}>{activeRec ? 'Áp dụng' : 'Mở Tự luyện AI'}</Link>
-                </Button>
-                {recList.length > 1 ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => setDismissedIndex((n) => n + 1)}
-                  >
-                    Để sau
-                  </Button>
-                ) : (
-                  <Button variant="outline" size="sm" className="rounded-full" asChild>
-                    <Link to={'/student/nang-luc' + suffix}>Bản đồ tri thức</Link>
-                  </Button>
-                )}
+                  Xem
+                </button>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                    <IconTargetArrow size={15} stroke={1.75} aria-hidden="true" />
+                    <span>Gợi ý tiếp theo</span>
+                  </span>
+                  {dailyLimit !== null && (
+                    <span className="tabular-nums">
+                      {dailyUsed}/{dailyLimit} lượt
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+                  </span>
+                  <Badge variant="info">
+                    {activeRec
+                      ? (skillNames[activeRec.skill] ?? activeRec.skill)
+                      : dueReviewCount > 0
+                        ? `${dueReviewCount} thẻ`
+                        : '4 kỹ năng'}
+                  </Badge>
+                </div>
+                {activeRec?.rationale && (
+                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                    {activeRec.rationale}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant={dashboardCtx ? 'default' : 'outline'}
+                    size="sm"
+                    className={cn(
+                      'min-h-11 rounded-full',
+                      !dashboardCtx && 'bg-[color:var(--secondary)]',
+                    )}
+                    asChild
+                  >
+                    <Link to={activeRec ? applyHref : practiceHref}>
+                      {activeRec ? 'Áp dụng' : 'Tự luyện AI'}
+                    </Link>
+                  </Button>
+                  {recList.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11 rounded-full"
+                      onClick={() => setDismissedIndex((n) => n + 1)}
+                    >
+                      Để sau
+                    </Button>
+                  ) : (
+                    <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
+                      <Link to={'/student/lo-trinh' + suffix}>Xem lộ trình</Link>
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
 
           <LearnerCoachThreadFeed coachChat={coachChat} profileHref={'/student/ho-so' + suffix} />
 
@@ -1416,8 +1797,9 @@ export function LearnerDefaultCoachPanel() {
               <button
                 key={item.label}
                 type="button"
-                onClick={() => handleAskCoach(item.query)}
-                className="inline-flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={coachChat.asking}
+                onClick={() => void handleAskCoach(item.query)}
+                className="inline-flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               >
                 <IconArrowRight size={14} stroke={1.75} className="shrink-0" aria-hidden="true" />
                 <span className="truncate">{item.label}</span>
@@ -1452,7 +1834,7 @@ export function LearnerDefaultCoachPanel() {
                   </div>
                   <p className="line-clamp-2 text-xs text-muted-foreground">{item.rationale}</p>
                   <div>
-                    <Button variant="outline" size="sm" className="rounded-full" asChild>
+                    <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
                       <Link
                         to={
                           practiceHref +
@@ -1499,11 +1881,47 @@ export function LearnerDefaultCoachPanel() {
                 <Badge variant="outline">{currentRatio}%</Badge>
               </div>
               <div>
-                <Button variant="outline" size="sm" className="rounded-full" asChild>
+                <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
                   <Link to={'/student/lo-trinh' + suffix}>Xem lộ trình</Link>
                 </Button>
               </div>
             </div>
+          )}
+        </TabsContent>
+
+        <TabsContent
+          value="goals"
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-0.5"
+        >
+          {plan ? (
+            <>
+              <div className="shrink-0 rounded-2xl border border-border bg-card p-3">
+                <span className="text-xs font-medium text-muted-foreground">Mục tiêu chính</span>
+                <p className="mt-1 text-sm font-semibold text-foreground">{plan.goal}</p>
+              </div>
+              <div className="flex shrink-0 flex-col divide-y divide-border/70 rounded-2xl border border-border bg-card px-3">
+                {plan.items.slice(0, 4).map((item) => (
+                  <div key={item.id} className="flex items-start justify-between gap-2 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <Badge variant="outline" className="mb-1">
+                        {skillNames[item.skill]}
+                      </Badge>
+                      <p className="text-xs font-medium text-foreground">{item.objective}</p>
+                    </div>
+                    {item.target_score != null && scale && (
+                      <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">
+                        {formatScoreWithUnit(item.target_score, scale)}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <Button variant="outline" className="min-h-11 w-full shrink-0 rounded-full" asChild>
+                <Link to={'/student/lo-trinh' + suffix}>Mở lộ trình đầy đủ</Link>
+              </Button>
+            </>
+          ) : (
+            <Empty>Chưa có lộ trình.</Empty>
           )}
         </TabsContent>
       </Tabs>
@@ -1515,6 +1933,7 @@ export function LearnerDefaultCoachPanel() {
         onSubmitQuery={handleAskCoach}
         convoBaseHref={convoBaseHref}
         busy={coachChat.asking}
+        visible={asideCtx?.aiOpen ?? true}
       />
     </div>
   );

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  IconBook2,
   IconCalendar,
   IconClipboardText,
   IconHome,
@@ -11,6 +10,7 @@ import {
   IconMessageCircle,
   IconMoon,
   IconSearch,
+  IconSparkles,
   IconSun,
   IconWallet,
   IconX,
@@ -40,7 +40,7 @@ const learnerDesktopNavigation = [
   ['/student/lich-hoc', 'Lịch học 1-1', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
   ['/student/bai-tap', 'Bài tập', IconClipboardText],
-  ['/student/khoa-hoc', 'Khóa học & Học thử', IconBook2],
+  ['/student/tu-luyen', 'Tự luyện & Đề', IconSparkles],
   ['/student/hoc-phi', 'Học phí', IconWallet],
 ] as const;
 
@@ -48,19 +48,113 @@ const learnerMobileNavigation = [
   ['/student', 'Hôm nay', IconHome],
   ['/student/lich-hoc', 'Lịch học', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
-  ['/student/khoa-hoc', 'Khóa học', IconBook2],
-  ['/student/hoc-phi', 'Học phí', IconWallet],
+  ['/student/tu-luyen', 'Tự luyện', IconSparkles],
+  ['/student/bai-tap', 'Bài tập', IconClipboardText],
 ] as const;
 
 const QUICK_DESTINATIONS = [
-  { label: 'Tổng quan hôm nay', tag: 'Hôm nay', to: '/student' },
-  { label: 'Lịch học 1-1 & Học bù', tag: 'Lịch học', to: '/student/lich-hoc' },
-  { label: 'Lộ trình & Giáo trình', tag: 'Lộ trình', to: '/student/lo-trinh' },
-  { label: 'Bài tập củng cố', tag: 'Bài tập', to: '/student/bai-tap' },
-  { label: 'Lịch sử buổi học', tag: 'Nhật ký', to: '/student/lich-su-hoc' },
-  { label: 'Khóa học & Học thử', tag: 'Khóa học', to: '/student/khoa-hoc' },
-  { label: 'Học phí & Thanh toán', tag: 'Học phí', to: '/student/hoc-phi' },
-  { label: 'Tin nhắn 1-1 với giáo viên', tag: 'Tin nhắn', to: '/student/tin-nhan' },
+  {
+    label: 'Tổng quan hôm nay',
+    tag: 'Hôm nay',
+    to: '/student',
+    keywords: 'tong quan hom nay dashboard',
+  },
+  {
+    label: 'Lịch học 1-1 & Học bù',
+    tag: 'Lịch học',
+    to: '/student/lich-hoc',
+    keywords: 'lich hoc dat lich 1-1',
+  },
+  {
+    label: 'Lộ trình & Giáo trình',
+    tag: 'Lộ trình',
+    to: '/student/lo-trinh',
+    keywords: 'lo trinh giao trinh ke hoach',
+  },
+  {
+    label: 'Bảng học (Kanban)',
+    tag: 'Kanban',
+    to: '/student/bang-hoc',
+    keywords: 'bang hoc kanban the muc tieu',
+  },
+  {
+    label: 'Bài tập củng cố',
+    tag: 'Bài tập',
+    to: '/student/bai-tap',
+    keywords: 'bai tap nop bai cham diem',
+  },
+  {
+    label: 'Tự luyện AI (Nghe, Nói, Đọc, Viết)',
+    tag: 'Tự luyện AI',
+    to: '/student/tu-luyen',
+    keywords: 'tu luyen ai nghe noi doc viet listening speaking reading writing',
+  },
+  {
+    label: 'Ôn tập từ vựng (FSRS)',
+    tag: 'Ôn tập',
+    to: '/student/on-tap',
+    keywords: 'on tap tu vung fsrs so tu the nho',
+  },
+  {
+    label: 'Thi & Luyện đề',
+    tag: 'Đề thi',
+    to: '/student/de-thi',
+    keywords: 'thi luyen de de thi kiem tra mock exam',
+  },
+  {
+    label: 'Hồ sơ năng lực',
+    tag: 'Năng lực',
+    to: '/student/nang-luc',
+    keywords: 'ho so nang luc ban do tri thuc cefr diem',
+  },
+  {
+    label: 'Tiến bộ học tập',
+    tag: 'Tiến bộ',
+    to: '/student/tien-bo',
+    keywords: 'tien bo bieu do diem',
+  },
+  {
+    label: 'Lịch sử buổi học',
+    tag: 'Nhật ký',
+    to: '/student/lich-su-hoc',
+    keywords: 'lich su buoi hoc nhat ky',
+  },
+  {
+    label: 'Khóa học & Học thử',
+    tag: 'Khóa học',
+    to: '/student/khoa-hoc',
+    keywords: 'khoa hoc hoc thu goi hoc',
+  },
+  {
+    label: 'Học phí & Thanh toán',
+    tag: 'Học phí',
+    to: '/student/hoc-phi',
+    keywords: 'hoc phi thanh toan vietqr hoan buoi',
+  },
+  {
+    label: 'Tin nhắn 1-1 với giáo viên',
+    tag: 'Tin nhắn',
+    to: '/student/tin-nhan',
+    keywords: 'tin nhan chat giao vien',
+  },
+  {
+    label: 'Hỗ trợ & Yêu cầu',
+    tag: 'Hỗ trợ',
+    to: '/student/ho-tro',
+    keywords: 'ho tro yeu cau ticket',
+  },
+  {
+    label: 'Thông báo',
+    tag: 'Thông báo',
+    to: '/student/thong-bao',
+    keywords: 'thong bao',
+  },
+  {
+    label: 'Hồ sơ & Cài đặt',
+    tag: 'Hồ sơ',
+    to: '/student/ho-so',
+    keywords: 'ho so cai dat mat khau thong tin',
+  },
 ] as const;
 
 const DESKTOP_QUERY = '(min-width: 768px)';
@@ -113,33 +207,22 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
   const enrollmentId = searchParams.get('ho-so');
   const link = (path: string) => appendEnrollmentQuery(path, enrollmentId);
 
-  if (pathname.startsWith('/student/de-thi')) {
-    const activeExamTab = searchParams.get('tab') ?? 'assigned';
+  if (pathname.startsWith('/student/de-thi') || pathname.startsWith('/student/on-tap')) {
     return [
       {
-        label: 'Tạo đề thi',
-        to: link('/student/de-thi/tao-de'),
-        active: pathname === '/student/de-thi/tao-de',
+        label: 'Tự luyện AI',
+        to: link('/student/tu-luyen'),
+        active: pathname.startsWith('/student/tu-luyen'),
       },
       {
-        label: 'Giảng viên giao',
-        to: link('/student/de-thi?tab=assigned'),
-        active: pathname === '/student/de-thi' && activeExamTab === 'assigned',
+        label: 'Ôn tập',
+        to: link('/student/on-tap'),
+        active: pathname.startsWith('/student/on-tap'),
       },
       {
-        label: 'AI ra đề',
-        to: link('/student/de-thi?tab=ai'),
-        active: pathname === '/student/de-thi' && activeExamTab === 'ai',
-      },
-      {
-        label: 'Kho luyện đề',
-        to: link('/student/de-thi?tab=bank'),
-        active: pathname === '/student/de-thi' && activeExamTab === 'bank',
-      },
-      {
-        label: 'Lịch sử điểm',
-        to: link('/student/de-thi?tab=history'),
-        active: pathname === '/student/de-thi' && activeExamTab === 'history',
+        label: 'Thi & Luyện đề',
+        to: link('/student/de-thi'),
+        active: pathname.startsWith('/student/de-thi'),
       },
     ];
   }
@@ -156,23 +239,6 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
       { label: 'Nói', to: link(`${base}?ky-nang=speaking`), active: skill === 'speaking' },
       { label: 'Đọc', to: link(`${base}?ky-nang=reading`), active: skill === 'reading' },
       { label: 'Viết', to: link(`${base}?ky-nang=writing`), active: skill === 'writing' },
-    ];
-  }
-
-  if (pathname.startsWith('/student/on-tap')) {
-    return [
-      { label: 'Ôn tập FSRS', to: link('/student/on-tap'), active: pathname === '/student/on-tap' },
-      {
-        label: 'Bảng học',
-        to: link('/student/bang-hoc'),
-        active: pathname === '/student/bang-hoc',
-      },
-      { label: 'Tiến bộ', to: link('/student/tien-bo'), active: pathname === '/student/tien-bo' },
-      {
-        label: 'Lịch sử',
-        to: link('/student/lich-su-hoc'),
-        active: pathname === '/student/lich-su-hoc',
-      },
     ];
   }
 
@@ -308,9 +374,40 @@ function LearnerShellInner({
   const asideCtx = useLearnerAside();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [hasOpenedAi, setHasOpenedAi] = useState(isAiVisible);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const aiPopupRef = useRef<HTMLDivElement>(null);
+  const aiFabRef = useRef<HTMLButtonElement>(null);
+  const prevAiVisibleRef = useRef(isAiVisible);
+  const prevAiPathnameRef = useRef(pathname);
+  const shouldRestoreAiFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (isAiVisible) setHasOpenedAi(true);
+  }, [isAiVisible]);
+
+  useEffect(() => {
+    const wasVisible = prevAiVisibleRef.current;
+    const sameRoute = prevAiPathnameRef.current === pathname;
+    prevAiVisibleRef.current = isAiVisible;
+    prevAiPathnameRef.current = pathname;
+
+    if (wasVisible && !isAiVisible && sameRoute) {
+      const active = document.activeElement;
+      if (
+        shouldRestoreAiFocusRef.current ||
+        active === document.body ||
+        (active instanceof Node && aiPopupRef.current?.contains(active))
+      ) {
+        shouldRestoreAiFocusRef.current = false;
+        aiFabRef.current?.focus();
+      }
+    } else if (isAiVisible) {
+      shouldRestoreAiFocusRef.current = false;
+    }
+  }, [isAiVisible, pathname]);
 
   useEffect(() => {
     applyLearnerThemeToDocument(theme);
@@ -328,6 +425,12 @@ function LearnerShellInner({
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (searchOpen || tourOpen) return;
       if (document.querySelector('[role="dialog"], [role="menu"], .account-menu')) return;
+      if (
+        document.activeElement instanceof Node &&
+        aiPopupRef.current?.contains(document.activeElement)
+      ) {
+        shouldRestoreAiFocusRef.current = true;
+      }
       onSetAiVisible(false);
     };
     window.addEventListener('keydown', handleEscape);
@@ -434,14 +537,14 @@ function LearnerShellInner({
             >
               {learnerDesktopNavigation.map(([to, title, Icon]) => {
                 const grouped =
-                  to === '/student/lo-trinh' &&
-                  (pathname.startsWith('/student/tu-luyen') ||
-                    pathname.startsWith('/student/on-tap') ||
-                    pathname.startsWith('/student/nang-luc') ||
-                    pathname.startsWith('/student/de-thi') ||
-                    ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
-                      pathname,
-                    ));
+                  (to === '/student/tu-luyen' &&
+                    (pathname.startsWith('/student/on-tap') ||
+                      pathname.startsWith('/student/de-thi'))) ||
+                  (to === '/student/lo-trinh' &&
+                    (pathname.startsWith('/student/nang-luc') ||
+                      pathname.startsWith('/student/bang-hoc') ||
+                      pathname.startsWith('/student/tien-bo') ||
+                      pathname.startsWith('/student/lich-su-hoc')));
                 const content = (
                   <>
                     <Icon size={19} stroke={1.75} aria-hidden="true" />
@@ -494,7 +597,7 @@ function LearnerShellInner({
                 to="/student/ho-so"
                 data-tip={name}
                 aria-label={'Hồ sơ ' + name}
-                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-learner-highlight-border bg-learner-highlight text-xs font-semibold text-learner-highlight-foreground shadow-xs transition-colors duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-border bg-learner-accent-soft text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {getUserInitials(name)}
               </Link>
@@ -674,12 +777,17 @@ function LearnerShellInner({
         </div>
       </div>
 
-      {isAiVisible && (
+      {hasOpenedAi && (
         <div
+          ref={aiPopupRef}
           role="region"
           aria-label="Alex · Gia sư AI"
+          aria-hidden={!isAiVisible || undefined}
           data-testid="learner-ai-popup"
-          className="learner-fleet-aside-panel fixed right-4 bottom-36 z-40 flex h-[min(520px,calc(100dvh-13rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-20 md:h-[min(560px,calc(100dvh-10rem))]"
+          className={cn(
+            'learner-fleet-aside-panel fixed right-4 bottom-36 z-40 h-[min(520px,calc(100dvh-13rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-20 md:h-[min(560px,calc(100dvh-10rem))]',
+            isAiVisible ? 'flex' : 'hidden',
+          )}
         >
           <div
             ref={setAsideHost}
@@ -691,6 +799,7 @@ function LearnerShellInner({
 
       {isAiVisible ? (
         <Button
+          ref={aiFabRef}
           type="button"
           variant="outline"
           size="icon"
@@ -705,6 +814,7 @@ function LearnerShellInner({
         </Button>
       ) : (
         <Button
+          ref={aiFabRef}
           type="button"
           variant="default"
           data-testid="learner-ai-fab"
@@ -728,15 +838,14 @@ function LearnerShellInner({
         >
           {learnerMobileNavigation.map(([to, title, Icon]) => {
             const grouped =
-              to === '/student/lo-trinh' &&
-              (pathname.startsWith('/student/bai-tap') ||
-                pathname.startsWith('/student/tu-luyen') ||
-                pathname.startsWith('/student/on-tap') ||
-                pathname.startsWith('/student/nang-luc') ||
-                pathname.startsWith('/student/de-thi') ||
-                ['/student/bang-hoc', '/student/tien-bo', '/student/lich-su-hoc'].includes(
-                  pathname,
-                ));
+              (to === '/student/tu-luyen' &&
+                (pathname.startsWith('/student/on-tap') ||
+                  pathname.startsWith('/student/de-thi'))) ||
+              (to === '/student/lo-trinh' &&
+                (pathname.startsWith('/student/nang-luc') ||
+                  pathname.startsWith('/student/bang-hoc') ||
+                  pathname.startsWith('/student/tien-bo') ||
+                  pathname.startsWith('/student/lich-su-hoc')));
             const baseClass =
               'flex min-h-12 min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 text-[0.6875rem] font-semibold leading-tight text-center transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
             const activeClass = 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]';

@@ -7,7 +7,11 @@ import { formatVnd } from './billing-types';
 import { errorMessage } from './copy';
 import { invalidateFirstConversationCache } from './first-conversation-data';
 import { FirstConversationEntry } from './first-conversation-entry';
-import { generateStudentPceRoadmap, loadStudentPceRoadmap } from './pce/pce-data';
+import {
+  generateStudentPceRoadmap,
+  loadStudentPceRoadmap,
+  type PceRoadmapResponse,
+} from './pce/pce-data';
 import { StudentRoadmapContent } from './pce/student-roadmap-view';
 import {
   complimentaryTrialUnits,
@@ -517,17 +521,43 @@ export function StudentStartPanel({
   );
 }
 
-export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) {
+export function StudentJourneyCards({
+  enrollment,
+  sharedCredits,
+  sharedCreditsLoaded,
+  sharedRoadmap,
+  sharedRoadmapLoaded,
+}: {
+  enrollment: Enrollment;
+  sharedCredits?: { available: number; reserved: number; consumed: number } | null | undefined;
+  sharedCreditsLoaded?: boolean | undefined;
+  sharedRoadmap?: PceRoadmapResponse | null | undefined;
+  sharedRoadmapLoaded?: boolean | undefined;
+}) {
+  const usesSharedCredits = sharedCreditsLoaded !== undefined;
+  const usesSharedRoadmap = sharedRoadmapLoaded !== undefined;
+
   const { result } = useLoad(
-    'student-journey:' + enrollment.id + ':' + enrollment.version,
+    'student-journey:' +
+      enrollment.id +
+      ':' +
+      enrollment.version +
+      ':' +
+      (usesSharedCredits ? 'sc' : 'fc') +
+      ':' +
+      (usesSharedRoadmap ? 'sr' : 'fr'),
     async (signal) => {
       const [roadmap, catalog, ledger] = await Promise.all([
-        loadStudentPceRoadmap(signal, enrollment.id).catch(() => null),
+        usesSharedRoadmap
+          ? Promise.resolve(null)
+          : loadStudentPceRoadmap(signal, enrollment.id).catch(() => null),
         request<StudentCatalog>('/student/catalog', { signal }).catch(() => null),
-        request<CreditLedger>(
-          '/enrollments/' + encodeURIComponent(enrollment.id) + '/credit-ledger?limit=1',
-          { signal },
-        ).catch(() => null),
+        usesSharedCredits
+          ? Promise.resolve(null)
+          : request<CreditLedger>(
+              '/enrollments/' + encodeURIComponent(enrollment.id) + '/credit-ledger?limit=1',
+              { signal },
+            ).catch(() => null),
       ]);
       return { roadmap, catalog, ledger };
     },
@@ -535,8 +565,13 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
   );
 
   if (result.state !== 'ready') return null;
+  if ((usesSharedRoadmap && !sharedRoadmapLoaded) || (usesSharedCredits && !sharedCreditsLoaded)) {
+    return null;
+  }
 
-  const { roadmap, catalog, ledger } = result.data;
+  const roadmap = usesSharedRoadmap ? (sharedRoadmap ?? null) : result.data.roadmap;
+  const catalog = result.data.catalog;
+  const ledger = result.data.ledger;
   const framework =
     roadmap && typeof roadmap.framework === 'object' && roadmap.framework !== null
       ? roadmap.framework
@@ -550,7 +585,7 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
       (course) => course.is_trial_eligible && course.active_enrollment_id === enrollment.id,
     ) ?? null;
   const trialUnits = trialCourse ? complimentaryTrialUnits(trialCourse) : 0;
-  const rawTotals = ledger?.totals;
+  const rawTotals = usesSharedCredits ? sharedCredits : ledger?.totals;
   const totals =
     rawTotals &&
     typeof rawTotals.available === 'number' &&
@@ -596,10 +631,13 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
     : -1;
 
   return (
-    <div className="mb-3 flex flex-col gap-3" data-testid="student-journey-cards">
+    <div className="mb-3 flex flex-col gap-2.5" data-testid="student-journey-cards">
       {journey && (
-        <Card data-testid="student-trial-journey">
-          <div className="flex flex-col gap-2.5 px-5 py-3 md:flex-row md:items-center md:justify-between md:gap-4">
+        <Card
+          data-testid="student-trial-journey"
+          className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+        >
+          <div className="flex flex-col gap-2.5 px-4 py-3 md:flex-row md:items-center md:justify-between md:gap-4">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
               <CardTitle>Hành trình học thử</CardTitle>
               <CardDescription>
@@ -628,14 +666,17 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
         </Card>
       )}
       {trialExhausted && (
-        <Card data-testid="student-trial-exhausted-card">
+        <Card
+          data-testid="student-trial-exhausted-card"
+          className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+        >
           <CardHeader className="items-center pb-5">
             <div className="flex flex-col gap-1">
               <CardTitle>Đã học hết buổi thử</CardTitle>
               <CardDescription>Tiếp tục lộ trình, giữ nguyên tiến độ.</CardDescription>
             </div>
             <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">
-              <Button size="sm" asChild>
+              <Button size="sm" className="min-h-11" asChild>
                 <Link to={nextPaidHref}>
                   <span>Chọn gói tiếp theo</span>
                   <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
@@ -646,7 +687,10 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
         </Card>
       )}
       {framework && (
-        <Card data-testid="student-today-roadmap-card">
+        <Card
+          data-testid="student-today-roadmap-card"
+          className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+        >
           <CardHeader className="items-center pb-5">
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -665,7 +709,7 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
               </CardDescription>
             </div>
             <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">
-              <Button variant="outline" size="sm" asChild>
+              <Button variant="outline" size="sm" className="min-h-11" asChild>
                 <Link to={'/student/lo-trinh?ho-so=' + encodeURIComponent(enrollment.id)}>
                   <span>Xem lộ trình</span>
                   <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />

@@ -31,8 +31,7 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
   return (
     <nav
       className={cn(
-        'learning-links mb-5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border/80 bg-card/85 p-1 shadow-xs backdrop-blur-xs',
-        role === 'student' && 'md:hidden',
+        'learning-links mb-5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1',
       )}
       aria-label="Nội dung hồ sơ học"
     >

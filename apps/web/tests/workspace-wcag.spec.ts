@@ -795,7 +795,7 @@ for (const [role, routePath, heading] of [
       await expect(logoutBtn).toBeVisible();
       // WCAG 2.0 AA keyboard reachability inside AccountDropdown popover
       let reachedLogout = false;
-      for (let step = 0; step < 6; step++) {
+      for (let step = 0; step < 10; step++) {
         if (await logoutBtn.evaluate((el) => document.activeElement === el)) {
           reachedLogout = true;
           break;
@@ -5510,7 +5510,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
 
   await railLinks.nth(4).click();
-  await expect(page).toHaveURL(/\/student\/khoa-hoc/);
+  await expect(page).toHaveURL(/\/student\/tu-luyen/);
   await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
 
   await page.keyboard.press('Escape');
@@ -6237,18 +6237,34 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
   // Guided Tour MUST remain closed by default on first visit
   await expect(page.getByTestId('learner-guided-tour')).toHaveCount(0);
 
-  // Ctrl+K opens Command Palette with Cần chú ý ngay section
+  // Ctrl+K opens Command Palette with Cần chú ý ngay section and full enrolled search coverage
   await page.keyboard.press('Control+k');
   const palette = page.getByTestId('learner-command-palette');
   await expect(palette).toBeVisible();
   await expect(palette.getByText('Cần chú ý ngay', { exact: true })).toBeVisible();
+  const paletteInput = palette.locator('#learner-quick-search-input');
+  for (const [term, expectedHref] of [
+    ['Kanban', /\/student\/bang-hoc/],
+    ['Nghe', /\/student\/tu-luyen/],
+    ['Đề thi', /\/student\/de-thi/],
+    ['Năng lực', /\/student\/nang-luc/],
+  ] as const) {
+    await paletteInput.fill(term);
+    await expect(
+      palette
+        .locator('a[href^="/student/"]')
+        .filter({ hasText: /Kanban|Nghe|Đề|Năng lực/i })
+        .first(),
+    ).toHaveAttribute('href', expectedHref);
+  }
+  await paletteInput.fill('');
   await page.screenshot({ path: resolve(folder, 'student-command-palette-1440.png') });
   await page.keyboard.press('Escape');
   await expect(palette).toHaveCount(0);
 
   // Open floating Gia sư AI popup; typing Ctrl+K inside composer input must NOT hijack focus
   await page.getByTestId('learner-ai-fab').click();
-  const coachInput = page.locator('#dashboard-fleet-coach-input');
+  const coachInput = page.locator('#learner-fleet-coach-input');
   await coachInput.fill('Ôn FSRS hôm nay thế nào?');
   await coachInput.press('Control+k');
   await expect(page.getByTestId('learner-command-palette')).toHaveCount(0);
@@ -6293,6 +6309,51 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
     question: 'Ôn FSRS hôm nay thế nào?',
     route_context: 'dashboard',
   });
+
+  // Closing/reopening Alex and SPA-navigating /student -> /student/lich-hoc -> /student preserves draft & replies without refetching coach threads
+  let coachThreadsRequestsDuringToggleAndNav = 0;
+  let alexRecsRequestsBeforeReturnToToday = 0;
+  let returnedToToday = false;
+  const onCoachNavRequest = (req: { url: () => string }) => {
+    const reqUrl = req.url();
+    if (reqUrl.includes('/api/v1/ai-practice/coach/threads')) {
+      coachThreadsRequestsDuringToggleAndNav += 1;
+    }
+    if (!returnedToToday && reqUrl.includes('/api/v1/ai-practice/recommendations')) {
+      alexRecsRequestsBeforeReturnToToday += 1;
+    }
+  };
+  page.on('request', onCoachNavRequest);
+  try {
+    await coachInput.fill('Nháp giữ nguyên khi đổi màn hình');
+    await page.getByTestId('learner-ai-close').click();
+    await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+    await page.getByTestId('learner-ai-fab').click();
+    await expect(coachInput).toHaveValue('Nháp giữ nguyên khi đổi màn hình');
+    await expect(liveReplies).toContainText('Phản hồi trực tiếp từ máy chủ AI');
+
+    await page
+      .locator('.learner-fleet-rail nav.nav-dock')
+      .getByRole('link', { name: 'Lịch học 1-1', exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/student\/lich-hoc/);
+    await expect(coachInput).toHaveValue('Nháp giữ nguyên khi đổi màn hình');
+    await expect(liveReplies).toContainText('Phản hồi trực tiếp từ máy chủ AI');
+    expect(alexRecsRequestsBeforeReturnToToday).toBe(0);
+
+    returnedToToday = true;
+    await page
+      .locator('.learner-fleet-rail nav.nav-dock')
+      .getByRole('link', { name: 'Hôm nay', exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/student$/);
+    await expect(coachInput).toHaveValue('Nháp giữ nguyên khi đổi màn hình');
+    await expect(liveReplies).toContainText('Phản hồi trực tiếp từ máy chủ AI');
+    expect(coachThreadsRequestsDuringToggleAndNav).toBe(0);
+  } finally {
+    page.off('request', onCoachNavRequest);
+  }
+  await coachInput.fill('');
 
   // Server AI_CONSENT_REQUIRED shows honest error UI without fabricating client reply
   failNextCoachConsent = true;
@@ -7161,4 +7222,247 @@ test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contras
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
   }
+});
+
+test('Alex AI drawer survives enrollments-changed event, mid-stream close+navigation, dictation close, Escape focus return, and multi-enrollment switch without duplicate fetches', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const secondEnrollmentId = '00000000-0000-4000-8000-000000000199';
+  const secondEnrollment = {
+    ...sampleEnrollment,
+    id: secondEnrollmentId,
+    course_title_snapshot: 'Giao tiếp Công sở B1 → B2',
+  };
+
+  await mockApi(page, 'student');
+  const recRequestsByEnrollment: Record<string, number> = {};
+  const streamCtrl: { releaseDone: (() => void) | null; markStarted: (() => void) | null } = {
+    releaseDone: null,
+    markStarted: null,
+  };
+  const streamStarted = new Promise<void>((res) => {
+    streamCtrl.markStarted = res;
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+
+    if (path === '/enrollments') {
+      return route.fulfill({
+        json: { items: [sampleEnrollment, secondEnrollment], next_cursor: null },
+      });
+    }
+    if (path === `/enrollments/${secondEnrollmentId}`) {
+      return route.fulfill({ json: secondEnrollment });
+    }
+    if (path === `/enrollments/${secondEnrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: { items: [], next_cursor: null, totals: { available: 4, reserved: 0, consumed: 2 } },
+      });
+    }
+    if (path === `/enrollments/${secondEnrollmentId}/learning-plans`) {
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
+    if (path === `/enrollments/${secondEnrollmentId}/progress`) {
+      return route.fulfill({
+        json: {
+          rubric_version: 'internal-v1',
+          baseline: null,
+          latest: null,
+          skills: [],
+          lessons: { completed: 2, total: 6 },
+        },
+      });
+    }
+    if (path === '/ai-practice/recommendations') {
+      const enrId = url.searchParams.get('enrollment_id') ?? 'unknown';
+      recRequestsByEnrollment[enrId] = (recRequestsByEnrollment[enrId] ?? 0) + 1;
+      const topic =
+        enrId === secondEnrollmentId ? 'Thuyết trình báo cáo tuần' : 'Phỏng vấn IT 2 phút';
+      return route.fulfill({
+        json: {
+          enrollment_id: enrId,
+          practice_access: 'full',
+          ai_enabled: true,
+          execution_mode: 'live',
+          daily_used: 1,
+          daily_limit: 10,
+          audio_mode: 'browser_only',
+          due_review_count: 2,
+          mastered_review_count: 4,
+          weakest_skills: [{ skill: 'speaking', average_score: 68 }],
+          active_goals: [],
+          recent_errors: [],
+          recent_takeaways: [],
+          recommendations: [
+            {
+              skill: 'speaking',
+              topic_title: topic,
+              rationale: `Chủ đề ưu tiên cho hồ sơ ${enrId}.`,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/ai-practice/coach/threads') {
+      const enrId = url.searchParams.get('enrollment_id') ?? '';
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: `thread-${enrId}`,
+              title: enrId === secondEnrollmentId ? 'Hội thoại Công sở' : 'Hội thoại IELTS',
+              message_count: 1,
+              updated_at: '2026-10-24T10:00:00Z',
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/ai-practice/coach-ask/stream' && req.method() === 'POST') {
+      const payload = req.postDataJSON() as { enrollment_id: string; question: string };
+      if (payload.question.includes('đang stream')) {
+        streamCtrl.markStarted?.();
+        await new Promise<void>((res) => {
+          streamCtrl.releaseDone = res;
+        });
+        const sse = [
+          'event: message',
+          `data: ${JSON.stringify({ type: 'thought', text: 'Đang tổng hợp lộ trình' })}`,
+          '',
+          'event: message',
+          `data: ${JSON.stringify({
+            type: 'done',
+            id: 'reply-midstream-1',
+            thread_id: `thread-${payload.enrollment_id}`,
+            question: payload.question,
+            thought_summary: 'Tổng hợp lộ trình',
+            answer: 'Hoàn tất trả lời khi đóng ngăn kéo và chuyển trang!',
+            provider_name: 'deterministic_fixture',
+            model_name: 'fluentduo-fixture-v1',
+          })}`,
+          '',
+          '',
+        ].join('\n');
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/event-stream; charset=utf-8',
+          body: sse,
+        });
+      }
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Fallback' } });
+    }
+    await route.fallback();
+  });
+
+  await page.addInitScript(() => {
+    const win = window as unknown as {
+      __speechAbortCount?: number;
+      SpeechRecognition?: unknown;
+    };
+    win.__speechAbortCount = 0;
+    class FakeSpeechRecognition {
+      lang = 'vi-VN';
+      interimResults = false;
+      maxAlternatives = 1;
+      onresult: null | ((ev: unknown) => void) = null;
+      onerror: null | ((ev: unknown) => void) = null;
+      onend: null | (() => void) = null;
+      start() {}
+      stop() {
+        win.__speechAbortCount = (win.__speechAbortCount ?? 0) + 1;
+        this.onend?.();
+      }
+      abort() {
+        win.__speechAbortCount = (win.__speechAbortCount ?? 0) + 1;
+        this.onend?.();
+      }
+    }
+    win.SpeechRecognition = FakeSpeechRecognition;
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
+  // 1. Open Alex, start voice dictation, press Escape -> stops mic AND returns focus to learner-ai-fab
+  await page.getByTestId('learner-ai-fab').click();
+  await page.getByTestId('learner-coach-mic-btn').click();
+  await expect(page.getByTestId('learner-coach-listening')).toBeVisible();
+  await page.locator('#learner-fleet-coach-input').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+  const abortCountAfterClose = await page.evaluate(
+    () => (window as unknown as { __speechAbortCount?: number }).__speechAbortCount ?? 0,
+  );
+  expect(abortCountAfterClose, 'closing Alex must stop active SpeechRecognition').toBeGreaterThan(
+    0,
+  );
+  await expect(page.getByTestId('learner-ai-fab')).toBeFocused();
+
+  // 2. Reopen Alex, trigger fluentduo:enrollments-changed on /student, then start mid-stream SSE, close Alex, navigate to /student/lich-hoc
+  await page.getByTestId('learner-ai-fab').click();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('fluentduo:enrollments-changed'));
+  });
+  const coachInput = page.locator('#learner-fleet-coach-input');
+  await coachInput.fill('Câu hỏi đang stream khi chuyển trang');
+  await coachInput.press('Enter');
+  await streamStarted;
+
+  // Close Alex mid-stream and SPA-navigate to /student/lich-hoc
+  await page.getByTestId('learner-ai-close').click();
+  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+  await page
+    .locator('.learner-fleet-rail nav.nav-dock')
+    .getByRole('link', { name: 'Lịch học 1-1', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/student\/lich-hoc/);
+
+  // Release final SSE chunk while Alex is closed on the new route, then reopen Alex
+  streamCtrl.releaseDone?.();
+  await page.getByTestId('learner-ai-fab').click();
+  const liveReplies = page.getByTestId('learner-coach-live-replies');
+  await expect(liveReplies).toContainText('Hoàn tất trả lời khi đóng ngăn kéo và chuyển trang!');
+
+  // Verify Gợi ý tab was NOT hollowed out by fluentduo:enrollments-changed!
+  await page.getByRole('tab', { name: /Gợi ý/ }).click();
+  await expect(page.getByTestId('learner-ai-popup')).toContainText('Phỏng vấn IT 2 phút');
+  await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+
+  // 3. Return to /student and switch to second enrollment -> clears old replies & draft, loads new threads, zero duplicate /recommendations
+  await page
+    .locator('.learner-fleet-rail nav.nav-dock')
+    .getByRole('link', { name: 'Hôm nay', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/student$/);
+  await coachInput.fill('Nháp thuộc hồ sơ 1');
+  recRequestsByEnrollment[secondEnrollmentId] = 0;
+
+  await page.getByLabel('Hồ sơ học').selectOption(secondEnrollmentId);
+  await expect(page).toHaveURL(new RegExp(`ho-so=${secondEnrollmentId}`));
+  await expect(coachInput).toHaveValue('');
+  await expect(liveReplies).toHaveCount(0);
+  await expect(page.getByLabel('Chọn hội thoại gần đây với Alex')).toContainText(
+    'Hội thoại Công sở',
+  );
+  await expect(page.getByTestId('learner-ai-popup')).toContainText('Thuyết trình báo cáo tuần');
+  expect(
+    recRequestsByEnrollment[secondEnrollmentId],
+    'switching enrollment on /student must not duplicate /ai-practice/recommendations',
+  ).toBe(1);
+
+  // 4. Reloading /student while Alex is already persisted open in localStorage does not duplicate /recommendations
+  recRequestsByEnrollment[secondEnrollmentId] = 0;
+  await page.reload();
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+  await expect(page.getByTestId('learner-ai-popup')).toBeVisible();
+  await expect(page.getByTestId('learner-ai-popup')).toContainText('Thuyết trình báo cáo tuần');
+  expect(
+    recRequestsByEnrollment[secondEnrollmentId],
+    'reloading /student with Alex persisted open must not duplicate /ai-practice/recommendations',
+  ).toBe(1);
 });

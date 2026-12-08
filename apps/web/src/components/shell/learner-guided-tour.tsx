@@ -25,26 +25,26 @@ export const LEARNER_TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'nav-dock',
     selector: 'nav.nav-dock',
-    title: 'Thanh điều hướng & Ôn tập FSRS',
-    body: 'Đi nhanh tới 7 khu vực cốt lõi: Hôm nay, Lịch học, Lộ trình, Bài tập, Năng lực, Ôn tập FSRS-6 và Tự luyện AI.',
+    title: 'Thanh điều hướng chính',
+    body: 'Đi nhanh tới 6 khu vực cốt lõi: Hôm nay, Lịch học 1-1, Lộ trình, Bài tập, Tự luyện & Đề và Học phí.',
   },
   {
     id: 'quick-search',
     selector: '[data-testid="learner-quick-search"]',
     title: 'Tìm nhanh Ctrl+K & Cần chú ý ngay',
-    body: 'Nhấn Ctrl+K (hoặc biểu tượng kính lúp) ở bất kỳ màn hình nào để mở bảng lệnh, xem bài quá hạn, thẻ FSRS đến hạn và nhảy thẳng tới trang cần học.',
+    body: 'Nhấn Ctrl+K (hoặc biểu tượng kính lúp) ở bất kỳ màn hình nào để mở bảng lệnh, xem bài quá hạn, thẻ ôn tập đến hạn và nhảy thẳng tới trang cần học.',
   },
   {
     id: 'folder-tabs',
     selector: '.learner-folder-tabs',
     title: 'Tab phân khu theo màn hình',
-    body: 'Chuyển nhanh giữa các góc nhìn cùng nhóm như Tổng quan, Lộ trình, Kanban và Bài tập mà không mất hồ sơ đang chọn.',
+    body: 'Chuyển nhanh giữa các góc nhìn cùng nhóm như Tổng quan, Lộ trình, Bảng học và Bài tập mà không mất hồ sơ đang chọn.',
   },
   {
     id: 'ai-coach',
-    selector: '.learner-fleet-aside-panel',
+    selector: '[data-testid="learner-ai-popup"]:not(.hidden), [data-testid="learner-ai-fab"]',
     title: 'Trợ lý Alex · Gia sư AI theo ngữ cảnh',
-    body: 'Đặt câu hỏi trực tiếp bằng chữ hoặc micro ngay ở cột phải để nhận hướng dẫn sát màn hình hiện tại và mở nhanh bài luyện phù hợp.',
+    body: 'Mở Alex ở góc dưới phải để đặt câu hỏi bằng chữ hoặc micro, giữ nguyên mạch hội thoại khi bạn chuyển màn hình.',
   },
 ];
 
@@ -131,8 +131,8 @@ export function LearnerGuidedTour({ open, onClose }: { open: boolean; onClose: (
           aria-hidden="true"
           data-testid="learner-tour-spotlight"
           className={cn(
-            'pointer-events-none fixed z-55 rounded-2xl border-2 border-[color:var(--learner-highlight)] ring-4 ring-[color:var(--learner-highlight)]/30',
-            !reduced && 'transition-all duration-200',
+            'pointer-events-none fixed z-55 rounded-2xl border-2 border-primary ring-4 ring-primary/20',
+            !reduced && 'transition-[top,left,width,height] duration-200',
           )}
           style={{
             top: `${highlightRect.top}px`,
