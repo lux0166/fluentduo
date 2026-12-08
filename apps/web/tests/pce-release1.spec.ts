@@ -109,15 +109,14 @@ async function countNavyElements(page: Page, selector: string): Promise<number> 
   }, selector);
 }
 
-test('Flow A: student completes interview, validates policy_skip, sees Stage 1 minimal 2x2 AI Roadmap with disclaimer, and zero Navy in .aw-shell', async ({
+test('Flow A: student completes interview, selects from 2-mode assessment (no policy_skip), finishes assessment directly into /student Bento Stage 1 AI Roadmap with zero Navy in .aw-shell', async ({
   page,
 }) => {
   type Step =
     'goal' | 'scenario' | 'time' | 'deadline' | 'barrier' | 'portrait' | 'proposal' | 'completed';
   let step: Step = 'goal';
   let version = 1;
-  let assessmentMode: 'full' | 'quick' | 'policy_skip' = 'full';
-  let policySkipReason: string | null = null;
+  let assessmentMode: 'full' | 'quick' = 'full';
   let assessmentSatisfied = false;
   let stage1FrameworkId: string | null = null;
   let selectModePayload: Record<string, unknown> | null = null;
@@ -174,8 +173,8 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
                   headline: 'Tuần đầu của bạn',
                   reason: 'Ưu tiên phản xạ thuyết trình và cập nhật dự án theo mục tiêu công việc.',
                   basis: {
-                    mode: 'rule_based',
-                    assessment_revision: 0,
+                    mode: 'listening',
+                    assessment_revision: 1,
                   },
                   activities: [
                     {
@@ -189,8 +188,7 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
           version,
           assessment_enabled: true,
           assessment_mode: assessmentMode,
-          policy_skip_reason: policySkipReason,
-          assessment_revision: 0,
+          assessment_revision: assessmentSatisfied ? 1 : 0,
           assessment_pending: false,
           assessment_consent: false,
           assessment_satisfied: assessmentSatisfied,
@@ -198,10 +196,10 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
           ai_profile_summary:
             step === 'proposal' || step === 'completed'
               ? {
-                  headline: 'Đầu vào B1 từ IELTS 6.5 — ưu tiên thuyết trình.',
+                  headline: 'Đầu vào B1 — ưu tiên phản xạ thuyết trình.',
                   goals: ['Thuyết trình dự án rõ ý'],
                   barriers: ['Tìm từ chuyên ngành khi nói'],
-                  recommended_mode: 'policy_skip',
+                  recommended_mode: 'quick',
                 }
               : null,
         },
@@ -232,14 +230,10 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
         }
       } else if (body.action === 'select_assessment_mode') {
         selectModePayload = body;
-        assessmentMode = body.mode as 'full' | 'quick' | 'policy_skip';
-        if (assessmentMode === 'policy_skip') {
-          policySkipReason = String(body.skip_reason ?? '');
-          assessmentSatisfied = true;
-          stage1FrameworkId = frameworkId;
-          step = 'proposal';
-        }
+        assessmentMode = body.mode as 'full' | 'quick';
       } else if (body.action === 'complete') {
+        assessmentSatisfied = true;
+        stage1FrameworkId = frameworkId;
         step = 'completed';
       }
       return route.fulfill({ status: 204 });
@@ -248,15 +242,35 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
     if (path === '/api/v1/student/first-conversation/assessment' && req.method() === 'GET') {
       return route.fulfill({
         json: {
-          mode: 'deep',
-          onboarding_step: 'portrait',
+          mode: assessmentMode === 'quick' ? 'quick' : 'deep',
+          onboarding_step: step,
           onboarding_version: version,
-          blueprint: 'deep-placement-v1',
+          blueprint: assessmentMode === 'quick' ? 'quick-check-v1' : 'deep-placement-v1',
           speaking_mode: 'unavailable',
           speaking_prompt: 'Tell a coworker about a recent project update.',
-          listening: null,
+          listening:
+            assessmentMode === 'quick'
+              ? {
+                  audio_path: '/audio/sample.mp3',
+                  transcript: 'Welcome to the weekly project sync.',
+                  questions: [],
+                }
+              : null,
           deep_exam: null,
-          session: null,
+          session:
+            assessmentMode === 'quick'
+              ? {
+                  version: 2,
+                  listening_answers: { purpose: 'a', category: 'b', time: 'a', preparation: 'c' },
+                  listening_result: { gist: 2, details: 2 },
+                  speaking_consent: false,
+                  speaking_consent_mode: null,
+                  speaking_status: 'not_started',
+                  speaking_result: null,
+                  started_at: NOW,
+                  submitted_at: NOW,
+                }
+              : null,
         },
       });
     }
@@ -268,7 +282,7 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
             id: frameworkId,
             student_id: studentId,
             enrollment_id: null,
-            assessment_mode: 'policy_skip',
+            assessment_mode: 'quick',
             status: 'draft_preview',
             entry_cefr: 'B1',
             target_cefr: 'B2',
@@ -282,7 +296,10 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
             learner_profile: {
               entry_cefr: 'B1',
               target_cefr: 'B2',
-              strengths: ['Đọc tài liệu kỹ thuật', 'Viết email ngắn'],
+              skill_scores: { listening: 78, reading: null, speaking: null, writing: null },
+              skill_cefr: { listening: 'B1', reading: null, speaking: null, writing: null },
+              estimated_skills: ['reading', 'speaking', 'writing'],
+              strengths: ['Nghe nắm ý chính cuộc họp'],
               priority_gaps: [
                 {
                   id: 'gap-speaking',
@@ -302,7 +319,7 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
                 },
               ],
               weak_topics: ['presentations'],
-              evidence_summary: 'Miễn đánh giá theo chứng chỉ IELTS 6.5.',
+              evidence_summary: 'Hoàn thành đánh giá đầu vào nhanh.',
               goal_synthesis: {
                 primary_goal: 'work',
                 focus_skills: ['speaking', 'listening'],
@@ -370,6 +387,10 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
       });
     }
 
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({ json: { trial_used: false, items: [] } });
+    }
+
     if (path === '/api/v1/student/first-purchase') {
       return route.fulfill({ json: { request: null, paid: false } });
     }
@@ -377,7 +398,7 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
-  await page.setViewportSize({ width: 1366, height: 650 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student/bat-dau');
 
   // Complete 5-question interview
@@ -398,68 +419,53 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
   await page.getByRole('radio', { name: 'Biết ý nhưng khó tìm từ' }).check();
   await page.getByRole('button', { name: 'Xem tóm tắt', exact: true }).click();
 
-  // Verify compact 3-mode assessment selector at portrait step
+  // Verify compact 2-mode assessment selector at portrait step (policy_skip removed)
   const modeSelector = page.getByTestId('pce-assessment-mode-selector');
   await expect(modeSelector).toBeVisible();
-  await expect(modeSelector.getByText('Full 7-Part', { exact: true })).toBeVisible();
+  await expect(modeSelector.getByText('Nghe – Đọc 7 phần', { exact: true })).toBeVisible();
   await expect(modeSelector.getByText('40 câu, ~25 phút')).toBeVisible();
   await expect(modeSelector.getByText('Quick', { exact: true })).toBeVisible();
   await expect(modeSelector.getByText('4 câu, ~3 phút')).toBeVisible();
-  await expect(modeSelector.getByText('Bỏ qua theo chính sách', { exact: true })).toBeVisible();
-  await expect(modeSelector.getByText('Có chứng chỉ', { exact: true })).toBeVisible();
+  await expect(modeSelector.getByText('Bỏ qua theo chính sách')).toHaveCount(0);
 
-  // Verify zero Navy #0D1C4D inside .aw-shell on assessment entry route before choosing policy_skip
-  await page.goto('/student/bat-dau/danh-gia');
+  // Select Quick -> PATCH select_assessment_mode -> lands on /student/bat-dau/danh-gia with zero Navy
+  await page.getByRole('radio', { name: /Quick/ }).check();
+  await captureViewportScreenshot(page, 'pce-v2-onboarding-2mode-1440x900.png');
+  await page.getByRole('button', { name: /Bắt đầu Quick/ }).click();
+
+  await expect
+    .poll(() => selectModePayload)
+    .toMatchObject({ action: 'select_assessment_mode', mode: 'quick' });
+  await expect(page).toHaveURL(/\/student\/bat-dau\/danh-gia$/);
   await expect(page.locator('.aw-shell')).toBeVisible();
   expect(await countNavyElements(page, '.aw-shell, .aw-shell *')).toBe(0);
 
-  // Return to portrait step and test policy_skip validation + submission
-  await page.goto('/student/bat-dau');
-  await page.getByRole('radio', { name: /Bỏ qua theo chính sách/ }).check();
-
-  // Short reason triggers client-side validation without calling PATCH
-  await page.getByLabel('Lý do miễn *').fill('ngắn');
-  await page.getByRole('button', { name: /Xác nhận miễn đánh giá/ }).click();
-  await expect(page.getByRole('alert')).toHaveText('Nhập lý do tối thiểu 8 ký tự.');
-  expect(selectModePayload).toBeNull();
-
-  // Valid certificate + reason succeeds
-  await page.getByLabel('Chứng chỉ', { exact: true }).fill('IELTS 6.5');
-  await page.getByLabel('Lý do miễn *').fill('Đã có chứng chỉ IELTS 6.5 thi tháng 06/2026');
-  await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="pce-assessment-mode-selector"]');
-    if (el) {
-      const top = el.getBoundingClientRect().top + window.scrollY - 84;
-      window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
-    }
-  });
-  await captureViewportScreenshot(page, 'pce-v2-onboarding-3mode-1366x650.png');
-  await page.getByRole('button', { name: /Xác nhận miễn đánh giá/ }).click();
-
-  // Lands on Stage 1 minimal 2x2 AI Roadmap preview with exact disclaimer
-  await expect
-    .poll(() => selectModePayload)
-    .toMatchObject({
-      action: 'select_assessment_mode',
-      mode: 'policy_skip',
-      skip_reason: 'Đã có chứng chỉ IELTS 6.5 thi tháng 06/2026',
-      declared_certificate: 'IELTS 6.5',
-    });
+  // Finish assessment -> directly completes onboarding and lands on standalone /student/de-xuat without redirect loop or LearnerShell
+  await page.getByRole('button', { name: /Xem lộ trình & nhận học thử/ }).click();
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
 
   const roadmapSection = page.getByTestId('pce-student-roadmap');
   await expect(roadmapSection).toBeVisible();
   await expect(roadmapSection.getByTestId('pce-competency-radar')).toBeVisible();
-  await expect(roadmapSection.locator('svg.pce-radar-svg polygon.pce-radar-actual')).toBeVisible();
+  await expect(
+    roadmapSection.locator('svg.pce-radar-svg line.pce-radar-measured-spoke'),
+  ).toHaveCount(1);
+  await expect(roadmapSection.locator('svg.pce-radar-svg circle.pce-radar-node')).toHaveCount(1);
+  await expect(roadmapSection.locator('svg.pce-radar-svg circle.pce-radar-node')).toBeVisible();
+  await expect(roadmapSection.locator('svg.pce-radar-svg polygon.pce-radar-actual')).toHaveCount(0);
   await expect(roadmapSection.getByText('B1 → B2', { exact: true }).first()).toBeVisible();
   await expect(roadmapSection.getByText('Dự kiến 8 tuần', { exact: true })).toBeVisible();
-  await expect(roadmapSection.getByText('2 buổi/tuần', { exact: true })).toBeVisible();
-  await expect(roadmapSection.getByText('Giáo viên đang xem xét', { exact: true })).toBeVisible();
+  await expect(roadmapSection.getByText(/2 buổi\/tuần/)).toBeVisible();
+  await expect(
+    roadmapSection.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
+  ).toBeVisible();
   await expect(roadmapSection.getByText('Điểm mạnh', { exact: true })).toBeVisible();
   await expect(roadmapSection.getByText('Ưu tiên', { exact: true })).toBeVisible();
-  // Redundant legacy prose activities list must NOT duplicate the PCE roadmap
   await expect(page.getByRole('list', { name: 'Hoạt động được đề xuất' })).toHaveCount(0);
 
-  // Verify 2x2 visual module grid & defensive stripping of duplicate "Module 1 ·" prefix
+  // Verify 4-stage module grid & defensive stripping of duplicate "Module 1 ·" prefix
   const moduleGrid = roadmapSection.getByRole('list', { name: 'Các chặng của lộ trình' });
   await expect(moduleGrid.locator('.pce-module-card')).toHaveCount(4);
   await expect(moduleGrid.getByText('Chặng 1', { exact: true })).toBeVisible();
@@ -468,18 +474,7 @@ test('Flow A: student completes interview, validates policy_skip, sees Stage 1 m
   await expect(roadmapSection.getByText(EXACT_STAGE1_DISCLAIMER, { exact: true })).toBeVisible();
 
   await expectZeroHorizontalOverflow(page);
-  await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="pce-student-roadmap"]');
-    if (el) {
-      const top = el.getBoundingClientRect().top + window.scrollY - 76;
-      window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
-    }
-  });
-  await captureViewportScreenshot(page, 'pce-v2-stage1-roadmap-2x2-1366x650.png');
-
-  // Complete onboarding -> /student unlocks without redirect loop
-  await page.getByRole('button', { name: /Vào không gian học/ }).click();
-  await expect(page).toHaveURL(/\/student$/);
+  await captureViewportScreenshot(page, 'pce-v2-stage1-roadmap-bento-1440x900.png');
 });
 
 test('Flow B: student /student/lo-trinh shows Stage 1 minimal 2x2 preview, approved M1 lessons, R2 audio/PDF streams, hides pending_review drafts, and stays overflow-free', async ({

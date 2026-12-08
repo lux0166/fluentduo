@@ -1985,3 +1985,44 @@ test('AppConfig and AiProviderRegistry route fast tier to AI_FAST_MODEL and pres
   });
   assert.equal(fallbackFast.model, 'only-deep-model');
 });
+
+test('AiSettingsService.testConnection retries without chat_template_kwargs when NVIDIA NIM returns HTTP 400 rejecting it', async () => {
+  const harness = new InMemoryAiSettingsHarness();
+  const capturedBodies: Array<Record<string, unknown>> = [];
+  let attempt = 0;
+  const fetchMock: FetchLike = async (_url, init) => {
+    attempt += 1;
+    capturedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+    if (attempt === 1) {
+      return new Response(
+        JSON.stringify({ error: { message: 'Unknown parameter: chat_template_kwargs' } }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: 'OK' } }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+  const dnsMock: DnsLookupLike = async () => [{ address: '93.184.216.34', family: 4 }];
+  const service = harness.createService(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://integrate.api.nvidia.com/v1/chat/completions',
+      AI_API_KEY: 'test-key-only',
+      AI_MODEL: 'meta/llama-3.3-70b-instruct',
+    }),
+    fetchMock,
+    dnsMock,
+  );
+
+  const result = await service.testConnection(makeActor('admin'), {});
+  assert.equal(result.ok, true);
+  assert.equal(capturedBodies.length, 2);
+  assert.deepEqual(capturedBodies[0]?.chat_template_kwargs, { enable_thinking: false });
+  assert.equal('chat_template_kwargs' in (capturedBodies[1] ?? {}), false);
+});

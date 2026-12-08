@@ -29,13 +29,32 @@ export const ENROLLMENT_COLUMNS =
   'e.id,e.student_id,e.mentor_id,e.course_id,e.course_title_snapshot,e.package_units_snapshot,e.agreed_price_vnd,e.onboarding_policy_snapshot,e.status,e.version,e.created_at';
 export const ONBOARDING_STATUS_SQL = `CASE
   WHEN e.onboarding_policy_snapshot='flexible' THEN 'not_applicable'
-  WHEN EXISTS(
-    SELECT 1 FROM assessment_details a
-    WHERE a.enrollment_id=e.id AND a.status='published'
-      AND NOT EXISTS(SELECT 1 FROM assessment_details r WHERE r.supersedes_id=a.id AND r.status='published')
-  ) AND EXISTS(
-    SELECT 1 FROM learning_plans p
-    WHERE p.enrollment_id=e.id AND p.status='published'
+  WHEN (
+    EXISTS(
+      SELECT 1 FROM assessment_details a
+      WHERE a.enrollment_id=e.id AND a.status='published'
+        AND NOT EXISTS(SELECT 1 FROM assessment_details r WHERE r.supersedes_id=a.id AND r.status='published')
+    ) AND EXISTS(
+      SELECT 1 FROM learning_plans p
+      WHERE p.enrollment_id=e.id AND p.status='published'
+    )
+  ) OR (
+    EXISTS(
+      SELECT 1 FROM enrollment_requests er
+      WHERE er.enrollment_id=e.id
+        AND er.request_kind IN ('trial', 'standard', 'upgrade')
+    ) AND (
+      EXISTS(
+        SELECT 1 FROM first_conversation_assessments fca
+        WHERE fca.student_id=e.student_id AND fca.evidence_revision > 0
+      )
+      OR EXISTS(
+        SELECT 1 FROM curriculum_frameworks cf
+        WHERE cf.student_id=e.student_id
+          AND cf.status <> 'superseded'
+          AND cf.source_assessment_id IS NOT NULL
+      )
+    )
   ) THEN 'ready'
   WHEN EXISTS(
     SELECT 1 FROM lessons l

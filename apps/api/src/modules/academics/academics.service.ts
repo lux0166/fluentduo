@@ -112,6 +112,11 @@ export class AcademicsService {
   }
   async createCourse(actor: Actor, input: z.input<typeof courseInput>) {
     requirePermission(actor, 'academics.manage');
+    if (input.price_vnd === 0 && input.package_units !== 1) {
+      throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+        { path: ['package_units'], code: 'INVALID_VALUE' },
+      ]);
+    }
     return this.db.transaction((tx) => this.repo.createCourse(tx, actor, input));
   }
   patchCourse(actor: Actor, id: string, input: z.infer<typeof coursePatch>) {
@@ -119,6 +124,13 @@ export class AcademicsService {
     return this.db.transaction(async (tx) => {
       const row = await this.repo.course(tx, id, true);
       checkVersion(row.version, input.version);
+      const nextPriceVnd = input.price_vnd ?? Number(row.price_vnd);
+      const nextPackageUnits = input.package_units ?? Number(row.package_units);
+      if (nextPriceVnd === 0 && nextPackageUnits !== 1) {
+        throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+          { path: ['package_units'], code: 'INVALID_VALUE' },
+        ]);
+      }
       const nextFrom = Object.hasOwn(input, 'cefr_from')
         ? (input.cefr_from ?? null)
         : row.cefr_from;

@@ -30,6 +30,7 @@ import { ChatWorkspace } from './chat-workspace';
 import { SupportTicketsPage } from './support-tickets';
 import { TeacherPayslips } from './teacher-payslips';
 import { TeacherExamsWorkspace } from './exams/teacher-exams-workspace';
+import { TeacherExamGeneratorPage } from './exams/teacher-exam-generator-page';
 import { TeacherEnrollmentEvaluationsPanel } from './pce/module-eval-panel';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
@@ -211,6 +212,7 @@ export function TeacherArea({ user }: { user: User }) {
       <Route path="hom-nay" element={<TeacherToday user={user} />} />
       <Route path="bai-tap" element={<TeacherAssignments user={user} />} />
       <Route path="de-thi" element={<TeacherExamsWorkspace user={user} />} />
+      <Route path="de-thi/tao-de" element={<TeacherExamGeneratorPage user={user} />} />
       <Route path="bai-tap/cham-lien-tiep" element={<TeacherGradingQueue user={user} />} />
       <Route path="tac-vu-ai" element={<TeacherAiJobs user={user} />} />
       <Route path="lich-su-buoi-hoc" element={<TeacherLessonHistory user={user} />} />

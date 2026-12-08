@@ -4,9 +4,12 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   buildDeepResultAiSummary,
+  buildLiveAiEvaluationText,
   buildProposalAiSummary,
+  buildQuickResultFallbackSummary,
   splitTypewriterChunks,
 } from '../src/components/ai-typewriter-utils';
+import { isAssessmentTimeoutError } from '../src/assessment/deep-assessment-state';
 import { AiTypewriterText } from '../src/components/ai-typewriter-text';
 
 test('splitTypewriterChunks preserves Vietnamese Unicode diacritics, arrows, and exact whitespace', () => {
@@ -95,4 +98,72 @@ test('AiTypewriterText renders full text synchronously in SSR without caret and 
   assert.ok(html.includes('sr-only'));
   assert.equal(html.includes('fd-typewriter-caret'), false);
   assert.equal(html.includes('Hiện toàn bộ'), false);
+});
+
+test('buildLiveAiEvaluationText composes real ai_live commentary without duplication and returns null for deterministic fallback', () => {
+  const liveText = buildLiveAiEvaluationText(
+    {
+      headline: 'Nghe công sở A2 → B1',
+      assessment_commentary:
+        'Bạn trả lời đúng 2/4 câu Nghe nhanh và nắm ý chính tốt. Kỹ năng Nói, Đọc, Viết sẽ được giáo viên xác nhận ở buổi học thử 1–1.',
+      goals: ['Nghe họp ngắn'],
+      barriers: ['Nghe bắt chi tiết'],
+      recommended_focus: 'Ưu tiên Nghe hội thoại công sở ở chặng 1.',
+      provenance: 'ai_live',
+    },
+    {
+      title: 'Tiếng Anh Công Sở A2 → B1',
+      summary: '3 chặng nâng Nghe và phản xạ họp nhóm lên B1.',
+    },
+  );
+  assert.ok(liveText);
+  assert.ok(liveText.includes('2/4 câu Nghe nhanh'));
+  assert.ok(liveText.includes('Ưu tiên Nghe hội thoại công sở ở chặng 1.'));
+  assert.ok(liveText.includes('3 chặng nâng Nghe và phản xạ họp nhóm lên B1.'));
+
+  const punctuatedJoin = buildLiveAiEvaluationText(
+    {
+      headline: 'Công sở A1 → A2',
+      assessment_commentary: 'Bạn đúng 2/4 câu Nghe nhanh.',
+      recommended_focus: 'Nghe bắt chi tiết và ý chính',
+      provenance: 'ai_live',
+    },
+    {
+      summary: 'Nâng tiếng Anh công việc trong 8 tuần.',
+    },
+  );
+  assert.equal(
+    punctuatedJoin,
+    'Bạn đúng 2/4 câu Nghe nhanh. Nghe bắt chi tiết và ý chính. Nâng tiếng Anh công việc trong 8 tuần.',
+  );
+
+  const fallbackText = buildLiveAiEvaluationText(
+    {
+      headline: 'Tiếng Anh 1-1',
+      goals: ['Giao tiếp'],
+      barriers: ['Nghe nhanh'],
+      recommended_focus: 'Luyện nghe',
+      provenance: 'deterministic_fallback',
+    },
+    null,
+  );
+  assert.equal(fallbackText, null);
+});
+
+test('buildQuickResultFallbackSummary summarizes X/4 Listening honestly without /100, and isAssessmentTimeoutError identifies timeout/abort errors', () => {
+  const text = buildQuickResultFallbackSummary({
+    correct: 2,
+    total: 4,
+    mainIdea: 1,
+    details: 1,
+    hasSpeakingScore: false,
+  });
+  assert.ok(text.includes('2/4'));
+  assert.equal(text.includes('/100'), false);
+  assert.ok(text.includes('buổi học thử 1–1'));
+
+  assert.equal(isAssessmentTimeoutError(new DOMException('Aborted', 'AbortError')), true);
+  assert.equal(isAssessmentTimeoutError(new DOMException('Timed out', 'TimeoutError')), true);
+  assert.equal(isAssessmentTimeoutError({ code: 'AI_TIMEOUT', status: 504 }), true);
+  assert.equal(isAssessmentTimeoutError({ code: 'VALIDATION_FAILED', status: 422 }), false);
 });

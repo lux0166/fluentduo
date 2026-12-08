@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { createHmac, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { testApp, valueId } from '../helpers/test-app';
+import { BillingWorkerService } from '../../apps/api/src/modules/billing/billing-worker.service';
 import { detailedCreditBalance } from '../../apps/api/src/modules/billing/billing.public';
 import {
   paymentOrderOutput,
@@ -324,4 +325,332 @@ test('F11: referral code lifecycle rewards referrer when referred student comple
   assert.equal(summaryAfter.rewarded_count, 1);
   assert.equal(summaryAfter.rewards[0]?.status, 'rewarded');
   assert.ok(summaryAfter.rewards[0]?.reward_voucher_code);
+});
+
+test('BUG-09 (Postgres app_writer): cancelling or expiring orders idempotently releases voucher redemptions without DELETE and allows immediate re-claim', async () => {
+  ctx.clock.instant = new Date('2026-11-05T08:00:00.000Z');
+  const admin = await ctx.actor('admin');
+  const teacher = await ctx.actor('teacher');
+  const student1 = await ctx.actor('student');
+  const student2 = await ctx.actor('student');
+
+  const a = await ctx.client(admin);
+  const s1 = await ctx.client(student1);
+  const s2 = await ctx.client(student2);
+
+  const { enrollmentId: e1 } = await createCourseAndEnrollment(
+    a,
+    student1.id,
+    teacher.id,
+    4,
+    1_200_000,
+  );
+  const { enrollmentId: e2 } = await createCourseAndEnrollment(
+    a,
+    student2.id,
+    teacher.id,
+    4,
+    1_200_000,
+  );
+
+  const voucherCode = `REL${randomUUID().slice(0, 6).toUpperCase()}`;
+  const createdVoucher = await a.request(
+    'POST',
+    '/api/v1/admin/vouchers',
+    {
+      code: voucherCode,
+      discount_type: 'fixed_vnd',
+      discount_value: 200_000,
+      min_order_vnd: 500_000,
+      max_uses: 1,
+      valid_from: '2026-11-05T00:00:00.000Z',
+      valid_until: '2026-11-20T00:00:00.000Z',
+      active: true,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(createdVoucher.status, 201, JSON.stringify(createdVoucher.body));
+  const voucher = promoVoucherOutput.parse(createdVoucher.body);
+
+  // 1. Student 1 claims the single-use voucher using lowercase + padded input
+  const order1Res = await s1.request(
+    'POST',
+    '/api/v1/payment-orders',
+    { enrollment_id: e1, credit_units: 4, voucher_code: `  ${voucherCode.toLowerCase()}  ` },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(order1Res.status, 201, JSON.stringify(order1Res.body));
+  const order1 = paymentOrderOutput.parse(order1Res.body);
+  assert.equal(order1.discount_vnd, 200_000);
+
+  // 2. Student 2 gets 409 VOUCHER_EXHAUSTED (not 404) even with lowercase code
+  const exhaustedRes = await s2.request(
+    'POST',
+    '/api/v1/payment-orders',
+    { enrollment_id: e2, credit_units: 4, voucher_code: voucherCode.toLowerCase() },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(exhaustedRes.status, 409, JSON.stringify(exhaustedRes.body));
+  assert.equal((exhaustedRes.body as { code?: string }).code, 'VOUCHER_EXHAUSTED');
+
+  // 3. Student 1 cancels order -> redemption released via UPDATE released_at (app_writer has no DELETE)
+  const cancelRes = await s1.request(
+    'POST',
+    `/api/v1/payment-orders/${order1.id}/cancellations`,
+    { version: order1.version, reason: 'Đổi gói học' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(cancelRes.status, 200, JSON.stringify(cancelRes.body));
+
+  const afterCancelVoucher = await ctx.db.query<{ used_count: number }>(
+    'SELECT used_count FROM promo_vouchers WHERE id=$1',
+    [voucher.id],
+  );
+  assert.equal(afterCancelVoucher.rows[0]?.used_count, 0);
+  const afterCancelRedemption = await ctx.db.query<{ released_at: Date | null }>(
+    'SELECT released_at FROM voucher_redemptions WHERE order_id=$1',
+    [order1.id],
+  );
+  assert.ok(afterCancelRedemption.rows[0]?.released_at instanceof Date);
+
+  // 4. Running BillingWorkerService expire cycle after cancel MUST be idempotent (used_count stays 0)
+  const worker = ctx.app.get(BillingWorkerService);
+  await worker.runTick();
+  const afterWorkerVoucher = await ctx.db.query<{ used_count: number }>(
+    'SELECT used_count FROM promo_vouchers WHERE id=$1',
+    [voucher.id],
+  );
+  assert.equal(afterWorkerVoucher.rows[0]?.used_count, 0);
+
+  // 5. Student 2 can immediately re-claim the released voucher
+  const order2Res = await s2.request(
+    'POST',
+    '/api/v1/payment-orders',
+    { enrollment_id: e2, credit_units: 4, voucher_code: voucherCode },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(order2Res.status, 201, JSON.stringify(order2Res.body));
+  const order2 = paymentOrderOutput.parse(order2Res.body);
+
+  // 6. Advance clock past TTL and run worker -> order2 expires and releases voucher slot
+  ctx.clock.instant = new Date(Date.parse(order2.expires_at) + 60_000);
+  await worker.runTick();
+
+  const afterExpireOrder = await ctx.db.query<{ status: string }>(
+    'SELECT status FROM payment_orders WHERE id=$1',
+    [order2.id],
+  );
+  assert.equal(afterExpireOrder.rows[0]?.status, 'expired');
+  const afterExpireVoucher = await ctx.db.query<{ used_count: number }>(
+    'SELECT used_count FROM promo_vouchers WHERE id=$1',
+    [voucher.id],
+  );
+  assert.equal(afterExpireVoucher.rows[0]?.used_count, 0);
+
+  // 7. Multi-order same-voucher expiry decrements used_count by exact released count (2 -> 0)
+  const multiCode = `MUL${randomUUID().slice(0, 6).toUpperCase()}`;
+  const multiRes = await a.request(
+    'POST',
+    '/api/v1/admin/vouchers',
+    {
+      code: multiCode,
+      discount_type: 'fixed_vnd',
+      discount_value: 100_000,
+      min_order_vnd: 500_000,
+      max_uses: 2,
+      valid_from: '2026-11-05T00:00:00.000Z',
+      valid_until: '2026-11-25T00:00:00.000Z',
+      active: true,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(multiRes.status, 201);
+  const multiVoucher = promoVoucherOutput.parse(multiRes.body);
+
+  const mOrder1 = paymentOrderOutput.parse(
+    (
+      await s1.request(
+        'POST',
+        '/api/v1/payment-orders',
+        { enrollment_id: e1, credit_units: 4, voucher_code: multiCode },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  const mOrder2 = paymentOrderOutput.parse(
+    (
+      await s2.request(
+        'POST',
+        '/api/v1/payment-orders',
+        { enrollment_id: e2, credit_units: 4, voucher_code: multiCode },
+        { 'Idempotency-Key': randomUUID() },
+      )
+    ).body,
+  );
+  const beforeMultiExpire = await ctx.db.query<{ used_count: number }>(
+    'SELECT used_count FROM promo_vouchers WHERE id=$1',
+    [multiVoucher.id],
+  );
+  assert.equal(beforeMultiExpire.rows[0]?.used_count, 2);
+
+  ctx.clock.instant = new Date(
+    Math.max(Date.parse(mOrder1.expires_at), Date.parse(mOrder2.expires_at)) + 60_000,
+  );
+  await worker.runTick();
+
+  const afterMultiExpire = await ctx.db.query<{ used_count: number }>(
+    'SELECT used_count FROM promo_vouchers WHERE id=$1',
+    [multiVoucher.id],
+  );
+  assert.equal(afterMultiExpire.rows[0]?.used_count, 0);
+});
+
+test('BUG-08 & BUG-22 (Postgres): complimentary 0 VND payments do not block/trigger referrals and are non-refundable in FIFO refund quotes/requests', async () => {
+  ctx.clock.instant = new Date('2026-11-06T09:00:00.000Z');
+  const admin = await ctx.actor('admin');
+  const teacher = await ctx.actor('teacher');
+  const referrer = await ctx.actor('student');
+  const referred = await ctx.actor('student');
+
+  const a = await ctx.client(admin);
+  const r1 = await ctx.client(referrer);
+  const r2 = await ctx.client(referred);
+
+  const refSummary = referralSummaryOutput.parse(
+    (await r1.request('GET', '/api/v1/referrals/me')).body,
+  );
+  const { enrollmentId } = await createCourseAndEnrollment(a, referred.id, teacher.id, 4, 800_000);
+
+  // Admin creates & confirms a 0 VND complimentary trial payment
+  const comp1Create = await a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 0,
+      credit_units: 1,
+      method: 'complimentary',
+      reference: `TRIAL-${randomUUID().slice(0, 8)}`,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(comp1Create.status, 201, JSON.stringify(comp1Create.body));
+  const comp1Id = valueId(comp1Create.body);
+  const comp1Confirm = await a.request(
+    'POST',
+    `/api/v1/payment-records/${comp1Id}/confirmations`,
+    { version: 1, reason: 'Xác nhận buổi học thử miễn phí' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(comp1Confirm.status, 200, JSON.stringify(comp1Confirm.body));
+
+  // BUG-22: Complimentary-only enrollment has 0 refundable units and rejects refund request
+  const compRefundQuote = refundQuoteOutput.parse(
+    (await r2.request('GET', `/api/v1/enrollments/${enrollmentId}/refund-quote`)).body,
+  );
+  assert.equal(compRefundQuote.max_refundable_units, 0);
+  assert.equal(compRefundQuote.amount_vnd, 0);
+
+  const compRefundCreate = await r2.request(
+    'POST',
+    '/api/v1/refund-requests',
+    {
+      enrollment_id: enrollmentId,
+      units: 1,
+      reason: 'Thử hoàn buổi học thử miễn phí',
+      bank_name: 'Vietcombank',
+      bank_account_number: '1122334455',
+      bank_account_holder: 'REFERRED STUDENT',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(compRefundCreate.status, 409, JSON.stringify(compRefundCreate.body));
+  assert.equal((compRefundCreate.body as { code?: string }).code, 'INSUFFICIENT_CREDITS');
+
+  // BUG-08: Student with complimentary 0 VND payment CAN still apply referral code
+  const applyRes = await r2.request(
+    'POST',
+    '/api/v1/referrals/apply',
+    { code: refSummary.code },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(applyRes.status, 201, JSON.stringify(applyRes.body));
+
+  // Confirming a second complimentary payment MUST NOT reward referrer
+  const comp2Create = await a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 0,
+      credit_units: 1,
+      method: 'complimentary',
+      reference: `BONUS-${randomUUID().slice(0, 8)}`,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(comp2Create.status, 201);
+  const comp2Confirm = await a.request(
+    'POST',
+    `/api/v1/payment-records/${valueId(comp2Create.body)}/confirmations`,
+    { version: 1, reason: 'Tặng thêm 1 buổi miễn phí' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(comp2Confirm.status, 200);
+
+  const summaryAfterComp = referralSummaryOutput.parse(
+    (await r1.request('GET', '/api/v1/referrals/me')).body,
+  );
+  assert.equal(summaryAfterComp.rewarded_count, 0);
+  assert.equal(summaryAfterComp.rewards[0]?.status, 'pending');
+
+  // Confirming a PAID payment rewards referrer AND creates exactly 4 refundable units (not 6!)
+  const paidCreate = await a.request(
+    'POST',
+    '/api/v1/payment-records',
+    {
+      enrollment_id: enrollmentId,
+      amount_vnd: 800_000,
+      credit_units: 4,
+      method: 'bank_transfer',
+      reference: `PAID-${randomUUID().slice(0, 8)}`,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(paidCreate.status, 201);
+  const paidConfirm = await a.request(
+    'POST',
+    `/api/v1/payment-records/${valueId(paidCreate.body)}/confirmations`,
+    { version: 1, reason: 'Xác nhận chuyển khoản gói 4 buổi' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(paidConfirm.status, 200);
+
+  const summaryAfterPaid = referralSummaryOutput.parse(
+    (await r1.request('GET', '/api/v1/referrals/me')).body,
+  );
+  assert.equal(summaryAfterPaid.rewarded_count, 1);
+  assert.equal(summaryAfterPaid.rewards[0]?.status, 'rewarded');
+
+  const mixedQuote = refundQuoteOutput.parse(
+    (await r2.request('GET', `/api/v1/enrollments/${enrollmentId}/refund-quote`)).body,
+  );
+  assert.equal(mixedQuote.max_refundable_units, 4);
+  assert.equal(mixedQuote.amount_vnd, 800_000);
+
+  const overRefund = await r2.request(
+    'POST',
+    '/api/v1/refund-requests',
+    {
+      enrollment_id: enrollmentId,
+      units: 5,
+      reason: 'Thử hoàn cả buổi tặng',
+      bank_name: 'Vietcombank',
+      bank_account_number: '1122334455',
+      bank_account_holder: 'REFERRED STUDENT',
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(overRefund.status, 409);
+  assert.equal((overRefund.body as { code?: string }).code, 'INSUFFICIENT_CREDITS');
 });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { id, version } from '../../../bootstrap/input';
+import { aiProfileSummarySchema } from '../../first-conversation/first-conversation.schemas';
 import {
   cefrBandSchema,
   moduleAdaptationSummarySchema,
@@ -135,17 +136,23 @@ export const pceFrameworkViewSchema = z.strictObject({
   updated_at: z.string(),
 });
 
+export const studentPceRoadmapQuerySchema = z.strictObject({
+  enrollment_id: id.optional(),
+});
+
 export const studentPceRoadmapOutputSchema = z.strictObject({
   framework: pceFrameworkViewSchema.nullable(),
   modules: z.array(pceModuleViewSchema),
   packages: z.array(pcePackageViewSchema),
   notice: z.string().nullable(),
+  ai_profile_summary: aiProfileSummarySchema.nullable().optional(),
 });
 
 export const generateStage1RoadmapOutputSchema = z.strictObject({
   framework_id: id,
   status: pceFrameworkStatusSchema,
   provenance: pceFrameworkProvenanceSchema,
+  profile_summary: aiProfileSummarySchema.nullable().optional(),
 });
 
 export const pceCitationViewSchema = z.strictObject({
@@ -172,6 +179,9 @@ export const teacherReviewQueueItemSchema = z.strictObject({
   validation_report: pceValidationReportSchema,
   retrieved_citations: z.array(pceCitationViewSchema),
   packages: z.array(pcePackageViewSchema),
+  review_status: z.enum(['pending_review', 'rejected']).optional(),
+  review_note: z.string().nullable().optional(),
+  can_regenerate: z.boolean().optional(),
 });
 
 export const teacherReviewQueuePackageItemSchema = z.strictObject({
@@ -199,6 +209,11 @@ export const reviewPceModuleInputSchema = z.strictObject({
   title: z.string().trim().min(2).max(200).optional(),
   learning_objectives: z.array(z.string().trim().min(1).max(300)).min(1).max(12).optional(),
   topics: z.array(z.string().trim().min(1).max(120)).max(16).optional(),
+  review_note: z.string().trim().max(1000).optional(),
+});
+
+export const regeneratePceModuleInputSchema = z.strictObject({
+  version,
   review_note: z.string().trim().max(1000).optional(),
 });
 
@@ -374,6 +389,7 @@ export type PceModuleView = z.infer<typeof pceModuleViewSchema>;
 export type PcePackageItemView = z.infer<typeof pcePackageItemViewSchema>;
 export type PcePackageView = z.infer<typeof pcePackageViewSchema>;
 export type PceFrameworkView = z.infer<typeof pceFrameworkViewSchema>;
+export type StudentPceRoadmapQuery = z.infer<typeof studentPceRoadmapQuerySchema>;
 export type StudentPceRoadmapOutput = z.infer<typeof studentPceRoadmapOutputSchema>;
 export type GenerateStage1RoadmapOutput = z.infer<typeof generateStage1RoadmapOutputSchema>;
 export type PceCitationView = z.infer<typeof pceCitationViewSchema>;
@@ -381,6 +397,7 @@ export type TeacherReviewQueueItem = z.infer<typeof teacherReviewQueueItemSchema
 export type TeacherReviewQueuePackageItem = z.infer<typeof teacherReviewQueuePackageItemSchema>;
 export type TeacherReviewQueueOutput = z.infer<typeof teacherReviewQueueOutputSchema>;
 export type ReviewPceModuleInput = z.infer<typeof reviewPceModuleInputSchema>;
+export type RegeneratePceModuleInput = z.infer<typeof regeneratePceModuleInputSchema>;
 export type ReviewPceModuleOutput = z.infer<typeof reviewPceModuleOutputSchema>;
 export type LessonPcePackagesOutput = z.infer<typeof lessonPcePackagesOutputSchema>;
 export type GenerateLessonPceInput = z.infer<typeof generateLessonPceInputSchema>;

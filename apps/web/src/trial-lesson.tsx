@@ -340,7 +340,9 @@ export function TrialLessonPage() {
             </button>
           )}
         </div>
-        <p className="trial-kicker">Học thử 5 phút · Không cần tài khoản</p>
+        <p className="trial-kicker">
+          Trải nghiệm mẫu 5 phút (không lưu điểm chính thức) · Không cần tài khoản
+        </p>
         <h1 className="public-title">Trải nghiệm bài học mẫu cùng FluentDuo</h1>
         <p className="trial-lead">
           {activeTrack

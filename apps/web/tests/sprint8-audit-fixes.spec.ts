@@ -103,6 +103,29 @@ test('student visiting /student/thong-tin redirects to /student/ho-so without 40
     if (path === '/api/v1/notifications') {
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
     }
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: enrollmentId,
+              student_id: studentId,
+              mentor_id: teacherId,
+              course_id: '00000000-0000-4000-8000-000000000030',
+              course_title_snapshot: 'Giao tiếp 1-1',
+              package_units_snapshot: 6,
+              agreed_price_vnd: 1800000,
+              onboarding_policy_snapshot: 'flexible',
+              onboarding_status: 'not_applicable',
+              status: 'active',
+              version: 1,
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
     if (path === `/api/v1/students/${studentId}`) {
       return route.fulfill({
         json: {

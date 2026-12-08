@@ -85,3 +85,57 @@ export function buildProposalAiSummary(input: ProposalAiSummaryInput): string {
 
   return `${lead}${focusText}${estimatedText}`;
 }
+
+export interface LiveAiEvaluationSummaryInput {
+  headline?: string | undefined;
+  assessment_commentary?: string | undefined;
+  goals?: readonly string[] | undefined;
+  barriers?: readonly string[] | undefined;
+  recommended_focus?: string | undefined;
+  provenance?: 'ai_live' | 'deterministic_fallback' | undefined;
+}
+
+export interface LiveAiEvaluationPlanInput {
+  title?: string | undefined;
+  summary?: string | undefined;
+}
+
+export function buildLiveAiEvaluationText(
+  summary: LiveAiEvaluationSummaryInput | null | undefined,
+  plan: LiveAiEvaluationPlanInput | null | undefined,
+): string | null {
+  if (!summary || summary.provenance !== 'ai_live') return null;
+  const parts: string[] = [];
+  const pushUnique = (raw: string | undefined) => {
+    const clean = raw?.trim();
+    if (!clean) return;
+    const normalized = clean.toLowerCase();
+    if (parts.some((existing) => existing.toLowerCase().includes(normalized))) return;
+    const punctuated = /[.!?…]$/.test(clean) ? clean : `${clean}.`;
+    parts.push(punctuated);
+  };
+  if (summary.assessment_commentary?.trim()) {
+    pushUnique(summary.assessment_commentary);
+  } else if (summary.headline?.trim()) {
+    pushUnique(summary.headline);
+  }
+  pushUnique(summary.recommended_focus);
+  pushUnique(plan?.summary);
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
+export interface QuickResultFallbackInput {
+  correct: number;
+  total: number;
+  mainIdea: number;
+  details: number;
+  hasSpeakingScore: boolean;
+}
+
+export function buildQuickResultFallbackSummary(input: QuickResultFallbackInput): string {
+  const lead = `Bạn đã trả lời đúng ${input.correct}/${input.total} câu phần Nghe nhanh (Hiểu ý chính ${input.mainIdea}/2, Nắm chi tiết ${input.details}/2).`;
+  const unmeasured = input.hasSpeakingScore
+    ? ' Các kỹ năng Đọc và Viết chưa đo trực tiếp và sẽ được giáo viên xác nhận ở buổi học thử 1–1.'
+    : ' Các kỹ năng Nói, Đọc và Viết chưa đo trực tiếp và sẽ được giáo viên xác nhận ở buổi học thử 1–1.';
+  return `${lead}${unmeasured}`;
+}

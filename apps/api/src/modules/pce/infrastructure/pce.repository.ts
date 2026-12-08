@@ -11,6 +11,7 @@ import type {
 import type { ListeningResult, SpeakingResult } from '../../first-conversation/assessment.schemas';
 import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
 import {
+  aiProfileSummarySchema,
   conversationAnswers,
   type AiProfileSummary,
   type ConversationAnswers,
@@ -814,6 +815,23 @@ export class PceRepository {
     );
   }
 
+  async findSessionAiProfileSummary(
+    sql: SqlClient,
+    studentId: string,
+  ): Promise<AiProfileSummary | null> {
+    const res = await sql.query<{ ai_profile_summary: unknown }>(
+      `SELECT ai_profile_summary
+       FROM first_conversation_sessions
+       WHERE student_id = $1
+       LIMIT 1`,
+      [studentId],
+    );
+    const raw = res.rows[0]?.ai_profile_summary;
+    if (!raw || typeof raw !== 'object') return null;
+    const parsed = aiProfileSummarySchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  }
+
   async findLatestFrameworkForStudent(
     sql: SqlClient,
     studentId: string,
@@ -917,6 +935,14 @@ export class PceRepository {
     fromEnrollmentId: string,
     toEnrollmentId: string,
   ): Promise<void> {
+    // Lock both enrollments in deterministic UUID order to prevent deadlocks with concurrent
+    // module approvals on fromEnrollmentId and serialize learning_plans revisions on toEnrollmentId.
+    const lockOrder = [fromEnrollmentId, toEnrollmentId].sort();
+    await sql.query(
+      'SELECT id FROM enrollments WHERE id = ANY($1::uuid[]) ORDER BY id ASC FOR UPDATE',
+      [lockOrder],
+    );
+
     const res = await sql.query<{ id: string }>(
       `UPDATE curriculum_frameworks
        SET enrollment_id = $3,
@@ -929,6 +955,72 @@ export class PceRepository {
     );
     if (res.rows.length === 0) {
       throw new AppError(409, 'INVALID_STATE');
+    }
+
+    await sql.query(
+      `UPDATE learning_packages
+       SET enrollment_id = $3,
+           version = version + 1,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE framework_id = $1
+         AND (enrollment_id = $2 OR enrollment_id IS NULL)`,
+      [frameworkId, fromEnrollmentId, toEnrollmentId],
+    );
+
+    await sql.query(
+      `UPDATE pce_module_evaluations
+       SET enrollment_id = $3,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE framework_id = $1
+         AND enrollment_id = $2`,
+      [frameworkId, fromEnrollmentId, toEnrollmentId],
+    );
+
+    const plansToTransfer = (
+      await sql.query<{ id: string; status: string }>(
+        `SELECT lp.id, lp.status
+         FROM learning_plans lp
+         WHERE lp.enrollment_id = $2
+           AND lp.id IN (
+             SELECT cm.synced_plan_id
+             FROM curriculum_modules cm
+             WHERE cm.framework_id = $1
+               AND cm.synced_plan_id IS NOT NULL
+           )
+         ORDER BY lp.revision ASC, lp.created_at ASC, lp.id ASC
+         FOR UPDATE OF lp`,
+        [frameworkId, fromEnrollmentId],
+      )
+    ).rows;
+
+    if (plansToTransfer.length > 0) {
+      if (plansToTransfer.some((plan) => plan.status === 'published')) {
+        await sql.query(
+          `UPDATE learning_plans
+           SET status = 'retired', version = version + 1
+           WHERE enrollment_id = $1
+             AND status = 'published'`,
+          [toEnrollmentId],
+        );
+      }
+      const maxRevRes = await sql.query<{ max_rev: number }>(
+        `SELECT COALESCE(MAX(revision), 0)::int AS max_rev
+         FROM learning_plans
+         WHERE enrollment_id = $1`,
+        [toEnrollmentId],
+      );
+      let nextRevision = Number(maxRevRes.rows[0]?.max_rev ?? 0);
+      for (const plan of plansToTransfer) {
+        nextRevision += 1;
+        await sql.query(
+          `UPDATE learning_plans
+           SET enrollment_id = $2,
+               revision = $3,
+               version = version + 1
+           WHERE id = $1`,
+          [plan.id, toEnrollmentId, nextRevision],
+        );
+      }
     }
   }
 
@@ -1392,10 +1484,23 @@ export class PceRepository {
        JOIN curriculum_frameworks f ON f.id = m.framework_id
        JOIN enrollments e ON e.id = f.enrollment_id
        JOIN users u ON u.id = f.student_id
-       WHERE m.status = 'pending_review'
+       WHERE (
+         m.status = 'pending_review'
+         OR (
+           m.status = 'outlined'
+           AND EXISTS (
+             SELECT 1
+             FROM learning_packages lp
+             WHERE lp.module_id = m.id
+               AND lp.stage = 'stage_2_module'
+               AND lp.review_status = 'rejected'
+               AND lp.reviewed_by IS NOT NULL
+           )
+         )
+       )
          AND f.status <> 'superseded'
          AND ($1::boolean OR (e.mentor_id = $2 AND e.student_id <> $2))
-       ORDER BY m.updated_at DESC, m.id DESC
+       ORDER BY (m.status = 'pending_review') DESC, m.updated_at DESC, m.id DESC
        LIMIT 100`,
       [isAdmin, actor.id],
     );

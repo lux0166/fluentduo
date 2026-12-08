@@ -29,10 +29,15 @@ test('self-serve checkout matches the selected package and requires a ready clas
     course_id: null,
     request: null,
   });
-  assert.equal((await learner.request('POST', learnerPath, selection, write())).status, 404);
+  // Active student without admission_requests is eligible for self-enrollment; blocked only by teacher readiness
+  const beforeRoomEarly = await learner.request('POST', learnerPath, selection, write());
+  assert.equal(beforeRoomEarly.status, 409);
+  assert.equal(objectBody(beforeRoomEarly.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
   ctx.config.env.FIRST_PURCHASE_COURSE_ID = courseId;
   assert.equal((await learner.request('GET', adminPath)).status, 403);
-  assert.equal((await learner.request('POST', learnerPath, selection, write())).status, 404);
+  const beforeRoomWithConfig = await learner.request('POST', learnerPath, selection, write());
+  assert.equal(beforeRoomWithConfig.status, 409);
+  assert.equal(objectBody(beforeRoomWithConfig.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
   await ctx.fixtures.query(
     `INSERT INTO admission_requests(id,kind,display_name,email,motivation,availability,
        request_key,request_hash,status,user_id,reviewed_by,reviewed_at)

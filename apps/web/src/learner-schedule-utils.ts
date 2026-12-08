@@ -1,4 +1,4 @@
-import type { Lesson } from './api';
+import type { Enrollment, Lesson } from './api';
 import { dateKey, shiftDay, shortDay, VIETNAM_TIMEZONE, weekStart } from './dates';
 
 export type TimetablePeriodId = 'early' | 'morning' | 'afternoon' | 'evening';
@@ -237,4 +237,37 @@ export function buildTimetableModel(
     byDay: dayBuckets,
     counts,
   };
+}
+
+export type StudentBookingBlockReason =
+  'INVALID_STATE' | 'ONBOARDING_INCOMPLETE' | 'ALL_CREDITS_RESERVED' | 'INSUFFICIENT_CREDITS';
+
+export function resolveStudentBookingBlock(params: {
+  role: 'student' | 'admin';
+  enrollmentStatus: Enrollment['status'];
+  onboardingStatus?: Enrollment['onboarding_status'] | undefined;
+  options?:
+    | {
+        single_block?: string | null | undefined;
+        first_payment_confirmed?: boolean | undefined;
+        credits: { available: number; reserved: number; consumed: number };
+      }
+    | null
+    | undefined;
+}): StudentBookingBlockReason | undefined {
+  if (params.role !== 'student') return undefined;
+  const { enrollmentStatus, onboardingStatus, options } = params;
+  if (enrollmentStatus !== 'active' || options?.single_block === 'INVALID_STATE') {
+    return 'INVALID_STATE';
+  }
+  if (onboardingStatus === 'awaiting_plan' || options?.single_block === 'ONBOARDING_INCOMPLETE') {
+    return 'ONBOARDING_INCOMPLETE';
+  }
+  if (options && (options.credits.available < 1 || options.first_payment_confirmed === false)) {
+    if (options.first_payment_confirmed !== false && options.credits.reserved > 0) {
+      return 'ALL_CREDITS_RESERVED';
+    }
+    return 'INSUFFICIENT_CREDITS';
+  }
+  return undefined;
 }

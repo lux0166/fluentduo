@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { formatPreBriefAgendaFocus } from '../src/teacher-pre-lesson-brief';
 import {
   assignTrackLanes,
   availabilitiesForDays,
@@ -434,6 +435,19 @@ test('formatHoursTotal, formatBlockTime, studentInitials, teacherBreadcrumb, and
     section: 'Vận hành',
     page: 'Thư viện học liệu',
   });
+  assert.deepEqual(teacherBreadcrumb('/teacher/de-thi/tao-de'), {
+    section: 'Giảng dạy',
+    page: 'Studio Tạo đề',
+  });
+
+  const agendaPayload = formatPreBriefAgendaFocus({
+    progress_highlights: ['Đạt 75% bài thi B2'],
+    top_gaps: [{ area: 'Grammar', evidence: 'Sai thì quá khứ', action: 'Chữa 3 câu mẫu' }],
+    warmup_script_5min: 'Phút 1-2: Ôn lại 3 thẻ FSRS. Phút 3-5: Sửa 2 câu thì quá khứ.',
+    suggested_agenda_focus: 'Tập trung chữa lỗi thì quá khứ và luyện phát âm -ed.',
+  });
+  assert.equal(agendaPayload.focus_prompt, 'Tập trung chữa lỗi thì quá khứ và luyện phát âm -ed.');
+  assert.ok(agendaPayload.warmup_tasks.includes('Ôn lại 3 thẻ FSRS'));
 
   const clipped = dayAvailabilitiesForKey(
     [{ id: 'avail-42', starts_at: '2026-11-25T02:00:00Z', ends_at: '2026-11-25T05:00:00Z' }],

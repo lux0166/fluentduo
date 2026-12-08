@@ -1,12 +1,15 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import {
   IconCheck,
   IconDownload,
+  IconEdit,
   IconExternalLink,
   IconFilePlus,
   IconPaperclip,
   IconPlus,
   IconSend,
+  IconSparkles,
   IconTrash,
   IconUpload,
 } from '@tabler/icons-react';
@@ -326,10 +329,18 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
         title="Đề kiểm tra"
         description="Soạn đề đa dạng câu hỏi, giao bài cho học viên và chấm phần tự luận."
         aside={
-          <Button type="button" onClick={() => setCreateOpen(true)}>
-            <IconFilePlus data-icon="inline-start" aria-hidden="true" />
-            Tạo đề kiểm tra
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild>
+              <Link to="/teacher/de-thi/tao-de">
+                <IconSparkles data-icon="inline-start" aria-hidden="true" />
+                Studio Tạo đề (Kho đề / AI)
+              </Link>
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(true)}>
+              <IconFilePlus data-icon="inline-start" aria-hidden="true" />
+              Tạo nhanh thủ công
+            </Button>
+          </div>
         }
       />
 
@@ -364,6 +375,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                     <div className="flex flex-wrap gap-1.5">
                       <Badge variant="secondary">{resolveExamTrackLabel(paper.exam_track)}</Badge>
                       <Badge variant="outline">{paper.cefr_level}</Badge>
+                      {paper.status === 'draft' && <Badge variant="secondary">Bản nháp</Badge>}
                       <Badge variant="outline">
                         {paper.visibility === 'library'
                           ? 'Kho luyện đề chung'
@@ -383,7 +395,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                     <Button
                       type="button"
                       size="sm"
-                      disabled={activeEnrollments.length === 0}
+                      disabled={activeEnrollments.length === 0 || paper.status !== 'published'}
                       onClick={() => {
                         setAssignPaperId(paper.id);
                         setAssignEnrollmentId(activeEnrollments[0]?.id ?? '');
@@ -391,6 +403,12 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                     >
                       <IconSend data-icon="inline-start" aria-hidden="true" />
                       Giao đề cho học viên
+                    </Button>
+                    <Button asChild variant="outline" size="sm">
+                      <Link to={`/teacher/de-thi/tao-de?paperId=${encodeURIComponent(paper.id)}`}>
+                        <IconEdit data-icon="inline-start" aria-hidden="true" />
+                        Chỉnh sửa
+                      </Link>
                     </Button>
                     <Button
                       type="button"
@@ -828,6 +846,7 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                 .filter((q) => q.question_type === 'essay')
                 .map((q) => {
                   const gradeState = manualGrades[q.id] ?? { awarded_points: 0, comment: '' };
+                  const aiSuggestion = gradingData.attempt.grading_details[q.id]?.ai_suggestion;
                   return (
                     <div
                       key={q.id}
@@ -837,9 +856,55 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
                       )}
                     >
                       <p className="m-0 text-sm font-semibold text-foreground">{q.prompt}</p>
-                      <div className="rounded-lg border border-border bg-card p-3 text-sm text-foreground">
+                      <div className="rounded-lg border border-border bg-card p-3 text-sm text-foreground whitespace-pre-wrap">
                         {gradingData.attempt.answers[q.id] || '(Học viên để trống)'}
                       </div>
+                      {aiSuggestion && (
+                        <div className="flex flex-col gap-2 rounded-lg border border-primary/25 bg-primary/5 p-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                              <IconSparkles size={14} className="text-primary" aria-hidden="true" />
+                              <span>
+                                Gợi ý chấm Rubric từ AI ({aiSuggestion.awarded_points}/{q.points}đ)
+                              </span>
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setManualGrades((prev) => ({
+                                  ...prev,
+                                  [q.id]: {
+                                    awarded_points: Math.min(
+                                      q.points,
+                                      Math.max(0, aiSuggestion.awarded_points),
+                                    ),
+                                    comment: aiSuggestion.comment,
+                                  },
+                                }))
+                              }
+                            >
+                              <IconCheck data-icon="inline-start" aria-hidden="true" />
+                              Áp dụng gợi ý AI
+                            </Button>
+                          </div>
+                          <p className="m-0 text-muted-foreground">{aiSuggestion.comment}</p>
+                          {aiSuggestion.criterion_scores.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {aiSuggestion.criterion_scores.map((c) => (
+                                <Badge
+                                  key={c.criterion_code}
+                                  variant="secondary"
+                                  className="tabular-nums"
+                                >
+                                  {c.title}: {c.score}/{c.max_score}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
                         <Field id={`pts-${q.id}`} label={`Điểm (/${q.points})`}>
                           <Input

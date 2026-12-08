@@ -180,8 +180,20 @@
 
 .first-conversation-portrait > div,
 .first-conversation-activities > li {
-  padding: 0.875rem 0;
+  padding: 0.625rem 0;
   border-block-end: 1px solid var(--editorial-rule);
+}
+
+@media (min-width: 48rem) {
+  .fd-public .first-conversation-portrait {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+
+  .first-conversation-portrait > div:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .first-conversation-portrait dt,

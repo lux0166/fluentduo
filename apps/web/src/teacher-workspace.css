@@ -22,7 +22,40 @@ html.teacher-theme-transitioning * {
   transition: none !important;
 }
 
-.teacher-workspace {
+.teacher-workspace,
+[data-workspace-shell='teacher'] {
+  /* Semantic shadcn/Tailwind token bridge for Teacher Light theme + Portaled Dialogs */
+  --background: #f5f6f8;
+  --foreground: #111318;
+  --card: #ffffff;
+  --card-foreground: #111318;
+  --popover: #ffffff;
+  --popover-foreground: #111318;
+  --primary: #0b74de;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f4f7;
+  --secondary-foreground: #111318;
+  --muted: #f2f4f7;
+  --muted-foreground: #667085;
+  --accent: #ebf5fe;
+  --accent-foreground: #0b74de;
+  --destructive: #d92d20;
+  --destructive-foreground: #ffffff;
+  --border: #e4e7ec;
+  --input: #d0d5dd;
+  --ring: #0b74de;
+  --status-success-bg: #e8f9f2;
+  --status-success-fg: #0d8a65;
+  --status-success-border: #b3ead5;
+  --status-warning-bg: #fef6e4;
+  --status-warning-fg: #a16207;
+  --status-warning-border: #f5d89a;
+  --status-danger-bg: #feeceb;
+  --status-danger-fg: #b42318;
+  --status-danger-border: #f8c4bf;
+  --status-info-fg: #0b74de;
+  --status-info-border: #bce0fd;
+
   /* Cool-neutral surface discipline + crisp vibrant micro-accents scoped to /teacher/* */
   --brand-navy: #0b74de;
   --brand-symbol-slate: #344054;
@@ -95,18 +128,53 @@ html.teacher-theme-transitioning * {
   --tw-avatar-self-fg: #0b74de;
   --tw-avatar-self-border: #bce0fd;
   --tw-now-line: #1a96f0;
+  font-family: var(--workspace-font-sans, 'Inter', system-ui, sans-serif);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
 
+.teacher-workspace {
   display: grid;
   grid-template-columns: var(--tw-rail-width) minmax(0, 1fr);
   min-height: 100dvh;
   background: var(--fd-color-canvas);
   color: var(--fd-color-ink);
-  font-family: var(--workspace-font-sans, 'Inter', system-ui, sans-serif);
-  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
-.teacher-workspace[data-theme='dark'] {
+.teacher-workspace[data-theme='dark'],
+html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   color-scheme: dark;
+  /* Semantic shadcn/Tailwind token bridge for Teacher Dark theme + Portaled Dialogs */
+  --background: #121212;
+  --foreground: #f2f2f2;
+  --card: #1b1b1b;
+  --card-foreground: #f2f2f2;
+  --popover: #1f1f1f;
+  --popover-foreground: #f2f2f2;
+  --primary: #f5f5f5;
+  --primary-foreground: #141414;
+  --secondary: #242424;
+  --secondary-foreground: #f2f2f2;
+  --muted: #212121;
+  --muted-foreground: #999999;
+  --accent: #2a2a2a;
+  --accent-foreground: #f2f2f2;
+  --destructive: #f87171;
+  --destructive-foreground: #141414;
+  --border: #2c2c2c;
+  --input: #3d3d3d;
+  --ring: #e5e5e5;
+  --status-success-bg: #17241d;
+  --status-success-fg: #4ade80;
+  --status-success-border: #243b2e;
+  --status-warning-bg: #262014;
+  --status-warning-fg: #fbbf24;
+  --status-warning-border: #46381e;
+  --status-danger-bg: #271919;
+  --status-danger-fg: #fca5a5;
+  --status-danger-border: #442828;
+  --status-info-fg: #e5e5e5;
+  --status-info-border: #3a3a3a;
+
   --brand-navy: #f5f5f5;
   --brand-symbol-slate: #d4d4d4;
   --fd-color-ink: #f2f2f2;

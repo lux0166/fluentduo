@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiCoachService } from './application/ai-coach.service';
 import { AiConversationService } from './application/ai-conversation.service';
 import { AiPracticeService } from './application/ai-practice.service';
 import { AiPracticeWorkerService } from './application/ai-practice-worker.service';
@@ -6,6 +7,7 @@ import { AiSettingsService } from './application/ai-settings.service';
 import { AiService } from './application/ai.service';
 import { AiWorkerService } from './application/ai-worker.service';
 import { KnowledgeGraphService } from './application/knowledge-graph.service';
+import { AiCoachRepository } from './infrastructure/ai-coach.repository';
 import { AiConversationRepository } from './infrastructure/ai-conversation.repository';
 import { AiPracticeRepository } from './infrastructure/ai-practice.repository';
 import { AiProviderRegistry } from './infrastructure/ai-provider';
@@ -34,6 +36,7 @@ export const AI_PROVIDERS = [
   AiPracticeRepository,
   AiSettingsRepository,
   AiSettingsService,
+  AiCoachRepository,
   AiConversationRepository,
   KnowledgeGraphRepository,
   AiProviderRegistry,
@@ -43,6 +46,7 @@ export const AI_PROVIDERS = [
   AiConversationService,
   AiService,
   AiPracticeService,
+  AiCoachService,
 ];
 
 @Module({
@@ -53,6 +57,7 @@ export const AI_PROVIDERS = [
     AiService,
     AiWorkerService,
     AiPracticeService,
+    AiCoachService,
     AiPracticeWorkerService,
     AiConversationService,
     KnowledgeGraphService,

@@ -6,6 +6,8 @@ import { Pool } from 'pg';
 import { studentPatch } from '../../apps/api/src/modules/academics/academics.dto';
 import { AcademicsRepository } from '../../apps/api/src/modules/academics/academics.repository';
 import { AcademicsService } from '../../apps/api/src/modules/academics/academics.service';
+import { studySummaryOutput } from '../../apps/api/src/modules/ai/ai-practice.dto';
+import { computeActivityHeatmapWindow } from '../../apps/api/src/modules/ai/domain/study-loop-policy';
 import { AiPracticeWorkerService } from '../../apps/api/src/modules/ai/application/ai-practice-worker.service';
 import { AiPracticeService } from '../../apps/api/src/modules/ai/application/ai-practice.service';
 import { AiPracticeRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-practice.repository';
@@ -189,8 +191,10 @@ function createHarness(envOverrides: Record<string, string | undefined> = {}) {
 
   return {
     clock,
+    db,
     fixtures,
     academics,
+    practiceRepo,
     practiceService,
     plans,
     assessments,
@@ -955,9 +959,64 @@ test('getStudySummary is strictly read-only, computes VN streak/weekly goal, roa
   );
 
   const activeSummary = await harness.practiceService.getStudySummary(student, enrollmentId);
+  studySummaryOutput.parse(activeSummary);
   assert.equal(activeSummary.roadmap.phase, 'active_plan');
   assert.equal(activeSummary.roadmap.overdue_goals, 1);
   assert.equal(activeSummary.roadmap.focus_goal?.id, plan.items[0]?.id);
+  assert.deepEqual(
+    activeSummary.roadmap.goals?.map((goal) => ({
+      id: goal.id,
+      sequence_no: goal.sequence_no,
+      skill: goal.skill,
+      objective: goal.objective,
+      status: goal.status,
+      overdue: goal.overdue,
+      target_date: goal.target_date,
+    })),
+    [
+      {
+        id: plan.items[0]?.id,
+        sequence_no: 1,
+        skill: 'writing',
+        objective: 'Correct article usage',
+        status: 'not_started',
+        overdue: true,
+        target_date: '2026-11-20',
+      },
+      {
+        id: plan.items[1]?.id,
+        sequence_no: 2,
+        skill: 'reading',
+        objective: 'Skim main ideas',
+        status: 'not_started',
+        overdue: false,
+        target_date: '2026-12-20',
+      },
+    ],
+  );
+  assert.ok(activeSummary.activity_heatmap);
+  assert.equal(activeSummary.activity_heatmap.length, 252);
+  assert.equal(activeSummary.activity_heatmap[0]?.date, '2026-03-23');
+  assert.equal(
+    activeSummary.activity_heatmap[activeSummary.activity_heatmap.length - 1]?.date,
+    '2026-11-29',
+  );
+  const heatmapByDate = new Map(
+    activeSummary.activity_heatmap.map((day) => [day.date, day.activity_count]),
+  );
+  // Historical >62-day lessons must appear via SQL daily aggregation (beyond the 14-day instants window)
+  for (const day of ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05']) {
+    assert.equal(heatmapByDate.get(day), 1);
+  }
+  assert.equal(heatmapByDate.get('2026-11-18'), 1);
+  assert.equal(heatmapByDate.get('2026-11-23'), 1);
+  assert.equal(heatmapByDate.get('2026-11-24'), 1);
+  assert.equal(heatmapByDate.get('2026-11-25'), 0);
+  const totalHeatmapActivities = activeSummary.activity_heatmap.reduce(
+    (sum, day) => sum + day.activity_count,
+    0,
+  );
+  assert.equal(totalHeatmapActivities, 8);
   assert.equal(activeSummary.streak.studied_today, true);
   assert.equal(activeSummary.streak.current_streak_days, 2);
   assert.equal(activeSummary.streak.longest_streak_days, 5);
@@ -1022,4 +1081,165 @@ test('getStudySummary is strictly read-only, computes VN streak/weekly goal, roa
   const closedSummary = await harness.practiceService.getStudySummary(student, enrollmentId);
   assert.equal(closedSummary.roadmap.phase, 'closed');
   assert.equal(closedSummary.daily_plan.steps.length, 0);
+});
+
+test('listEnrollmentDailyActivityCounts bounds SQL to exact 36-week Asia/Ho_Chi_Minh window and sums all 4 tables', async () => {
+  const mentor = await harness.createActor('teacher', 'Mentor Boundary');
+  const student = await harness.createActor('student', 'Learner Boundary');
+  const outsider = await harness.createActor('student', 'Outsider Boundary');
+
+  const enrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: student.id,
+    onboardingPolicy: 'flexible',
+    credits: 4,
+  });
+  const foreignEnrollmentId = await harness.seedEnrollment({
+    mentorId: mentor.id,
+    studentId: outsider.id,
+    onboardingPolicy: 'flexible',
+    credits: 2,
+  });
+
+  // Tuesday 2026-11-24 11:00 VN -> 36-week Monday start is 2026-03-23 00:00+07 (2026-03-22T17:00:00Z)
+  harness.clock.instant = new Date('2026-11-24T04:00:00Z');
+  const heatmapWindow = computeActivityHeatmapWindow(harness.clock.instant, 36);
+  assert.equal(heatmapWindow.startDate, '2026-03-23');
+  assert.equal(heatmapWindow.sinceIso, '2026-03-22T17:00:00.000Z');
+  assert.equal(heatmapWindow.untilExclusiveIso, '2026-11-24T17:00:00.000Z');
+
+  async function seedLessonAt(
+    targetEnrollmentId: string,
+    endedAtIso: string,
+    status: 'completed' | 'scheduled' | 'cancelled' = 'completed',
+  ) {
+    const endMs = Date.parse(endedAtIso);
+    const startDate = new Date(endMs - 3600_000);
+    const endDate = new Date(endMs);
+    const availId = randomUUID();
+    const lessonId = randomUUID();
+    await harness.fixtures.query(
+      'INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4)',
+      [availId, mentor.id, startDate, endDate],
+    );
+    await harness.fixtures.query(
+      `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,lesson_kind,cancellation_policy,cancellation_reason,cancelled_at,ended_at)
+       VALUES($1,$2,$3,$4,$5,'regular',$6,$7,$8,$9)`,
+      [
+        lessonId,
+        targetEnrollmentId,
+        availId,
+        startDate,
+        status,
+        status === 'cancelled' ? 'refundable' : null,
+        status === 'cancelled' ? 'cancelled fixture' : null,
+        status === 'cancelled' ? startDate : null,
+        status === 'completed' ? endDate : null,
+      ],
+    );
+  }
+
+  // Exact Monday cutoff (2026-03-23 00:00:00+07) -> included on 2026-03-23
+  await seedLessonAt(enrollmentId, '2026-03-22T17:00:00.000Z', 'completed');
+  // Non-completed lessons inside window -> excluded
+  await seedLessonAt(enrollmentId, '2026-11-20T08:00:00.000Z', 'scheduled');
+  await seedLessonAt(enrollmentId, '2026-11-21T08:00:00.000Z', 'cancelled');
+  // Exact UTC+7 midnight start of today: 2026-11-23T17:00:00Z = 2026-11-24 00:00:00+07 -> counts on 2026-11-24
+  await seedLessonAt(enrollmentId, '2026-11-23T17:00:00.000Z', 'completed');
+  // Future completed lesson (2032) -> excluded in SQL
+  await seedLessonAt(enrollmentId, '2032-01-01T08:00:00.000Z', 'completed');
+  // Foreign enrollment lesson on today -> must not leak
+  await seedLessonAt(foreignEnrollmentId, '2026-11-24T03:00:00.000Z', 'completed');
+
+  // Source 2: submission_attempts on 2026-11-24 VN
+  const assignId = randomUUID();
+  const subId = randomUUID();
+  await harness.fixtures.query(
+    `INSERT INTO assignments(id,enrollment_id,teacher_id,title,instructions,focus_skill,due_at,created_at)
+     VALUES($1,$2,$3,'Boundary assignment','Write summary','writing',$4,$5)`,
+    [
+      assignId,
+      enrollmentId,
+      mentor.id,
+      new Date('2026-11-26T10:00:00Z'),
+      new Date('2026-11-23T10:00:00Z'),
+    ],
+  );
+  await harness.fixtures.query(
+    `INSERT INTO submissions(id,assignment_id,answer_text,submitted_at,version)
+     VALUES($1,$2,'Submitted answer',$3,1)`,
+    [subId, assignId, new Date('2026-11-24T01:00:00Z')],
+  );
+
+  // Source 3: succeeded AI practice attempt on 2026-11-24 VN
+  const session = await harness.practiceService.createSession(
+    student,
+    { enrollment_id: enrollmentId, skill: 'reading', mode: 'skill_practice' },
+    randomUUID(),
+  );
+  const ready = await harness.waitForSessionReady(student, session.body.id);
+  const questions = ready.prompt_payload?.skill === 'reading' ? ready.prompt_payload.questions : [];
+  await harness.practiceService.submitAttempt(
+    student,
+    ready.id,
+    { answers: questions.map((q) => ({ question_id: q.question_id, selected_option: 'A' })) },
+    randomUUID(),
+  );
+
+  // Source 4: review logs exercising 1-second boundaries around window start, UTC+7 midnight, and future cutoff
+  const cardRes = await harness.practiceService.createReviewCard(
+    student,
+    {
+      enrollment_id: enrollmentId,
+      skill: 'reading',
+      category: 'vocabulary',
+      prompt_front: 'boundary phrase',
+      answer_back: 'cụm từ kiểm thử biên',
+    },
+    randomUUID(),
+  );
+  const cardId = cardRes.body.card.id;
+  for (const reviewedAtIso of [
+    '2026-03-22T16:59:59.000Z', // 1s before Monday cutoff (2026-03-22 23:59:59+07) -> excluded in SQL
+    '2026-11-23T16:59:59.000Z', // 2026-11-23 23:59:59+07 -> counts on 2026-11-23
+    '2026-11-24T02:00:00.000Z', // 2026-11-24 09:00:00+07 -> counts on 2026-11-24
+    '2026-11-24T16:59:59.000Z', // 2026-11-24 23:59:59+07 -> counts on 2026-11-24
+    '2026-11-24T17:00:00.000Z', // 2026-11-25 00:00:00+07 -> future day -> excluded in SQL
+  ]) {
+    await harness.fixtures.query(
+      `INSERT INTO ai_practice_review_logs(id,card_id,enrollment_id,student_id,rating,recall_mode,previous_box,next_box,interval_days,reviewed_at)
+       VALUES($1,$2,$3,$4,'good','flip',1,2,1,$5)`,
+      [randomUUID(), cardId, enrollmentId, student.id, new Date(reviewedAtIso)],
+    );
+  }
+
+  // Direct SQL repository check via least-privilege runtime role: zero pre-window or future rows returned
+  const sqlRows = await harness.db.transaction((tx) =>
+    harness.practiceRepo.listEnrollmentDailyActivityCounts(
+      tx,
+      enrollmentId,
+      student.id,
+      heatmapWindow.sinceIso,
+      heatmapWindow.untilExclusiveIso,
+    ),
+  );
+  assert.deepEqual(sqlRows, [
+    { date_key: '2026-03-23', activity_count: 1 },
+    { date_key: '2026-11-23', activity_count: 1 },
+    { date_key: '2026-11-24', activity_count: 5 },
+  ]);
+
+  // End-to-end service summary matches SQL aggregation identically across 252 days
+  const summary = await harness.practiceService.getStudySummary(student, enrollmentId);
+  studySummaryOutput.parse(summary);
+  assert.equal(summary.activity_heatmap?.length, 252);
+  const byDate = new Map(summary.activity_heatmap?.map((d) => [d.date, d.activity_count]));
+  assert.equal(byDate.get('2026-03-23'), 1);
+  assert.equal(byDate.get('2026-11-23'), 1);
+  assert.equal(byDate.get('2026-11-24'), 5);
+  assert.equal(byDate.get('2026-11-25'), 0);
+  assert.equal(
+    summary.activity_heatmap?.reduce((sum, d) => sum + d.activity_count, 0),
+    7,
+  );
 });

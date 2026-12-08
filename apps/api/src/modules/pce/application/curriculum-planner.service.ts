@@ -3,6 +3,8 @@ import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import { AppError } from '../../../shared/errors/app-error';
 import type { Stage2ModuleTrigger } from '../../academics/enrollment-requests.service';
+import { AiSettingsService } from '../../ai/application/ai-settings.service';
+import type { PaidEnrollmentPceTrigger } from '../../billing/billing.public';
 import type { ContentValidationReport } from '../../exams/content-validation.policy';
 import type {
   AiProfileSummary,
@@ -124,6 +126,7 @@ export class CurriculumPlannerService
   implements
     Stage1FrameworkTrigger,
     Stage2ModuleTrigger,
+    PaidEnrollmentPceTrigger,
     Stage3PreLessonTrigger,
     Stage4RemedialTrigger
 {
@@ -136,24 +139,79 @@ export class CurriculumPlannerService
     private readonly generator: PceContentGeneratorService,
     @Optional() @Inject(Clock) private readonly clock?: Clock,
     @Optional() @Inject(KanbanService) private readonly kanban?: KanbanService,
+    @Optional() @Inject(AiSettingsService) private readonly aiSettings?: AiSettingsService,
   ) {}
+
+  private async isAiConsentAllowed(
+    studentId: string,
+    enrollmentId?: string | null,
+  ): Promise<boolean> {
+    try {
+      if (typeof this.db?.query !== 'function') return true;
+      const row = enrollmentId
+        ? (
+            await this.db.query<{ allowed: boolean }>(
+              'SELECT allowed FROM ai_consents WHERE enrollment_id = $1 LIMIT 1',
+              [enrollmentId],
+            )
+          ).rows[0]
+        : (
+            await this.db.query<{ allowed: boolean }>(
+              `SELECT ac.allowed
+               FROM ai_consents ac
+               JOIN enrollments e ON e.id = ac.enrollment_id
+               WHERE e.student_id = $1
+               ORDER BY ac.updated_at DESC
+               LIMIT 1`,
+              [studentId],
+            )
+          ).rows[0];
+      if (row) return Boolean(row.allowed);
+      if (this.aiSettings) {
+        const defaultPolicy = await this.aiSettings.resolveConsentDefault(this.db);
+        return defaultPolicy === 'allowed';
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
 
   async generateStage1Framework(
     studentId: string,
-    options: { trigger?: string; forceRefresh?: boolean } = {},
+    options: { trigger?: string; forceRefresh?: boolean; upgradeFallbackOnly?: boolean } = {},
   ): Promise<Stage1GenerationResult> {
+    let existingForUpgrade: Awaited<
+      ReturnType<PceRepository['findLatestFrameworkForStudent']>
+    > | null = null;
     // Do not overwrite an already enrolled/active framework if triggered manually post-enrollment
-    if (options.forceRefresh) {
+    if (options.forceRefresh || options.upgradeFallbackOnly) {
       const existing = await this.repo.findLatestFrameworkForStudent(this.db, studentId);
-      if (existing && existing.enrollment_id !== null && existing.status !== 'draft_preview') {
+      if (existing) {
         const existingValidation =
           existing.validation_report_json as unknown as ContentValidationReport;
-        return {
+        const asExistingResult = (): Stage1GenerationResult => ({
           framework_id: existing.id,
           status: existing.status === 'superseded' ? 'draft_preview' : existing.status,
           provenance: existing.provenance,
           validation_report: existingValidation,
-        };
+        });
+        if (existing.enrollment_id !== null && existing.status !== 'draft_preview') {
+          return asExistingResult();
+        }
+        if (options.upgradeFallbackOnly) {
+          if (existing.provenance === 'ai_live') {
+            return asExistingResult();
+          }
+          const liveEnabled =
+            typeof this.generator.isLiveTextEnabled === 'function'
+              ? await this.generator.isLiveTextEnabled()
+              : false;
+          if (!liveEnabled) {
+            return asExistingResult();
+          }
+          existingForUpgrade = existing;
+        }
       }
     }
 
@@ -185,14 +243,28 @@ export class CurriculumPlannerService
       verifiedMaterials = [];
     }
 
+    const allowLiveAi = await this.isAiConsentAllowed(studentId, null);
     const generated = await this.generator.generateStage1Roadmap({
       profile,
       envelopes,
       answers: bundle.answers,
       policySkipReason: bundle.policySkipReason,
       deepDiagnostic: bundle.evidenceInput.deep_diagnostic ?? null,
+      quickListening: bundle.evidenceInput.quick_check?.listening_result ?? null,
       verifiedMaterials,
+      allowLiveAi,
     });
+
+    if (options.upgradeFallbackOnly && existingForUpgrade && generated.provenance !== 'ai_live') {
+      return {
+        framework_id: existingForUpgrade.id,
+        status:
+          existingForUpgrade.status === 'superseded' ? 'draft_preview' : existingForUpgrade.status,
+        provenance: existingForUpgrade.provenance,
+        validation_report:
+          existingForUpgrade.validation_report_json as unknown as ContentValidationReport,
+      };
+    }
 
     const saved = await this.db.transaction(async (tx) => {
       const persisted = await this.repo.upsertStage1Framework(tx, {
@@ -217,6 +289,15 @@ export class CurriculumPlannerService
     };
   }
 
+  async hasTrialFramework(studentId: string, excludeEnrollmentId: string): Promise<boolean> {
+    const trialFramework = await this.repo.findTrialFrameworkForStudent(
+      this.db,
+      studentId,
+      excludeEnrollmentId,
+    );
+    return Boolean(trialFramework?.enrollment_id);
+  }
+
   async adoptTrialFramework(
     enrollmentId: string,
     studentId: string,
@@ -234,16 +315,74 @@ export class CurriculumPlannerService
       return { transferred: false, hasModules: false };
     }
     const fromEnrollmentId = trialFramework.enrollment_id;
-    const modules = await this.db.transaction(async (tx) => {
-      await this.repo.transferFrameworkToEnrollment(
-        tx,
-        trialFramework.id,
-        fromEnrollmentId,
-        enrollmentId,
+    try {
+      const modules = await this.db.transaction(async (tx) => {
+        await this.repo.transferFrameworkToEnrollment(
+          tx,
+          trialFramework.id,
+          fromEnrollmentId,
+          enrollmentId,
+        );
+        return this.repo.listModulesByFramework(tx, trialFramework.id);
+      });
+      return { transferred: true, hasModules: modules.length > 0 };
+    } catch (error) {
+      if (error instanceof AppError && error.status === 409 && error.code === 'INVALID_STATE') {
+        // Concurrent settlement already transferred this trial framework to another paid enrollment.
+        return { transferred: false, hasModules: false };
+      }
+      throw error;
+    }
+  }
+
+  async onPaidEnrollmentSettled(
+    enrollmentId: string,
+    studentId?: string,
+  ): Promise<{ transferred: boolean; hasModules: boolean }> {
+    let resolvedStudentId = studentId;
+    if (!resolvedStudentId) {
+      const enrRes = await this.db.query<{ student_id: string }>(
+        'SELECT student_id FROM enrollments WHERE id = $1 LIMIT 1',
+        [enrollmentId],
       );
-      return this.repo.listModulesByFramework(tx, trialFramework.id);
-    });
-    return { transferred: true, hasModules: modules.length > 0 };
+      resolvedStudentId = enrRes.rows[0]?.student_id;
+    }
+    if (!resolvedStudentId) {
+      return { transferred: false, hasModules: false };
+    }
+
+    const adopted = await this.adoptTrialFramework(enrollmentId, resolvedStudentId);
+    if (adopted.transferred) {
+      if (!adopted.hasModules) {
+        await this.triggerStage2Module1(enrollmentId, resolvedStudentId);
+      }
+      return adopted;
+    }
+
+    const existing = await this.repo.findFrameworkByEnrollment(this.db, enrollmentId);
+    if (existing) {
+      return adopted;
+    }
+
+    const unboundDraft = await this.repo.findLatestUnboundDraftFrameworkForStudent(
+      this.db,
+      resolvedStudentId,
+    );
+    const isSelfEnrolledPaidReq =
+      (
+        await this.db.query<{ id: string }>(
+          `SELECT id
+           FROM enrollment_requests
+           WHERE enrollment_id = $1
+             AND request_kind IN ('standard', 'upgrade')
+           LIMIT 1`,
+          [enrollmentId],
+        )
+      ).rows.length > 0;
+    if (unboundDraft || isSelfEnrolledPaidReq) {
+      await this.triggerStage2Module1(enrollmentId, resolvedStudentId);
+    }
+    return adopted;
   }
 
   async triggerStage2Module1(
@@ -371,6 +510,7 @@ export class CurriculumPlannerService
       .filter(Boolean)
       .join(' · ');
 
+    const allowLiveAi = await this.isAiConsentAllowed(studentId, enrollmentId);
     const stage2 = await this.generator.generateStage2Module1({
       profile,
       envelope,
@@ -378,6 +518,7 @@ export class CurriculumPlannerService
       moduleOutline: targetOutline,
       courseTitle: bundle.courseTitle,
       teacherGuidance: combinedGuidance || null,
+      allowLiveAi,
     });
 
     const persisted = await this.db.transaction(async (tx) =>
@@ -504,6 +645,10 @@ export class CurriculumPlannerService
       recently_used_content_ids: recentlyUsed,
     });
 
+    const allowLiveAi = await this.isAiConsentAllowed(
+      ctx.lesson.student_id,
+      ctx.lesson.enrollment_id,
+    );
     const stage3 = await this.generator.generateStage3PreLesson({
       profile,
       envelope: {
@@ -519,6 +664,7 @@ export class CurriculumPlannerService
       curriculumLessonPlan: planJson,
       courseTitle: ctx.enrollment.course_title,
       teacherGuidance: options.teacherGuidance ?? null,
+      allowLiveAi,
     });
 
     const persisted = await this.db.transaction(async (tx) =>
@@ -623,6 +769,10 @@ export class CurriculumPlannerService
       recently_used_content_ids: recentlyUsed,
     });
 
+    const allowLiveAi = await this.isAiConsentAllowed(
+      ctx.lesson.student_id,
+      ctx.lesson.enrollment_id,
+    );
     const stage4 = await this.generator.generateStage4Remedial({
       profile,
       targetPlan,
@@ -630,6 +780,7 @@ export class CurriculumPlannerService
       lessonSummary: ctx.lesson_note?.summary ?? null,
       moduleTitle: ctx.module?.title ?? null,
       teacherGuidance: options.teacherGuidance ?? null,
+      allowLiveAi,
     });
 
     const now = this.clock?.now() ?? new Date();
@@ -744,6 +895,7 @@ export class CurriculumPlannerService
       recently_used_content_ids: recentlyUsed,
     });
 
+    const allowLiveAi = await this.isAiConsentAllowed(ctx.enrollment.student_id, ctx.enrollment.id);
     const stage5 = await this.generator.generateStage5ModuleEval({
       profile,
       envelope,
@@ -754,6 +906,7 @@ export class CurriculumPlannerService
       moduleTopics: ctx.module.topics_json,
       focusSkills,
       teacherGuidance: options.teacherGuidance ?? null,
+      allowLiveAi,
     });
 
     const persisted = await this.db.transaction(async (tx) =>
@@ -826,6 +979,7 @@ export class CurriculumPlannerService
       .filter(Boolean)
       .join(' · ');
 
+    const allowLiveAi = await this.isAiConsentAllowed(params.studentId, params.enrollmentId);
     const adaptedDraft = await this.generator.generateStage2Module1({
       profile: {
         ...params.profile,
@@ -840,6 +994,7 @@ export class CurriculumPlannerService
       moduleOutline: params.roadmapOutline ?? null,
       courseTitle: params.courseTitle ?? null,
       teacherGuidance: combinedGuidance || null,
+      allowLiveAi,
     });
 
     const persisted = await this.db.transaction(async (tx) =>
@@ -941,6 +1096,7 @@ export class CurriculumPlannerService
       ctx.modules.filter((m) => m.status === 'completed').length,
     );
 
+    const allowLiveAi = await this.isAiConsentAllowed(ctx.enrollment.student_id, ctx.enrollment.id);
     const stage6 = await this.generator.generateStage6CompetencyReport({
       entryProfile: {
         ...entryProfile,
@@ -952,6 +1108,7 @@ export class CurriculumPlannerService
       totalLessonsCompleted: ctx.completed_lessons_count,
       courseTitle: ctx.enrollment.course_title,
       teacherGuidance: options.teacherGuidance ?? null,
+      allowLiveAi,
     });
 
     const persisted = await this.db.transaction(async (tx) =>

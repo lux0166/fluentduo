@@ -207,7 +207,7 @@ export class RefundsService {
           state.balance.consumed + state.balance.lesson_reserved,
           input.units,
         );
-        if (!plan.sufficient || plan.allocations.length === 0) {
+        if (!plan.sufficient || plan.allocations.length === 0 || plan.amount_vnd <= 0) {
           throw new AppError(409, 'INSUFFICIENT_CREDITS');
         }
 

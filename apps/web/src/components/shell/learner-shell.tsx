@@ -31,6 +31,7 @@ import {
   useLearnerAside,
 } from './learner-fleet-aside';
 import { NotificationBellLink } from './notification-bell-link';
+import { getUserInitials } from './user-initials';
 
 const LEARNER_AURORA_STOPS = ['#e0f5f2', '#f2f4f0', '#fef3c7'] as const;
 
@@ -115,6 +116,11 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
   if (pathname.startsWith('/student/de-thi')) {
     const activeExamTab = searchParams.get('tab') ?? 'assigned';
     return [
+      {
+        label: 'Tạo đề thi',
+        to: link('/student/de-thi/tao-de'),
+        active: pathname === '/student/de-thi/tao-de',
+      },
       {
         label: 'Giảng viên giao',
         to: link('/student/de-thi?tab=assigned'),
@@ -263,15 +269,6 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
   ];
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'HV';
-  if (parts.length === 1) return (parts[0]?.slice(0, 2) ?? 'HV').toUpperCase();
-  const a = parts[parts.length - 2]?.charAt(0) ?? '';
-  const b = parts[parts.length - 1]?.charAt(0) ?? '';
-  return (a + b).toUpperCase() || 'HV';
-}
-
 function LearnerShellInner({
   name,
   userId,
@@ -361,8 +358,8 @@ function LearnerShellInner({
   const themeLabel = theme === 'dark' ? 'Chuyển chế độ Sáng' : 'Chuyển chế độ Tối';
   const themeTip = theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối';
   const ThemeIcon = theme === 'dark' ? IconSun : IconMoon;
-  const folderTabs = buildFolderTabs(pathname, searchParams);
   const enrollmentId = searchParams.get('ho-so');
+  const folderTabs = buildFolderTabs(pathname, searchParams);
   const setAsideHost = asideCtx?.setAsideHost;
   const hasCustomAside = asideCtx?.hasCustomAside ?? false;
 
@@ -499,7 +496,7 @@ function LearnerShellInner({
                 aria-label={'Hồ sơ ' + name}
                 className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-learner-highlight-border bg-learner-highlight text-xs font-semibold text-learner-highlight-foreground shadow-xs transition-colors duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                {getInitials(name)}
+                {getUserInitials(name)}
               </Link>
             </div>
           </aside>
@@ -715,7 +712,7 @@ function LearnerShellInner({
           aria-expanded={false}
           title="Mở Alex · Gia sư AI"
           onClick={onToggleAi}
-          className="fixed right-4 bottom-20 z-40 min-h-11 rounded-full shadow-md md:right-5 md:bottom-5"
+          className="fixed right-4 bottom-20 z-40 min-h-11 rounded-full px-4 text-xs font-semibold shadow-md md:right-5 md:bottom-5"
         >
           <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
           <span>Alex · Gia sư AI</span>

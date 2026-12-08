@@ -115,7 +115,14 @@ const CONSENT_DEFAULT_LABELS: Record<ConsentDefault, string> = {
 
 const PROVIDER_PRESET_MODELS: Record<AiProvider, readonly string[]> = {
   gemini_rest: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-  openai_compatible: ['gpt-4o-mini', 'gpt-4.1-mini', 'recursive/flint-v1.1:free'],
+  openai_compatible: [
+    'gpt-4o-mini',
+    'gpt-4.1-mini',
+    'qwen2.5-1.5b-instruct',
+    'qwen2.5-3b-instruct',
+    'qwen2.5-0.5b-instruct',
+    'recursive/flint-v1.1:free',
+  ],
   deterministic_fixture: ['fluentduo-fixture-v1'],
 };
 
@@ -774,6 +781,59 @@ export function AdminAiSettingsPage() {
               <AlertDescription>{saveError}</AlertDescription>
             </Alert>
           )}
+
+          <Card
+            className="gap-0 overflow-hidden py-0"
+            aria-label="Kiến trúc AI ưu tiên nội bộ và mô hình local"
+          >
+            <CardHeader className="border-b px-5 py-3.5">
+              <CardTitle className="text-sm font-semibold">
+                Kiến trúc xử lý AI — Ưu tiên nội bộ &amp; mô hình Local tự host
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3 p-4 sm:grid-cols-3">
+              <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/25 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    1. Thuật toán nội bộ
+                  </span>
+                  <Badge variant="success" className="text-[10px]">
+                    0 ₫ API
+                  </Badge>
+                </div>
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                  Chấm bài đầu vào CEFR, đề xuất giáo trình &amp; bài bắt đầu và lịch ôn tập FSRS-6
+                  chạy trực tiếp trên máy chủ, không tốn phí API ngoài.
+                </p>
+              </div>
+              <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/25 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    2. Mô hình Local tự host
+                  </span>
+                  <Badge variant="info" className="text-[10px]">
+                    llama.cpp / Qwen2.5
+                  </Badge>
+                </div>
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                  Hội thoại Alex AI và tác vụ ngắn ưu tiên chạy kênh local tự host (
+                  <code>AI_FAST_API_URL</code> / <code>infra/vps-ai</code>) với mạch bảo vệ tự động.
+                </p>
+              </div>
+              <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/25 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">3. Cloud dự phòng</span>
+                  <Badge variant="secondary" className="text-[10px]">
+                    Fallback
+                  </Badge>
+                </div>
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                  Chỉ dùng cấu hình bên dưới khi cần tác vụ ngữ cảnh dài, xử lý âm thanh hoặc khi
+                  máy chủ model local tạm ngoại tuyến.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
 
           <form
             id="admin-ai-settings-form"

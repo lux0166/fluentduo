@@ -7,15 +7,239 @@ export type ExamQuestion = ExamPaperDetail['questions'][number];
 export type ExamAttachment = ExamPaperDetail['attachments'][number];
 export type ExamAttempt = Output<'/api/v1/exams/attempts/{id}'>['attempt'];
 export type ExamAttemptRunnerData = Output<'/api/v1/exams/attempts/{id}'>;
+export type EnrollmentKnowledgeGraph = Output<'/api/v1/enrollments/{id}/knowledge-graph'>;
 export type ExamTrack = ExamPaperSummary['exam_track'];
 export type ExamQuestionType = ExamQuestion['question_type'];
 export type ExamSkill = ExamQuestion['skill'];
 export type ExamGradingDetail = ExamAttempt['grading_details'][string];
+export type ExamPostSubmitSummary = NonNullable<ExamAttempt['post_submit_summary']>;
+export type ExamAdaptiveSummary = NonNullable<ExamAttempt['adaptive_summary']>;
+export type ExamRubricCriterionGrade = NonNullable<ExamGradingDetail['criterion_scores']>[number];
+export type ExamHighlightedError = NonNullable<ExamGradingDetail['highlighted_errors']>[number];
+export type ExamAiSuggestion = NonNullable<ExamGradingDetail['ai_suggestion']>;
+export type ExamQuestionRubric = NonNullable<ExamQuestion['rubric']>;
+export type ExamQuestionProvenance = NonNullable<ExamQuestion['provenance']>;
+export type ExamGenerationMode = 'retrieval_first' | 'retrieval_only' | 'generate_only';
+export type ExamCefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+
+export const SKILL_SECTION_ORDER: readonly ExamSkill[] = [
+  'listening',
+  'speaking',
+  'reading',
+  'writing',
+];
+
+const SKILL_SECTION_LABELS: Record<ExamSkill, string> = {
+  listening: 'Nghe hiểu',
+  speaking: 'Nói',
+  reading: 'Đọc hiểu',
+  writing: 'Viết',
+};
+
+const SKILL_WEIGHTS: Record<ExamSkill, number> = {
+  listening: 28,
+  reading: 34,
+  writing: 22,
+  speaking: 16,
+};
+
+export interface ExamSkillBlueprintItem {
+  skill: ExamSkill;
+  label: string;
+  count: number;
+  percent: number;
+}
+
+export function resolveExamSkillSectionLabel(skill: ExamSkill): string {
+  return SKILL_SECTION_LABELS[skill];
+}
+
+export function computeExamSkillBlueprint(
+  questionCount: number,
+  selectedSkills: readonly ExamSkill[],
+): ExamSkillBlueprintItem[] {
+  const uniqueSkills = SKILL_SECTION_ORDER.filter((s) => selectedSkills.includes(s));
+  const total = Math.max(4, Math.min(40, Math.round(questionCount || 10)));
+  if (uniqueSkills.length === 0) {
+    return [{ skill: 'reading', label: SKILL_SECTION_LABELS.reading, count: total, percent: 100 }];
+  }
+  const only = uniqueSkills[0];
+  if (uniqueSkills.length === 1 && only) {
+    return [{ skill: only, label: SKILL_SECTION_LABELS[only], count: total, percent: 100 }];
+  }
+
+  const productiveSkills = uniqueSkills.filter((s) => s === 'writing' || s === 'speaking');
+  const objectiveSkills = uniqueSkills.filter((s) => s === 'reading' || s === 'listening');
+  const bySkill: Partial<Record<ExamSkill, number>> = {};
+  const weightSum = uniqueSkills.reduce((acc, s) => acc + SKILL_WEIGHTS[s], 0);
+  let allocated = 0;
+  for (const skill of uniqueSkills) {
+    const share = Math.max(1, Math.round((total * SKILL_WEIGHTS[skill]) / weightSum));
+    bySkill[skill] = share;
+    allocated += share;
+  }
+
+  if (objectiveSkills.length > 0 && productiveSkills.length > 0) {
+    const maxProductiveTotal = Math.max(
+      productiveSkills.length,
+      Math.min(14, Math.round(total * 0.35)),
+    );
+    let prodSum = productiveSkills.reduce((acc, s) => acc + (bySkill[s] ?? 0), 0);
+    while (prodSum > maxProductiveTotal) {
+      const largestProd = [...productiveSkills].sort(
+        (a, b) => (bySkill[b] ?? 0) - (bySkill[a] ?? 0),
+      )[0];
+      if (!largestProd || (bySkill[largestProd] ?? 0) <= 1) break;
+      bySkill[largestProd] = (bySkill[largestProd] ?? 1) - 1;
+      prodSum -= 1;
+      allocated -= 1;
+    }
+  }
+
+  const adjustPool = objectiveSkills.length > 0 ? objectiveSkills : uniqueSkills;
+  let cursor = 0;
+  while (allocated < total) {
+    const s = adjustPool[cursor % adjustPool.length];
+    if (!s) break;
+    bySkill[s] = (bySkill[s] ?? 0) + 1;
+    allocated += 1;
+    cursor += 1;
+  }
+  while (allocated > total) {
+    const largest = [...uniqueSkills].sort((a, b) => (bySkill[b] ?? 0) - (bySkill[a] ?? 0))[0];
+    if (!largest || (bySkill[largest] ?? 0) <= 1) break;
+    bySkill[largest] = (bySkill[largest] ?? 1) - 1;
+    allocated -= 1;
+  }
+
+  return uniqueSkills.map((skill) => {
+    const count = bySkill[skill] ?? 0;
+    return {
+      skill,
+      label: SKILL_SECTION_LABELS[skill],
+      count,
+      percent: total > 0 ? Math.round((count / total) * 100) : 0,
+    };
+  });
+}
+
+export function estimateExamDurationMinutes(
+  questionCount: number,
+  selectedSkills: readonly ExamSkill[],
+): number {
+  const blueprint = computeExamSkillBlueprint(questionCount, selectedSkills);
+  let minutes = 0;
+  for (const item of blueprint) {
+    const perQuestion =
+      item.skill === 'writing'
+        ? 3
+        : item.skill === 'speaking'
+          ? 2.2
+          : item.skill === 'reading'
+            ? 1.25
+            : 1.1;
+    minutes += item.count * perQuestion;
+  }
+  return Math.max(5, Math.min(120, Math.round(minutes / 5) * 5 || 10));
+}
+
+export interface ExamSectionGroup {
+  sectionNumber: number;
+  skill: ExamSkill;
+  label: string;
+  estimatedMinutes: number;
+  items: Array<{
+    question: ExamQuestion;
+    globalIndex: number;
+    sectionIndex: number;
+    displayNumber: number;
+  }>;
+}
+
+export function groupExamQuestionsBySkill(
+  questions: readonly ExamQuestion[],
+  totalDurationMinutes: number,
+): ExamSectionGroup[] {
+  const buckets = new Map<ExamSkill, Array<{ question: ExamQuestion; globalIndex: number }>>();
+  for (const [globalIndex, question] of questions.entries()) {
+    const list = buckets.get(question.skill) ?? [];
+    list.push({ question, globalIndex });
+    buckets.set(question.skill, list);
+  }
+
+  const orderedSkills = SKILL_SECTION_ORDER.filter((s) => (buckets.get(s)?.length ?? 0) > 0);
+  const totalQ = Math.max(1, questions.length);
+  let runningNumber = 0;
+
+  return orderedSkills.map((skill, idx) => {
+    const rawItems = buckets.get(skill) ?? [];
+    const items = rawItems.map((entry, sectionIndex) => {
+      runningNumber += 1;
+      return {
+        ...entry,
+        sectionIndex,
+        displayNumber: runningNumber,
+      };
+    });
+    const estimatedMinutes = Math.max(
+      2,
+      Math.round((items.length / totalQ) * Math.max(5, totalDurationMinutes)),
+    );
+    return {
+      sectionNumber: idx + 1,
+      skill,
+      label: SKILL_SECTION_LABELS[skill],
+      estimatedMinutes,
+      items,
+    };
+  });
+}
+
+export function resolveExamQuestionTip(
+  question: Pick<ExamQuestion, 'skill' | 'question_type'>,
+): string {
+  if (question.skill === 'listening') {
+    return 'Tập trung vào mục đích chính và từ khóa chuyển ý của đoạn hội thoại, không bị phân tán bởi các chi tiết phụ.';
+  }
+  if (question.skill === 'speaking') {
+    return 'Trả lời trực tiếp câu hỏi ở câu đầu, phát triển 2 ý có ví dụ cụ thể và dùng từ nối tự nhiên.';
+  }
+  if (question.skill === 'writing') {
+    return 'Nêu rõ quan điểm ngay mở đoạn, mỗi luận điểm kèm 1 ví dụ cụ thể và rà lại ngữ pháp trước khi chuyển câu.';
+  }
+  if (question.question_type === 'true_false') {
+    return 'Đối chiếu từng cụm khẳng định trong câu hỏi với câu gốc trong đoạn văn, chú ý các từ phủ định và trạng từ chỉ tần suất.';
+  }
+  if (question.question_type === 'short_answer') {
+    return 'Kiểm tra đúng dạng từ (danh từ, động từ, giới từ) và giới hạn số từ được yêu cầu trong câu hỏi.';
+  }
+  return 'Đọc kỹ câu hỏi trước khi quay lại đoạn văn, loại trừ các phương án chứa thông tin suy diễn ngoài bài.';
+}
+
+export function resolveExamGenerationModeLabel(mode: ExamGenerationMode): string {
+  if (mode === 'retrieval_only') return 'Chỉ từ kho đề chuẩn hóa';
+  if (mode === 'generate_only') return 'AI biên soạn mới hoàn toàn';
+  return 'Tự động (Ưu tiên kho đề chuẩn hóa + AI bổ sung)';
+}
+
+export function clampExamDurationInput(
+  raw: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const parsed = Math.trunc(Number(trimmed));
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
 
 export type QuestionNodeStatus =
   'correct' | 'wrong' | 'pending' | 'flagged' | 'answered' | 'unanswered';
 
 export interface TeacherDraftQuestion {
+  id?: string | undefined;
   skill: ExamSkill;
   question_type: ExamQuestionType;
   passage: string;
@@ -24,6 +248,11 @@ export interface TeacherDraftQuestion {
   correct_answer: string;
   explanation: string;
   points: number;
+  rubric?: ExamQuestionRubric | null | undefined;
+  transcript?: string | null | undefined;
+  audio_attachment_id?: string | null | undefined;
+  provenance?: ExamQuestionProvenance | undefined;
+  source_paper_id?: string | null | undefined;
 }
 
 export const BEAUTIFUL_SHADOW_SM =
@@ -186,6 +415,86 @@ export function validateTeacherExamForm(input: {
   return null;
 }
 
+export interface HighlightedErrorSegment {
+  text: string;
+  error?: ExamHighlightedError;
+}
+
+export function computeRubricCriterionPercent(score: number, maxScore: number): number {
+  if (!Number.isFinite(score) || !Number.isFinite(maxScore) || maxScore <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((score / maxScore) * 100)));
+}
+
+export function buildHighlightedErrorSegments(
+  answerText: string,
+  errors: readonly ExamHighlightedError[] | undefined,
+): HighlightedErrorSegment[] {
+  if (!answerText) return [];
+  if (!errors || errors.length === 0) return [{ text: answerText }];
+
+  const lowerAnswer = answerText.toLowerCase();
+  const matches: Array<{ start: number; end: number; error: ExamHighlightedError }> = [];
+  for (const err of errors) {
+    const q = err.quote.trim();
+    if (!q) continue;
+    const idx = lowerAnswer.indexOf(q.toLowerCase());
+    if (idx === -1) continue;
+    matches.push({ start: idx, end: idx + q.length, error: err });
+  }
+  if (matches.length === 0) return [{ text: answerText }];
+
+  matches.sort((a, b) => a.start - b.start || b.end - a.end);
+  const nonOverlapping: typeof matches = [];
+  let cursor = 0;
+  for (const m of matches) {
+    if (m.start < cursor) continue;
+    nonOverlapping.push(m);
+    cursor = m.end;
+  }
+
+  const segments: HighlightedErrorSegment[] = [];
+  let pos = 0;
+  for (const m of nonOverlapping) {
+    if (m.start > pos) {
+      segments.push({ text: answerText.slice(pos, m.start) });
+    }
+    segments.push({ text: answerText.slice(m.start, m.end), error: m.error });
+    pos = m.end;
+  }
+  if (pos < answerText.length) {
+    segments.push({ text: answerText.slice(pos) });
+  }
+  return segments;
+}
+
+export function summarizePostSubmitLoop(summary: ExamPostSubmitSummary): {
+  fsrsLabel: string;
+  kgSynced: boolean;
+  pceSynced: boolean;
+  skillEntries: Array<{ skill: ExamSkill; label: string; percent: number }>;
+} {
+  const skillEntries: Array<{ skill: ExamSkill; label: string; percent: number }> = [];
+  for (const skill of SKILL_SECTION_ORDER) {
+    const pct = summary.skill_percents[skill];
+    if (typeof pct === 'number' && Number.isFinite(pct)) {
+      skillEntries.push({
+        skill,
+        label: SKILL_SECTION_LABELS[skill],
+        percent: Math.round(pct),
+      });
+    }
+  }
+  return {
+    fsrsLabel:
+      summary.fsrs_cards_created > 0
+        ? `+${summary.fsrs_cards_created} thẻ FSRS mới`
+        : 'Không phát sinh thẻ lỗi mới',
+    kgSynced: summary.kg_synced,
+    pceSynced: summary.pce_synced,
+    skillEntries,
+  };
+}
+
 export function createEmptyTeacherQuestion(type: ExamQuestionType = 'mcq'): TeacherDraftQuestion {
   if (type === 'true_false') {
     return {
@@ -241,4 +550,144 @@ export function createEmptyTeacherQuestion(type: ExamQuestionType = 'mcq'): Teac
     explanation: '',
     points: 1,
   };
+}
+
+export function examQuestionToStudioDraft(q: ExamQuestion): TeacherDraftQuestion {
+  return {
+    id: q.id,
+    skill: q.skill,
+    question_type: q.question_type,
+    passage: q.passage ?? '',
+    prompt: q.prompt,
+    options: q.options.map((opt) => ({ key: opt.key, text: opt.text })),
+    correct_answer: q.correct_answer ?? '',
+    explanation: q.explanation ?? '',
+    points: q.points,
+    ...(q.rubric !== undefined ? { rubric: q.rubric } : {}),
+    ...(q.transcript !== undefined ? { transcript: q.transcript } : {}),
+    ...(q.audio_attachment_id !== undefined ? { audio_attachment_id: q.audio_attachment_id } : {}),
+    ...(q.provenance !== undefined ? { provenance: q.provenance } : {}),
+    ...(q.source_paper_id !== undefined ? { source_paper_id: q.source_paper_id } : {}),
+  };
+}
+
+export function serializeTeacherStudioQuestions(questions: readonly TeacherDraftQuestion[]) {
+  return questions.map((q) => ({
+    ...(q.id ? { id: q.id } : {}),
+    skill: q.skill,
+    question_type: q.question_type,
+    passage: q.passage.trim() || null,
+    prompt: q.prompt.trim(),
+    options:
+      q.question_type === 'mcq' || q.question_type === 'true_false'
+        ? q.options.map((o) => ({ key: o.key.trim(), text: o.text.trim() }))
+        : [],
+    correct_answer: q.question_type === 'essay' ? null : q.correct_answer.trim() || null,
+    explanation: q.explanation.trim(),
+    points: Math.max(1, Math.min(100, Math.round(Number(q.points) || 1))),
+    ...(q.rubric !== undefined ? { rubric: q.rubric } : {}),
+    ...(q.transcript !== undefined ? { transcript: q.transcript } : {}),
+    ...(q.audio_attachment_id !== undefined ? { audio_attachment_id: q.audio_attachment_id } : {}),
+    ...(q.provenance !== undefined ? { provenance: q.provenance } : {}),
+    ...(q.source_paper_id !== undefined ? { source_paper_id: q.source_paper_id } : {}),
+  }));
+}
+
+export function computeCatProgressSummary(summary: ExamAdaptiveSummary): {
+  estimatedCefr: ExamCefrLevel;
+  confidencePercent: number;
+  answeredCount: number;
+  maxItems: number;
+  progressPercent: number;
+  cefrTrail: Array<{ questionId: string; cefr: ExamCefrLevel; isCorrect: boolean }>;
+  statusLabel: string;
+} {
+  const confidencePercent = Math.max(0, Math.min(100, Math.round(summary.confidence_percent)));
+  const progressPercent = Math.max(
+    0,
+    Math.min(100, Math.round((summary.answered_count / Math.max(1, summary.max_items)) * 100)),
+  );
+  const cefrTrail = summary.history.map((h) => ({
+    questionId: h.question_id,
+    cefr: h.cefr_level,
+    isCorrect: h.is_correct,
+  }));
+  const statusLabel = summary.is_complete
+    ? `Đã chốt trình độ ước lượng ${summary.estimated_cefr}`
+    : summary.answered_count < summary.min_items
+      ? `Câu ${summary.answered_count + 1} · Cần tối thiểu ${summary.min_items} câu để chốt`
+      : `Câu ${summary.answered_count + 1}/${summary.max_items} · Độ tin cậy ${confidencePercent}%`;
+  return {
+    estimatedCefr: summary.estimated_cefr,
+    confidencePercent,
+    answeredCount: summary.answered_count,
+    maxItems: summary.max_items,
+    progressPercent,
+    cefrTrail,
+    statusLabel,
+  };
+}
+
+const KG_SKILL_SHORT_VI: Record<ExamSkill, string> = {
+  listening: 'Nghe',
+  speaking: 'Nói',
+  reading: 'Đọc',
+  writing: 'Viết',
+};
+
+export function extractTeacherKgWeakTopics(
+  graph:
+    | {
+        summary?: { top_weaknesses?: readonly string[] } | null;
+        nodes?: ReadonlyArray<{
+          kind: string;
+          skill: ExamSkill | null;
+          mastery_state: string;
+          mastery_score: number | null;
+          label: string;
+          short_label: string;
+        }> | null;
+      }
+    | null
+    | undefined,
+  maxItems = 4,
+): string[] {
+  if (!graph || maxItems <= 0) return [];
+  const limit = Math.max(0, Math.trunc(maxItems));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushTopic = (raw: string | null | undefined) => {
+    const clean = (raw ?? '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+
+  for (const weakness of graph.summary?.top_weaknesses ?? []) {
+    if (out.length >= limit) break;
+    pushTopic(weakness);
+  }
+
+  if (out.length < limit && graph.nodes && graph.nodes.length > 0) {
+    const weakNodes = [...graph.nodes]
+      .filter((n) => n.kind !== 'center' && n.mastery_state === 'weak')
+      .sort((a, b) => (a.mastery_score ?? 50) - (b.mastery_score ?? 50));
+    for (const node of weakNodes) {
+      if (out.length >= limit) break;
+      const isPrefixedChild = Boolean(node.skill) && node.kind !== 'skill';
+      const baseLabel = (
+        isPrefixedChild ? node.short_label || node.label : node.label || node.short_label
+      ).trim();
+      if (!baseLabel) continue;
+      const formatted =
+        isPrefixedChild && node.skill
+          ? `${KG_SKILL_SHORT_VI[node.skill]}: ${baseLabel}`
+          : baseLabel;
+      pushTopic(formatted);
+    }
+  }
+
+  return out;
 }

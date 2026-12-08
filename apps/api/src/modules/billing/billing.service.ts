@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
@@ -17,13 +17,20 @@ import {
 import { AppError } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { enrollmentFor } from '../academics/academics.public';
-import { creditBalance, detailedCreditBalance } from './billing.public';
+import {
+  creditBalance,
+  detailedCreditBalance,
+  PCE_PAYMENT_SETTLED_TRIGGER,
+  type PaidEnrollmentPceTrigger,
+} from './billing.public';
 import { BillingRepository, PAYMENT_COLUMNS } from './billing.repository';
 import type { Payment } from './billing.repository';
 import type { paymentAction, paymentInput, paymentQuery } from './billing.dto';
 
 @Injectable()
 export class BillingService {
+  private readonly logger = new Logger(BillingService.name);
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Pagination) private readonly pages: Pagination,
@@ -31,6 +38,9 @@ export class BillingService {
     @Inject(BillingRepository) private readonly repo: BillingRepository,
     @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
     @Optional() @Inject(Clock) private readonly clock: Clock = new Clock(),
+    @Optional()
+    @Inject(PCE_PAYMENT_SETTLED_TRIGGER)
+    private readonly pcePaymentTrigger?: PaidEnrollmentPceTrigger,
   ) {}
   create(actor: Actor, input: z.infer<typeof paymentInput>, key: unknown) {
     requirePermission(actor, 'billing.manage');
@@ -76,16 +86,31 @@ export class BillingService {
         () => requirePermission(actor, 'billing.manage'),
       )
       .then(async (result) => {
-        if (confirmedPayment && isTransactionalEmailEnabled(this.config)) {
+        if (confirmedPayment) {
           const payment = confirmedPayment as Payment;
-          await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
-            paymentId: payment.id,
-            enrollmentId: payment.enrollment_id,
-            amountVnd: payment.amount_vnd,
-            creditUnits: payment.credit_units,
-            reference: payment.reference,
-            confirmationSourceLabel: 'Xác nhận thủ công bởi quản trị viên',
-          });
+          if (
+            payment.method !== 'complimentary' &&
+            payment.amount_vnd > 0 &&
+            this.pcePaymentTrigger
+          ) {
+            try {
+              await this.pcePaymentTrigger.onPaidEnrollmentSettled(payment.enrollment_id);
+            } catch (error) {
+              this.logger.warn(
+                `Non-blocking post-payment PCE sync failed for enrollment ${payment.enrollment_id}: ${error instanceof Error ? error.message : 'unknown'}`,
+              );
+            }
+          }
+          if (isTransactionalEmailEnabled(this.config)) {
+            await dispatchPaymentConfirmedEmail(this.db, this.config.env, {
+              paymentId: payment.id,
+              enrollmentId: payment.enrollment_id,
+              amountVnd: payment.amount_vnd,
+              creditUnits: payment.credit_units,
+              reference: payment.reference,
+              confirmationSourceLabel: 'Xác nhận thủ công bởi quản trị viên',
+            });
+          }
         }
         return result;
       });

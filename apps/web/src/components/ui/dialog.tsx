@@ -4,7 +4,7 @@ import { IconX } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export type WorkspaceShell = '' | 'learner' | 'teacher' | 'admin';
+export type WorkspaceShell = '' | 'learner' | 'pre-enrollment' | 'teacher' | 'admin';
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;

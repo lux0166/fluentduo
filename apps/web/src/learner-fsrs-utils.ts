@@ -14,7 +14,12 @@ export interface FsrsIntervalPreviewLike {
 export interface FsrsReviewCardLike {
   id: string;
   source_type:
-    'lesson_error' | 'lesson_takeaway' | 'ai_practice_error' | 'learner_saved' | 'teacher_pushed';
+    | 'lesson_error'
+    | 'lesson_takeaway'
+    | 'ai_practice_error'
+    | 'learner_saved'
+    | 'teacher_pushed'
+    | 'exam_error';
   skill: Skill;
   category: string;
   prompt_front: string;
@@ -221,5 +226,22 @@ export function fsrsStateLabel(state?: FsrsState): string {
     case 'new':
     default:
       return 'Thẻ mới';
+  }
+}
+
+export function fsrsSourceTypeLabel(sourceType: FsrsReviewCardLike['source_type']): string {
+  switch (sourceType) {
+    case 'lesson_error':
+      return 'Lỗi buổi học';
+    case 'lesson_takeaway':
+      return 'Cụm từ buổi học';
+    case 'ai_practice_error':
+      return 'Lỗi tự luyện AI';
+    case 'learner_saved':
+      return 'Tự lưu';
+    case 'teacher_pushed':
+      return 'Giảng viên gửi';
+    case 'exam_error':
+      return 'Lỗi bài thi thử';
   }
 }

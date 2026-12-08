@@ -5,6 +5,8 @@ import { Link, useLocation, useSearchParams } from 'react-router';
 import {
   IconArrowRight,
   IconArrowUp,
+  IconCheck,
+  IconGift,
   IconHelpCircle,
   IconMessageChatbot,
   IconMicrophone,
@@ -22,17 +24,35 @@ import { Notice } from '@/ui';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-  askLearnerCoach,
   buildContextualPrompts,
+  detectCoachEntityFromLocation,
+  formatCoachEngineBadge,
+  listCoachThreadMessages,
+  listCoachThreads,
+  mapCoachMessagesToReplies,
+  parseCoachMarkdownBlocks,
+  streamLearnerCoach,
+  type CoachEntityFocus,
+  type CoachInlineToken,
   type CoachReply,
   type CoachSnapshot,
+  type CoachThreadSummary,
+  type CoachToolResult,
 } from './learner-coach-engine';
 
 type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
 type LearningPlansResponse = Output<'/api/v1/enrollments/{id}/learning-plans'>;
 type StudySummaryResponse = Output<'/api/v1/ai-practice/study-summary'>;
+
+export interface PendingCoachPrompt {
+  prompt: string;
+  entity?: CoachEntityFocus | null | undefined;
+  nonce: number;
+}
 
 interface LearnerAsideContextValue {
   asideHost: HTMLDivElement | null;
@@ -43,6 +63,14 @@ interface LearnerAsideContextValue {
   setAiOpen: (open: boolean) => void;
   toggleAiOpen: () => void;
   openTour?: (() => void) | undefined;
+  coachContext: CoachEntityFocus | null;
+  setCoachContext: (entity: CoachEntityFocus | null) => void;
+  pendingCoachPrompt: PendingCoachPrompt | null;
+  consumePendingCoachPrompt: () => void;
+  openCoachWithContext: (opts: {
+    entity?: CoachEntityFocus | null | undefined;
+    prompt?: string | undefined;
+  }) => void;
 }
 
 const LearnerAsideContext = createContext<LearnerAsideContextValue | null>(null);
@@ -66,6 +94,32 @@ export function LearnerAsideProvider({
 }) {
   const [asideHost, setAsideHost] = useState<HTMLDivElement | null>(null);
   const [hasCustomAside, setHasCustomAside] = useState(false);
+  const [coachContext, setCoachContext] = useState<CoachEntityFocus | null>(null);
+  const [pendingCoachPrompt, setPendingCoachPrompt] = useState<PendingCoachPrompt | null>(null);
+  const pendingNonceRef = useRef(0);
+
+  function openCoachWithContext(opts: {
+    entity?: CoachEntityFocus | null | undefined;
+    prompt?: string | undefined;
+  }) {
+    if (opts.entity !== undefined) {
+      setCoachContext(opts.entity);
+    }
+    if (opts.prompt && opts.prompt.trim()) {
+      pendingNonceRef.current += 1;
+      setPendingCoachPrompt({
+        prompt: opts.prompt.trim(),
+        entity: opts.entity,
+        nonce: pendingNonceRef.current,
+      });
+    }
+    setAiOpen(true);
+  }
+
+  function consumePendingCoachPrompt() {
+    setPendingCoachPrompt(null);
+  }
+
   return (
     <LearnerAsideContext.Provider
       value={{
@@ -77,6 +131,11 @@ export function LearnerAsideProvider({
         setAiOpen,
         toggleAiOpen,
         openTour: onOpenTour,
+        coachContext,
+        setCoachContext,
+        pendingCoachPrompt,
+        consumePendingCoachPrompt,
+        openCoachWithContext,
       }}
     >
       {children}
@@ -133,22 +192,133 @@ export interface CoachAskErrorState {
   needsConsent: boolean;
 }
 
+export interface CoachStreamingState {
+  question: string;
+  thought: string;
+  toolStatus: string | null;
+  answer: string;
+  toolResults: CoachToolResult[];
+}
+
 export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: string) {
+  const asideCtx = useLearnerAside();
+  const [threads, setThreads] = useState<CoachThreadSummary[]>([]);
+  const [threadsSupported, setThreadsSupported] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [replies, setReplies] = useState<CoachReply[]>([]);
   const [dismissedActionIds, setDismissedActionIds] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState(false);
+  const [streaming, setStreaming] = useState<CoachStreamingState | null>(null);
   const [coachError, setCoachError] = useState<CoachAskErrorState | null>(null);
+  const [dismissedRouteEntityId, setDismissedRouteEntityId] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const routeEntity = detectCoachEntityFromLocation(pathname);
+  const activeEntity: CoachEntityFocus | null =
+    asideCtx?.coachContext ??
+    (routeEntity && routeEntity.entityId !== dismissedRouteEntityId ? routeEntity : null);
+
+  function abortInFlight() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }
 
   useEffect(() => {
+    if (asideCtx && !asideCtx.aiOpen) {
+      abortInFlight();
+      setAsking(false);
+      setStreaming(null);
+    }
+  }, [asideCtx?.aiOpen]);
+
+  useEffect(() => {
+    return () => {
+      abortInFlight();
+    };
+  }, []);
+
+  useEffect(() => {
+    abortInFlight();
     requestSeqRef.current += 1;
     setAsking(false);
+    setStreaming(null);
     setCoachError(null);
     setReplies([]);
+    setThreads([]);
+    setThreadsSupported(false);
+    setActiveThreadId(null);
     setDismissedActionIds(new Set());
+
+    if (!enrollmentId) return undefined;
+    const ctrl = new AbortController();
+    void listCoachThreads(enrollmentId, ctrl.signal)
+      .then((items) => {
+        if (!ctrl.signal.aborted) {
+          setThreadsSupported(true);
+          setThreads(Array.isArray(items) ? items : []);
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) {
+          setThreadsSupported(false);
+        }
+      });
+    return () => ctrl.abort();
   }, [enrollmentId]);
 
-  async function submitQuestion(rawQuery: string, onBeforeSend?: () => void): Promise<boolean> {
+  async function selectThread(threadId: string) {
+    abortInFlight();
+    const reqId = ++requestSeqRef.current;
+    setAsking(false);
+    setStreaming(null);
+    setCoachError(null);
+    if (!threadId) {
+      setActiveThreadId(null);
+      setReplies([]);
+      return;
+    }
+    setActiveThreadId(threadId);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      const res = await listCoachThreadMessages(threadId, ctrl.signal);
+      if (reqId !== requestSeqRef.current || ctrl.signal.aborted) return;
+      setReplies(mapCoachMessagesToReplies(res));
+    } catch (caught) {
+      if (reqId !== requestSeqRef.current || ctrl.signal.aborted) return;
+      setCoachError({ message: errorMessage(caught), needsConsent: false });
+    } finally {
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+      }
+    }
+  }
+
+  function startNewThread() {
+    abortInFlight();
+    requestSeqRef.current += 1;
+    setAsking(false);
+    setStreaming(null);
+    setActiveThreadId(null);
+    setReplies([]);
+    setCoachError(null);
+  }
+
+  function clearEntity() {
+    if (asideCtx?.coachContext) {
+      asideCtx.setCoachContext(null);
+    }
+    if (routeEntity) {
+      setDismissedRouteEntityId(routeEntity.entityId);
+    }
+  }
+
+  async function submitQuestion(
+    rawQuery: string,
+    onBeforeSend?: () => void,
+    entityOverride?: CoachEntityFocus | null,
+  ): Promise<boolean> {
     const query = rawQuery.trim();
     if (!query || asking) return false;
     onBeforeSend?.();
@@ -160,20 +330,77 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
       return false;
     }
 
+    abortInFlight();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     const reqId = ++requestSeqRef.current;
+    const effectiveEntity = entityOverride !== undefined ? entityOverride : activeEntity;
     setAsking(true);
     setCoachError(null);
+    setStreaming({
+      question: query,
+      thought: '',
+      toolStatus: null,
+      answer: '',
+      toolResults: [],
+    });
+
+    let receivedStreamError = false;
     try {
-      const reply = await askLearnerCoach({
+      const finalReply = await streamLearnerCoach({
         enrollmentId,
         question: query,
         pathname,
+        threadId: activeThreadId ?? undefined,
+        entity: effectiveEntity,
+        signal: ctrl.signal,
+        onEvent(ev) {
+          if (reqId !== requestSeqRef.current) return;
+          if (ev.type === 'meta') {
+            // Do NOT pin activeThreadId on meta: new threads are persisted atomically only on 'done',
+            // so committing an unpersisted thread_id here would 404-brick retries after a stream error/abort.
+          } else if (ev.type === 'thought') {
+            setStreaming((prev) => (prev ? { ...prev, thought: prev.thought + ev.text } : prev));
+          } else if (ev.type === 'tool_status') {
+            setStreaming((prev) =>
+              prev ? { ...prev, toolStatus: ev.status === 'running' ? ev.message : null } : prev,
+            );
+          } else if (ev.type === 'delta') {
+            setStreaming((prev) => (prev ? { ...prev, answer: prev.answer + ev.text } : prev));
+          } else if (ev.type === 'tool_result') {
+            setStreaming((prev) =>
+              prev ? { ...prev, toolResults: [...prev.toolResults, ev.result] } : prev,
+            );
+          } else if (ev.type === 'error') {
+            receivedStreamError = true;
+            setCoachError({
+              message: ev.message || 'Alex tạm thời gặp sự cố kết nối.',
+              needsConsent: ev.code === 'AI_CONSENT_REQUIRED',
+            });
+          }
+        },
       });
       if (reqId !== requestSeqRef.current) return false;
-      setReplies((prev) => [reply, ...prev].slice(0, 4));
-      return true;
+      if (finalReply) {
+        if (finalReply.threadId) {
+          setActiveThreadId(finalReply.threadId);
+        }
+        setReplies((prev) => [finalReply, ...prev].slice(0, 12));
+        if (threadsSupported) {
+          void listCoachThreads(enrollmentId)
+            .then((items) => setThreads(Array.isArray(items) ? items : []))
+            .catch(() => undefined);
+        }
+      } else if (!receivedStreamError) {
+        setCoachError({
+          message:
+            'Kết nối với Alex bị gián đoạn trước khi hoàn tất câu trả lời. Bạn hãy thử gửi lại.',
+          needsConsent: false,
+        });
+      }
+      return Boolean(finalReply);
     } catch (caught) {
-      if (reqId !== requestSeqRef.current) return false;
+      if (reqId !== requestSeqRef.current || ctrl.signal.aborted) return false;
       const needsConsent = caught instanceof ApiError && caught.code === 'AI_CONSENT_REQUIRED';
       setCoachError({
         message: errorMessage(caught),
@@ -183,9 +410,20 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
     } finally {
       if (reqId === requestSeqRef.current) {
         setAsking(false);
+        setStreaming(null);
+        abortRef.current = null;
       }
     }
   }
+
+  // Automatically trigger prompt queued via openCoachWithContext (e.g., "Alex chữa đề này")
+  const pendingNonce = asideCtx?.pendingCoachPrompt?.nonce;
+  useEffect(() => {
+    const pending = asideCtx?.pendingCoachPrompt;
+    if (!pending || !enrollmentId || asking) return;
+    asideCtx.consumePendingCoachPrompt();
+    void submitQuestion(pending.prompt, undefined, pending.entity);
+  }, [pendingNonce, enrollmentId, asking]);
 
   function dismissAction(replyId: string) {
     setDismissedActionIds((prev) => {
@@ -196,19 +434,234 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
   }
 
   function clearReplies() {
-    setReplies([]);
-    setCoachError(null);
+    startNewThread();
   }
 
   return {
+    threads,
+    threadsSupported,
+    activeThreadId,
+    activeEntity,
     replies,
+    streaming,
     dismissedActionIds,
     asking,
     coachError,
+    selectThread,
+    startNewThread,
+    clearEntity,
     submitQuestion,
     dismissAction,
     clearReplies,
   };
+}
+
+export type LearnerCoachChatHandle = ReturnType<typeof useLearnerCoachChat>;
+
+function renderCoachInlineTokens(tokens: readonly CoachInlineToken[]) {
+  return tokens.map((token, idx) => {
+    if (token.type === 'bold') {
+      return (
+        <strong key={idx} className="font-semibold text-foreground">
+          {token.text}
+        </strong>
+      );
+    }
+    if (token.type === 'italic') {
+      return (
+        <em key={idx} className="italic">
+          {token.text}
+        </em>
+      );
+    }
+    if (token.type === 'code') {
+      return (
+        <code
+          key={idx}
+          className="break-all rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground"
+        >
+          {token.text}
+        </code>
+      );
+    }
+    return <span key={idx}>{token.text}</span>;
+  });
+}
+
+function CoachMarkdownText({ text }: { text: string }) {
+  const blocks = parseCoachMarkdownBlocks(text);
+  if (blocks.length === 0) {
+    return (
+      <p className="m-0 min-w-0 break-words whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+        {text}
+      </p>
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 break-words text-xs leading-relaxed text-muted-foreground">
+      {blocks.map((block, blockIdx) =>
+        block.type === 'list' ? (
+          <ul key={blockIdx} className="m-0 flex flex-col gap-1 pl-4 list-disc">
+            {block.items.map((itemTokens, itemIdx) => (
+              <li key={itemIdx} className="min-w-0 break-words">
+                {renderCoachInlineTokens(itemTokens)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={blockIdx} className="m-0 min-w-0 break-words whitespace-pre-wrap">
+            {block.lines.map((lineTokens, lineIdx) => (
+              <span key={lineIdx}>
+                {lineIdx > 0 && <br />}
+                {renderCoachInlineTokens(lineTokens)}
+              </span>
+            ))}
+          </p>
+        ),
+      )}
+    </div>
+  );
+}
+
+function CoachToolResultsList({ results }: { results: readonly CoachToolResult[] }) {
+  if (results.length === 0) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {results.map((tool, idx) => (
+        <div
+          key={`${tool.tool_name}-${idx}`}
+          className="flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-xl border border-primary/25 bg-primary/5 p-2.5"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 max-w-full break-words text-xs font-semibold text-foreground">
+              {tool.title}
+            </span>
+            <Badge variant={tool.status === 'ok' ? 'default' : 'destructive'} className="shrink-0">
+              {tool.tool_name === 'generate_exam'
+                ? 'Đề thi mới'
+                : tool.tool_name === 'create_fsrs_cards'
+                  ? 'Sổ từ FSRS'
+                  : 'Kiểm tra thích ứng'}
+            </Badge>
+          </div>
+          <p className="m-0 min-w-0 max-w-full break-words text-[11px] leading-relaxed text-muted-foreground">
+            {tool.summary}
+          </p>
+          {tool.action_to && tool.action_label && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              <Button variant="default" size="sm" className="min-h-9 rounded-full" asChild>
+                <Link to={tool.action_to}>{tool.action_label}</Link>
+              </Button>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function LearnerCoachThreadFeed({
+  coachChat,
+  profileHref,
+}: {
+  coachChat: LearnerCoachChatHandle;
+  profileHref?: string | undefined;
+}) {
+  return (
+    <div className="flex shrink-0 flex-col gap-2.5" data-testid="learner-coach-thread-feed">
+      {/* Thread Switcher + New Thread button */}
+      {coachChat.threadsSupported && (
+        <div className="flex items-center gap-1.5">
+          <NativeSelect
+            aria-label="Chọn hội thoại gần đây với Alex"
+            value={coachChat.activeThreadId ?? ''}
+            onChange={(e) => void coachChat.selectThread(e.target.value)}
+            className="h-9 flex-1 text-xs"
+          >
+            <option value="">Hội thoại mới</option>
+            {coachChat.threads.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title} ({t.message_count})
+              </option>
+            ))}
+          </NativeSelect>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Tạo hội thoại Alex mới"
+            title="Tạo hội thoại mới"
+            onClick={coachChat.startNewThread}
+            className="size-9 shrink-0 rounded-full"
+          >
+            <IconPlus aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+
+      {/* Entity Context Pill */}
+      {coachChat.activeEntity && (
+        <div
+          className="flex items-center justify-between gap-2 rounded-full border border-primary/30 bg-primary/8 px-3 py-1 text-xs text-foreground"
+          data-testid="learner-coach-entity-pill"
+        >
+          <span className="truncate font-medium">Đang xem: {coachChat.activeEntity.label}</span>
+          <button
+            type="button"
+            onClick={coachChat.clearEntity}
+            aria-label="Gỡ ngữ cảnh đang xem"
+            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <IconX size={13} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Live SSE Streaming Bubble */}
+      {coachChat.streaming && (
+        <div
+          className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-primary/35 bg-[color:var(--learner-surface-card)] p-3"
+          role="status"
+          aria-live="polite"
+          data-testid="learner-coach-streaming"
+        >
+          <div className="flex min-w-0 flex-col items-start gap-1.5">
+            <span className="min-w-0 max-w-full break-words text-xs font-semibold text-foreground">
+              {coachChat.streaming.question}
+            </span>
+            <span className="inline-flex max-w-full items-start gap-1 rounded-xl bg-learner-accent-soft px-2 py-0.5 text-[0.6875rem] font-medium text-[color:var(--learner-accent-ink)]">
+              <IconSparkles
+                size={12}
+                stroke={1.75}
+                className="mt-0.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 break-words">
+                {coachChat.streaming.thought || 'Đang phân tích…'}
+              </span>
+            </span>
+          </div>
+          {coachChat.streaming.toolStatus && (
+            <div className="min-w-0 break-words rounded-lg bg-muted/60 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+              {coachChat.streaming.toolStatus}
+            </div>
+          )}
+          <CoachToolResultsList results={coachChat.streaming.toolResults} />
+          <CoachMarkdownText text={coachChat.streaming.answer || 'Alex đang trả lời…'} />
+        </div>
+      )}
+
+      <LearnerCoachInlineReplies
+        replies={coachChat.replies}
+        dismissedActionIds={coachChat.dismissedActionIds}
+        onDismissAction={coachChat.dismissAction}
+        onClearReplies={coachChat.clearReplies}
+        asking={coachChat.asking && !coachChat.streaming}
+        error={coachChat.coachError}
+        profileHref={profileHref}
+      />
+    </div>
+  );
 }
 
 export function LearnerCoachInlineReplies({
@@ -259,28 +712,51 @@ export function LearnerCoachInlineReplies({
       )}
       {replies.map((reply) => {
         const showAction = Boolean(reply.actionCard) && !dismissedActionIds.has(reply.id);
+        const engineBadge = formatCoachEngineBadge(reply.modelName, reply.providerName);
         return (
           <div
             key={reply.id}
-            className="flex flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3"
+            className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3"
           >
-            <div className="flex items-start justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">{reply.question}</span>
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-learner-accent-soft px-2 py-0.5 text-[0.6875rem] font-medium text-[color:var(--learner-accent-ink)]">
-                <IconSparkles size={12} stroke={1.75} aria-hidden="true" />
-                <span>{reply.thoughtSummary}</span>
+            <div className="flex min-w-0 flex-col items-start gap-1.5">
+              <span className="min-w-0 max-w-full break-words text-xs font-semibold text-foreground">
+                {reply.question}
+              </span>
+              <span className="inline-flex max-w-full items-start gap-1 rounded-xl bg-learner-accent-soft px-2 py-0.5 text-[0.6875rem] font-medium text-[color:var(--learner-accent-ink)]">
+                <IconSparkles
+                  size={12}
+                  stroke={1.75}
+                  className="mt-0.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 break-words">{reply.thoughtSummary}</span>
               </span>
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">{reply.answer}</p>
+            <CoachMarkdownText text={reply.answer} />
+            {engineBadge && (
+              <div className="flex items-center justify-end">
+                <Badge
+                  variant={engineBadge.isLocalOrInternal ? 'success' : 'secondary'}
+                  className="px-2 py-0 text-[10px] font-medium"
+                >
+                  {engineBadge.label}
+                </Badge>
+              </div>
+            )}
+            {reply.toolResults && reply.toolResults.length > 0 && (
+              <CoachToolResultsList results={reply.toolResults} />
+            )}
             {showAction && reply.actionCard && (
-              <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/45 p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-foreground">
+              <div className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-border bg-muted/45 p-2.5">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <span className="min-w-0 max-w-full break-words text-xs font-semibold text-foreground">
                     {reply.actionCard.title}
                   </span>
-                  <Badge variant="info">{reply.actionCard.badge}</Badge>
+                  <Badge variant="info" className="shrink-0">
+                    {reply.actionCard.badge}
+                  </Badge>
                 </div>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <p className="min-w-0 max-w-full break-words text-[11px] leading-relaxed text-muted-foreground">
                   {reply.actionCard.detail}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -396,7 +872,8 @@ export function LearnerCoachComposer({
       recognizer.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript?.trim();
         if (transcript) {
-          onChange(value ? `${value.trim()} ${transcript}` : transcript);
+          const current = latestValueRef.current.trim();
+          onChange(current ? `${current} ${transcript}` : transcript);
         }
       };
       recognizer.onerror = (event) => {
@@ -551,9 +1028,16 @@ export function LearnerDefaultCoachPanel() {
   const [coachTab, setCoachTab] = useState<'chat' | 'feed'>('chat');
   const [draft, setDraft] = useState('');
   const [dismissedIndex, setDismissedIndex] = useState(0);
+  const [enrollmentRefreshTick, setEnrollmentRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const onEnrollmentsChanged = () => setEnrollmentRefreshTick((tick) => tick + 1);
+    window.addEventListener('fluentduo:enrollments-changed', onEnrollmentsChanged);
+    return () => window.removeEventListener('fluentduo:enrollments-changed', onEnrollmentsChanged);
+  }, []);
 
   const ctxLoad = useLoad(
-    'fleet-aside:' + (enrollmentParam ?? 'first'),
+    'fleet-aside:' + (enrollmentParam ?? 'first') + ':' + enrollmentRefreshTick,
     async (signal) => {
       let enrollmentId = enrollmentParam;
       if (!enrollmentId) {
@@ -666,6 +1150,141 @@ export function LearnerDefaultCoachPanel() {
     return coachChat.submitQuestion(query, () => setCoachTab('chat'));
   }
 
+  if (!enrollmentParam && ctxLoad.result.state === 'loading') {
+    return (
+      <div
+        data-testid="learner-ai-loading"
+        className="flex h-full min-h-0 flex-1 flex-col gap-3 p-3.5"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-[color:var(--learner-accent-ink)]">
+              <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
+            </span>
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              Alex · Gia sư AI
+            </h2>
+          </div>
+          {asideCtx && (
+            <button
+              type="button"
+              data-testid="learner-ai-close"
+              aria-label="Ẩn Alex · Gia sư AI"
+              title="Ẩn Alex · Gia sư AI"
+              onClick={() => asideCtx.setAiOpen(false)}
+              className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <IconX size={16} stroke={1.9} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <Skeleton className="h-28 w-full rounded-2xl" />
+        <Skeleton className="h-24 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (ctxLoad.result.state === 'ready' && !enrollmentId) {
+    return (
+      <div
+        data-testid="learner-ai-pre-enrollment"
+        className="flex h-full min-h-0 flex-1 flex-col justify-between gap-3 p-3.5"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-[color:var(--learner-accent-ink)]">
+              <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
+            </span>
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              Alex · Gia sư AI
+            </h2>
+          </div>
+          {asideCtx && (
+            <button
+              type="button"
+              data-testid="learner-ai-close"
+              aria-label="Ẩn Alex · Gia sư AI"
+              title="Ẩn Alex · Gia sư AI"
+              onClick={() => asideCtx.setAiOpen(false)}
+              className="inline-flex size-9 min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <IconX size={16} stroke={1.9} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          <div className="flex flex-col gap-2 rounded-2xl border border-learner-highlight-border bg-learner-highlight p-3.5 text-learner-highlight-foreground">
+            <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[color:var(--brand-paper)] px-2.5 py-0.5 text-[0.6875rem] font-semibold text-learner-highlight-accent">
+              <IconGift size={13} stroke={2} aria-hidden="true" />
+              <span>Mở khóa ngay sau buổi học thử</span>
+            </span>
+            <h3 className="text-sm font-bold leading-snug text-learner-highlight-foreground">
+              Đồng hành cùng bạn giữa các buổi học 1–1
+            </h3>
+            <p className="text-xs leading-relaxed text-learner-highlight-muted">
+              Kích hoạt 1 buổi học thử 1–1 miễn phí (0 ₫) hoặc chọn gói học để mở toàn bộ không gian
+              học tập, lịch học 1–1 và trợ lý Alex · Gia sư AI theo hồ sơ của bạn.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3.5">
+            <span className="text-xs font-semibold text-foreground">
+              Alex hỗ trợ gì khi bạn bắt đầu học?
+            </span>
+            <ul className="m-0 flex list-none flex-col gap-2 p-0 text-xs text-muted-foreground">
+              {[
+                'Ôn tập từ vựng & sửa lỗi sau buổi học theo lịch lặp lại FSRS',
+                'Tự luyện 4 kỹ năng bám sát từng chặng lộ trình giáo viên duyệt',
+                'Tạo đề thi thử bấm giờ phù hợp trình độ CEFR hiện tại',
+              ].map((benefit) => (
+                <li key={benefit} className="flex items-start gap-2 leading-relaxed">
+                  <span
+                    className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-learner-teal-soft text-primary"
+                    aria-hidden="true"
+                  >
+                    <IconCheck size={11} stroke={2.5} />
+                  </span>
+                  <span>{benefit}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-col gap-2 border-t border-border pt-3">
+          <Button
+            size="xs"
+            className="h-9 w-full justify-between rounded-xl px-3.5 text-xs font-semibold"
+            asChild
+          >
+            <Link to="/student/khoa-hoc" onClick={() => asideCtx?.setAiOpen(false)}>
+              <span>Nhận học thử miễn phí</span>
+              <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
+            </Link>
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            className="h-9 w-full justify-between rounded-xl px-3.5 text-xs font-medium"
+            asChild
+          >
+            <Link to="/student/lo-trinh" onClick={() => asideCtx?.setAiOpen(false)}>
+              <span>Xem lộ trình đề xuất</span>
+              <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const hasActiveChat =
+    coachChat.replies.length > 0 ||
+    Boolean(coachChat.streaming) ||
+    coachChat.asking ||
+    Boolean(coachChat.activeEntity);
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col justify-between gap-2 p-3">
       <Tabs
@@ -724,60 +1343,73 @@ export function LearnerDefaultCoachPanel() {
             </div>
           )}
 
-          <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">
-                {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+          {hasActiveChat ? (
+            <div
+              data-testid="learner-coach-rec-compact"
+              className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-border bg-[color:var(--learner-surface-card)] px-2.5 py-1.5"
+            >
+              <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+                Gợi ý:{' '}
+                <span className="font-semibold text-foreground">
+                  {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+                </span>
               </span>
-              <Badge variant="info">
-                {activeRec
-                  ? (skillNames[activeRec.skill] ?? activeRec.skill)
-                  : dueReviewCount > 0
-                    ? 'Sổ từ FSRS'
-                    : 'Tự luyện AI'}
-              </Badge>
-            </div>
-            {activeRec?.rationale && (
-              <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                {activeRec.rationale}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-full bg-[color:var(--secondary)]"
-                asChild
+              <button
+                type="button"
+                onClick={() => setCoachTab('feed')}
+                className="shrink-0 cursor-pointer rounded-full px-2 py-0.5 text-xs font-semibold text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Link to={applyHref}>{activeRec ? 'Áp dụng' : 'Mở Tự luyện AI'}</Link>
-              </Button>
-              {recList.length > 1 ? (
+                Xem
+              </button>
+            </div>
+          ) : (
+            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+                </span>
+                <Badge variant="info">
+                  {activeRec
+                    ? (skillNames[activeRec.skill] ?? activeRec.skill)
+                    : dueReviewCount > 0
+                      ? 'Sổ từ FSRS'
+                      : 'Tự luyện AI'}
+                </Badge>
+              </div>
+              {activeRec?.rationale && (
+                <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                  {activeRec.rationale}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
                 <Button
-                  type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-full"
-                  onClick={() => setDismissedIndex((n) => n + 1)}
+                  className="rounded-full bg-[color:var(--secondary)]"
+                  asChild
                 >
-                  Để sau
+                  <Link to={applyHref}>{activeRec ? 'Áp dụng' : 'Mở Tự luyện AI'}</Link>
                 </Button>
-              ) : (
-                <Button variant="outline" size="sm" className="rounded-full" asChild>
-                  <Link to={'/student/nang-luc' + suffix}>Bản đồ tri thức</Link>
-                </Button>
-              )}
+                {recList.length > 1 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => setDismissedIndex((n) => n + 1)}
+                  >
+                    Để sau
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" className="rounded-full" asChild>
+                    <Link to={'/student/nang-luc' + suffix}>Bản đồ tri thức</Link>
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
-          <LearnerCoachInlineReplies
-            replies={coachChat.replies}
-            dismissedActionIds={coachChat.dismissedActionIds}
-            onDismissAction={coachChat.dismissAction}
-            onClearReplies={coachChat.clearReplies}
-            asking={coachChat.asking}
-            error={coachChat.coachError}
-            profileHref={'/student/ho-so' + suffix}
-          />
+          <LearnerCoachThreadFeed coachChat={coachChat} profileHref={'/student/ho-so' + suffix} />
 
           <div className="flex shrink-0 flex-col gap-1 border-t border-border pt-2">
             {contextualPrompts.map((item) => (

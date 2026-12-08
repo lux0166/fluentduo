@@ -8,7 +8,7 @@ export interface AiPromptMessages {
 }
 
 const BREAKOUT_TAG_PATTERN =
-  /<(\/?(?:student_submission_data|learner_submission_data|student_profile_goal_data|goal_evidence_data|practice_context_data|knowledge_graph_data|learner_conversation_turn|learner_input_data|learner_essay_data|system_prompt|system|instruction)\b[^>]*)>/gi;
+  /<(\/?(?:student_submission_data|learner_submission_data|student_profile_goal_data|goal_evidence_data|practice_context_data|knowledge_graph_data|entry_assessment_profile|recent_completed_work|learner_conversation_turn|learner_input_data|learner_essay_data|system_prompt|system|instruction)\b[^>]*)>/gi;
 
 export function escapePromptDelimiters(value: string): string {
   return value.replaceAll(BREAKOUT_TAG_PATTERN, '[escaped:$1]');

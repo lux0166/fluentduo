@@ -8,8 +8,10 @@ import {
   AppConfig,
   OPENROUTER_HTTP_REFERER,
   OPENROUTER_X_TITLE,
+  isNvidiaNimUrl,
   isOpenRouterUrl,
   isSafeOutboundHttpsUrl,
+  isUnsupportedChatTemplateKwargsError,
 } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient, Transaction } from '../../../shared/database/database';
@@ -30,6 +32,7 @@ import type {
   TestAiSettingsView,
   UpdateAiSettingsInput,
 } from '../ai-settings.dto';
+import type { AiFastRoutingConfig } from '../domain/token-router.policy';
 import {
   decryptSecret,
   deriveAiSettingsKey,
@@ -58,6 +61,14 @@ export interface AiAudioChannelConfig {
   model: string | null;
   ttsModel: string | null;
   apiKey: string | null;
+}
+
+export interface AiFastChannelConfig {
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  stream: boolean;
 }
 
 interface AiExtendedSettingsColumns {
@@ -103,6 +114,8 @@ export interface ResolvedAiConfig {
   fallbackModel: string | null;
   reasoningEffort: AiReasoningEffort;
   audioChannel: AiAudioChannelConfig;
+  fastChannel?: AiFastChannelConfig | null;
+  fastRouting?: AiFastRoutingConfig;
   consent_default: AiConsentDefault;
   tts_model: string | null;
   tts_voice: string | null;
@@ -126,6 +139,16 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
   const audioModel = env.AI_AUDIO_MODEL ?? null;
   const audioTtsModel = env.AI_AUDIO_TTS_MODEL ?? null;
   const audioKey = env.AI_AUDIO_API_KEY ?? null;
+  const fastChannel: AiFastChannelConfig | null =
+    env.AI_FAST_API_URL && env.AI_FAST_API_KEY && env.AI_FAST_MODEL
+      ? {
+          apiUrl: env.AI_FAST_API_URL,
+          apiKey: env.AI_FAST_API_KEY,
+          model: env.AI_FAST_MODEL,
+          timeoutMs: env.AI_FAST_TIMEOUT_MS ?? env.AI_TIMEOUT_MS,
+          stream: env.AI_FAST_STREAM,
+        }
+      : null;
   return {
     ai_enabled: env.AI_ENABLED,
     execution_mode: env.AI_EXECUTION_MODE,
@@ -162,6 +185,12 @@ export function appConfigToResolved(config: AppConfig): ResolvedAiConfig {
       model: audioModel,
       ttsModel: audioTtsModel,
       apiKey: audioKey,
+    },
+    fastChannel,
+    fastRouting: {
+      maxInputTokens: env.AI_FAST_MAX_INPUT_TOKENS,
+      maxOutputTokens: env.AI_FAST_MAX_OUTPUT_TOKENS,
+      circuitCooldownMs: env.AI_FAST_CIRCUIT_COOLDOWN_MS,
     },
     consent_default: env.AI_CONSENT_DEFAULT,
     tts_model: env.AI_TTS_MODEL ?? null,
@@ -619,6 +648,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         ttsModel: effectiveAudioTtsModel,
         apiKey: audioApiKey,
       },
+      fastChannel: base.fastChannel ?? null,
+      ...(base.fastRouting ? { fastRouting: base.fastRouting } : {}),
       consent_default: row.consent_default ?? base.consent_default,
       tts_model: row.tts_model ?? base.tts_model,
       tts_voice: row.tts_voice ?? base.tts_voice,
@@ -1197,6 +1228,10 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       } else {
         const endpoint = new URL(targetUrl);
         const isOpenRouter = isOpenRouterUrl(endpoint.href);
+        const disableNvidiaThinking =
+          isNvidiaNimUrl(endpoint.href) &&
+          input.reasoning_effort !== 'medium' &&
+          input.reasoning_effort !== 'high';
         const useReasoningSettings =
           isOpenRouter || isLikelyReasoningModel(model) || input.reasoning_effort !== undefined;
         const headers: Record<string, string> = {
@@ -1217,6 +1252,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           ...(isOpenRouter || input.reasoning_effort !== undefined
             ? { reasoning: { effort: input.reasoning_effort ?? 'low' } }
             : {}),
+          ...(disableNvidiaThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         };
         response = await safeOutboundFetch(
           endpoint.href,
@@ -1227,6 +1263,25 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           },
           { fetchFn: fetchImpl, dnsLookup: this.dnsLookup, timeoutMs },
         );
+        if (disableNvidiaThinking && (response.status === 400 || response.status === 422)) {
+          const errorSnippet = await response
+            .text()
+            .then((text) => text.slice(0, 1024))
+            .catch(() => '');
+          if (isUnsupportedChatTemplateKwargsError(errorSnippet)) {
+            const retryBody = { ...body };
+            delete retryBody.chat_template_kwargs;
+            response = await safeOutboundFetch(
+              endpoint.href,
+              {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(retryBody),
+              },
+              { fetchFn: fetchImpl, dnsLookup: this.dnsLookup, timeoutMs },
+            );
+          }
+        }
       }
 
       const latencyMs = Math.max(0, Date.now() - startedAt);

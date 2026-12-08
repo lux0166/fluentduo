@@ -1045,13 +1045,129 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await expect(creditsRegion.locator('.balance-main dd')).toHaveText('8');
   await expect(creditsRegion.locator('.balance-pair dd').last()).toHaveText('6');
 
-  // Dot-Matrix column click updates aria-pressed and aria-live readout
+  // Activity Heatmap cell click updates aria-pressed and aria-live readout, and toggles back to skill priority
   const perfRegion = page.getByRole('region', { name: 'Hiệu suất học tập', exact: true });
-  const readingColBtn = perfRegion.getByRole('button', { name: 'Đọc', exact: true });
-  await expect(readingColBtn).toHaveAttribute('aria-pressed', 'false');
-  await readingColBtn.click();
-  await expect(readingColBtn).toHaveAttribute('aria-pressed', 'true');
-  await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Đọc: 78/100');
+  const heatmap = perfRegion.getByTestId('learner-activity-heatmap');
+  await expect(heatmap).toBeVisible();
+  const todayCell = heatmap.locator('button[data-heatmap-date="2026-10-24"]');
+  await expect(todayCell).toHaveAttribute('aria-pressed', 'false');
+  await todayCell.click();
+  await expect(todayCell).toHaveAttribute('aria-pressed', 'true');
+  await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Thứ 7, 24/10/2026');
+  await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('1 hoạt động');
+  await todayCell.click();
+  await expect(todayCell).toHaveAttribute('aria-pressed', 'false');
+  await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Viết: 71/100');
+
+  // Heatmap uses roving tabIndex (single Tab stop) + arrow-key grid navigation
+  await expect(heatmap.locator('button[data-heatmap-date][tabindex="0"]')).toHaveCount(1);
+  await todayCell.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(heatmap.locator('button[data-heatmap-date="2026-10-17"]')).toBeFocused();
+  await expect(heatmap.locator('button[data-heatmap-date][tabindex="0"]')).toHaveCount(1);
+
+  // At 1024x768 (both default overlay scrollbar and +15px classic Windows scrollbar reservation),
+  // all 36 weeks, 12 date ticks, square cells, T2..CN labels, and focus-ring edges fit without clipping
+  const heatmapScroller = heatmap.getByTestId('learner-activity-heatmap-scroller');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  for (const extraScrollbarPx of [0, 15]) {
+    await page.evaluate((px) => {
+      const main = document.querySelector<HTMLElement>('main#main');
+      if (main) main.style.paddingRight = px > 0 ? `calc(1.5rem + ${px}px)` : '';
+    }, extraScrollbarPx);
+    const fit = await heatmap.evaluate((hm) => {
+      const scroller = hm.querySelector<HTMLElement>(
+        '[data-testid="learner-activity-heatmap-scroller"]',
+      );
+      if (!scroller) throw new Error('Missing heatmap scroller');
+      const scrollerRect = scroller.getBoundingClientRect();
+      const ticks = Array.from(scroller.querySelectorAll<HTMLElement>('[data-heatmap-tick]'));
+      const clippedTicks = ticks
+        .map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const textRect = range.getBoundingClientRect();
+          return {
+            text: el.textContent?.trim() ?? '',
+            leftDelta: textRect.left - scrollerRect.left,
+            rightDelta: scrollerRect.right - textRect.right,
+          };
+        })
+        .filter((t) => t.leftDelta < -0.5 || t.rightDelta < -0.5);
+      const weekdayLabels = Array.from(hm.querySelectorAll<HTMLElement>('span')).filter((s) =>
+        /^(T[2-7]|CN)$/.test(s.textContent?.trim() ?? ''),
+      );
+      const firstColCells = Array.from(
+        scroller.querySelectorAll<HTMLElement>('[role="group"] > div:first-child button'),
+      );
+      const maxAlignDeltaY = Math.max(
+        ...weekdayLabels.map((label, idx) => {
+          const lr = label.getBoundingClientRect();
+          const cr = firstColCells[idx]?.getBoundingClientRect();
+          return cr ? Math.abs((lr.top + lr.bottom) / 2 - (cr.top + cr.bottom) / 2) : 99;
+        }),
+      );
+      const firstCellRect = firstColCells[0]?.getBoundingClientRect();
+      const lastCellRect = firstColCells[6]?.getBoundingClientRect();
+      return {
+        scrollWidth: scroller.scrollWidth,
+        clientWidth: scroller.clientWidth,
+        tickCount: ticks.length,
+        clippedTicks,
+        maxAlignDeltaY,
+        cellWidth: firstCellRect?.width ?? 0,
+        cellHeight: firstCellRect?.height ?? 0,
+        leftRingClearance: firstCellRect ? firstCellRect.left - scrollerRect.left : 0,
+        bottomRingClearance: lastCellRect ? scrollerRect.bottom - lastCellRect.bottom : 0,
+      };
+    });
+    expect(fit.tickCount).toBe(12);
+    expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth + 1);
+    expect(fit.clippedTicks).toEqual([]);
+    expect(fit.maxAlignDeltaY).toBeLessThanOrEqual(1);
+    expect(Math.abs(fit.cellWidth - fit.cellHeight)).toBeLessThanOrEqual(0.5);
+    expect(fit.leftRingClearance).toBeGreaterThanOrEqual(3);
+    expect(fit.bottomRingClearance).toBeGreaterThanOrEqual(3);
+    const readoutWidth = await perfRegion
+      .locator('[aria-live="polite"]')
+      .evaluate((el) => el.getBoundingClientRect().width);
+    expect(readoutWidth).toBeGreaterThanOrEqual(180);
+  }
+  await page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>('main#main');
+    if (main) main.style.paddingRight = '';
+  });
+
+  // On mobile (390px -> 320px), initial right-pinned view follows shrink; once scrolled left, resize preserves scroll
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() =>
+      heatmapScroller.evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 4),
+    )
+    .toBe(true);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect
+    .poll(() =>
+      heatmapScroller.evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 4),
+    )
+    .toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() =>
+      heatmapScroller.evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 4),
+    )
+    .toBe(true);
+  await heatmapScroller.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  await page.setViewportSize({ width: 386, height: 780 });
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
+  const mobileScrollAfterResize = await heatmapScroller.evaluate((el) => el.scrollLeft);
+  expect(mobileScrollAfterResize).toBeLessThanOrEqual(2);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Tabs group 1 (perfTab) with ArrowRight / ArrowLeft keyboard navigation
   const skillsTab = perfRegion.getByRole('tab', { name: 'Kỹ năng', exact: true });
@@ -1079,6 +1195,19 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await expect(trackerRegion.getByText('Không có bài tập đang chờ chấm.')).toBeVisible();
   await trackerRegion.getByRole('tab', { name: 'Đã chấm', exact: true }).click();
   await expect(trackerRegion.getByText('Chưa có bài tập nào được chấm.')).toBeVisible();
+
+  // Agenda mode keeps aria-controls valid and exits back to list view when clicking a filter tab
+  await trackerRegion.getByTestId('tracker-mode-agenda').click();
+  await expect(trackerRegion.getByTestId('tracker-agenda-view')).toBeVisible();
+  const agendaAriaValid = await trackerRegion.evaluate((el) => {
+    const activeTab = el.querySelector('[role="tab"][aria-selected="true"]');
+    const controls = activeTab?.getAttribute('aria-controls');
+    return Boolean(controls && document.getElementById(controls));
+  });
+  expect(agendaAriaValid).toBe(true);
+  await trackerRegion.getByRole('tab', { name: 'Lịch học', exact: true }).click();
+  await expect(trackerRegion.getByTestId('tracker-agenda-view')).toHaveCount(0);
+  await expect(trackerRegion.locator('.lesson-tracker-link')).toHaveCount(1);
 
   // Tabs group 3 (coachTab) switches between Gợi ý & Mục tiêu inside floating Gia sư AI popup
   await page.getByTestId('learner-ai-fab').click();
@@ -1388,11 +1517,14 @@ test('LearnerDashboard handles IELTS 0-9 scaling, >3 pending tasks, 0 credits, o
   );
   await expect(page.locator('.task-link')).toHaveCount(5);
 
-  // 0-credit enrollment does not display fake "0/1 buổi"
+  // 0-credit enrollment does not display fake "0/1 buổi" and heatmap card preserves IELTS rubric readout
   const perfRegion = page.getByRole('region', { name: 'Hiệu suất học tập', exact: true });
-  await perfRegion.getByRole('button', { name: 'Buổi', exact: true }).click();
+  await expect(perfRegion.getByTestId('learner-activity-heatmap')).toBeVisible();
   await expect(perfRegion.locator('[aria-live="polite"]')).not.toContainText('0/1');
-  await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Chưa có gói buổi học');
+  await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Band 6,5/9');
+  await expect(
+    page.getByRole('region', { name: 'Số buổi học', exact: true }).locator('.balance-main dd'),
+  ).toHaveText('0');
 
   // Onboarding gate active: exactly ONE link named 'Đặt buổi đánh giá đầu vào'
   onboardingStatus = 'awaiting_diagnostic';
@@ -1437,6 +1569,234 @@ test('LearnerDashboard handles IELTS 0-9 scaling, >3 pending tasks, 0 credits, o
   baselineOnlyProgress = true;
   await page.reload();
   await expect(coachRegion).toContainText('Band 6/9');
+});
+
+test('LearnerDashboard tracker badges keep clean separation from percentage readout and align progress bars across viewports', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockApi(page, 'student');
+  await page.route('**/api/v1/assignments**', async (route) => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            id: '00000000-0000-4000-8000-000000000711',
+            enrollment_id: enrollmentId,
+            title: 'Luyện nói: Trình bày đề xuất kèm lý do',
+            instructions: 'Nộp bản ghi âm.',
+            due_at: '2026-10-27T11:00:00Z',
+            action_due_at: '2026-10-27T11:00:00Z',
+            submission_state: 'not_submitted',
+            focus_skill: 'speaking',
+            created_at: '2026-10-22T00:00:00Z',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000712',
+            enrollment_id: enrollmentId,
+            title: 'Viết: Tóm tắt cuộc họp nhóm dự án',
+            instructions: 'Chỉnh sửa bài viết.',
+            due_at: '2026-10-28T11:00:00Z',
+            action_due_at: '2026-10-28T11:00:00Z',
+            submission_state: 'revision_requested',
+            focus_skill: 'writing',
+            created_at: '2026-10-22T00:00:00Z',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000713',
+            enrollment_id: enrollmentId,
+            title: 'Nói: Phản biện tình huống quá hạn',
+            instructions: 'Nộp bổ sung.',
+            due_at: '2026-10-20T11:00:00Z',
+            action_due_at: '2026-10-20T11:00:00Z',
+            submission_state: 'not_submitted',
+            focus_skill: 'speaking',
+            created_at: '2026-10-18T00:00:00Z',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000714',
+            enrollment_id: enrollmentId,
+            title: 'Viết: Sửa báo cáo dự án quá hạn',
+            instructions: 'Cập nhật lại bản sửa.',
+            due_at: '2026-10-21T11:00:00Z',
+            action_due_at: '2026-10-21T11:00:00Z',
+            submission_state: 'revision_expired',
+            focus_skill: 'writing',
+            created_at: '2026-10-18T00:00:00Z',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000715',
+            enrollment_id: enrollmentId,
+            title: 'Nghe: Trao đổi về kế hoạch dự án',
+            instructions: 'Nghe và tóm tắt.',
+            due_at: '2026-10-26T11:00:00Z',
+            action_due_at: '2026-10-26T11:00:00Z',
+            submission_state: 'submitted',
+            focus_skill: 'listening',
+            created_at: '2026-10-21T00:00:00Z',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000716',
+            enrollment_id: enrollmentId,
+            title: 'Đọc hiểu: Email công việc',
+            instructions: 'Đọc và trả lời câu hỏi.',
+            due_at: '2026-10-23T11:00:00Z',
+            action_due_at: '2026-10-23T11:00:00Z',
+            submission_state: 'reviewed',
+            focus_skill: 'reading',
+            created_at: '2026-10-20T00:00:00Z',
+          },
+        ],
+        next_cursor: null,
+      },
+    });
+  });
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/student');
+  await waitForWorkspaceReady(page, 'student', 'Hôm nay');
+
+  const trackerRegion = page.getByRole('region', { name: 'Theo dõi học tập', exact: true });
+  await trackerRegion.getByTestId('tracker-expand-btn').click();
+  await expect(trackerRegion.locator('.fleet-row-wrap a')).toHaveCount(6);
+
+  const measureRows = () =>
+    trackerRegion.evaluate((region) =>
+      Array.from(region.querySelectorAll<HTMLElement>('.fleet-row-wrap a')).map((row) => {
+        const title = row.querySelector<HTMLElement>('span.truncate');
+        const progress = row.querySelector<HTMLElement>('[role="progressbar"]');
+        const pct = progress?.nextElementSibling as HTMLElement | null;
+        const badge = row.querySelector<HTMLElement>('[data-slot="badge"]');
+        const titleRect = title?.getBoundingClientRect();
+        const progRect = progress?.getBoundingClientRect();
+        const pctRect = pct?.getBoundingClientRect();
+        const badgeRect = badge?.getBoundingClientRect();
+        return {
+          label: badge?.textContent?.trim() ?? '',
+          pctText: pct?.textContent?.trim() ?? '',
+          badgeLeft: badgeRect?.left ?? 0,
+          pctRight: pctRect?.right ?? 0,
+          pctOverflow: pct ? pct.scrollWidth - pct.clientWidth : 0,
+          progLeft: progRect?.left ?? 0,
+          progRight: progRect?.right ?? 0,
+          progWidth: progRect?.width ?? 0,
+          titleWidth: titleRect?.width ?? 0,
+        };
+      }),
+    );
+
+  for (const [width, height, scrollbarCases, minBarWidth] of [
+    [640, 800, [0], 80],
+    [768, 1024, [0], 80],
+    [1024, 768, [0, 15], 30],
+    [1280, 800, [0], 80],
+    [1440, 900, [0], 80],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const extraScrollbarPx of scrollbarCases) {
+      await page.evaluate((px) => {
+        const main = document.querySelector<HTMLElement>('main#main');
+        if (main) main.style.paddingRight = px > 0 ? `calc(1.5rem + ${px}px)` : '';
+      }, extraScrollbarPx);
+
+      const rows = await measureRows();
+
+      expect(rows.map((r) => r.label).sort()).toEqual(
+        ['Chưa nộp', 'Chờ chấm', 'Cần sửa bài', 'Quá hạn', 'Quá hạn sửa', 'Đã xong'].sort(),
+      );
+      const minProgLeft = Math.min(...rows.map((r) => r.progLeft));
+      const maxProgLeft = Math.max(...rows.map((r) => r.progLeft));
+      const minProgRight = Math.min(...rows.map((r) => r.progRight));
+      const maxProgRight = Math.max(...rows.map((r) => r.progRight));
+      expect(maxProgLeft - minProgLeft).toBeLessThanOrEqual(1);
+      expect(maxProgRight - minProgRight).toBeLessThanOrEqual(1);
+
+      for (const row of rows) {
+        expect(
+          row.badgeLeft - row.pctRight,
+          `${row.label} badge clearance at ${width}px (+${extraScrollbarPx}px)`,
+        ).toBeGreaterThanOrEqual(6);
+        expect(row.pctOverflow, `${row.pctText} overflow at ${width}px`).toBeLessThanOrEqual(0.5);
+        expect(row.progWidth, `${row.label} bar width at ${width}px`).toBeGreaterThanOrEqual(
+          minBarWidth,
+        );
+        expect(row.titleWidth).toBeGreaterThanOrEqual(width === 1024 ? 150 : 180);
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+    }
+    await page.evaluate(() => {
+      const main = document.querySelector<HTMLElement>('main#main');
+      if (main) main.style.paddingRight = '';
+    });
+  }
+
+  // WCAG 1.4.4 Resize Text: rem-scaled container queries keep 0px drift and readable titles at 125%–200%
+  for (const zoomPct of [125, 150, 200] as const) {
+    await page.evaluate((pct) => {
+      document.documentElement.style.fontSize = `${pct}%`;
+    }, zoomPct);
+    for (const [width, height, expectVisibleBar] of [
+      [1024, 768, false],
+      [1440, 900, zoomPct <= 150],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const rows = await measureRows();
+      if (expectVisibleBar) {
+        const minProgLeft = Math.min(...rows.map((r) => r.progLeft));
+        const maxProgLeft = Math.max(...rows.map((r) => r.progLeft));
+        expect(
+          maxProgLeft - minProgLeft,
+          `zoom ${zoomPct}% drift at ${width}px`,
+        ).toBeLessThanOrEqual(1);
+        for (const row of rows) {
+          expect(
+            row.badgeLeft - row.pctRight,
+            `zoom ${zoomPct}% ${row.label} clearance at ${width}px`,
+          ).toBeGreaterThanOrEqual(6);
+          expect(row.progWidth, `zoom ${zoomPct}% bar width at ${width}px`).toBeGreaterThanOrEqual(
+            40,
+          );
+          expect(
+            row.pctOverflow,
+            `zoom ${zoomPct}% pct overflow at ${width}px`,
+          ).toBeLessThanOrEqual(0.5);
+        }
+      }
+      for (const row of rows) {
+        expect(
+          row.titleWidth,
+          `zoom ${zoomPct}% ${row.label} title width at ${width}px`,
+        ).toBeGreaterThanOrEqual(150);
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+        `zoom ${zoomPct}% overflow at ${width}px`,
+      ).toBe(true);
+    }
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
+
+  for (const mobileWidth of [390, 320]) {
+    await page.setViewportSize({ width: mobileWidth, height: 844 });
+    const rows = await measureRows();
+    for (const row of rows) {
+      expect(row.titleWidth, `mobile title width at ${mobileWidth}px`).toBeGreaterThanOrEqual(100);
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+      `mobile overflow at ${mobileWidth}px`,
+    ).toBe(true);
+  }
 });
 
 test('Staff SidebarTrigger exposes aria-expanded and aria-controls matching the sidebar element', async ({
@@ -6380,17 +6740,17 @@ test('Learner, Admin, and Teacher workspaces apply Inter typography and unified 
   const fleetRow = page.locator('.fleet-row-wrap').first();
   await expect(fleetRow).toBeVisible();
   await expect(fleetRow).toHaveCSS('border-radius', '10px');
-  await expect(fleetRow).toHaveCSS('padding', '16px');
-  const fleetTitle = fleetRow.locator('.task-link > span').first();
+  const fleetIconBox = fleetRow.locator('.task-link span.rounded-\\[6px\\]').first();
+  await expect(fleetIconBox).toHaveCSS('border-radius', '6px');
+  const fleetTextCol = fleetRow.locator('.task-link .flex.min-w-0.flex-1.flex-col').first();
+  const fleetTitle = fleetTextCol.locator('> span').first();
+  const fleetSubtitle = fleetTextCol.locator('> span').nth(1);
   await expect(fleetTitle).toHaveCSS('font-size', '14px');
   await expect(fleetTitle).toHaveCSS('line-height', '16px');
   await expect(fleetTitle).toHaveCSS('font-weight', '500');
-  const fleetMetaCol = fleetRow.locator('.fleet-tracker-row > div').nth(1);
-  await expect(fleetMetaCol).toHaveCSS('row-gap', '8px');
-  await expect(fleetMetaCol.locator('> div').first()).toHaveCSS('font-size', '14px');
-  await expect(fleetMetaCol.locator('> div').nth(1)).toHaveCSS('font-size', '13px');
-  await expect(fleetMetaCol.locator('> div').nth(1)).toHaveCSS('line-height', '16px');
-  await expect(fleetMetaCol.locator('> div').nth(1)).toHaveCSS('font-weight', '500');
+  await expect(fleetSubtitle).toHaveCSS('font-size', '13px');
+  await expect(fleetSubtitle).toHaveCSS('line-height', '16px');
+  await expect(fleetSubtitle).toHaveCSS('font-weight', '500');
 
   // Verify Learner Command Palette attention & quick rows
   await page.keyboard.press('Control+k');
@@ -6496,4 +6856,310 @@ test('Learner, Admin, and Teacher workspaces apply Inter typography and unified 
   await expect(adminCmdItem.locator('span').nth(1)).toHaveCSS('font-weight', '500');
   await expect(adminCmdItem.locator('span').first()).toHaveCSS('border-radius', '6px');
   await page.keyboard.press('Escape');
+});
+
+test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contrast, 44px touch targets, and zero overflow in Light & Dark modes', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+    if (path === '/auth/me') return route.fulfill({ json: users.student });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/enrollments') return route.fulfill({ json: { items: [], next_cursor: null } });
+    if (path === '/student/first-conversation') {
+      return route.fulfill({
+        json: {
+          available: true,
+          step: 'completed',
+          offer_pending: false,
+          answers: { goal: 'work' },
+          goal_hint: null,
+          guidance: null,
+          proposal: {
+            headline: 'Giao tiếp công việc A2 → B1',
+            reason: 'Đề xuất theo kết quả đánh giá đầu vào.',
+            activities: [],
+          },
+          version: 4,
+          assessment_enabled: true,
+          assessment_mode: 'full',
+          assessment_satisfied: true,
+          assessment_revision: 1,
+          assessment_pending: false,
+          assessment_consent: false,
+          stage1_framework_id: '00000000-0000-4000-8000-000000000501',
+        },
+      });
+    }
+    if (path === '/student/catalog') {
+      return route.fulfill({
+        json: {
+          trial_used: false,
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000502',
+              code: 'TRIAL-FREE-1',
+              title: 'Học thử 1-1 miễn phí',
+              description: '1 buổi học thử 1-1 miễn phí cùng giáo viên.',
+              cefr_from: 'A1',
+              cefr_to: 'B2',
+              package_units: 1,
+              lesson_duration_minutes: 60,
+              price_vnd: 0,
+              onboarding_policy: 'flexible',
+              syllabus_json: [{ title: 'Đánh giá & phản xạ 1-1', lessons_count: 1 }],
+              active: true,
+              version: 1,
+              created_at: '2026-10-01T00:00:00Z',
+              is_trial_eligible: true,
+              already_enrolled: false,
+              active_enrollment_id: null,
+            },
+            {
+              id: '00000000-0000-4000-8000-000000000503',
+              code: 'WORK-B1-12',
+              title: 'Tiếng Anh Công Việc A2 → B1',
+              description: 'Lộ trình 12 buổi 1-1 nâng phản xạ công việc.',
+              cefr_from: 'A2',
+              cefr_to: 'B1',
+              package_units: 12,
+              lesson_duration_minutes: 60,
+              price_vnd: 3600000,
+              onboarding_policy: 'flexible',
+              syllabus_json: [{ title: 'Họp & Email', lessons_count: 6 }],
+              active: true,
+              version: 1,
+              created_at: '2026-10-01T00:00:00Z',
+              is_trial_eligible: true,
+              already_enrolled: false,
+              active_enrollment_id: null,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/student/pce/roadmap') {
+      return route.fulfill({
+        json: {
+          framework: {
+            id: '00000000-0000-4000-8000-000000000501',
+            student_id: studentId,
+            enrollment_id: null,
+            assessment_mode: 'full',
+            status: 'draft_preview',
+            entry_cefr: 'A2',
+            target_cefr: 'B1',
+            provenance: 'ai_live',
+            approved_by: null,
+            approved_at: null,
+            version: 1,
+            created_at: '2026-10-01T00:00:00Z',
+            updated_at: '2026-10-01T00:00:00Z',
+            validation_report: {
+              passed: true,
+              validated_at: '2026-10-01T00:00:00Z',
+              axes: {},
+              issues: [],
+            },
+            learner_profile: {
+              entry_cefr: 'A2',
+              target_cefr: 'B1',
+              skill_scores: { listening: 48, reading: 32, speaking: null, writing: null },
+              skill_cefr: { listening: 'A2', reading: 'A1', speaking: null, writing: null },
+              estimated_skills: ['speaking', 'writing'],
+              kg_seed_nodes: [
+                {
+                  node_key: 'seed:deep:part_1',
+                  label: 'Part 1 · Tranh',
+                  mastery_state: 'mastered',
+                  mastery_score: 67,
+                },
+                {
+                  node_key: 'seed:deep:part_2',
+                  label: 'Part 2 · Hỏi-Đáp',
+                  mastery_state: 'weak',
+                  mastery_score: 25,
+                },
+                {
+                  node_key: 'seed:deep:part_3',
+                  label: 'Part 3 · Hội thoại',
+                  mastery_state: 'weak',
+                  mastery_score: 30,
+                },
+                {
+                  node_key: 'seed:deep:part_4',
+                  label: 'Part 4 · Bài nói',
+                  mastery_state: 'mastered',
+                  mastery_score: 70,
+                },
+                {
+                  node_key: 'seed:deep:part_5',
+                  label: 'Part 5 · Ngữ pháp',
+                  mastery_state: 'weak',
+                  mastery_score: 20,
+                },
+                {
+                  node_key: 'seed:deep:part_6',
+                  label: 'Part 6 · Đoạn văn',
+                  mastery_state: 'weak',
+                  mastery_score: 35,
+                },
+                {
+                  node_key: 'seed:deep:part_7',
+                  label: 'Part 7 · Đọc hiểu',
+                  mastery_state: 'weak',
+                  mastery_score: 30,
+                },
+              ],
+              strengths: ['Part 1 (67%)', 'Part 4 (70%)'],
+              priority_gaps: [
+                {
+                  id: 'gap-5',
+                  skill: 'reading',
+                  topic: 'grammar',
+                  label: 'Part 5 · Ngữ pháp',
+                  severity: 'high',
+                  score: 20,
+                },
+              ],
+              weak_topics: ['grammar'],
+              evidence_summary: 'Đánh giá đầu vào 7 phần xác định mức A2.',
+              goal_synthesis: {
+                primary_goal: 'work',
+                focus_skills: ['listening', 'speaking'],
+                weekly_minutes: 135,
+                weekly_days: 3,
+                session_minutes: 45,
+              },
+            },
+            roadmap: {
+              title: 'Giao tiếp công việc A2 → B1',
+              summary: 'Củng cố phản xạ nghe hỏi đáp và ngữ pháp công sở.',
+              entry_cefr: 'A2',
+              target_cefr: 'B1',
+              total_weeks: 12,
+              weekly_cadence: {
+                sessions_per_week: 3,
+                minutes_per_session: 45,
+                self_study_minutes_per_week: 90,
+              },
+              module_outlines: [
+                {
+                  module_index: 1,
+                  title: 'Hoàn thành câu · Part 5',
+                  target_cefr: 'B1',
+                  learning_objectives: ['Ngữ pháp cốt lõi'],
+                  topics: ['grammar'],
+                  focus_skills: ['reading'],
+                  estimated_lessons: 4,
+                },
+                {
+                  module_index: 2,
+                  title: 'Hỏi - Đáp · Part 2',
+                  target_cefr: 'B1',
+                  learning_objectives: ['Phản xạ nghe nhanh'],
+                  topics: ['qa'],
+                  focus_skills: ['listening'],
+                  estimated_lessons: 4,
+                },
+                {
+                  module_index: 3,
+                  title: 'Hội thoại công sở · Part 3',
+                  target_cefr: 'B1',
+                  learning_objectives: ['Họp nhóm'],
+                  topics: ['meetings'],
+                  focus_skills: ['listening', 'speaking'],
+                  estimated_lessons: 4,
+                },
+                {
+                  module_index: 4,
+                  title: 'Đọc hiểu & Email · Part 7',
+                  target_cefr: 'B1',
+                  learning_objectives: ['Email công việc'],
+                  topics: ['email'],
+                  focus_skills: ['reading', 'writing'],
+                  estimated_lessons: 4,
+                },
+              ],
+              disclaimer: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+            },
+          },
+          modules: [],
+          packages: [],
+          notice: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student');
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+  await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
+
+  // Zero LearnerShell chrome on standalone pre-enrollment page
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-fab')).toHaveCount(0);
+  await expect(page.locator('nav[aria-label="Điều hướng chính"]')).toHaveCount(0);
+  await expect(page.locator('nav.nav-dock')).toHaveCount(0);
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
+
+  // Touch targets >= 44px on standalone header nav links and theme toggle
+  const themeBtnBox = await page.getByTestId('learner-theme-toggle').boundingBox();
+  expect(themeBtnBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(themeBtnBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  const headerNavLinks = page.getByTestId('pre-enrollment-nav').locator('a');
+  await expect(headerNavLinks).toHaveCount(3);
+  for (let i = 0; i < 3; i += 1) {
+    const box = await headerNavLinks.nth(i).boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+
+  // Light mode contrast >= 4.5 on primary headings, gold card, and paid card
+  expect(
+    await contrastRatio(page.getByTestId('trial-offer-card').locator('h2')),
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(
+    await contrastRatio(page.getByTestId('recommended-paid-package-card').locator('h3')),
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(
+    await contrastRatio(page.getByTestId('pce-student-roadmap').locator('h1')),
+  ).toBeGreaterThanOrEqual(4.5);
+  await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
+
+  // Dark mode contrast >= 4.5 and zero inline hex SVG fills
+  await page.getByTestId('learner-theme-toggle').click();
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toHaveAttribute(
+    'data-learner-theme',
+    'dark',
+  );
+  await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'dark');
+  expect(
+    await contrastRatio(page.getByTestId('trial-offer-card').locator('h2')),
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(
+    await contrastRatio(page.getByTestId('recommended-paid-package-card').locator('h3')),
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(
+    await contrastRatio(page.getByTestId('pce-student-roadmap').locator('h1')),
+  ).toBeGreaterThanOrEqual(4.5);
+  await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
+
+  // Mobile 390px and 320px: zero horizontal overflow and >= 44px standalone header targets
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+    for (let i = 0; i < 3; i += 1) {
+      const box = await headerNavLinks.nth(i).boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+  }
 });

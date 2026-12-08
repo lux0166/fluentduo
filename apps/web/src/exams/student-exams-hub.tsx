@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   IconBolt,
@@ -97,9 +97,9 @@ function PaperCard({
               variant={paper.learning_package.provenance === 'retrieved' ? 'default' : 'secondary'}
             >
               {paper.learning_package.provenance === 'retrieved'
-                ? 'Kho R2 chuẩn hóa'
+                ? 'Kho đề chuẩn hóa'
                 : paper.learning_package.provenance === 'hybrid'
-                  ? `Kết hợp R2 (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
+                  ? `Kết hợp kho chuẩn (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
                   : 'AI biên soạn'}
             </Badge>
           )}
@@ -198,6 +198,31 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   const [aiDuration, setAiDuration] = useState('15');
   const [aiTopic, setAiTopic] = useState('');
 
+  const [catDialogOpen, setCatDialogOpen] = useState(() => params.get('cat') === '1');
+  const [catTrack, setCatTrack] = useState<ExamTrack>('ielts');
+  const [catSkills, setCatSkills] = useState<Array<'listening' | 'reading'>>([
+    'listening',
+    'reading',
+  ]);
+
+  useEffect(() => {
+    if (params.get('cat') === '1') {
+      setCatDialogOpen(true);
+      const next = new URLSearchParams(params);
+      next.delete('cat');
+      setParams(next, { replace: true });
+    }
+  }, [params, setParams]);
+
+  function handleCatDialogOpenChange(open: boolean) {
+    setCatDialogOpen(open);
+    if (!open && params.has('cat')) {
+      const next = new URLSearchParams(params);
+      next.delete('cat');
+      setParams(next, { replace: true });
+    }
+  }
+
   const action = useAction();
   const { result, reload } = useLoad(`student-exams-hub:${enrollment.id}`, (signal) =>
     request<ExamHubResponse>(
@@ -259,6 +284,21 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
     });
   }
 
+  function handleStartAdaptiveCat() {
+    void action.run(async () => {
+      const started = await action.send<{ attempt: { id: string } }>('/exams/adaptive/start', {
+        method: 'POST',
+        body: {
+          enrollment_id: enrollment.id,
+          exam_track: catTrack,
+          focus_skills: catSkills.length > 0 ? catSkills : ['reading'],
+        },
+      });
+      setCatDialogOpen(false);
+      void navigate(`/student/de-thi/lam-bai/${started.attempt.id}`);
+    });
+  }
+
   if (result.state === 'loading') {
     return (
       <div className="flex flex-col gap-5">
@@ -300,10 +340,21 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         title="Thi & Luyện đề"
         description="Kiểm tra theo lộ trình giảng viên, đề AI bám điểm yếu và kho luyện đề có giải thích."
         aside={
-          <Button type="button" onClick={() => setAiDialogOpen(true)}>
-            <IconSparkles data-icon="inline-start" aria-hidden="true" />
-            AI ra đề kiểm tra
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild>
+              <Link to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}>
+                <IconSparkles data-icon="inline-start" aria-hidden="true" />
+                Tạo đề thi mới
+              </Link>
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setCatDialogOpen(true)}>
+              <IconTargetArrow data-icon="inline-start" aria-hidden="true" />
+              Kiểm tra thích ứng
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setAiDialogOpen(true)}>
+              Tạo nhanh
+            </Button>
+          </div>
         }
       />
 
@@ -385,9 +436,11 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
           {data.ai_exams.length === 0 ? (
             <Empty
               action={
-                <Button type="button" onClick={() => setAiDialogOpen(true)}>
-                  <IconSparkles data-icon="inline-start" aria-hidden="true" />
-                  Tạo đề AI đầu tiên
+                <Button asChild>
+                  <Link to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}>
+                    <IconSparkles data-icon="inline-start" aria-hidden="true" />
+                    Tạo đề thi đầu tiên (Kho đề / AI)
+                  </Link>
                 </Button>
               }
             >
@@ -547,7 +600,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
               </ToggleGroup>
             </Field>
 
-            <Field id="ai-exam-skills" label="Kỹ năng trọng tâm (ưu tiên truy xuất kho R2)">
+            <Field
+              id="ai-exam-skills"
+              label="Kỹ năng trọng tâm (ưu tiên truy xuất kho đề chuẩn hóa)"
+            >
               <ToggleGroup
                 type="multiple"
                 value={aiSkills}
@@ -607,6 +663,63 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
             <Button type="button" disabled={action.busy} onClick={handleGenerateAiExam}>
               <IconSparkles data-icon="inline-start" aria-hidden="true" />
               {action.busy ? 'Đang tạo đề…' : 'Tạo đề & Bắt đầu thi'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={catDialogOpen} onOpenChange={handleCatDialogOpenChange}>
+        <DialogContent workspaceShell="learner" className={cn('sm:max-w-md', BEAUTIFUL_SHADOW_LG)}>
+          <DialogHeader>
+            <DialogTitle>Kiểm tra thích ứng</DialogTitle>
+            <DialogDescription>
+              Độ khó từng câu hỏi tự động điều chỉnh từ A2 đến C2 theo câu trả lời thực tế của bạn
+              (6–16 câu, chấm chuẩn tự động trên Kho đề chuẩn hóa).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4">
+            <Field id="cat-track" label="Khung đề ưu tiên">
+              <ToggleGroup
+                type="single"
+                value={catTrack}
+                onValueChange={(val) => {
+                  if (val) setCatTrack(val as ExamTrack);
+                }}
+              >
+                <ToggleGroupItem value="ielts">IELTS</ToggleGroupItem>
+                <ToggleGroupItem value="toeic">TOEIC</ToggleGroupItem>
+                <ToggleGroupItem value="cefr">CEFR</ToggleGroupItem>
+                <ToggleGroupItem value="general">Tổng hợp</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+
+            <Field id="cat-skills" label="Kỹ năng kiểm tra (trắc nghiệm chuẩn hóa)">
+              <ToggleGroup
+                type="multiple"
+                value={catSkills}
+                onValueChange={(vals) => {
+                  if (vals.length > 0) setCatSkills(vals as Array<'listening' | 'reading'>);
+                }}
+              >
+                <ToggleGroupItem value="listening">Nghe hiểu</ToggleGroupItem>
+                <ToggleGroupItem value="reading">Đọc hiểu</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={action.busy}
+              onClick={() => handleCatDialogOpenChange(false)}
+            >
+              Hủy
+            </Button>
+            <Button type="button" disabled={action.busy} onClick={handleStartAdaptiveCat}>
+              <IconTargetArrow data-icon="inline-start" aria-hidden="true" />
+              {action.busy ? 'Đang khởi tạo…' : 'Bắt đầu kiểm tra thích ứng'}
             </Button>
           </DialogFooter>
         </DialogContent>

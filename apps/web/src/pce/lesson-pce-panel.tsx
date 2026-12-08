@@ -85,11 +85,12 @@ export function PceValidationStrip({
   report,
   showIssues = true,
 }: {
-  report: PceLearningPackageView['validation_report'];
+  report: PceLearningPackageView['validation_report'] | null | undefined;
   showIssues?: boolean | undefined;
 }) {
+  if (!report) return null;
   const axes = extractValidationAxes(report);
-  const issues = report.issues;
+  const issues = Array.isArray(report.issues) ? report.issues : [];
 
   return (
     <>

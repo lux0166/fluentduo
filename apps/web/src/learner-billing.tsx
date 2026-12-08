@@ -109,7 +109,9 @@ export function LearnerBillingConsole({
   const [units, setUnits] = useState<string>();
   const [gatewayProvider, setGatewayProvider] = useState<'default' | GatewayProvider>('default');
   const [voucherInput, setVoucherInput] = useState('');
-  const [appliedVoucher, setAppliedVoucher] = useState<VoucherValidation | null>(null);
+  const [appliedVoucher, setAppliedVoucher] = useState<
+    (VoucherValidation & { credit_units: number; enrollment_id: string }) | null
+  >(null);
   const [voucherFeedback, setVoucherFeedback] = useState<{ error?: string; ok?: string }>({});
   const validateVoucherAction = useAction();
   const [referralCodeInput, setReferralCodeInput] = useState('');
@@ -329,9 +331,19 @@ export function LearnerBillingConsole({
     };
   }, [pendingId, sseConnected]);
 
+  const effectiveAppliedVoucher =
+    appliedVoucher?.valid &&
+    appliedVoucher.enrollment_id === enrollment.id &&
+    quote?.credit_units != null &&
+    appliedVoucher.credit_units === quote.credit_units
+      ? appliedVoucher
+      : null;
+
   function handleValidateVoucher() {
     const code = voucherInput.trim().toUpperCase();
     if (!code || !quote?.available) return;
+    const requestedUnits = quote.credit_units;
+    const requestedEnrollmentId = enrollment.id;
     setVoucherFeedback({});
     void validateVoucherAction.run(
       async () => {
@@ -339,8 +351,8 @@ export function LearnerBillingConsole({
           method: 'POST',
           body: {
             code,
-            enrollment_id: enrollment.id,
-            credit_units: quote.credit_units,
+            enrollment_id: requestedEnrollmentId,
+            credit_units: requestedUnits,
           },
         });
         if (!res.valid) {
@@ -351,7 +363,11 @@ export function LearnerBillingConsole({
           );
           setVoucherFeedback({ error: msg });
         } else {
-          setAppliedVoucher(res);
+          setAppliedVoucher({
+            ...res,
+            credit_units: requestedUnits,
+            enrollment_id: requestedEnrollmentId,
+          });
           setVoucherFeedback({
             ok: `Áp dụng mã ${res.code} thành công (-${formatVnd(res.discount_vnd)}).`,
           });
@@ -397,13 +413,15 @@ export function LearnerBillingConsole({
             body: {
               enrollment_id: enrollment.id,
               credit_units: quote.credit_units,
-              ...(appliedVoucher?.valid ? { voucher_code: appliedVoucher.code } : {}),
+              ...(effectiveAppliedVoucher ? { voucher_code: effectiveAppliedVoucher.code } : {}),
               ...(gatewayProvider !== 'default' ? { gateway_provider: gatewayProvider } : {}),
             },
           },
           true,
         );
         setSelectedInlineId(created.id);
+        setAppliedVoucher(null);
+        setVoucherFeedback({});
         setOrderNotice(
           `Đã tạo lệnh ${gatewayProviderLabel(created.gateway_provider)} ${created.order_code}.`,
         );
@@ -752,7 +770,11 @@ export function LearnerBillingConsole({
                           value={activePreset}
                           aria-label="Chọn nhanh gói buổi"
                           onValueChange={(next) => {
-                            if (next) setUnits(next);
+                            if (next) {
+                              setUnits(next);
+                              setAppliedVoucher(null);
+                              setVoucherFeedback({});
+                            }
                           }}
                         >
                           {presets.map((count) => (
@@ -856,16 +878,16 @@ export function LearnerBillingConsole({
                         Tổng thanh toán
                       </span>
                       <div className="flex flex-wrap items-baseline gap-2">
-                        {appliedVoucher?.valid ? (
+                        {effectiveAppliedVoucher ? (
                           <>
                             <span className="text-sm text-muted-foreground line-through tabular-nums">
-                              {formatVnd(appliedVoucher.gross_amount_vnd)}
+                              {formatVnd(effectiveAppliedVoucher.gross_amount_vnd)}
                             </span>
                             <strong className="text-xl font-bold text-foreground tabular-nums">
-                              {formatVnd(appliedVoucher.final_amount_vnd)}
+                              {formatVnd(effectiveAppliedVoucher.final_amount_vnd)}
                             </strong>
                             <Badge variant="secondary" className="font-mono text-xs">
-                              -{formatVnd(appliedVoucher.discount_vnd)}
+                              -{formatVnd(effectiveAppliedVoucher.discount_vnd)}
                             </Badge>
                           </>
                         ) : (
@@ -932,7 +954,7 @@ export function LearnerBillingConsole({
                         onBillingChanged();
                       } else {
                         setOrderNotice(
-                          `Đã gửi giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) vào Hộp thư đối soát Admin để kiểm thử xử lý ngoại lệ.`,
+                          `Đã ghi nhận giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) để quản trị viên kiểm tra.`,
                         );
                         ordersLoad.reload();
                       }
@@ -1338,7 +1360,7 @@ export function LearnerBillingConsole({
                             <span>
                               {lot.lot_source === 'confirmed_payment'
                                 ? 'Đã xác thực'
-                                : 'Chờ đối soát'}
+                                : 'Chờ xác nhận'}
                             </span>
                           </Badge>
                         </div>
@@ -1429,8 +1451,8 @@ export function LearnerBillingConsole({
 
                   {refundsLoad.result.data.lotsData.legacy_blocked && (
                     <Notice error>
-                      Hồ sơ có giao dịch cũ chưa đối soát nguồn thu nên tạm khóa tạo yêu cầu hoàn
-                      tiền. Vui lòng liên hệ quản trị viên để xác minh nguồn thu.
+                      Hồ sơ có giao dịch cũ chưa xác nhận nguồn thu nên tạm khóa tạo yêu cầu hoàn
+                      tiền. Vui lòng liên hệ trung tâm để hỗ trợ.
                     </Notice>
                   )}
 
@@ -1796,7 +1818,7 @@ export function LearnerBillingConsole({
         >
           <p className="text-sm text-muted-foreground">
             Lệnh thanh toán {formatVnd(cancelOrderTarget.amount_vnd)} cho{' '}
-            {cancelOrderTarget.credit_units} buổi sẽ bị hủy và không thể tự động đối soát nữa.
+            {cancelOrderTarget.credit_units} buổi sẽ bị hủy và không thể tự động xác nhận nữa.
           </p>
           <form className="mt-4 flex flex-col gap-4" onSubmit={handleCancelOrderSubmit}>
             <Field id="cancel-order-reason" label="Lý do hủy">

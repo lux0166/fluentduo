@@ -5,7 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import type { NextFunction, Request, Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { AppModule } from '../app.module';
 import { AppConfig } from '../shared/config/app-config';
 import { Clock } from '../shared/clock/clock';
@@ -14,6 +14,10 @@ import { z } from 'zod';
 import type { SchemaObject } from '@nestjs/swagger';
 import { problemOutput } from './output-schemas';
 import { requestContext } from '../shared/observability/request-context';
+
+export const TEACHER_EXAM_PAPER_ROUTE_PREFIX = '/api/v1/exams/teacher/papers';
+export const TEACHER_EXAM_PAPER_BODY_LIMIT = '512kb';
+export const GLOBAL_JSON_BODY_LIMIT = '64kb';
 
 export async function createApplication(
   config = new AppConfig(),
@@ -40,7 +44,8 @@ export async function createApplication(
   });
   app.use(helmet());
   app.use(cookieParser());
-  app.useBodyParser('json', { limit: '64kb' });
+  app.use(TEACHER_EXAM_PAPER_ROUTE_PREFIX, express.json({ limit: TEACHER_EXAM_PAPER_BODY_LIMIT }));
+  app.useBodyParser('json', { limit: GLOBAL_JSON_BODY_LIMIT });
   app.useGlobalFilters(new ProblemFilter());
   app.enableShutdownHooks();
   await app.init();

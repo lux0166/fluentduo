@@ -6,10 +6,17 @@ import {
   isAdminWithPermission,
   requireRole,
 } from '../../../shared/authorization/actor';
+import {
+  MemoryThrottleStore,
+  Throttle,
+  ThrottleStore,
+} from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
+import { AiSettingsService } from '../../ai/application/ai-settings.service';
 import { appendAudit } from '../../audit/audit.public';
+import { enrollmentFor } from '../../academics/academics.public';
 import {
   buildDefaultRubricForQuestion,
   examQuestionRubricSchema,
@@ -72,6 +79,7 @@ import {
   type StartContinuationOutput,
   type StudentCompetencyReportOutput,
   type StudentPceRoadmapOutput,
+  type StudentPceRoadmapQuery,
   type SubmitModuleEvaluationInput,
   type SubmitModuleEvaluationOutput,
   type TeacherEnrollmentEvaluationsOutput,
@@ -307,21 +315,89 @@ function extractFocusSkillsFromProfile(profileJson: Record<string, unknown>): Sk
   return ['speaking', 'listening', 'reading', 'writing'];
 }
 
+const PCE_MANUAL_GEN_LIMIT_PER_HOUR = 30;
+const PCE_MANUAL_GEN_WINDOW_MS = 60 * 60 * 1000;
+const PCE_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function vnDateKey(now: Date): string {
+  const vn = new Date(now.getTime() + VN_OFFSET_MS);
+  return `${vn.getUTCFullYear()}-${String(vn.getUTCMonth() + 1).padStart(2, '0')}-${String(vn.getUTCDate()).padStart(2, '0')}`;
+}
+
 @Injectable()
 export class PceApprovalService {
+  private readonly manualGenThrottle: Throttle;
+  private readonly throttleStore: ThrottleStore;
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(PceRepository) private readonly repo: PceRepository,
     @Inject(CurriculumPlannerService) private readonly planner: CurriculumPlannerService,
     @Optional() @Inject(KanbanService) private readonly kanban?: KanbanService,
-  ) {}
+    @Optional()
+    @Inject(ThrottleStore)
+    throttleStore: ThrottleStore = new MemoryThrottleStore(),
+    @Optional() @Inject(AiSettingsService) private readonly aiSettings?: AiSettingsService,
+  ) {
+    this.throttleStore = throttleStore;
+    this.manualGenThrottle = new Throttle(
+      throttleStore,
+      PCE_MANUAL_GEN_LIMIT_PER_HOUR,
+      PCE_MANUAL_GEN_WINDOW_MS,
+    );
+  }
 
-  async getStudentRoadmap(actor: Actor): Promise<StudentPceRoadmapOutput> {
+  private async enforceManualGenerationQuota(actor: Actor): Promise<void> {
+    const now = this.clock.now();
+    await this.manualGenThrottle.hit(`pce-manual-gen:user:${actor.id}`, now.getTime());
+    if (!this.aiSettings) return;
+    const cfg = await this.aiSettings.getEffective().catch(() => null);
+    if (!cfg || !cfg.ai_enabled || cfg.execution_mode !== 'live') return;
+    const isLearner =
+      actor.roles.includes('student') &&
+      !actor.roles.includes('teacher') &&
+      !isAdminWithPermission(actor, 'academics.manage');
+    const dailyLimit = Math.max(
+      1,
+      Number(isLearner ? cfg.learner_daily_limit : cfg.daily_user_limit),
+    );
+    const dailyThrottle = new Throttle(this.throttleStore, dailyLimit, PCE_DAILY_WINDOW_MS);
+    try {
+      await dailyThrottle.hit(`pce-manual-daily:${actor.id}:${vnDateKey(now)}`, now.getTime());
+    } catch (err) {
+      if (err instanceof AppError && err.code === 'RATE_LIMITED') {
+        throw new AppError(429, 'AI_DAILY_LIMIT');
+      }
+      throw err;
+    }
+  }
+
+  async getStudentRoadmap(
+    actor: Actor,
+    query: StudentPceRoadmapQuery = {},
+  ): Promise<StudentPceRoadmapOutput> {
     requireRole(actor, 'student');
-    const framework = await this.repo.findLatestFrameworkForStudent(this.db, actor.id);
+    let framework: CurriculumFrameworkRow | null = null;
+    if (query.enrollment_id) {
+      await enrollmentFor(this.db, actor, query.enrollment_id, 'academics_read');
+      framework = await this.repo.findFrameworkByEnrollment(this.db, query.enrollment_id);
+    } else {
+      framework = await this.repo.findLatestFrameworkForStudent(this.db, actor.id);
+    }
+    const aiProfileSummary =
+      typeof this.repo.findSessionAiProfileSummary === 'function'
+        ? await this.repo.findSessionAiProfileSummary(this.db, actor.id).catch(() => null)
+        : null;
     if (!framework) {
-      return { framework: null, modules: [], packages: [], notice: null };
+      return {
+        framework: null,
+        modules: [],
+        packages: [],
+        notice: null,
+        ai_profile_summary: aiProfileSummary,
+      };
     }
 
     // STRICT HITL GATE: Students NEVER see 'outlined', 'generating', or 'pending_review' modules/packages.
@@ -344,11 +420,13 @@ export class PceApprovalService {
       modules: approvedModules.map((m) => toModuleView(m, lessonsByModule.get(m.id) ?? [])),
       packages: visiblePackages.map((p) => toPackageView(p, itemsByPackage.get(p.id) ?? [])),
       notice: approvedModules.length > 0 ? APPROVED_NOTICE : STAGE1_PREVIEW_DISCLAIMER,
+      ai_profile_summary: aiProfileSummary,
     };
   }
 
   async generateStudentRoadmap(actor: Actor): Promise<GenerateStage1RoadmapOutput> {
     requireRole(actor, 'student');
+    await this.enforceManualGenerationQuota(actor);
     const result = await this.planner.generateStage1Framework(actor.id, {
       trigger: 'student_manual_refresh',
       forceRefresh: true,
@@ -357,6 +435,7 @@ export class PceApprovalService {
       framework_id: result.framework_id,
       status: result.status,
       provenance: result.provenance,
+      profile_summary: result.profile_summary ?? null,
     };
   }
 
@@ -384,7 +463,7 @@ export class PceApprovalService {
           frameworkIds.map((fwId) =>
             this.repo.listPackagesByFramework(this.db, fwId, {
               moduleIds,
-              reviewStatuses: ['pending_review'],
+              reviewStatuses: ['pending_review', 'rejected'],
             }),
           ),
         ),
@@ -405,7 +484,35 @@ export class PceApprovalService {
       }
 
       items = queueRows.map((row) => {
-        const modPackages = packagesByModule.get(row.module.id) ?? [];
+        const rawModPackages = packagesByModule.get(row.module.id) ?? [];
+        const isRejectedModule = row.module.status === 'outlined';
+        let modPackages: LearningPackageRow[];
+        if (isRejectedModule) {
+          const teacherRejected = rawModPackages.filter(
+            (p) =>
+              p.stage === 'stage_2_module' &&
+              p.review_status === 'rejected' &&
+              p.reviewed_by !== null,
+          );
+          const candidates = (
+            teacherRejected.length > 0
+              ? teacherRejected
+              : rawModPackages.filter(
+                  (p) => p.stage === 'stage_2_module' && p.review_status === 'rejected',
+                )
+          ).sort(
+            (a, b) =>
+              (b.reviewed_at ?? b.updated_at).localeCompare(a.reviewed_at ?? a.updated_at) ||
+              b.created_at.localeCompare(a.created_at) ||
+              b.id.localeCompare(a.id),
+          );
+          const latestReviewedAt = candidates[0]?.reviewed_at ?? null;
+          modPackages = latestReviewedAt
+            ? candidates.filter((p) => p.reviewed_at === latestReviewedAt)
+            : candidates.slice(0, 2);
+        } else {
+          modPackages = rawModPackages.filter((p) => p.review_status === 'pending_review');
+        }
         const packageViews = modPackages.map((pkg) =>
           toPackageView(pkg, itemsByPackage.get(pkg.id) ?? []),
         );
@@ -422,6 +529,9 @@ export class PceApprovalService {
         const primaryValidation = normalizeValidationReport(
           primaryPkg?.validation_report_json ?? row.framework_validation_report_json,
         );
+        const rejectedNote = isRejectedModule
+          ? (modPackages.find((p) => Boolean(p.review_note))?.review_note ?? null)
+          : null;
 
         return {
           module: toModuleView(row.module, lessonsByModule.get(row.module.id) ?? []),
@@ -436,6 +546,9 @@ export class PceApprovalService {
           validation_report: primaryValidation,
           retrieved_citations: citations,
           packages: packageViews,
+          review_status: isRejectedModule ? 'rejected' : 'pending_review',
+          review_note: rejectedNote,
+          can_regenerate: true,
         };
       });
     }
@@ -485,6 +598,18 @@ export class PceApprovalService {
     }
 
     if (input.action === 'regenerate') {
+      const precheck = required(await this.repo.findModuleWithContext(this.db, moduleId, false));
+      if (!precheck.enrollment_id || !precheck.mentor_id) {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      if (!isAdmin && (precheck.mentor_id !== actor.id || precheck.student_id === actor.id)) {
+        throw new AppError(403, 'FORBIDDEN');
+      }
+      checkVersion(precheck.module.version, input.version);
+      if (precheck.module.status !== 'pending_review' && precheck.module.status !== 'outlined') {
+        throw new AppError(409, 'INVALID_STATE');
+      }
+      await this.enforceManualGenerationQuota(actor);
       const target = await this.db.transaction(async (tx) => {
         const ctx = required(await this.repo.findModuleWithContext(tx, moduleId, true));
         if (!ctx.enrollment_id || !ctx.mentor_id) {
@@ -812,6 +937,7 @@ export class PceApprovalService {
     input: GenerateLessonPceInput = {},
   ): Promise<GenerateStage3PackageOutput> {
     await this.assertTeacherOwnsLesson(actor, lessonId);
+    await this.enforceManualGenerationQuota(actor);
     const generated = await this.planner.generateStage3PreLesson(lessonId, {
       teacherGuidance: input.teacher_guidance ?? null,
     });
@@ -832,6 +958,7 @@ export class PceApprovalService {
     input: GenerateLessonPceInput = {},
   ): Promise<GenerateStage4PackageOutput> {
     await this.assertTeacherOwnsLesson(actor, lessonId);
+    await this.enforceManualGenerationQuota(actor);
     const generated = await this.planner.generateStage4Remedial(lessonId, {
       teacherGuidance: input.teacher_guidance ?? null,
     });
@@ -897,6 +1024,8 @@ export class PceApprovalService {
           stage: ctx.package.stage,
         };
       });
+
+      await this.enforceManualGenerationQuota(actor);
 
       let regeneratedPackageId: string;
       if (target.stage === 'stage_3_pre_lesson' && target.bookedLessonId) {
@@ -1134,6 +1263,7 @@ export class PceApprovalService {
     ) {
       throw new AppError(403, 'FORBIDDEN');
     }
+    await this.enforceManualGenerationQuota(actor);
 
     const generated = await this.planner.generateStage5ModuleEval(moduleId, {
       teacherGuidance: input.teacher_guidance ?? null,
@@ -1374,6 +1504,7 @@ export class PceApprovalService {
     ) {
       throw new AppError(403, 'FORBIDDEN');
     }
+    await this.enforceManualGenerationQuota(actor);
 
     const generated = await this.planner.generateStage6CompetencyReport(enrollmentId, {
       teacherGuidance: input.teacher_guidance ?? null,

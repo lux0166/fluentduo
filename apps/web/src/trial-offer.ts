@@ -5,8 +5,10 @@ import {
 } from './curriculum-recommendation';
 import {
   extractFrameworkProfile,
+  extractFrameworkRoadmap,
   mapCefrToPlacementLevel,
   mapGoalToTrialTrack,
+  stripModulePrefix,
   type PceRoadmapResponse,
 } from './pce/pce-data';
 import type { TrialTrackId } from './trial-lesson-data';
@@ -59,13 +61,14 @@ export const GOAL_MATCH_KEYWORDS: Readonly<Record<TrialTrackId, readonly string[
 
 /**
  * Matches backend `complimentaryTrialUnitsForCourse`:
- * 0 VND courses grant their full `package_units`, paid courses grant 1 trial unit.
+ * Every student gets strictly 1 complimentary 1-on-1 free trial session (0 VND).
  */
-export function complimentaryTrialUnits(course: {
+export function complimentaryTrialUnits(course?: {
   price_vnd: number;
   package_units: number;
 }): number {
-  return course.price_vnd === 0 ? Math.max(1, course.package_units) : 1;
+  const configured = course && Number.isFinite(course.package_units) ? course.package_units : 1;
+  return Math.max(1, Math.min(1, Math.trunc(configured)));
 }
 
 export function placementFromRoadmap(
@@ -146,7 +149,7 @@ export function resolveTrialJourneyForEnrollment(
 ): TrialJourneyState | null {
   if (!Number.isFinite(trialUnits) || trialUnits < 1 || !totals) return null;
   const totalCredits = totals.available + totals.reserved + totals.consumed;
-  if (totalCredits > trialUnits) return null;
+  if (totalCredits <= 0 || totalCredits > trialUnits) return null;
   return resolveTrialJourney(totals, trialUnits);
 }
 
@@ -157,7 +160,7 @@ export function resolveNextPaidCourse<T extends TrialOfferCourse>(
 ): T | null {
   const indexedCandidates = items
     .map((course, index) => ({ course, index }))
-    .filter(({ course }) => !course.is_trial_eligible && !course.already_enrolled);
+    .filter(({ course }) => course.price_vnd > 0 && !course.already_enrolled);
 
   if (indexedCandidates.length === 0) return null;
 
@@ -205,4 +208,51 @@ export function rankTeachersForPlacement<T extends RankableTeacher>(
     teacher,
     matched: score > 0,
   }));
+}
+
+export function resolveJourneyRoadmapSubtitle(
+  currentModule: { moduleIndex: number; title: string } | null | undefined,
+  reservedCredits: number,
+): string {
+  if (currentModule) {
+    return `Chặng ${currentModule.moduleIndex} · ${stripModulePrefix(currentModule.title)}`;
+  }
+  if (reservedCredits > 0) {
+    return 'Đã đặt buổi học — giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.';
+  }
+  return 'Giáo viên đang chuẩn bị bài chặng 1. Bạn vẫn đặt lịch được.';
+}
+
+export interface PceDashboardFallback {
+  outlineCount: number;
+  entryCefr: string;
+  targetCefr: string;
+  cefrBadge: string;
+  kpiSubtitle: string;
+  coachSummary: string;
+}
+
+export function resolvePceDashboardFallback(
+  roadmap: PceRoadmapResponse | null | undefined,
+): PceDashboardFallback | null {
+  const framework =
+    roadmap && typeof roadmap.framework === 'object' && roadmap.framework !== null
+      ? roadmap.framework
+      : null;
+  if (!framework) return null;
+  const plan = extractFrameworkRoadmap(framework);
+  const approvedCount = Array.isArray(roadmap?.modules)
+    ? roadmap.modules.filter((m) => m.status === 'approved' || m.status === 'completed').length
+    : 0;
+  const outlineCount = approvedCount > 0 ? approvedCount : (plan?.module_outlines?.length ?? 0);
+  const cefrBadge = `${framework.entry_cefr} → ${framework.target_cefr}`;
+  return {
+    outlineCount,
+    entryCefr: framework.entry_cefr,
+    targetCefr: framework.target_cefr,
+    cefrBadge,
+    kpiSubtitle:
+      approvedCount > 0 ? `Lộ trình ${cefrBadge}` : `Đề xuất ${cefrBadge} · Chờ GV duyệt`,
+    coachSummary: `Đầu vào sơ bộ ${framework.entry_cefr} → mục tiêu ${framework.target_cefr}. Điểm năng lực chính thức sẽ cập nhật sau buổi học thử 1–1.`,
+  };
 }

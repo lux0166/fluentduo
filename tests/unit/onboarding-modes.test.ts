@@ -59,7 +59,7 @@ function makePassThroughIdempotency(tx: Transaction): Idempotency {
   } as unknown as Idempotency;
 }
 
-test('select_assessment_mode schema validates full, quick, and policy_skip with >= 8 char skip_reason', () => {
+test('select_assessment_mode schema accepts full and quick and rejects removed policy_skip mode', () => {
   assert.equal(
     firstConversationInput.safeParse({
       action: 'select_assessment_mode',
@@ -101,7 +101,7 @@ test('select_assessment_mode schema validates full, quick, and policy_skip with 
       skip_reason: 'Đã có chứng chỉ IELTS 6.5 còn hiệu lực',
       declared_certificate: 'IELTS 6.5',
     }).success,
-    true,
+    false,
   );
 });
 
@@ -182,7 +182,7 @@ test('FirstConversationService.get auto-bootstraps non-admission student without
   assert.deepEqual(enrolledView, { available: false });
 });
 
-test('select_assessment_mode policy_skip advances portrait -> proposal, synthesizes Stage 1 immediately, and sets assessment_satisfied=true', async () => {
+test('completing onboarding directly from portrait after entry assessment transitions cleanly to completed and synthesizes Stage 1', async () => {
   const student = makeStudentActor();
   const stage1Id = randomUUID();
   const triggerCalls: Array<{ studentId: string; trigger?: string }> = [];
@@ -232,10 +232,26 @@ test('select_assessment_mode policy_skip advances portrait -> proposal, synthesi
   const fakeAssessments = {
     enabled: () => true,
     evidence: async () => ({
-      revision: 0,
+      revision: 1,
       listening: null,
       speaking: null,
-      diagnostic: null,
+      diagnostic: {
+        blueprint: DEEP_BLUEPRINT_ID,
+        total_correct: 28,
+        total_questions: 40,
+        total_percent: 70,
+        listening_correct: 14,
+        listening_total: 20,
+        reading_correct: 14,
+        reading_total: 20,
+        indicative_band: 'B1',
+        part_breakdown: [],
+        cefr_breakdown: [],
+        priority_gaps: [],
+        strengths: [],
+        evidence_disclaimer: 'preliminary_pending_teacher_confirmation',
+        elapsed_seconds: 900,
+      },
       pending: false,
     }),
   } as unknown as FirstConversationAssessmentService;
@@ -263,11 +279,8 @@ test('select_assessment_mode policy_skip advances portrait -> proposal, synthesi
   await service.update(
     student,
     {
-      action: 'select_assessment_mode',
+      action: 'complete',
       version: 4,
-      mode: 'policy_skip',
-      skip_reason: 'Đã nộp chứng chỉ IELTS Academic 6.5 xác thực',
-      declared_certificate: 'IELTS 6.5',
     },
     randomUUID(),
   );
@@ -277,15 +290,13 @@ test('select_assessment_mode policy_skip advances portrait -> proposal, synthesi
 
   const view = await service.get(student);
   assert.equal(view.available, true);
-  assert.equal(view.step, 'proposal');
-  assert.equal(view.assessment_mode, 'policy_skip');
-  assert.equal(view.policy_skip_reason, 'Đã nộp chứng chỉ IELTS Academic 6.5 xác thực');
+  assert.equal(view.step, 'completed');
+  assert.equal(view.assessment_mode, 'full');
   assert.equal(view.assessment_satisfied, true);
   assert.equal(view.stage1_framework_id, stage1Id);
   assert.ok(view.proposal);
   assert.ok(view.ai_profile_summary);
   assert.equal(view.ai_profile_summary.provenance, 'deterministic_fallback');
-  assert.equal(view.answers.declared_certificate, 'IELTS 6.5');
 });
 
 test('FirstConversationAssessmentService honors session.assessment_mode (quick vs full) and triggers Stage 1 resiliently after submit', async () => {
@@ -431,4 +442,91 @@ test('buildDeterministicAiProfileSummary produces structured Vietnamese profile 
   assert.ok(summary.goals.length >= 1);
   assert.ok(summary.barriers.length >= 1);
   assert.ok(summary.recommended_focus.length >= 10);
+});
+
+test('FirstConversationService.complete from portrait retries Stage 1 with upgradeFallbackOnly=true when existing framework is deterministic_fallback', async () => {
+  const student = makeStudentActor();
+  const existingFrameworkId = randomUUID();
+  const triggerCalls: Array<{
+    studentId: string;
+    trigger?: string | undefined;
+    upgradeFallbackOnly?: boolean | undefined;
+  }> = [];
+
+  const sessionState: Record<string, unknown> = {
+    step: 'portrait',
+    offer_pending: false,
+    answers: {
+      goal: 'work',
+      scenario: 'Thuyết trình báo cáo dự án',
+      scenario_choice: 'work_presentation',
+      capacity: { mode: 'known', days: 3, minutes: 30 },
+      barrier: 'finding_words',
+      deadline: 'week',
+    },
+    proposal: null,
+    version: 4,
+    goal_hint: null,
+    assessment_consent: false,
+    assessment_mode: 'quick',
+    policy_skip_reason: null,
+    ai_profile_summary: null,
+    stage1_framework_id: existingFrameworkId,
+    stage1_framework_provenance: 'deterministic_fallback',
+  };
+
+  const fakeDb: SqlClient = {
+    async query<T extends object>(sql: string, values?: readonly unknown[]) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (normalized.startsWith('SELECT s.step')) {
+        return { rows: [{ ...sessionState }] as T[], rowCount: 1 };
+      }
+      if (normalized.startsWith('UPDATE first_conversation_sessions')) {
+        sessionState.step = values?.[1];
+        sessionState.version = Number(sessionState.version) + 1;
+        return { rows: [] as T[], rowCount: 1 };
+      }
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+
+  const fakeAssessments = {
+    enabled: () => true,
+    evidence: async () => ({
+      revision: 1,
+      listening: { correct: 2, total: 4, main_idea: 1, details: 1 },
+      speaking: null,
+      diagnostic: null,
+      pending: false,
+    }),
+  } as unknown as FirstConversationAssessmentService;
+
+  const planner: Stage1FrameworkTrigger = {
+    async generateStage1Framework(studentId, options) {
+      triggerCalls.push({
+        studentId,
+        trigger: options?.trigger,
+        upgradeFallbackOnly: options?.upgradeFallbackOnly,
+      });
+      return {
+        framework_id: existingFrameworkId,
+        status: 'draft_preview',
+        provenance: 'ai_live',
+      };
+    },
+  };
+
+  const service = new FirstConversationService(
+    fakeDb as unknown as Database,
+    makeConfig(),
+    makePassThroughIdempotency(fakeDb as Transaction),
+    fakeAssessments,
+    planner,
+  );
+
+  await service.update(student, { action: 'complete', version: 4 }, randomUUID());
+  assert.equal(triggerCalls.length, 1);
+  assert.equal(triggerCalls[0]?.studentId, student.id);
+  assert.equal(triggerCalls[0]?.trigger, 'first_conversation:complete_retry');
+  assert.equal(triggerCalls[0]?.upgradeFallbackOnly, true);
 });

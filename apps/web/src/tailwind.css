@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-@custom-variant dark (&:where([data-admin-theme='dark'], [data-admin-theme='dark'] *));
+@custom-variant dark (&:where([data-admin-theme='dark'], [data-admin-theme='dark'] *, [data-theme='dark'], [data-theme='dark'] *, [data-learner-theme='dark'], [data-learner-theme='dark'] *));
 
 /* Default :root tokens align with FluentDuo public/auth (--fd-*) so untouched Landing,
    Registration and Auth pages preserve their original Navy-Coral look when using shared Field/Notice primitives. */
@@ -65,6 +65,21 @@
   --learner-dot-gold: #f59e0b;
   --learner-dot-teal: #14b8a6;
   --learner-dot-coral: #f04b2d;
+  --learner-heat-0: #eef2ee;
+  --learner-heat-1: #cceee7;
+  --learner-heat-2: #7fd4c4;
+  --learner-heat-3: #28a997;
+  --learner-heat-4: #0f766e;
+  --learner-skill-speaking-bg: #e3f7f3;
+  --learner-skill-speaking-fg: #0f766e;
+  --learner-skill-reading-bg: #fef3c7;
+  --learner-skill-reading-fg: #b45309;
+  --learner-skill-writing-bg: #ede9fe;
+  --learner-skill-writing-fg: #5b21b6;
+  --learner-skill-listening-bg: #e0f2fe;
+  --learner-skill-listening-fg: #0369a1;
+  --learner-tip-bg: #f1f6f4;
+  --learner-tip-border: #dce8e4;
 
   --accent-brand: #f04b2d;
   --accent-brand-foreground: #ffffff;
@@ -139,6 +154,21 @@
   --color-learner-dot-gold: var(--learner-dot-gold);
   --color-learner-dot-teal: var(--learner-dot-teal);
   --color-learner-dot-coral: var(--learner-dot-coral);
+  --color-learner-heat-0: var(--learner-heat-0);
+  --color-learner-heat-1: var(--learner-heat-1);
+  --color-learner-heat-2: var(--learner-heat-2);
+  --color-learner-heat-3: var(--learner-heat-3);
+  --color-learner-heat-4: var(--learner-heat-4);
+  --color-learner-skill-speaking-bg: var(--learner-skill-speaking-bg);
+  --color-learner-skill-speaking-fg: var(--learner-skill-speaking-fg);
+  --color-learner-skill-reading-bg: var(--learner-skill-reading-bg);
+  --color-learner-skill-reading-fg: var(--learner-skill-reading-fg);
+  --color-learner-skill-writing-bg: var(--learner-skill-writing-bg);
+  --color-learner-skill-writing-fg: var(--learner-skill-writing-fg);
+  --color-learner-skill-listening-bg: var(--learner-skill-listening-bg);
+  --color-learner-skill-listening-fg: var(--learner-skill-listening-fg);
+  --color-learner-tip-bg: var(--learner-tip-bg);
+  --color-learner-tip-border: var(--learner-tip-border);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -249,7 +279,18 @@
   background-color: var(--background);
 }
 
-[data-workspace-shell='learner'] {
+html:has([data-workspace-shell='pre-enrollment']),
+body:has([data-workspace-shell='pre-enrollment']) {
+  background-color: #f2f4f0;
+}
+
+html[data-learner-theme='dark']:has([data-workspace-shell='pre-enrollment']),
+html[data-learner-theme='dark'] body:has([data-workspace-shell='pre-enrollment']) {
+  background-color: #0d0e0d;
+}
+
+[data-workspace-shell='learner'],
+[data-workspace-shell='pre-enrollment'] {
   --background: #f2f4f0;
   --foreground: #1c1917;
   --card: #ffffff;
@@ -313,6 +354,21 @@
   --learner-dot-gold: #b45309;
   --learner-dot-teal: #0f766e;
   --learner-dot-coral: #dc2626;
+  --learner-heat-0: #edf1ed;
+  --learner-heat-1: #cceee7;
+  --learner-heat-2: #7fd4c4;
+  --learner-heat-3: #28a997;
+  --learner-heat-4: #0f766e;
+  --learner-skill-speaking-bg: #e3f7f3;
+  --learner-skill-speaking-fg: #0f766e;
+  --learner-skill-reading-bg: #fef3c7;
+  --learner-skill-reading-fg: #b45309;
+  --learner-skill-writing-bg: #ede9fe;
+  --learner-skill-writing-fg: #5b21b6;
+  --learner-skill-listening-bg: #e0f2fe;
+  --learner-skill-listening-fg: #0369a1;
+  --learner-tip-bg: #f1f6f4;
+  --learner-tip-border: #dce8e4;
   --brand-navy: #0f766e;
   --brand-coral: #c2410c;
   --fd-color-ink-raised: #292524;
@@ -327,7 +383,8 @@
   background-image: none;
 }
 
-html[data-learner-theme='dark'] [data-workspace-shell='learner'] {
+html[data-learner-theme='dark'] [data-workspace-shell='learner'],
+html[data-learner-theme='dark'] [data-workspace-shell='pre-enrollment'] {
   --background: #0d0e0d;
   --foreground: #f4f4f2;
   --card: #181a18;
@@ -398,6 +455,21 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] {
   --learner-dot-gold: #facc15;
   --learner-dot-teal: #2dd4bf;
   --learner-dot-coral: #f45b69;
+  --learner-heat-0: #222622;
+  --learner-heat-1: #133c36;
+  --learner-heat-2: #156258;
+  --learner-heat-3: #1b9b8a;
+  --learner-heat-4: #2dd4bf;
+  --learner-skill-speaking-bg: #0f2e29;
+  --learner-skill-speaking-fg: #5eead4;
+  --learner-skill-reading-bg: #2d240f;
+  --learner-skill-reading-fg: #fde047;
+  --learner-skill-writing-bg: #241b35;
+  --learner-skill-writing-fg: #c4b5fd;
+  --learner-skill-listening-bg: #132838;
+  --learner-skill-listening-fg: #7dd3fc;
+  --learner-tip-bg: #162320;
+  --learner-tip-border: #243b35;
   --brand-navy: #2dd4bf;
   --brand-coral: #ff7856;
   --fd-color-ink-raised: #f4f4f2;
@@ -997,11 +1069,13 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   }
 }
 
-[data-workspace-shell='learner'] .page-heading {
+[data-workspace-shell='learner'] .page-heading,
+[data-workspace-shell='pre-enrollment'] .page-heading {
   margin: 0 0 14px;
 }
 
-[data-workspace-shell='learner'] .page-heading h1 {
+[data-workspace-shell='learner'] .page-heading h1,
+[data-workspace-shell='pre-enrollment'] .page-heading h1 {
   font-size: 1.375rem;
   line-height: 1.25;
   letter-spacing: -0.02em;
@@ -1012,7 +1086,8 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   color: #0f172a;
 }
 
-[data-workspace-shell='learner'] ::selection {
+[data-workspace-shell='learner'] ::selection,
+[data-workspace-shell='pre-enrollment'] ::selection {
   background-color: #ffedd5;
   color: #1c1917;
 }
@@ -1040,7 +1115,8 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
     --fd-color-muted-on-paper: #1e293b;
   }
 
-  [data-workspace-shell='learner'] {
+  [data-workspace-shell='learner'],
+  [data-workspace-shell='pre-enrollment'] {
     --border: #78716c;
     --input: #1c1917;
     --muted-foreground: #292524;

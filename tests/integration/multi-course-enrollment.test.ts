@@ -60,13 +60,13 @@ test('student catalog lists active courses with trial status and allows multi-co
   const courseInactive = randomUUID();
 
   await ctx.fixtures.query(
-    `INSERT INTO courses(id,code,title,package_units,price_vnd,active) VALUES
-       ($1,$7,'Giao tiếp cơ bản',12,3600000,TRUE),
-       ($2,$8,'IELTS chuyên sâu',16,4800000,TRUE),
-       ($3,$9,'Học thử 1-1',1,99000,TRUE),
-       ($4,$10,'Học thử IELTS',2,149000,TRUE),
-       ($5,$11,'Học thử miễn phí',1,0,TRUE),
-       ($6,$12,'Khóa ẩn',8,2400000,FALSE)`,
+    `INSERT INTO courses(id,code,title,package_units,price_vnd,is_trial_eligible,active) VALUES
+       ($1,$7,'Giao tiếp cơ bản',12,3600000,FALSE,TRUE),
+       ($2,$8,'IELTS chuyên sâu',16,4800000,FALSE,TRUE),
+       ($3,$9,'Học thử 1-1',1,99000,TRUE,TRUE),
+       ($4,$10,'Học thử IELTS',2,149000,TRUE,TRUE),
+       ($5,$11,'Học thử miễn phí',1,0,TRUE,TRUE),
+       ($6,$12,'Khóa ẩn',8,2400000,FALSE,FALSE)`,
     [
       courseStd1,
       courseStd2,

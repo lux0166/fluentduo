@@ -1389,7 +1389,7 @@ test('phase 1 & phase 2 teacher workspace screens, filters, popover actions, and
 
   await page.setViewportSize({ width: 320, height: 844 });
   const navLinks = page.locator('.nav-dock.teacher-nav a');
-  await expect(navLinks).toHaveCount(6);
+  await expect(navLinks).toHaveCount(5);
   for (const link of await navLinks.all()) {
     const box = await link.boundingBox();
     expect(box && box.width >= 44 && box.height >= 44, 'Mobile 320px nav link >= 44x44px').toBe(

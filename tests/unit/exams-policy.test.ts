@@ -285,3 +285,34 @@ test('normalizeShortAnswer and gradeObjectiveQuestion honor accepted_answers, hy
   assert.equal(gradeObjectiveQuestion(hyphenQ, 'last mile').is_correct, true);
   assert.equal(gradeObjectiveQuestion(hyphenQ, 'last-mile').is_correct, true);
 });
+
+test('validateAiExamDraft accepts up to 40 questions and rejects 41 questions', () => {
+  const makeQuestions = (count: number) =>
+    Array.from({ length: count }, (_, idx) => ({
+      skill: 'reading',
+      question_type: 'mcq',
+      passage: null,
+      prompt: `Question ${idx + 1}`,
+      options: [
+        { key: 'A', text: 'Option A' },
+        { key: 'B', text: 'Option B' },
+      ],
+      correct_answer: 'A',
+      explanation: 'A is right.',
+      points: 1,
+    }));
+
+  const valid40 = validateAiExamDraft({
+    title: 'Full 40-question Teacher Draft',
+    summary: 'Valid 40-question IELTS/TOEIC mock',
+    questions: makeQuestions(40),
+  });
+  assert.equal(valid40.ok, true, 'validateAiExamDraft should allow up to 40 questions');
+
+  const invalid41 = validateAiExamDraft({
+    title: 'Too Many Questions',
+    summary: 'Should reject 41',
+    questions: makeQuestions(41),
+  });
+  assert.equal(invalid41.ok, false);
+});

@@ -60,6 +60,7 @@ const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
   ai_practice_error: 'Lỗi tự luyện AI',
   learner_saved: 'Tự lưu',
   teacher_pushed: 'Giảng viên gửi',
+  exam_error: 'Lỗi bài thi thử',
 };
 
 const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
@@ -178,6 +179,7 @@ function FsrsRatingButtons({
 export function PracticeReviewDeck({
   enrollmentId,
   initialSkill = '',
+  initialSourceType = '',
   onReviewed,
   initialDueOnly = false,
   initialGoalId = '',
@@ -187,6 +189,7 @@ export function PracticeReviewDeck({
 }: {
   enrollmentId: string;
   initialSkill?: Skill | '';
+  initialSourceType?: ReviewCard['source_type'] | '';
   onReviewed?: (() => void) | undefined;
   initialDueOnly?: boolean;
   initialGoalId?: string | undefined;
@@ -197,7 +200,7 @@ export function PracticeReviewDeck({
   const [dueOnly, setDueOnly] = useState(initialDueOnly);
   const [skill, setSkill] = useState<Skill | ''>(initialSkill);
   const [status, setStatus] = useState<ReviewCard['status'] | ''>('');
-  const [sourceType, setSourceType] = useState<ReviewCard['source_type'] | ''>('');
+  const [sourceType, setSourceType] = useState<ReviewCard['source_type'] | ''>(initialSourceType);
   const [goalId, setGoalId] = useState<string>(initialGoalId);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -215,6 +218,13 @@ export function PracticeReviewDeck({
   useEffect(() => {
     setViewMode(initialViewMode);
   }, [initialViewMode]);
+
+  useEffect(() => {
+    if (initialSourceType) {
+      setSourceType(initialSourceType);
+      setFocusIndex(0);
+    }
+  }, [initialSourceType]);
 
   const pages = usePageCursor();
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
@@ -539,6 +549,7 @@ export function PracticeReviewDeck({
             >
               <option value="">Tất cả nguồn</option>
               <option value="learner_saved">Tự lưu</option>
+              <option value="exam_error">Lỗi bài thi thử</option>
               <option value="lesson_error">Lỗi buổi học</option>
               <option value="lesson_takeaway">Cụm từ buổi học</option>
               <option value="ai_practice_error">Lỗi tự luyện AI</option>

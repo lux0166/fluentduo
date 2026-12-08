@@ -3,7 +3,9 @@ import {
   AppConfig,
   OPENROUTER_HTTP_REFERER,
   OPENROUTER_X_TITLE,
+  isNvidiaNimUrl,
   isOpenRouterUrl,
+  isUnsupportedChatTemplateKwargsError,
 } from '../../../shared/config/app-config';
 import type { SqlClient } from '../../../shared/database/database';
 import type {
@@ -31,6 +33,18 @@ import {
   validateAiStructuredOutput,
 } from '../domain/output-validator';
 import { buildAiPromptMessages } from '../domain/prompt-builder';
+import {
+  DEFAULT_FAST_CIRCUIT_COOLDOWN_MS,
+  DEFAULT_FAST_MAX_INPUT_TOKENS,
+  DEFAULT_FAST_MAX_OUTPUT_TOKENS,
+  decideHybridRoute,
+  estimatePromptTokens,
+} from '../domain/token-router.policy';
+import type {
+  AiFastRoutingConfig,
+  AiRouteDecision,
+  AiRoutingHint,
+} from '../domain/token-router.policy';
 import { AiSettingsService, appConfigToResolved } from '../application/ai-settings.service';
 import type { ResolvedAiConfig } from '../application/ai-settings.service';
 import {
@@ -65,17 +79,32 @@ function isRetryableHttpStatus(status: number): boolean {
 const DEFAULT_AI_MAX_RETRIES = 2;
 const DEFAULT_AI_RETRY_DELAY_MS = 100;
 const OPENROUTER_DEFAULT_RETRY_DELAY_MS = 1000;
-const OPENROUTER_DEFAULT_MAX_TOKENS = 4096;
+export const OPENROUTER_DEFAULT_MAX_TOKENS = 4096;
 export const OPENROUTER_PRIMARY_WITH_FALLBACK_TIMEOUT_MS = 25_000;
 const OPENROUTER_FALLBACK_MIN_TIMEOUT_MS = 15_000;
 const MAX_RETRY_BACKOFF_MS = 10_000;
 const MAX_ERROR_BODY_BYTES = 16 * 1024;
 
+/**
+ * Primary cloud endpoints often run reasoning models (e.g. Nemotron 120B, Gemini 2.5 thinking)
+ * whose `max_tokens` budget covers both internal reasoning tokens and final content tokens.
+ * Preserve small `request.maxTokens` for `decideHybridRoute` and `fast_local`, but never clamp
+ * `primary_cloud` below `OPENROUTER_DEFAULT_MAX_TOKENS` (4096) so reasoning does not starve output.
+ */
+export function resolvePrimaryCloudMaxTokens(
+  requestedMaxTokens: number | undefined,
+): number | undefined {
+  if (requestedMaxTokens === undefined || !Number.isFinite(requestedMaxTokens)) {
+    return undefined;
+  }
+  return Math.max(Math.trunc(requestedMaxTokens), OPENROUTER_DEFAULT_MAX_TOKENS);
+}
+
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export { isOpenRouterUrl };
+export { isNvidiaNimUrl, isOpenRouterUrl };
 
 export function computeRetryBackoffMs(
   attempt: number,
@@ -254,6 +283,24 @@ export function buildGeminiGenerateContentUrl(baseUrl: string, model: string): s
   const basePath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
   const endpoint = new URL(parsed.origin);
   endpoint.pathname = `${basePath}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  return endpoint.href;
+}
+
+export function buildGeminiStreamGenerateContentUrl(baseUrl: string, model: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI endpoint must be a safe public HTTPS URL resolving to public addresses',
+      false,
+    );
+  }
+  const basePath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
+  const endpoint = new URL(parsed.origin);
+  endpoint.pathname = `${basePath}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent`;
+  endpoint.searchParams.set('alt', 'sse');
   return endpoint.href;
 }
 
@@ -871,6 +918,59 @@ async function readJsonResponseWithLimit(
   }
 }
 
+export function parseOpenAiSsePayload(rawSse: string): {
+  content: string;
+  inputTokens: number;
+  outputTokens: number;
+} {
+  let content = '';
+  let inputTokens = 0;
+  let outputTokens = 0;
+
+  for (const rawLine of rawSse.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(':') || !line.startsWith('data:')) continue;
+    const data = line.slice('data:'.length).trim();
+    if (!data || data === '[DONE]') continue;
+    let chunk: unknown;
+    try {
+      chunk = JSON.parse(data) as unknown;
+    } catch {
+      continue;
+    }
+    if (typeof chunk !== 'object' || chunk === null) continue;
+    const rec = chunk as Record<string, unknown>;
+    const choices = Array.isArray(rec['choices']) ? rec['choices'] : [];
+    const first =
+      choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
+    const delta =
+      first && typeof first['delta'] === 'object' && first['delta'] !== null
+        ? (first['delta'] as Record<string, unknown>)
+        : null;
+    const piece = delta?.['content'];
+    if (typeof piece === 'string') {
+      content += piece;
+    }
+    const usage =
+      typeof rec['usage'] === 'object' && rec['usage'] !== null
+        ? (rec['usage'] as Record<string, unknown>)
+        : null;
+    if (usage) {
+      if (typeof usage['prompt_tokens'] === 'number' && Number.isFinite(usage['prompt_tokens'])) {
+        inputTokens = Math.max(0, Math.trunc(usage['prompt_tokens']));
+      }
+      if (
+        typeof usage['completion_tokens'] === 'number' &&
+        Number.isFinite(usage['completion_tokens'])
+      ) {
+        outputTokens = Math.max(0, Math.trunc(usage['completion_tokens']));
+      }
+    }
+  }
+
+  return { content, inputTokens, outputTokens };
+}
+
 export interface AiUsageMetrics {
   input_tokens: number;
   output_tokens: number;
@@ -905,7 +1005,9 @@ export interface ListeningAudioSynthesisResult {
 
 export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
   modelTier?: 'deep' | 'fast' | undefined;
+  routingHint?: AiRoutingHint | undefined;
   maxRetries?: number | undefined;
+  retryOnTimeout?: boolean | undefined;
   authorizeAudioDispatch?: (tx: SqlClient) => Promise<void>;
   fixtureOutput: () => TOutput | Promise<TOutput>;
   validate: (
@@ -918,7 +1020,37 @@ export interface StructuredJsonResult<TOutput> {
   provider: AiProviderName;
   model: string;
   usage: AiUsageMetrics;
+  routeDecision?: AiRouteDecision | undefined;
 }
+
+export interface TextStreamMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface TextStreamRequest {
+  modelTier?: 'deep' | 'fast' | undefined;
+  routingHint?: AiRoutingHint | undefined;
+  system: string;
+  user: string;
+  messages?: readonly TextStreamMessage[] | undefined;
+  temperature?: number | undefined;
+  maxTokens?: number | undefined;
+  signal?: AbortSignal | undefined;
+  fixtureText: () => string | Promise<string>;
+}
+
+export type TextStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'reasoning'; text: string }
+  | {
+      type: 'done';
+      fullText: string;
+      provider: AiProviderName;
+      model: string;
+      usage: AiUsageMetrics;
+      routeDecision: AiRouteDecision;
+    };
 
 function attachUsage(parsedContent: unknown, usage: AiUsageMetrics): unknown {
   if (
@@ -950,6 +1082,8 @@ export async function executeOpenAiStructuredJson(params: {
   fallbackModel?: string | null | undefined;
   reasoningEffort?: AiReasoningEffort | undefined;
   skipJsonSchema?: boolean | undefined;
+  stream?: boolean | undefined;
+  retryOnTimeout?: boolean | undefined;
   timeoutMs: number;
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
@@ -960,6 +1094,7 @@ export async function executeOpenAiStructuredJson(params: {
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics; model: string }> {
   const startedAt = Date.now();
   const isOpenRouter = isOpenRouterUrl(params.apiUrl);
+  const isNvidiaNim = isNvidiaNimUrl(params.apiUrl);
 
   let userContent: unknown = params.prompt.user;
   if (params.prompt.audioInput) {
@@ -1018,6 +1153,8 @@ export async function executeOpenAiStructuredJson(params: {
     const formatModes: ReadonlyArray<'json_schema' | 'json_object' | 'prompt_only'> = skipJsonSchema
       ? ['json_object', 'prompt_only']
       : ['json_schema', 'json_object', 'prompt_only'];
+    let sendNvidiaNoThinking =
+      isNvidiaNim && params.reasoningEffort !== 'medium' && params.reasoningEffort !== 'high';
     let okResponse: Response | null = null;
 
     for (let modeIdx = 0; modeIdx < formatModes.length; modeIdx += 1) {
@@ -1036,6 +1173,8 @@ export async function executeOpenAiStructuredJson(params: {
         ],
         ...(effectiveMaxTokens !== undefined ? { max_tokens: effectiveMaxTokens } : {}),
         ...(includeReasoning ? { reasoning: { effort: effectiveReasoningEffort } } : {}),
+        ...(sendNvidiaNoThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+        ...(params.stream ? { stream: true, stream_options: { include_usage: true } } : {}),
       };
 
       if (mode === 'json_schema') {
@@ -1078,6 +1217,15 @@ export async function executeOpenAiStructuredJson(params: {
       const errorText = await readErrorBodySnippet(response);
       if (
         (response.status === 400 || response.status === 422) &&
+        sendNvidiaNoThinking &&
+        isUnsupportedChatTemplateKwargsError(errorText)
+      ) {
+        sendNvidiaNoThinking = false;
+        modeIdx -= 1;
+        continue;
+      }
+      if (
+        (response.status === 400 || response.status === 422) &&
         modeIdx < formatModes.length - 1 &&
         isUnsupportedResponseFormatError(errorText)
       ) {
@@ -1098,23 +1246,51 @@ export async function executeOpenAiStructuredJson(params: {
       );
     }
 
-    const body = await readJsonResponseWithLimit(
-      okResponse,
-      MAX_JSON_RESPONSE_BYTES,
-      'Live AI provider returned invalid JSON',
-    );
+    const contentType = (okResponse.headers.get('content-type') ?? '').toLowerCase();
+    let rawContent: unknown;
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    if (params.stream && contentType.includes('text/event-stream')) {
+      const sseBytes = await readResponseBytesWithLimit(okResponse, MAX_JSON_RESPONSE_BYTES);
+      const sseParsed = parseOpenAiSsePayload(sseBytes.toString('utf8'));
+      rawContent = sseParsed.content;
+      inputTokens = sseParsed.inputTokens;
+      outputTokens = sseParsed.outputTokens;
+    } else {
+      const body = await readJsonResponseWithLimit(
+        okResponse,
+        MAX_JSON_RESPONSE_BYTES,
+        'Live AI provider returned invalid JSON',
+      );
+      const record =
+        typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+      const choices = Array.isArray(record['choices']) ? record['choices'] : [];
+      const firstChoice =
+        choices[0] && typeof choices[0] === 'object'
+          ? (choices[0] as Record<string, unknown>)
+          : null;
+      const message =
+        firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
+          ? (firstChoice['message'] as Record<string, unknown>)
+          : null;
+      rawContent = message?.['content'];
+      const usageObj =
+        typeof record['usage'] === 'object' && record['usage'] !== null
+          ? (record['usage'] as Record<string, unknown>)
+          : {};
+      inputTokens =
+        typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
+          ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
+          : 0;
+      outputTokens =
+        typeof usageObj['completion_tokens'] === 'number' &&
+        Number.isFinite(usageObj['completion_tokens'])
+          ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
+          : 0;
+    }
 
     const latencyMs = Math.max(0, Date.now() - startedAt);
-    const record =
-      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
-    const choices = Array.isArray(record['choices']) ? record['choices'] : [];
-    const firstChoice =
-      choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
-    const message =
-      firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
-        ? (firstChoice['message'] as Record<string, unknown>)
-        : null;
-    const rawContent = message?.['content'];
     if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
       throw new AiProviderException(
         'AI_INVALID_OUTPUT',
@@ -1123,20 +1299,6 @@ export async function executeOpenAiStructuredJson(params: {
     }
 
     const parsedContent = extractJsonPayload(rawContent);
-
-    const usageObj =
-      typeof record['usage'] === 'object' && record['usage'] !== null
-        ? (record['usage'] as Record<string, unknown>)
-        : {};
-    const inputTokens =
-      typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
-        ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
-        : 0;
-    const outputTokens =
-      typeof usageObj['completion_tokens'] === 'number' &&
-      Number.isFinite(usageObj['completion_tokens'])
-        ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
-        : 0;
 
     return {
       parsedContent,
@@ -1157,12 +1319,13 @@ export async function executeOpenAiStructuredJson(params: {
     ? Math.min(params.timeoutMs, OPENROUTER_PRIMARY_WITH_FALLBACK_TIMEOUT_MS)
     : params.timeoutMs;
   const primaryRetries = params.maxRetries ?? DEFAULT_AI_MAX_RETRIES;
+  const primaryRetryOnTimeout = params.retryOnTimeout ?? !useFastPrimaryTimeout;
   try {
     return await executeForModel(
       params.model,
       primaryRetries,
       primaryTimeoutMs,
-      !useFastPrimaryTimeout,
+      primaryRetryOnTimeout,
     );
   } catch (error) {
     const canFallback =
@@ -1192,6 +1355,7 @@ export async function executeGeminiStructuredJson(params: {
   dispatch?: OutboundDispatch | undefined;
   maxRetries?: number | undefined;
   retryDelayMs?: number | undefined;
+  retryOnTimeout?: boolean | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
   const endpointUrl = buildGeminiGenerateContentUrl(params.baseUrl, params.model);
@@ -1235,6 +1399,7 @@ export async function executeGeminiStructuredJson(params: {
     dispatch: params.dispatch,
     maxRetries: params.maxRetries,
     retryDelayMs: params.retryDelayMs,
+    retryOnTimeout: params.retryOnTimeout,
   });
 
   const body = await readJsonResponseWithLimit(
@@ -1292,6 +1457,542 @@ export async function executeGeminiStructuredJson(params: {
       output_tokens: outputTokens,
       latency_ms: latencyMs,
     },
+  };
+}
+
+function buildStreamMessages(
+  system: string,
+  user: string,
+  messages?: readonly TextStreamMessage[],
+): TextStreamMessage[] {
+  if (messages && messages.length > 0) {
+    const hasSystem = messages[0]?.role === 'system';
+    return hasSystem ? [...messages] : [{ role: 'system', content: system }, ...messages];
+  }
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export async function* executeOpenAiTextStream(params: {
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  reasoningEffort?: AiReasoningEffort | undefined;
+  timeoutMs: number;
+  fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
+  signal?: AbortSignal | undefined;
+  system: string;
+  user: string;
+  messages?: readonly TextStreamMessage[] | undefined;
+  temperature?: number | undefined;
+  maxTokens?: number | undefined;
+  routeDecision: AiRouteDecision;
+}): AsyncGenerator<TextStreamEvent> {
+  const startedAt = Date.now();
+  const isOpenRouter = isOpenRouterUrl(params.apiUrl);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${params.apiKey}`,
+    ...(isOpenRouter
+      ? {
+          'HTTP-Referer': OPENROUTER_HTTP_REFERER,
+          'X-Title': OPENROUTER_X_TITLE,
+        }
+      : {}),
+  };
+
+  const includeReasoning = isOpenRouter || params.reasoningEffort !== undefined;
+  const effectiveReasoningEffort: AiReasoningEffort = params.reasoningEffort ?? 'low';
+  const effectiveMaxTokens =
+    params.maxTokens ?? (isOpenRouter ? OPENROUTER_DEFAULT_MAX_TOKENS : undefined);
+
+  const requestBody: Record<string, unknown> = {
+    model: params.model,
+    temperature: params.temperature ?? 0.35,
+    messages: buildStreamMessages(params.system, params.user, params.messages),
+    stream: true,
+    stream_options: { include_usage: true },
+    ...(effectiveMaxTokens !== undefined ? { max_tokens: effectiveMaxTokens } : {}),
+    ...(includeReasoning ? { reasoning: { effort: effectiveReasoningEffort } } : {}),
+  };
+
+  let response: Response;
+  try {
+    response = await performSafeRuntimeFetch(
+      params.apiUrl,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(requestBody),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+        signal: params.signal,
+      },
+    );
+  } catch (error) {
+    if (error instanceof AiProviderException) throw error;
+    if (params.signal?.aborted) {
+      throw error;
+    }
+    if (isAbortOrTimeoutError(error)) {
+      throw new AiProviderException(
+        'AI_PROVIDER_TIMEOUT',
+        'Live AI stream request timed out',
+        true,
+      );
+    }
+    if (isRedirectError(error)) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live AI stream redirect rejected', false);
+    }
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live AI stream network request failed',
+      true,
+    );
+  }
+
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      `Live AI provider returned HTTP ${response.status}`,
+      isRetryableHttpStatus(response.status),
+    );
+  }
+
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+  if (!response.body || contentType.includes('application/json')) {
+    const body = await readJsonResponseWithLimit(
+      response,
+      MAX_JSON_RESPONSE_BYTES,
+      'Live AI provider returned invalid JSON',
+    );
+    const record =
+      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    const choices = Array.isArray(record['choices']) ? record['choices'] : [];
+    const firstChoice =
+      choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
+    const message =
+      firstChoice && typeof firstChoice['message'] === 'object' && firstChoice['message'] !== null
+        ? (firstChoice['message'] as Record<string, unknown>)
+        : null;
+    const content = typeof message?.['content'] === 'string' ? message['content'] : '';
+    const usageObj =
+      typeof record['usage'] === 'object' && record['usage'] !== null
+        ? (record['usage'] as Record<string, unknown>)
+        : {};
+    const inputTokens =
+      typeof usageObj['prompt_tokens'] === 'number' && Number.isFinite(usageObj['prompt_tokens'])
+        ? Math.max(0, Math.trunc(usageObj['prompt_tokens']))
+        : 0;
+    const outputTokens =
+      typeof usageObj['completion_tokens'] === 'number' &&
+      Number.isFinite(usageObj['completion_tokens'])
+        ? Math.max(0, Math.trunc(usageObj['completion_tokens']))
+        : 0;
+    if (content) {
+      yield { type: 'delta', text: content };
+    }
+    yield {
+      type: 'done',
+      fullText: content,
+      provider: 'openai_compatible',
+      model: params.model,
+      usage: {
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+        latency_ms: Math.max(0, Date.now() - startedAt),
+      },
+      routeDecision: params.routeDecision,
+    };
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let fullText = '';
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let totalBytes = 0;
+  let streamCompleted = false;
+  const onSignalAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  if (params.signal) {
+    if (params.signal.aborted) {
+      onSignalAbort();
+    } else {
+      params.signal.addEventListener('abort', onSignalAbort, { once: true });
+    }
+  }
+
+  const processLine = (rawLine: string): TextStreamEvent[] => {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(':') || !line.startsWith('data:')) return [];
+    const data = line.slice('data:'.length).trim();
+    if (!data || data === '[DONE]') return [];
+    let chunk: unknown;
+    try {
+      chunk = JSON.parse(data) as unknown;
+    } catch {
+      return [];
+    }
+    if (typeof chunk !== 'object' || chunk === null) return [];
+    const rec = chunk as Record<string, unknown>;
+    const emitted: TextStreamEvent[] = [];
+
+    const choices = Array.isArray(rec['choices']) ? rec['choices'] : [];
+    const first =
+      choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
+    const delta =
+      first && typeof first['delta'] === 'object' && first['delta'] !== null
+        ? (first['delta'] as Record<string, unknown>)
+        : null;
+
+    const reasoningPiece =
+      typeof delta?.['reasoning'] === 'string'
+        ? delta['reasoning']
+        : typeof delta?.['reasoning_content'] === 'string'
+          ? delta['reasoning_content']
+          : '';
+    if (reasoningPiece) {
+      emitted.push({ type: 'reasoning', text: reasoningPiece });
+    }
+
+    const contentPiece = delta?.['content'];
+    if (typeof contentPiece === 'string' && contentPiece.length > 0) {
+      fullText += contentPiece;
+      emitted.push({ type: 'delta', text: contentPiece });
+    }
+
+    const usage =
+      typeof rec['usage'] === 'object' && rec['usage'] !== null
+        ? (rec['usage'] as Record<string, unknown>)
+        : null;
+    if (usage) {
+      if (typeof usage['prompt_tokens'] === 'number' && Number.isFinite(usage['prompt_tokens'])) {
+        inputTokens = Math.max(0, Math.trunc(usage['prompt_tokens']));
+      }
+      if (
+        typeof usage['completion_tokens'] === 'number' &&
+        Number.isFinite(usage['completion_tokens'])
+      ) {
+        outputTokens = Math.max(0, Math.trunc(usage['completion_tokens']));
+      }
+    }
+    return emitted;
+  };
+
+  try {
+    for (;;) {
+      if (params.signal?.aborted) {
+        await reader.cancel().catch(() => undefined);
+        const abortErr = new Error('Stream aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_JSON_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new AiProviderException(
+          'AI_INVALID_OUTPUT',
+          'Live AI provider stream exceeded size limit',
+        );
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        for (const ev of processLine(line)) {
+          yield ev;
+        }
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim().length > 0) {
+      for (const line of buffer.split(/\r?\n/)) {
+        for (const ev of processLine(line)) {
+          yield ev;
+        }
+      }
+    }
+    streamCompleted = true;
+  } catch (error) {
+    if (params.signal?.aborted) {
+      throw error;
+    }
+    throw mapBodyReadError(error);
+  } finally {
+    params.signal?.removeEventListener('abort', onSignalAbort);
+    if (!streamCompleted) {
+      void reader.cancel().catch(() => undefined);
+    }
+    reader.releaseLock();
+  }
+
+  yield {
+    type: 'done',
+    fullText,
+    provider: 'openai_compatible',
+    model: params.model,
+    usage: {
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      latency_ms: Math.max(0, Date.now() - startedAt),
+    },
+    routeDecision: params.routeDecision,
+  };
+}
+
+export async function* executeGeminiTextStream(params: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  fetchFn: FetchLike;
+  dnsLookup?: DnsLookupLike | undefined;
+  signal?: AbortSignal | undefined;
+  system: string;
+  user: string;
+  messages?: readonly TextStreamMessage[] | undefined;
+  temperature?: number | undefined;
+  maxTokens?: number | undefined;
+  routeDecision: AiRouteDecision;
+}): AsyncGenerator<TextStreamEvent> {
+  const endpointUrl = buildGeminiStreamGenerateContentUrl(params.baseUrl, params.model);
+  const startedAt = Date.now();
+  const chatMessages = buildStreamMessages(params.system, params.user, params.messages);
+  const systemText = chatMessages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n');
+  const contents = chatMessages
+    .filter((m) => m.role !== 'system')
+    .map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
+
+  let response: Response;
+  try {
+    response = await performSafeRuntimeFetch(
+      endpointUrl,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': params.apiKey,
+        },
+        body: JSON.stringify({
+          ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+          contents,
+          generationConfig: {
+            temperature: params.temperature ?? 0.35,
+            ...(params.maxTokens !== undefined ? { maxOutputTokens: params.maxTokens } : {}),
+          },
+        }),
+      },
+      {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: params.timeoutMs,
+        signal: params.signal,
+      },
+    );
+  } catch (error) {
+    if (error instanceof AiProviderException) throw error;
+    if (params.signal?.aborted) {
+      throw error;
+    }
+    if (isAbortOrTimeoutError(error)) {
+      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live Gemini stream timed out', true);
+    }
+    if (isRedirectError(error)) {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live Gemini stream redirect rejected',
+        false,
+      );
+    }
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      'Live Gemini stream network request failed',
+      true,
+    );
+  }
+
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new AiProviderException(
+      'AI_PROVIDER_ERROR',
+      `Live Gemini provider returned HTTP ${response.status}`,
+      isRetryableHttpStatus(response.status),
+    );
+  }
+
+  if (!response.body) {
+    yield {
+      type: 'done',
+      fullText: '',
+      provider: 'gemini_rest',
+      model: params.model,
+      usage: { input_tokens: 0, output_tokens: 0, latency_ms: Math.max(0, Date.now() - startedAt) },
+      routeDecision: params.routeDecision,
+    };
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let fullText = '';
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let totalBytes = 0;
+  let streamCompleted = false;
+  const onSignalAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  if (params.signal) {
+    if (params.signal.aborted) {
+      onSignalAbort();
+    } else {
+      params.signal.addEventListener('abort', onSignalAbort, { once: true });
+    }
+  }
+
+  const processLine = (rawLine: string): TextStreamEvent[] => {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(':') || !line.startsWith('data:')) return [];
+    const data = line.slice('data:'.length).trim();
+    if (!data || data === '[DONE]') return [];
+    let chunk: unknown;
+    try {
+      chunk = JSON.parse(data) as unknown;
+    } catch {
+      return [];
+    }
+    if (typeof chunk !== 'object' || chunk === null) return [];
+    const rec = chunk as Record<string, unknown>;
+    const emitted: TextStreamEvent[] = [];
+
+    const candidates = Array.isArray(rec['candidates']) ? rec['candidates'] : [];
+    const firstCandidate =
+      candidates[0] && typeof candidates[0] === 'object'
+        ? (candidates[0] as Record<string, unknown>)
+        : null;
+    const content =
+      firstCandidate &&
+      typeof firstCandidate['content'] === 'object' &&
+      firstCandidate['content'] !== null
+        ? (firstCandidate['content'] as Record<string, unknown>)
+        : null;
+    const parts = content && Array.isArray(content['parts']) ? content['parts'] : [];
+    for (const part of parts) {
+      if (!part || typeof part !== 'object') continue;
+      const partRec = part as Record<string, unknown>;
+      const text = typeof partRec['text'] === 'string' ? partRec['text'] : '';
+      if (!text) continue;
+      if (partRec['thought'] === true) {
+        emitted.push({ type: 'reasoning', text });
+      } else {
+        fullText += text;
+        emitted.push({ type: 'delta', text });
+      }
+    }
+
+    const meta =
+      typeof rec['usageMetadata'] === 'object' && rec['usageMetadata'] !== null
+        ? (rec['usageMetadata'] as Record<string, unknown>)
+        : null;
+    if (meta) {
+      if (
+        typeof meta['promptTokenCount'] === 'number' &&
+        Number.isFinite(meta['promptTokenCount'])
+      ) {
+        inputTokens = Math.max(0, Math.trunc(meta['promptTokenCount']));
+      }
+      if (
+        typeof meta['candidatesTokenCount'] === 'number' &&
+        Number.isFinite(meta['candidatesTokenCount'])
+      ) {
+        outputTokens = Math.max(0, Math.trunc(meta['candidatesTokenCount']));
+      }
+    }
+    return emitted;
+  };
+
+  try {
+    for (;;) {
+      if (params.signal?.aborted) {
+        await reader.cancel().catch(() => undefined);
+        const abortErr = new Error('Stream aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_JSON_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new AiProviderException(
+          'AI_INVALID_OUTPUT',
+          'Live Gemini stream exceeded size limit',
+        );
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        for (const ev of processLine(line)) {
+          yield ev;
+        }
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim().length > 0) {
+      for (const line of buffer.split(/\r?\n/)) {
+        for (const ev of processLine(line)) {
+          yield ev;
+        }
+      }
+    }
+    streamCompleted = true;
+  } catch (error) {
+    if (params.signal?.aborted) {
+      throw error;
+    }
+    throw mapBodyReadError(error);
+  } finally {
+    params.signal?.removeEventListener('abort', onSignalAbort);
+    if (!streamCompleted) {
+      void reader.cancel().catch(() => undefined);
+    }
+    reader.releaseLock();
+  }
+
+  yield {
+    type: 'done',
+    fullText,
+    provider: 'gemini_rest',
+    model: params.model,
+    usage: {
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      latency_ms: Math.max(0, Date.now() - startedAt),
+    },
+    routeDecision: params.routeDecision,
   };
 }
 
@@ -1943,12 +2644,51 @@ function resolveEffectiveAudioChannel(cfg: ResolvedAiConfig): EffectiveAudioChan
 
 @Injectable()
 export class AiProviderRegistry {
+  private fastChannelInFlight = 0;
+  private fastConsecutiveFailures = 0;
+  private fastCircuitOpenUntilMs = 0;
+
   constructor(
     @Inject(AppConfig) private readonly config: AppConfig,
     @Optional() @Inject(AI_FETCH_IMPL) private readonly fetchFn?: FetchLike,
     @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
     @Optional() @Inject(AI_DNS_LOOKUP) private readonly dnsLookup?: DnsLookupLike,
   ) {}
+
+  private resolveFastRouting(cfg: ResolvedAiConfig): AiFastRoutingConfig {
+    return (
+      cfg.fastRouting ?? {
+        maxInputTokens: DEFAULT_FAST_MAX_INPUT_TOKENS,
+        maxOutputTokens: DEFAULT_FAST_MAX_OUTPUT_TOKENS,
+        circuitCooldownMs: DEFAULT_FAST_CIRCUIT_COOLDOWN_MS,
+      }
+    );
+  }
+
+  private recordFastChannelSuccess(): void {
+    this.fastConsecutiveFailures = 0;
+    this.fastCircuitOpenUntilMs = 0;
+  }
+
+  private recordFastChannelFailure(cooldownMs: number): void {
+    this.fastConsecutiveFailures += 1;
+    if (this.fastConsecutiveFailures >= 2) {
+      this.fastCircuitOpenUntilMs = Date.now() + cooldownMs;
+      this.fastConsecutiveFailures = 0;
+    }
+  }
+
+  getFastChannelHealth(): {
+    inFlight: number;
+    consecutiveFailures: number;
+    circuitOpenUntilMs: number;
+  } {
+    return {
+      inFlight: this.fastChannelInFlight,
+      consecutiveFailures: this.fastConsecutiveFailures,
+      circuitOpenUntilMs: this.fastCircuitOpenUntilMs,
+    };
+  }
 
   private currentConfig(): ResolvedAiConfig {
     return this.settings ? this.settings.getEffectiveSync() : appConfigToResolved(this.config);
@@ -2056,11 +2796,17 @@ export class AiProviderRegistry {
       throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
     }
     const mode = cfg.execution_mode;
-    const baseModel = request.modelTier === 'fast' ? (cfg.fast_model ?? cfg.model) : cfg.model;
+    const fastRouting = this.resolveFastRouting(cfg);
+    const dedicatedFastChannel =
+      request.modelTier === 'fast' && !request.audioInput ? (cfg.fastChannel ?? null) : null;
+    const baseModel =
+      request.modelTier === 'fast' && !dedicatedFastChannel
+        ? (cfg.fast_model ?? cfg.model)
+        : cfg.model;
     const model = request.audioInput ? (cfg.audio_model ?? baseModel) : baseModel;
     if (mode === 'fixture') {
       const usage: AiUsageMetrics = {
-        input_tokens: Math.max(20, Math.ceil((request.system.length + request.user.length) / 4)),
+        input_tokens: Math.max(20, estimatePromptTokens(request.system, request.user)),
         output_tokens: 240,
         latency_ms: 1,
       };
@@ -2074,10 +2820,22 @@ export class AiProviderRegistry {
         provider: 'deterministic_fixture',
         model,
         usage,
+        routeDecision: {
+          channel: 'fixture',
+          reason: 'fixture',
+          estimatedInputTokens: usage.input_tokens,
+          estimatedOutputTokens: usage.output_tokens,
+          schemaComplexity: 0,
+        },
       };
     }
 
     const fetchImpl = this.fetchFn ?? fetch;
+    const primaryCloudMaxTokens = resolvePrimaryCloudMaxTokens(request.maxTokens);
+    const primaryCloudPrompt =
+      primaryCloudMaxTokens !== request.maxTokens
+        ? { ...request, maxTokens: primaryCloudMaxTokens }
+        : request;
 
     if (request.audioInput) {
       if (cfg.audio_mode !== 'provider_audio') {
@@ -2108,7 +2866,7 @@ export class AiProviderRegistry {
               dnsLookup: this.dnsLookup,
               dispatch,
               maxRetries: request.maxRetries,
-              prompt: request,
+              prompt: primaryCloudPrompt,
             })
           : await executeOpenAiStructuredJson({
               apiUrl: audioTarget.apiUrl,
@@ -2119,7 +2877,7 @@ export class AiProviderRegistry {
               dnsLookup: this.dnsLookup,
               dispatch,
               maxRetries: request.maxRetries,
-              prompt: request,
+              prompt: primaryCloudPrompt,
             });
       const checked = request.validate(attachUsage(parsedContent, usage));
       if (!checked.ok) {
@@ -2130,10 +2888,77 @@ export class AiProviderRegistry {
         provider: audioTarget.provider,
         model: audioTarget.model,
         usage,
+        routeDecision: {
+          channel: 'cloud_primary',
+          reason: 'cloud_audio_required',
+          estimatedInputTokens: usage.input_tokens,
+          estimatedOutputTokens: usage.output_tokens,
+          schemaComplexity: 0,
+        },
       };
     }
 
     const provider = cfg.provider;
+    let routeDecision = decideHybridRoute({
+      modelTier: request.modelTier,
+      routingHint: request.routingHint,
+      hasFastChannel: Boolean(dedicatedFastChannel),
+      hasAudioInput: false,
+      system: request.system,
+      user: request.user,
+      jsonSchema: request.jsonSchema,
+      maxOutputTokens: request.maxTokens,
+      fastChannelInFlight: this.fastChannelInFlight,
+      fastCircuitOpenUntilMs: this.fastCircuitOpenUntilMs,
+      nowMs: Date.now(),
+      fastRouting,
+    });
+
+    if (dedicatedFastChannel && routeDecision.channel === 'fast_local') {
+      this.fastChannelInFlight += 1;
+      try {
+        const fastRes = await executeOpenAiStructuredJson({
+          apiUrl: dedicatedFastChannel.apiUrl,
+          apiKey: dedicatedFastChannel.apiKey,
+          model: dedicatedFastChannel.model,
+          stream: dedicatedFastChannel.stream,
+          retryOnTimeout: false,
+          maxRetries: 0,
+          timeoutMs: dedicatedFastChannel.timeoutMs,
+          fetchFn: fetchImpl,
+          dnsLookup: this.dnsLookup,
+          prompt: request,
+        });
+        const checkedFast = request.validate(attachUsage(fastRes.parsedContent, fastRes.usage));
+        if (checkedFast.ok) {
+          this.recordFastChannelSuccess();
+          return {
+            data: checkedFast.data,
+            provider: 'openai_compatible',
+            model: fastRes.model,
+            usage: fastRes.usage,
+            routeDecision,
+          };
+        }
+        this.recordFastChannelFailure(fastRouting.circuitCooldownMs);
+        routeDecision = {
+          ...routeDecision,
+          channel: 'cloud_primary',
+          reason: 'cloud_fallback_after_fast_error',
+        };
+      } catch {
+        this.recordFastChannelFailure(fastRouting.circuitCooldownMs);
+        routeDecision = {
+          ...routeDecision,
+          channel: 'cloud_primary',
+          reason: 'cloud_fallback_after_fast_error',
+        };
+        // Fall through transparently to the primary cloud channel when local fast channel is unavailable or times out.
+      } finally {
+        this.fastChannelInFlight = Math.max(0, this.fastChannelInFlight - 1);
+      }
+    }
+
     if (provider === 'deterministic_fixture') {
       throw new AiProviderException(
         'AI_PROVIDER_ERROR',
@@ -2157,7 +2982,8 @@ export class AiProviderRegistry {
         fetchFn: fetchImpl,
         dnsLookup: this.dnsLookup,
         maxRetries: request.maxRetries,
-        prompt: request,
+        retryOnTimeout: request.retryOnTimeout,
+        prompt: primaryCloudPrompt,
       });
       parsedContent = res.parsedContent;
       usage = res.usage;
@@ -2176,7 +3002,8 @@ export class AiProviderRegistry {
         fetchFn: fetchImpl,
         dnsLookup: this.dnsLookup,
         maxRetries: request.maxRetries,
-        prompt: request,
+        retryOnTimeout: request.retryOnTimeout,
+        prompt: primaryCloudPrompt,
       });
       parsedContent = res.parsedContent;
       usage = res.usage;
@@ -2192,7 +3019,212 @@ export class AiProviderRegistry {
       provider,
       model: resolvedModel,
       usage,
+      routeDecision,
     };
+  }
+
+  async *streamText(request: TextStreamRequest): AsyncGenerator<TextStreamEvent> {
+    const cfg = await this.refreshConfig();
+    if (!cfg.ai_enabled || cfg.execution_mode === 'disabled') {
+      throw new AiProviderException('AI_DISABLED', 'AI execution is disabled');
+    }
+
+    const combinedUserForEstimate =
+      request.messages && request.messages.length > 0
+        ? request.messages
+            .filter((m) => m.role !== 'system')
+            .map((m) => m.content)
+            .join('\n')
+        : request.user;
+    const fastRouting = this.resolveFastRouting(cfg);
+    const dedicatedFastChannel = request.modelTier === 'fast' ? (cfg.fastChannel ?? null) : null;
+    const primaryModel =
+      request.modelTier === 'fast' && !dedicatedFastChannel
+        ? (cfg.fast_model ?? cfg.model)
+        : cfg.model;
+
+    if (cfg.execution_mode === 'fixture') {
+      const fullText = await request.fixtureText();
+      const inputTokens = Math.max(
+        20,
+        estimatePromptTokens(request.system, combinedUserForEstimate),
+      );
+      const outputTokens = Math.max(10, estimatePromptTokens('', fullText));
+      const chunkSize = Math.max(16, Math.ceil(fullText.length / 4));
+      for (let idx = 0; idx < fullText.length; idx += chunkSize) {
+        if (request.signal?.aborted) {
+          const err = new Error('Stream aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+        yield { type: 'delta', text: fullText.slice(idx, idx + chunkSize) };
+      }
+      yield {
+        type: 'done',
+        fullText,
+        provider: 'deterministic_fixture',
+        model: primaryModel,
+        usage: { input_tokens: inputTokens, output_tokens: outputTokens, latency_ms: 1 },
+        routeDecision: {
+          channel: 'fixture',
+          reason: 'fixture',
+          estimatedInputTokens: inputTokens,
+          estimatedOutputTokens: outputTokens,
+          schemaComplexity: 0,
+        },
+      };
+      return;
+    }
+
+    const fetchImpl = this.fetchFn ?? fetch;
+    let routeDecision = decideHybridRoute({
+      modelTier: request.modelTier,
+      routingHint: request.routingHint,
+      hasFastChannel: Boolean(dedicatedFastChannel),
+      hasAudioInput: false,
+      system: request.system,
+      user: combinedUserForEstimate,
+      jsonSchema: null,
+      maxOutputTokens: request.maxTokens,
+      fastChannelInFlight: this.fastChannelInFlight,
+      fastCircuitOpenUntilMs: this.fastCircuitOpenUntilMs,
+      nowMs: Date.now(),
+      fastRouting,
+    });
+
+    if (dedicatedFastChannel && routeDecision.channel === 'fast_local') {
+      this.fastChannelInFlight += 1;
+      let emittedDelta = false;
+      try {
+        for await (const ev of executeOpenAiTextStream({
+          apiUrl: dedicatedFastChannel.apiUrl,
+          apiKey: dedicatedFastChannel.apiKey,
+          model: dedicatedFastChannel.model,
+          timeoutMs: dedicatedFastChannel.timeoutMs,
+          fetchFn: fetchImpl,
+          dnsLookup: this.dnsLookup,
+          signal: request.signal,
+          system: request.system,
+          user: request.user,
+          messages: request.messages,
+          temperature: request.temperature,
+          maxTokens: request.maxTokens,
+          routeDecision,
+        })) {
+          if (ev.type === 'delta') {
+            emittedDelta = true;
+          }
+          yield ev;
+        }
+        this.recordFastChannelSuccess();
+        return;
+      } catch (error) {
+        if (request.signal?.aborted) {
+          throw error;
+        }
+        this.recordFastChannelFailure(fastRouting.circuitCooldownMs);
+        if (emittedDelta) {
+          throw error;
+        }
+        routeDecision = {
+          ...routeDecision,
+          channel: 'cloud_primary',
+          reason: 'cloud_fallback_after_fast_error',
+        };
+      } finally {
+        this.fastChannelInFlight = Math.max(0, this.fastChannelInFlight - 1);
+      }
+    }
+
+    const provider = cfg.provider;
+    if (provider === 'deterministic_fixture') {
+      throw new AiProviderException(
+        'AI_PROVIDER_ERROR',
+        'Live AI execution mode cannot use deterministic_fixture provider',
+      );
+    }
+    const apiKey = cfg.api_key;
+    if (!apiKey) {
+      throw new AiProviderException('AI_PROVIDER_ERROR', 'Missing AI_API_KEY for live provider');
+    }
+
+    const primaryCloudMaxTokens = resolvePrimaryCloudMaxTokens(request.maxTokens);
+
+    if (provider === 'gemini_rest') {
+      yield* executeGeminiTextStream({
+        baseUrl: cfg.api_url ?? 'https://generativelanguage.googleapis.com',
+        apiKey,
+        model: primaryModel,
+        timeoutMs: cfg.timeout_ms,
+        fetchFn: fetchImpl,
+        dnsLookup: this.dnsLookup,
+        signal: request.signal,
+        system: request.system,
+        user: request.user,
+        messages: request.messages,
+        temperature: request.temperature,
+        maxTokens: primaryCloudMaxTokens,
+        routeDecision,
+      });
+      return;
+    }
+
+    const apiUrl = cfg.api_url ?? 'https://api.openai.com/v1/chat/completions';
+    const reasoningEffort =
+      isOpenRouterUrl(apiUrl) || cfg.reasoning_effort_configured ? cfg.reasoning_effort : undefined;
+    const fallbackModel = cfg.fallback_model?.trim() || null;
+    const hasDistinctFallback = Boolean(fallbackModel) && fallbackModel !== primaryModel.trim();
+    let emittedDelta = false;
+    try {
+      for await (const ev of executeOpenAiTextStream({
+        apiUrl,
+        apiKey,
+        model: primaryModel,
+        reasoningEffort,
+        timeoutMs: cfg.timeout_ms,
+        fetchFn: fetchImpl,
+        dnsLookup: this.dnsLookup,
+        signal: request.signal,
+        system: request.system,
+        user: request.user,
+        messages: request.messages,
+        temperature: request.temperature,
+        maxTokens: primaryCloudMaxTokens,
+        routeDecision,
+      })) {
+        if (ev.type === 'delta') emittedDelta = true;
+        yield ev;
+      }
+    } catch (error) {
+      if (
+        !request.signal?.aborted &&
+        !emittedDelta &&
+        hasDistinctFallback &&
+        fallbackModel &&
+        error instanceof AiProviderException &&
+        (error.code === 'AI_PROVIDER_TIMEOUT' ||
+          (error.code === 'AI_PROVIDER_ERROR' && error.retryable))
+      ) {
+        yield* executeOpenAiTextStream({
+          apiUrl,
+          apiKey,
+          model: fallbackModel,
+          reasoningEffort,
+          timeoutMs: cfg.timeout_ms,
+          fetchFn: fetchImpl,
+          dnsLookup: this.dnsLookup,
+          signal: request.signal,
+          system: request.system,
+          user: request.user,
+          messages: request.messages,
+          temperature: request.temperature,
+          maxTokens: primaryCloudMaxTokens,
+          routeDecision,
+        });
+        return;
+      }
+      throw error;
+    }
   }
 
   async synthesizeListeningAudio(params: {

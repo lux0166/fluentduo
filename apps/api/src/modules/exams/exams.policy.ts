@@ -7,9 +7,12 @@ import {
 } from './content-validation.policy';
 import type {
   CefrLevel,
+  ExamAiSuggestion,
+  ExamHighlightedError,
   ExamOption,
   ExamQuestionProvenance,
   ExamQuestionType,
+  ExamRubricCriterionGrade,
   ExamTrack,
 } from './exams.dto';
 
@@ -59,6 +62,13 @@ export interface QuestionGradingDetail {
   is_correct: boolean | null;
   needs_manual: boolean;
   comment: string | null;
+  grading_mode?: 'deterministic' | 'ai_rubric' | 'ai_partial_rubric' | 'manual' | undefined;
+  criterion_scores?: ExamRubricCriterionGrade[] | undefined;
+  strengths?: string[] | undefined;
+  improvements?: string[] | undefined;
+  highlighted_errors?: ExamHighlightedError[] | undefined;
+  suggested_band?: number | null | undefined;
+  ai_suggestion?: ExamAiSuggestion | null | undefined;
 }
 
 export interface AttemptObjectiveGradingResult {
@@ -265,11 +275,19 @@ export function applyTeacherManualGrades(
     if (entry.awarded_points > question.points) {
       throw new Error(`EXCEEDS_MAX_POINTS:${entry.question_id}`);
     }
+    const prior = details[question.id];
     details[question.id] = {
+      ...(prior?.criterion_scores ? { criterion_scores: prior.criterion_scores } : {}),
+      ...(prior?.strengths ? { strengths: prior.strengths } : {}),
+      ...(prior?.improvements ? { improvements: prior.improvements } : {}),
+      ...(prior?.highlighted_errors ? { highlighted_errors: prior.highlighted_errors } : {}),
+      ...(prior?.suggested_band !== undefined ? { suggested_band: prior.suggested_band } : {}),
+      ...(prior?.ai_suggestion !== undefined ? { ai_suggestion: prior.ai_suggestion } : {}),
       awarded_points: roundScore(entry.awarded_points),
       max_points: question.points,
       is_correct: entry.awarded_points >= question.points * 0.7,
       needs_manual: false,
+      grading_mode: 'manual',
       comment: entry.comment.trim() || null,
     };
   }
@@ -316,8 +334,8 @@ export function validateAiExamDraft(
   if (containsPromptInjectionMarkup(title) || containsPromptInjectionMarkup(summary)) {
     return { ok: false, reason: 'Prompt injection markup detected in header' };
   }
-  if (!Array.isArray(obj.questions) || obj.questions.length < 1 || obj.questions.length > 20) {
-    return { ok: false, reason: 'Questions must contain 1..20 items' };
+  if (!Array.isArray(obj.questions) || obj.questions.length < 1 || obj.questions.length > 40) {
+    return { ok: false, reason: 'Questions must contain 1..40 items' };
   }
 
   const normalizedQuestions: AiExamDraftQuestion[] = [];
@@ -937,6 +955,7 @@ export function buildAiExamGapPrompt(input: {
   cefr_level: CefrLevel;
   missing_by_skill: Partial<Record<Skill, number>>;
   duration_minutes: number;
+  objective?: string | undefined;
   topic_hint?: string | undefined;
   weak_topics: string[];
   existing_prompts: readonly string[];
@@ -952,7 +971,7 @@ export function buildAiExamGapPrompt(input: {
     effectiveMissing[targetSkill] = (effectiveMissing[targetSkill] ?? 0) + count;
     totalNeeded += count;
   }
-  const safeCount = Math.max(1, Math.min(10, totalNeeded));
+  const safeCount = Math.max(1, Math.min(12, totalNeeded));
 
   const system = [
     'You are FluentDuo Senior Assessment Author.',
@@ -973,6 +992,7 @@ export function buildAiExamGapPrompt(input: {
     missing_by_skill: effectiveMissing,
     question_count: safeCount,
     duration_minutes: input.duration_minutes,
+    objective: input.objective ?? null,
     topic_hint: input.topic_hint ?? null,
     learner_weak_topics: input.weak_topics,
     existing_prompts: input.existing_prompts.slice(0, 12),
@@ -988,7 +1008,7 @@ export function buildAiExamGapPrompt(input: {
       questions: {
         type: 'array',
         minItems: 1,
-        maxItems: Math.max(safeCount, 8),
+        maxItems: Math.max(safeCount, 12),
         items: {
           type: 'object',
           additionalProperties: false,
@@ -1038,10 +1058,16 @@ export function buildAiExamPrompt(input: {
   cefr_level: CefrLevel;
   focus_skills: Skill[];
   duration_minutes: number;
+  question_count?: number | undefined;
+  objective?: string | undefined;
   topic_hint?: string | undefined;
   weak_topics: string[];
 }): { system: string; user: string; jsonSchema: Record<string, unknown> } {
-  const questionCount = input.duration_minutes >= 20 ? 6 : 5;
+  const defaultCount = input.duration_minutes >= 20 ? 6 : 5;
+  const questionCount =
+    typeof input.question_count === 'number' && Number.isFinite(input.question_count)
+      ? Math.max(4, Math.min(15, Math.round(input.question_count)))
+      : defaultCount;
   const system = [
     'You are FluentDuo Senior Assessment Author.',
     'Generate a cohesive English proficiency mini-exam strictly matching the JSON schema.',
@@ -1060,6 +1086,7 @@ export function buildAiExamPrompt(input: {
     focus_skills: input.focus_skills,
     duration_minutes: input.duration_minutes,
     question_count: questionCount,
+    objective: input.objective ?? null,
     topic_hint: input.topic_hint ?? null,
     learner_weak_topics: input.weak_topics,
   });
@@ -1074,7 +1101,7 @@ export function buildAiExamPrompt(input: {
       questions: {
         type: 'array',
         minItems: 4,
-        maxItems: 8,
+        maxItems: Math.max(questionCount, 15),
         items: {
           type: 'object',
           additionalProperties: false,

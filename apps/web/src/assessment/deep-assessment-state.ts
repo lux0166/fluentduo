@@ -150,6 +150,14 @@ export function isInvalidStateError(error: unknown): boolean {
   return candidate.code === 'INVALID_STATE';
 }
 
+export function isAssessmentTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { name?: unknown; code?: unknown; status?: unknown };
+  if (candidate.name === 'AbortError' || candidate.name === 'TimeoutError') return true;
+  if (candidate.code === 'AI_TIMEOUT' || candidate.code === 'AI_PROVIDER_TIMEOUT') return true;
+  return candidate.status === 504;
+}
+
 export function mergeResponsesLocalWins(
   serverResponses: Readonly<Record<string, DeepOptionKey>>,
   localResponses: Readonly<Record<string, DeepOptionKey>>,

@@ -519,7 +519,11 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                         lessonCancelled={lesson.status === 'cancelled'}
                       />
                     ) : (
-                      <StudentLessonVocabList lessonId={lesson.id} revision={lesson.version} />
+                      <StudentLessonVocabList
+                        lessonId={lesson.id}
+                        enrollmentId={lesson.enrollment_id}
+                        revision={lesson.version}
+                      />
                     ))}
                   {activeTab === 'chat' && (
                     <QuickLessonChat user={user} enrollmentId={lesson.enrollment_id} />

@@ -158,6 +158,29 @@ for (const scenario of [
       if (path === '/api/v1/notifications') {
         return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
       }
+      if (path === '/api/v1/enrollments' && scenario.role === 'student') {
+        return route.fulfill({
+          json: {
+            items: [
+              {
+                id: '00000000-0000-4000-8000-000000000201',
+                student_id: user.id,
+                mentor_id: '00000000-0000-4000-8000-000000000002',
+                course_id: '00000000-0000-4000-8000-000000000301',
+                course_title_snapshot: 'Giao tiếp 1-1',
+                package_units_snapshot: 6,
+                agreed_price_vnd: 1800000,
+                onboarding_policy_snapshot: 'flexible',
+                onboarding_status: 'not_applicable',
+                status: 'active',
+                version: 1,
+                created_at: '2026-01-01T00:00:00Z',
+              },
+            ],
+            next_cursor: null,
+          },
+        });
+      }
       if (path === '/api/v1/auth/sessions' && req.method() === 'GET') {
         return route.fulfill({ json: { items: sessions } });
       }

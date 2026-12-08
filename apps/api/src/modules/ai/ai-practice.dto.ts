@@ -12,6 +12,7 @@ import {
   WRITING_TASK_TYPES,
   aiJobUsageOutput,
 } from './ai.dto';
+import { COACH_ENTITY_TYPES, coachToolResultOutputSchema } from './domain/coach-tools.policy';
 
 export const PRACTICE_SKILLS = ['listening', 'speaking', 'reading', 'writing'] as const;
 export type PracticeSkill = (typeof PRACTICE_SKILLS)[number];
@@ -107,6 +108,7 @@ export const REVIEW_CARD_SOURCE_TYPES = [
   'ai_practice_error',
   'learner_saved',
   'teacher_pushed',
+  'exam_error',
 ] as const;
 export type ReviewCardSourceType = (typeof REVIEW_CARD_SOURCE_TYPES)[number];
 
@@ -954,6 +956,13 @@ export const weeklyStudyDayOutput = z
   })
   .strict();
 
+export const activityHeatmapDayOutput = z
+  .object({
+    date: z.string(),
+    activity_count: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const weeklyStudyGoalOutput = z
   .object({
     week_start_date: z.string(),
@@ -989,6 +998,7 @@ export const roadmapFocusSummaryOutput = z
     total_goals: z.number().int().nonnegative(),
     overdue_goals: z.number().int().nonnegative(),
     focus_goal: roadmapFocusGoalOutput.nullable(),
+    goals: z.array(roadmapFocusGoalOutput).optional(),
     reassessment_due: z.boolean(),
   })
   .strict();
@@ -1061,6 +1071,7 @@ export const studySummaryOutput = z
     daily_plan: dailyStudyPlanOutput,
     vocab_deck: studySummaryVocabDeckOutput,
     skill_progress: z.array(practiceSkillProgressItemOutput),
+    activity_heatmap: z.array(activityHeatmapDayOutput).optional(),
   })
   .strict();
 export type StudySummaryView = z.infer<typeof studySummaryOutput>;
@@ -1128,6 +1139,9 @@ export const coachAskInput = z
     enrollment_id: id,
     question: text(500),
     route_context: z.enum(COACH_ROUTE_CONTEXTS).default('other'),
+    thread_id: id.optional(),
+    entity_type: z.enum(COACH_ENTITY_TYPES).optional(),
+    entity_id: id.optional(),
   })
   .strict();
 export type CoachAskInput = z.infer<typeof coachAskInput>;
@@ -1147,12 +1161,76 @@ export const coachActionCardOutput = z
 export const coachAskOutput = z
   .object({
     id: z.string(),
+    thread_id: id.optional(),
     question: z.string(),
     thought_summary: z.string(),
     answer: z.string(),
     provider_name: z.enum(AI_PROVIDERS_LIST),
     model_name: z.string(),
     action_card: coachActionCardOutput.nullable(),
+    tool_results: z.array(coachToolResultOutputSchema).optional(),
   })
   .strict();
 export type CoachAskView = z.infer<typeof coachAskOutput>;
+
+export const coachThreadsQuery = z
+  .object({
+    enrollment_id: id,
+  })
+  .strict();
+export type CoachThreadsQuery = z.infer<typeof coachThreadsQuery>;
+
+export const createCoachThreadInput = z
+  .object({
+    enrollment_id: id,
+    title: z.string().trim().max(120).optional(),
+    route_context: z.enum(COACH_ROUTE_CONTEXTS).default('other'),
+    entity_type: z.enum(COACH_ENTITY_TYPES).optional(),
+    entity_id: id.optional(),
+  })
+  .strict();
+export type CreateCoachThreadInput = z.infer<typeof createCoachThreadInput>;
+
+export const coachThreadOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    title: z.string(),
+    route_context: z.enum(COACH_ROUTE_CONTEXTS),
+    entity_type: z.enum(COACH_ENTITY_TYPES).nullable(),
+    entity_id: id.nullable(),
+    message_count: z.number().int().nonnegative(),
+    last_message_at: instant,
+    created_at: instant,
+  })
+  .strict();
+export type CoachThreadView = z.infer<typeof coachThreadOutput>;
+
+export const coachThreadListOutput = z
+  .object({
+    items: z.array(coachThreadOutput),
+  })
+  .strict();
+
+export const coachMessageOutput = z
+  .object({
+    id,
+    thread_id: id,
+    role: z.enum(['user', 'assistant']),
+    content: z.string(),
+    thought_summary: z.string().nullable(),
+    action_card: coachActionCardOutput.nullable(),
+    tool_results: z.array(coachToolResultOutputSchema).nullable(),
+    provider_name: z.enum(AI_PROVIDERS_LIST).nullable(),
+    model_name: z.string().nullable(),
+    created_at: instant,
+  })
+  .strict();
+export type CoachMessageView = z.infer<typeof coachMessageOutput>;
+
+export const coachMessageListOutput = z
+  .object({
+    thread: coachThreadOutput,
+    items: z.array(coachMessageOutput),
+  })
+  .strict();

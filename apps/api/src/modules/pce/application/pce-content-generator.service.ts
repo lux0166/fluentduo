@@ -6,6 +6,7 @@ import {
   type ContentValidationReport,
   type ExamQuestionRubric,
 } from '../../exams/content-validation.policy';
+import type { ListeningResult } from '../../first-conversation/assessment.schemas';
 import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
 import { findConversationScenario } from '../../first-conversation/first-conversation.policy';
 import {
@@ -119,6 +120,7 @@ const TOPIC_VI: Readonly<Record<string, string>> = {
 const stage1AiPayloadSchema = z.object({
   profile_summary: z.object({
     headline: z.string().trim().min(4).max(300),
+    assessment_commentary: z.string().trim().min(4).max(500).optional(),
     goals: z.array(z.string().trim().min(2).max(200)).min(1).max(6),
     barriers: z.array(z.string().trim().min(2).max(200)).min(1).max(6),
     recommended_focus: z.string().trim().min(4).max(400),
@@ -126,7 +128,18 @@ const stage1AiPayloadSchema = z.object({
   roadmap: roadmapDraftSchema,
 });
 
-const stage1AiJsonSchema = z.toJSONSchema(stage1AiPayloadSchema) as Record<string, unknown>;
+const stage1AiRequestSchema = z.object({
+  profile_summary: z.object({
+    headline: z.string().trim().min(4).max(300),
+    assessment_commentary: z.string().trim().min(4).max(500),
+    goals: z.array(z.string().trim().min(2).max(200)).min(1).max(6),
+    barriers: z.array(z.string().trim().min(2).max(200)).min(1).max(6),
+    recommended_focus: z.string().trim().min(4).max(400),
+  }),
+  roadmap: roadmapDraftSchema,
+});
+
+const stage1AiJsonSchema = z.toJSONSchema(stage1AiRequestSchema) as Record<string, unknown>;
 
 const generatedDeltaItemSchema = z.object({
   item_kind: z.string().trim().min(2).max(64),
@@ -1079,8 +1092,16 @@ export class PceContentGeneratorService {
     @Optional() @Inject(AiProviderRegistry) private readonly providers?: AiProviderRegistry,
   ) {}
 
-  private isLiveTextEnabled(): boolean {
+  async isLiveTextEnabled(): Promise<boolean> {
     if (!this.providers) return false;
+    if (typeof this.providers.refreshConfig === 'function') {
+      try {
+        const cfg = await this.providers.refreshConfig();
+        return cfg.ai_enabled && cfg.execution_mode === 'live';
+      } catch {
+        // Fall back to synchronous summary when refresh fails or in unit mocks.
+      }
+    }
     const summary = this.providers.modeSummary();
     return summary.ai_enabled && summary.execution_mode === 'live';
   }
@@ -1091,7 +1112,9 @@ export class PceContentGeneratorService {
     answers?: ConversationAnswers | undefined;
     policySkipReason?: string | null | undefined;
     deepDiagnostic?: DeepDiagnosticResult | null | undefined;
+    quickListening?: ListeningResult | null | undefined;
     verifiedMaterials?: readonly RankedContentCandidate[] | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     roadmap: RoadmapDraft;
     profileSummary: AiProfileSummary;
@@ -1119,7 +1142,7 @@ export class PceContentGeneratorService {
       roadmap: fallbackRoadmap,
     });
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !(await this.isLiveTextEnabled()) || !this.providers) {
       return {
         roadmap: fallbackRoadmap,
         profileSummary: fallbackSummary,
@@ -1128,25 +1151,36 @@ export class PceContentGeneratorService {
       };
     }
 
+    const isQuickMode = params.profile.assessment_mode === 'quick';
     const compactWeakParts = params.deepDiagnostic
       ? params.deepDiagnostic.part_breakdown
           .filter((p) => p.total > 0 && p.percent < 80)
           .sort((a, b) => a.percent - b.percent)
           .slice(0, 4)
-          .map((p) => ({ part: p.part, skill: p.skill, pct: p.percent }))
+          .map((p) => ({ part: p.part, skill: SKILL_VI[p.skill], pct: p.percent }))
       : [];
+    const unmeasuredSkillsVi = (params.profile.estimated_skills ?? []).map((s) => SKILL_VI[s]);
+    const quickListeningScore = params.quickListening
+      ? `${params.quickListening.gist + params.quickListening.details}/4`
+      : null;
 
     try {
-      const result = await this.providers.generateStructuredJson({
+      const result = await this.providers.generateStructuredJson<
+        z.infer<typeof stage1AiPayloadSchema>
+      >({
         modelTier: 'deep',
         maxTokens: PCE_AI_MAX_TOKENS,
+        retryOnTimeout: false,
         system: [
-          'Bạn là chuyên gia thiết kế lộ trình FluentDuo PCE. Trả về DUY NHẤT JSON hợp lệ tiếng Việt theo đúng khóa: {"profile_summary":{"headline","goals","barriers","recommended_focus"},"roadmap":{"title","summary","entry_cefr","target_cefr","total_weeks","weekly_cadence":{"sessions_per_week","minutes_per_session","self_study_minutes_per_week"},"milestones":[{"module_index","title","target_cefr","focus_skills","key_outcome","estimated_weeks"}],"module_outlines":[{"module_index","title","target_cefr","learning_objectives","topics","focus_skills","estimated_lessons"}],"disclaimer"}}.',
+          'Bạn là chuyên gia thiết kế lộ trình FluentDuo PCE. Trả về DUY NHẤT JSON hợp lệ tiếng Việt theo đúng khóa: {"profile_summary":{"headline","assessment_commentary","goals","barriers","recommended_focus"},"roadmap":{"title","summary","entry_cefr","target_cefr","total_weeks","weekly_cadence":{"sessions_per_week","minutes_per_session","self_study_minutes_per_week"},"milestones":[{"module_index","title","target_cefr","focus_skills","key_outcome","estimated_weeks"}],"module_outlines":[{"module_index","title","target_cefr","learning_objectives","topics","focus_skills","estimated_lessons"}],"disclaimer"}}.',
           'QUY TẮC SIÊU NGẮN GỌN (UI nói ít hiểu nhiều):',
           '- profile_summary.headline <= 10 từ; goals & barriers 1-2 mục ngắn <= 10 từ; recommended_focus <= 16 từ.',
+          '- profile_summary.assessment_commentary: 2-3 câu tiếng Việt súc tích (<= 60 từ), nhận xét trực tiếp kết quả bài đánh giá vừa làm, nêu rõ kỹ năng chưa đo (trong unmeasured_skills_vi) sẽ xác nhận ở buổi học thử 1-1 và lý do ưu tiên chặng 1.',
+          '- Trong mọi văn bản tiếng Việt (assessment_commentary, headline, summary, goals, barriers, recommended_focus, titles), CHỈ dùng tên kỹ năng tiếng Việt ("Nghe", "Nói", "Đọc", "Viết"), TUYỆT ĐỐI KHÔNG viết từ tiếng Anh "listening"/"speaking"/"reading"/"writing" hay "high"/"moderate"/"light".',
+          '- Nếu mode là "quick", chỉ nhắc điểm theo dạng "X/4" (ví dụ "2/4 câu Nghe"), TUYỆT ĐỐI KHÔNG viết thang điểm "/100".',
           '- roadmap.title <= 8 từ; roadmap.summary 1 câu <= 20 từ, không viết văn dài dòng.',
           '- milestones[].title & module_outlines[].title <= 6 từ, TUYỆT ĐỐI KHÔNG thêm tiền tố "Module 1:" hay "Module 1 ·".',
-          '- Mỗi module_outlines[].learning_objectives chỉ 1-2 gạch đầu dòng <= 10 từ, KHÔNG dùng chữ tiếng Anh như "high"/"moderate"/"light", KHÔNG viết câu khuôn mẫu "Hoàn thành X buổi học...".',
+          '- Mỗi module_outlines[].learning_objectives chỉ 1-2 gạch đầu dòng <= 10 từ, KHÔNG viết câu khuôn mẫu "Hoàn thành X buổi học...".',
           '- Bước nhảy CEFR giữa các milestone liên tiếp <= 1 bậc. Không tự bịa URL, tên giáo trình bản quyền hay văn bản mẫu.',
           `- Giữ nguyên roadmap.disclaimer đúng chuỗi: "${STAGE1_PREVIEW_DISCLAIMER}".`,
         ].join('\n'),
@@ -1154,16 +1188,32 @@ export class PceContentGeneratorService {
           entry_cefr: params.profile.entry_cefr,
           target_cefr: params.profile.target_cefr,
           mode: params.profile.assessment_mode,
-          scores: params.profile.skill_scores,
-          weak_parts: compactWeakParts,
+          ...(isQuickMode
+            ? {
+                quick_listening_score: quickListeningScore,
+                quick_listening_breakdown: params.quickListening
+                  ? {
+                      main_idea: `${params.quickListening.gist}/2`,
+                      details: `${params.quickListening.details}/2`,
+                    }
+                  : null,
+              }
+            : {
+                scores: params.profile.skill_scores,
+                weak_parts: compactWeakParts,
+              }),
+          strengths: params.profile.strengths.slice(0, 3),
+          unmeasured_skills_vi: unmeasuredSkillsVi,
           gaps: params.profile.priority_gaps.slice(0, 4).map((g) => ({
-            skill: g.skill,
-            topic: g.topic,
-            score: g.score,
+            skill: SKILL_VI[g.skill],
+            topic: humanizeTopic(g.topic),
+            score: isQuickMode ? undefined : g.score,
           })),
-          goal: params.profile.goal_synthesis.primary_goal,
+          goal: GOAL_SHORT_VI[params.profile.goal_synthesis.primary_goal] ?? 'Tiếng Anh 1-1',
           scenario: deriveScenarioShortLabel(params.answers),
-          barrier: params.answers?.barrier ?? null,
+          barrier: params.answers?.barrier
+            ? (BARRIER_SHORT_VI[params.answers.barrier] ?? null)
+            : null,
           cadence: {
             days: params.profile.goal_synthesis.weekly_days,
             mins: params.profile.goal_synthesis.session_minutes,
@@ -1176,7 +1226,7 @@ export class PceContentGeneratorService {
           verified_topics: (params.verifiedMaterials ?? []).slice(0, 6).map((m) => ({
             title: compactContentTitle(m.entry.title),
             cefr: m.entry.cefr_level,
-            skills: m.entry.skills,
+            skills: m.entry.skills.map((s) => SKILL_VI[s]),
           })),
         }),
         schemaName: 'pce_stage1_roadmap',
@@ -1201,6 +1251,41 @@ export class PceContentGeneratorService {
               reason: parsed.error.issues[0]?.message ?? 'Invalid Stage 1 roadmap payload',
             };
           }
+          const learnerCopyFields: string[] = [
+            parsed.data.profile_summary.headline,
+            parsed.data.profile_summary.recommended_focus,
+            ...(parsed.data.profile_summary.assessment_commentary
+              ? [parsed.data.profile_summary.assessment_commentary]
+              : []),
+            ...parsed.data.profile_summary.goals,
+            ...parsed.data.profile_summary.barriers,
+            parsed.data.roadmap.title,
+            parsed.data.roadmap.summary,
+            ...parsed.data.roadmap.milestones.flatMap((m) => [m.title, m.key_outcome]),
+            ...parsed.data.roadmap.module_outlines.flatMap((mo) => [
+              mo.title,
+              ...mo.learning_objectives,
+            ]),
+          ];
+          if (
+            learnerCopyFields.some((text) =>
+              /\b(?:listening|speaking|reading|writing)\b/i.test(text),
+            )
+          ) {
+            return {
+              ok: false,
+              errorCode: 'AI_INVALID_OUTPUT',
+              reason:
+                'Use Vietnamese skill names (Nghe, Nói, Đọc, Viết) instead of English skill words',
+            };
+          }
+          if (isQuickMode && learnerCopyFields.some((text) => /\/\s*100\b/.test(text))) {
+            return {
+              ok: false,
+              errorCode: 'AI_INVALID_OUTPUT',
+              reason: 'Quick mode must report scores as X/4, never /100',
+            };
+          }
           return { ok: true, data: parsed.data };
         },
       });
@@ -1215,6 +1300,29 @@ export class PceContentGeneratorService {
       }
 
       const normalizedRoadmap = normalizeLiveRoadmap(result.data.roadmap);
+      const profileTextBlocks: Array<{ path: string; text: string }> = [
+        { path: 'profile_summary.headline', text: result.data.profile_summary.headline },
+        {
+          path: 'profile_summary.recommended_focus',
+          text: result.data.profile_summary.recommended_focus,
+        },
+        ...(result.data.profile_summary.assessment_commentary
+          ? [
+              {
+                path: 'profile_summary.assessment_commentary',
+                text: result.data.profile_summary.assessment_commentary,
+              },
+            ]
+          : []),
+        ...result.data.profile_summary.goals.map((g, idx) => ({
+          path: `profile_summary.goals.${idx}`,
+          text: g,
+        })),
+        ...result.data.profile_summary.barriers.map((b, idx) => ({
+          path: `profile_summary.barriers.${idx}`,
+          text: b,
+        })),
+      ];
       const liveValidation = validatePceOutput({
         stage: 'stage_1_roadmap',
         package_type: 'syllabus',
@@ -1222,6 +1330,7 @@ export class PceContentGeneratorService {
         summary: normalizedRoadmap.summary,
         target_cefr: normalizedRoadmap.target_cefr,
         roadmap: normalizedRoadmap,
+        text_blocks: profileTextBlocks,
       });
 
       if (!liveValidation.passed) {
@@ -1267,6 +1376,7 @@ export class PceContentGeneratorService {
     moduleOutline?: RoadmapDraft['module_outlines'][number] | null | undefined;
     courseTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     moduleDraft: ModuleCurriculumDraft;
     generatedItems: PceGeneratedPackageItem[];
@@ -1349,7 +1459,7 @@ export class PceContentGeneratorService {
 
     const fallbackChecks = validateStage2(fallback.moduleDraft, fallback.generatedItems);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !(await this.isLiveTextEnabled()) || !this.providers) {
       return {
         moduleDraft: fallback.moduleDraft,
         generatedItems: fallback.generatedItems,
@@ -1500,6 +1610,7 @@ export class PceContentGeneratorService {
     curriculumLessonPlan?: Record<string, unknown> | null | undefined;
     courseTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage3PreLessonContent;
@@ -1539,7 +1650,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallback.title, fallback.content);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !(await this.isLiveTextEnabled()) || !this.providers) {
       return {
         title: fallback.title,
         content: fallback.content,
@@ -1659,6 +1770,7 @@ export class PceContentGeneratorService {
     lessonSummary?: string | null | undefined;
     moduleTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage4RemedialContent;
@@ -1716,7 +1828,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallback.title, fallback.content);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !(await this.isLiveTextEnabled()) || !this.providers) {
       return {
         title: fallback.title,
         content: fallback.content,
@@ -1833,6 +1945,7 @@ export class PceContentGeneratorService {
     moduleTopics: readonly string[];
     focusSkills: readonly Skill[];
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage5ModuleEvalContent;
@@ -2002,7 +2115,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallbackTitle, fallbackContent);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !(await this.isLiveTextEnabled()) || !this.providers) {
       return {
         title: fallbackTitle,
         content: fallbackContent,
@@ -2120,6 +2233,7 @@ export class PceContentGeneratorService {
     retrieval?: RetrievalBundle | undefined;
     courseTitle?: string | null | undefined;
     teacherGuidance?: string | null | undefined;
+    allowLiveAi?: boolean | undefined;
   }): Promise<{
     title: string;
     content: Stage6CompetencyReportContent;
@@ -2217,7 +2331,7 @@ export class PceContentGeneratorService {
 
     const fallbackValidation = runValidation(fallbackTitle, fallbackContent);
 
-    if (!this.isLiveTextEnabled() || !this.providers) {
+    if (params.allowLiveAi === false || !(await this.isLiveTextEnabled()) || !this.providers) {
       return {
         title: fallbackTitle,
         content: fallbackContent,

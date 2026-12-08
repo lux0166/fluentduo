@@ -235,12 +235,39 @@ export class PaymentOrdersRepository {
   }
 
   async expireStaleOrders(sql: SqlClient, now: Date): Promise<number> {
-    const result = await sql.query(
-      `UPDATE payment_orders
-       SET status = 'expired', version = version + 1
-       WHERE status = 'pending' AND expires_at <= $1`,
+    const result = await sql.query<{ count: number }>(
+      `WITH expired_orders AS (
+         UPDATE payment_orders
+         SET status = 'expired', version = version + 1
+         WHERE status = 'pending' AND expires_at <= $1
+         RETURNING id
+       ),
+       released_redemptions AS (
+         UPDATE voucher_redemptions vr
+         SET released_at = $1
+         FROM payment_orders po
+         WHERE vr.order_id = po.id
+           AND vr.released_at IS NULL
+           AND (po.id IN (SELECT id FROM expired_orders) OR po.status IN ('cancelled', 'expired'))
+         RETURNING vr.voucher_id
+       ),
+       decrement_counts AS (
+         SELECT voucher_id, COUNT(*)::int AS cnt
+         FROM released_redemptions
+         GROUP BY voucher_id
+       ),
+       updated_vouchers AS (
+         UPDATE promo_vouchers pv
+         SET used_count = GREATEST(0, pv.used_count - dc.cnt),
+             version = pv.version + 1,
+             updated_at = $1
+         FROM decrement_counts dc
+         WHERE pv.id = dc.voucher_id
+         RETURNING pv.id
+       )
+       SELECT COUNT(*)::int AS count FROM expired_orders`,
       [now],
     );
-    return result.rowCount ?? 0;
+    return Number(result.rows[0]?.count ?? 0);
   }
 }

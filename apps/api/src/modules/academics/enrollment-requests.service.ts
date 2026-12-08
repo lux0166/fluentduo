@@ -56,27 +56,24 @@ interface AvailableCourseRow {
 }
 
 export function isCourseTrialEligible(course: {
-  is_trial_eligible?: boolean;
-  package_units: number;
-  code: string;
+  is_trial_eligible?: boolean | null;
+  price_vnd: number | string;
 }): boolean {
-  return (
-    Boolean(course.is_trial_eligible) ||
-    course.package_units <= 2 ||
-    course.code.toUpperCase().startsWith('TRIAL')
-  );
+  return Boolean(course.is_trial_eligible) || Number(course.price_vnd) === 0;
 }
 
-export function complimentaryTrialUnitsForCourse(course: {
-  package_units: number;
-  price_vnd: number;
-}): number {
-  return course.price_vnd === 0 ? Math.max(1, course.package_units) : 1;
+export function complimentaryTrialUnitsForCourse(_course?: {
+  package_units?: number;
+  price_vnd?: number;
+}): 1 {
+  void _course;
+  return 1;
 }
 
 export const PCE_STAGE2_TRIGGER = Symbol('PCE_STAGE2_TRIGGER');
 
 export interface Stage2ModuleTrigger {
+  hasTrialFramework?(studentId: string, excludeEnrollmentId: string): Promise<boolean>;
   adoptTrialFramework?(
     enrollmentId: string,
     studentId: string,
@@ -101,12 +98,23 @@ export class EnrollmentRequestsService {
     private readonly stage2Trigger?: Stage2ModuleTrigger,
   ) {}
 
-  private async enqueueStage2Module1(enrollmentId: string, studentId: string): Promise<void> {
+  private async enqueueStage2Module1(
+    enrollmentId: string,
+    studentId: string,
+    requestKind: EnrollmentRequestKind,
+  ): Promise<void> {
     if (!this.stage2Trigger) return;
     try {
-      if (this.stage2Trigger.adoptTrialFramework) {
-        const adopted = await this.stage2Trigger.adoptTrialFramework(enrollmentId, studentId);
-        if (adopted.transferred && adopted.hasModules) {
+      // Never strip an active trial enrollment's PCE framework on unpaid checkout creation.
+      // Trial -> Paid framework + packages + plans transfer runs atomically after payment settlement.
+      if (requestKind === 'upgrade') {
+        return;
+      }
+      if (requestKind === 'standard') {
+        const hasTrial = this.stage2Trigger.hasTrialFramework
+          ? await this.stage2Trigger.hasTrialFramework(studentId, enrollmentId)
+          : false;
+        if (hasTrial) {
           return;
         }
       }
@@ -157,10 +165,6 @@ export class EnrollmentRequestsService {
       `SELECT p.user_id FROM student_profiles p JOIN users u ON u.id=p.user_id
        WHERE p.user_id=$1 AND u.status='active'
          AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=p.user_id AND role='student')
-         AND (
-           EXISTS (SELECT 1 FROM admission_requests WHERE user_id=p.user_id AND kind='student' AND status='accepted')
-           OR EXISTS (SELECT 1 FROM enrollments WHERE student_id=p.user_id)
-         )
        ${lock ? 'FOR UPDATE OF p' : ''}`,
       [studentId],
     );
@@ -207,8 +211,14 @@ export class EnrollmentRequestsService {
                AND r.request_kind='trial' AND r.status<>'withdrawn'
            )
            OR EXISTS (
+             SELECT 1 FROM payment_records p
+             JOIN enrollments e ON e.id=p.enrollment_id
+             WHERE e.student_id=$1
+               AND p.method='complimentary' AND p.status='confirmed'
+           )
+           OR EXISTS (
              SELECT 1 FROM enrollments e JOIN courses c ON c.id=e.course_id
-             WHERE e.student_id=$1 AND (c.package_units <= 2 OR upper(c.code) LIKE 'TRIAL%')
+             WHERE e.student_id=$1 AND c.price_vnd = 0
            )
          ) AS used`,
         [studentId, excludeRequestId ?? null],
@@ -225,13 +235,24 @@ export class EnrollmentRequestsService {
     const row = (
       await sql.query<{
         id: string;
+        code: string;
         package_units: number;
         price_vnd: string | number;
-      }>('SELECT id, package_units, price_vnd FROM courses WHERE id=$1 AND active=TRUE', [courseId])
+        is_trial_eligible: boolean;
+      }>(
+        'SELECT id, code, package_units, price_vnd, is_trial_eligible FROM courses WHERE id=$1 AND active=TRUE',
+        [courseId],
+      )
     ).rows[0];
     if (!row) return undefined;
     const priceVnd = Number(row.price_vnd);
     if (priceVnd <= 0 && requestKind !== 'trial') return undefined;
+    if (
+      requestKind === 'trial' &&
+      !isCourseTrialEligible({ is_trial_eligible: row.is_trial_eligible, price_vnd: priceVnd })
+    ) {
+      return undefined;
+    }
     return { id: row.id, package_units: row.package_units, price_vnd: priceVnd };
   }
 
@@ -272,10 +293,11 @@ export class EnrollmentRequestsService {
     units: number,
   ) {
     const paymentId = randomUUID();
+    const now = this.clock.now();
     await tx.query(
-      `INSERT INTO payment_records(id,enrollment_id,amount_vnd,credit_units,method,reference,status,confirmed_by,confirmed_at)
-       VALUES($1,$2,0,$3,'complimentary',$4,'confirmed',$5,CURRENT_TIMESTAMP)`,
-      [paymentId, enrollmentId, units, `TRIAL-${requestId}`, actor.id],
+      `INSERT INTO payment_records(id,enrollment_id,amount_vnd,credit_units,method,reference,status,confirmed_by,confirmed_at,created_at)
+       VALUES($1,$2,0,$3,'complimentary',$4,'confirmed',$5,$6,$6)`,
+      [paymentId, enrollmentId, units, `TRIAL-${requestId}`, actor.id, now],
     );
     await tx.query(`INSERT INTO credit_movements(id,payment_id,actor_id) VALUES($1,$2,$3)`, [
       randomUUID(),
@@ -369,7 +391,10 @@ export class EnrollmentRequestsService {
         active: row.active,
         version: Number(row.version),
         created_at: row.created_at,
-        is_trial_eligible: isCourseTrialEligible(row),
+        is_trial_eligible: isCourseTrialEligible({
+          is_trial_eligible: row.is_trial_eligible,
+          price_vnd: Number(row.price_vnd),
+        }),
         already_enrolled: enrollmentByCourse.has(row.id) || openCourseIds.has(row.id),
         active_enrollment_id: enrollmentByCourse.get(row.id) ?? null,
       })),
@@ -397,7 +422,8 @@ export class EnrollmentRequestsService {
 
   async submit(actor: Actor, input: EnrollmentSelection, key: unknown) {
     requireRole(actor, 'student');
-    let confirmedEnrollmentId: string | null = null;
+    let confirmedEnrollment: { enrollmentId: string; requestKind: EnrollmentRequestKind } | null =
+      null;
     const result = await this.idem.execute(
       actor,
       `${studentScope}:create`,
@@ -420,7 +446,7 @@ export class EnrollmentRequestsService {
           [requestId, actor.id, input.course_id, input.mentor_id, requestKind],
         );
         await appendAudit(tx, actor, 'enrollment_request.created', 'enrollment_request', requestId);
-        confirmedEnrollmentId = await this.confirmEnrollment(
+        const enrollmentId = await this.confirmEnrollment(
           tx,
           actor,
           requestId,
@@ -429,6 +455,7 @@ export class EnrollmentRequestsService {
           requestKind,
           course,
         );
+        confirmedEnrollment = { enrollmentId, requestKind };
         await appendAudit(
           tx,
           actor,
@@ -440,15 +467,18 @@ export class EnrollmentRequestsService {
       },
       () => requireRole(actor, 'student'),
     );
-    if (confirmedEnrollmentId) {
-      await this.enqueueStage2Module1(confirmedEnrollmentId, actor.id);
+    if (confirmedEnrollment) {
+      const target: { enrollmentId: string; requestKind: EnrollmentRequestKind } =
+        confirmedEnrollment;
+      await this.enqueueStage2Module1(target.enrollmentId, actor.id, target.requestKind);
     }
     return result;
   }
 
   async update(actor: Actor, id: string, input: EnrollmentSelectionUpdate, key: unknown) {
     requireRole(actor, 'student');
-    let confirmedEnrollmentId: string | null = null;
+    let confirmedEnrollment: { enrollmentId: string; requestKind: EnrollmentRequestKind } | null =
+      null;
     const result = await this.idem.execute(
       actor,
       `${studentScope}:${id}`,
@@ -484,7 +514,7 @@ export class EnrollmentRequestsService {
           id,
           requestKind,
         ]);
-        confirmedEnrollmentId = await this.confirmEnrollment(
+        const enrollmentId = await this.confirmEnrollment(
           tx,
           actor,
           id,
@@ -493,13 +523,16 @@ export class EnrollmentRequestsService {
           requestKind,
           course,
         );
+        confirmedEnrollment = { enrollmentId, requestKind };
         await appendAudit(tx, actor, 'enrollment_request.self_confirmed', 'enrollment_request', id);
         return { status: 200, body: await this.byId(tx, id) };
       },
       () => requireRole(actor, 'student'),
     );
-    if (confirmedEnrollmentId) {
-      await this.enqueueStage2Module1(confirmedEnrollmentId, actor.id);
+    if (confirmedEnrollment) {
+      const target: { enrollmentId: string; requestKind: EnrollmentRequestKind } =
+        confirmedEnrollment;
+      await this.enqueueStage2Module1(target.enrollmentId, actor.id, target.requestKind);
     }
     return result;
   }
@@ -545,7 +578,11 @@ export class EnrollmentRequestsService {
 
   async review(actor: Actor, id: string, input: EnrollmentRequestReview, key: unknown) {
     requirePermission(actor, 'academics.manage');
-    let confirmed: { enrollmentId: string; studentId: string } | null = null;
+    let confirmed: {
+      enrollmentId: string;
+      studentId: string;
+      requestKind: EnrollmentRequestKind;
+    } | null = null;
     const result = await this.idem.execute(
       actor,
       `${queueScope}:${id}`,
@@ -580,7 +617,7 @@ export class EnrollmentRequestsService {
             requestKind,
             course,
           );
-          confirmed = { enrollmentId, studentId: row.student_id };
+          confirmed = { enrollmentId, studentId: row.student_id, requestKind };
         }
         await appendAudit(
           tx,
@@ -594,8 +631,12 @@ export class EnrollmentRequestsService {
       () => requirePermission(actor, 'academics.manage'),
     );
     if (confirmed) {
-      const target: { enrollmentId: string; studentId: string } = confirmed;
-      await this.enqueueStage2Module1(target.enrollmentId, target.studentId);
+      const target: {
+        enrollmentId: string;
+        studentId: string;
+        requestKind: EnrollmentRequestKind;
+      } = confirmed;
+      await this.enqueueStage2Module1(target.enrollmentId, target.studentId, target.requestKind);
     }
     return result;
   }

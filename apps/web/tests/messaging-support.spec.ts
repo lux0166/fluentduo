@@ -244,7 +244,29 @@ test('student creates support ticket and admin manages queue with separated inte
     if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'd'.repeat(64) } });
     if (path === '/notifications')
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
-    if (path === '/enrollments') return route.fulfill({ json: { items: [], next_cursor: null } });
+    if (path === '/enrollments') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: enrollmentId,
+              student_id: studentId,
+              mentor_id: teacherId,
+              course_id: '00000000-0000-4000-8000-000000000901',
+              course_title_snapshot: 'Giao tiếp 1-1',
+              package_units_snapshot: 12,
+              agreed_price_vnd: 3200000,
+              onboarding_policy_snapshot: 'flexible',
+              onboarding_status: 'not_applicable',
+              status: 'active',
+              version: 1,
+              created_at: '2026-10-01T00:00:00Z',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
     if (path === '/users') {
       return route.fulfill({ json: { items: [makeUser('admin')], next_cursor: null } });
     }

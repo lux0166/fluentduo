@@ -1,10 +1,47 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { clearSessionToken, type Enrollment } from '../src/api';
+import { getUserInitials } from '../src/components/shell/user-initials';
+import { recommendCoursesForPlacement } from '../src/curriculum-recommendation';
+import { EnrollmentChangeActions } from '../src/enrollment-change-modal';
+import { resolveStudentBookingBlock } from '../src/learner-schedule-utils';
+import {
+  invalidateFirstConversationCache,
+  loadFirstConversation,
+  type FirstConversationSession,
+} from '../src/first-conversation-data';
+import { FirstConversationEntryContent } from '../src/first-conversation-entry';
+import {
+  getCachedStudentHasEnrollment,
+  invalidateStudentEnrollmentGateCache,
+  isStudentPreEnrollmentPath,
+  loadStudentHasEnrollment,
+  markStudentEnrolled,
+  notifyStudentEnrollmentsChanged,
+  resolveEnrolledRedirect,
+  resolvePreEnrollmentRedirect,
+  studentPreEnrollmentCatalogPath,
+  studentPreEnrollmentPath,
+  studentPreEnrollmentRoadmapPath,
+  useStudentEnrollmentGate,
+} from '../src/student-enrollment-gate';
+import {
+  PreEnrollmentRoadmapFallback,
+  RecommendedPaidPackageCard,
+  TrialOfferCard,
+} from '../src/trial-offer-cta';
 import {
   complimentaryTrialUnits,
   placementFromRoadmap,
   rankTeachersForPlacement,
+  resolveJourneyRoadmapSubtitle,
   resolveNextPaidCourse,
+  resolvePceDashboardFallback,
   resolveTrialExhausted,
   resolveTrialJourney,
   resolveTrialJourneyForEnrollment,
@@ -18,8 +55,8 @@ function makeCourse(overrides: Partial<TrialOfferCourse> & { id: string }): Tria
     code: 'COURSE-' + overrides.id,
     title: 'Khóa học ' + overrides.id,
     description: null,
-    cefr_from: 'A2',
-    cefr_to: 'B1',
+    cefr_from: 'A2' as const,
+    cefr_to: 'B1' as const,
     package_units: 12,
     lesson_duration_minutes: 60,
     price_vnd: 2_400_000,
@@ -30,9 +67,10 @@ function makeCourse(overrides: Partial<TrialOfferCourse> & { id: string }): Tria
   };
 }
 
-test('complimentaryTrialUnits returns package_units for 0 VND courses and 1 for paid courses', () => {
-  assert.equal(complimentaryTrialUnits({ price_vnd: 0, package_units: 2 }), 2);
-  assert.equal(complimentaryTrialUnits({ price_vnd: 0, package_units: 8 }), 8);
+test('complimentaryTrialUnits always caps complimentary free trial at 1 session regardless of course price or package_units', () => {
+  assert.equal(complimentaryTrialUnits({ price_vnd: 0, package_units: 1 }), 1);
+  assert.equal(complimentaryTrialUnits({ price_vnd: 0, package_units: 2 }), 1);
+  assert.equal(complimentaryTrialUnits({ price_vnd: 0, package_units: 8 }), 1);
   assert.equal(complimentaryTrialUnits({ price_vnd: 0, package_units: 0 }), 1);
   assert.equal(complimentaryTrialUnits({ price_vnd: 99_000, package_units: 2 }), 1);
   assert.equal(complimentaryTrialUnits({ price_vnd: 2_500_000, package_units: 12 }), 1);
@@ -73,8 +111,8 @@ test('resolveTrialOffer prioritizes 0 VND trial courses over paid trial courses,
     price_vnd: 199_000,
     package_units: 4,
     is_trial_eligible: true,
-    cefr_from: 'A2',
-    cefr_to: 'B1',
+    cefr_from: 'A2' as const,
+    cefr_to: 'B1' as const,
   });
   const freeTrialGeneric = makeCourse({
     id: 'free-1',
@@ -91,8 +129,8 @@ test('resolveTrialOffer prioritizes 0 VND trial courses over paid trial courses,
     price_vnd: 0,
     package_units: 3,
     is_trial_eligible: true,
-    cefr_from: 'A2',
-    cefr_to: 'B1',
+    cefr_from: 'A2' as const,
+    cefr_to: 'B1' as const,
   });
 
   const offer = resolveTrialOffer(
@@ -102,7 +140,7 @@ test('resolveTrialOffer prioritizes 0 VND trial courses over paid trial courses,
   );
   assert.ok(offer);
   assert.equal(offer.course.id, 'free-2');
-  assert.equal(offer.units, 3);
+  assert.equal(offer.units, 1);
 
   // Paid trial only returns 1 unit
   const paidOnlyOffer = resolveTrialOffer(
@@ -176,13 +214,13 @@ test('resolveTrialExhausted returns true only when trial enrollment has 0 availa
   assert.equal(resolveTrialExhausted({ isTrialEnrollment: true, totals: null }), false);
 });
 
-test('resolveNextPaidCourse picks highest-scoring unenrolled non-trial course with stable tie-break', () => {
+test('resolveNextPaidCourse picks highest-scoring unenrolled paid course including trial-eligible paid courses', () => {
   const trial = makeCourse({
     id: 'trial',
     title: 'Học thử IELTS',
     is_trial_eligible: true,
     price_vnd: 0,
-    package_units: 2,
+    package_units: 1,
   });
   const enrolledPaid = makeCourse({
     id: 'enrolled',
@@ -196,17 +234,23 @@ test('resolveNextPaidCourse picks highest-scoring unenrolled non-trial course wi
     is_trial_eligible: false,
     cefr_from: 'A1',
     cefr_to: 'A2',
+    price_vnd: 2_400_000,
   });
-  const examCourse = makeCourse({
-    id: 'exam',
+  const trialEligiblePaidExamCourse = makeCourse({
+    id: 'exam-trial-eligible',
     title: 'Luyện thi IELTS 6.5+',
-    is_trial_eligible: false,
+    is_trial_eligible: true,
     cefr_from: 'B1',
     cefr_to: 'B2',
+    price_vnd: 4_800_000,
   });
 
-  const next = resolveNextPaidCourse([trial, enrolledPaid, commCourse, examCourse], 'B1', 'exam');
-  assert.equal(next?.id, 'exam');
+  const next = resolveNextPaidCourse(
+    [trial, enrolledPaid, commCourse, trialEligiblePaidExamCourse],
+    'B1',
+    'exam',
+  );
+  assert.equal(next?.id, 'exam-trial-eligible');
   assert.equal(resolveNextPaidCourse([trial, enrolledPaid], 'B1', 'exam'), null);
 });
 
@@ -298,22 +342,804 @@ test('resolveTrialJourney derives current step and clamped consumed units cleanl
   });
 });
 
-test('resolveTrialJourneyForEnrollment gates on trialUnits and hides when paid credits exceed trial grant', () => {
-  assert.deepEqual(
-    resolveTrialJourneyForEnrollment(8, { available: 8, reserved: 0, consumed: 0 }),
-    { current: 'book', consumed: 0, units: 8 },
-  );
+test('resolveTrialJourneyForEnrollment gates on trialUnits, hides on unpaid 0/0/0 enrollments, and hides when paid credits exceed trial grant', () => {
   assert.deepEqual(
     resolveTrialJourneyForEnrollment(1, { available: 1, reserved: 0, consumed: 0 }),
     { current: 'book', consumed: 0, units: 1 },
+  );
+  assert.deepEqual(
+    resolveTrialJourneyForEnrollment(1, { available: 0, reserved: 1, consumed: 0 }),
+    { current: 'learn', consumed: 0, units: 1 },
+  );
+  assert.deepEqual(
+    resolveTrialJourneyForEnrollment(1, { available: 0, reserved: 0, consumed: 1 }),
+    { current: 'continue', consumed: 1, units: 1 },
+  );
+  assert.equal(
+    resolveTrialJourneyForEnrollment(1, { available: 0, reserved: 0, consumed: 0 }),
+    null,
   );
   assert.equal(
     resolveTrialJourneyForEnrollment(1, { available: 10, reserved: 0, consumed: 0 }),
     null,
   );
   assert.equal(
-    resolveTrialJourneyForEnrollment(0, { available: 8, reserved: 0, consumed: 0 }),
+    resolveTrialJourneyForEnrollment(0, { available: 1, reserved: 0, consumed: 0 }),
     null,
   );
-  assert.equal(resolveTrialJourneyForEnrollment(8, null), null);
+  assert.equal(resolveTrialJourneyForEnrollment(1, null), null);
+});
+
+test('loadFirstConversation deduplicates concurrent requests, caches for 2s, and resets on invalidation or logout', async (t) => {
+  clearSessionToken();
+  invalidateFirstConversationCache();
+  let calls = 0;
+
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input === '/api/v1/student/first-conversation') {
+      calls += 1;
+      return new Response(
+        JSON.stringify({
+          available: true,
+          step: 'completed',
+          offer_pending: false,
+          version: calls,
+          answers: { goal: 'work' },
+          goal_hint: null,
+          guidance: null,
+          assessment_enabled: true,
+          assessment_consent: false,
+          assessment_revision: 1,
+          assessment_pending: false,
+          assessment_mode: 'full',
+          policy_skip_reason: null,
+          ai_profile_summary: null,
+          stage1_framework_id: null,
+          assessment_satisfied: true,
+          proposal: null,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 });
+  });
+
+  try {
+    const [a, b] = await Promise.all([
+      loadFirstConversation(new AbortController().signal),
+      loadFirstConversation(new AbortController().signal),
+    ]);
+    assert.equal(calls, 1);
+    assert.equal(a.available, true);
+    assert.equal(b.available, true);
+
+    const c = await loadFirstConversation(new AbortController().signal);
+    assert.equal(calls, 1);
+    assert.equal(c.available, true);
+
+    invalidateFirstConversationCache();
+    const d = await loadFirstConversation(new AbortController().signal);
+    assert.equal(calls, 2);
+    assert.equal(d.available && d.version, 2);
+
+    clearSessionToken();
+    const e = await loadFirstConversation(new AbortController().signal);
+    assert.equal(calls, 3);
+    assert.equal(e.available && e.version, 3);
+  } finally {
+    clearSessionToken();
+    invalidateFirstConversationCache();
+  }
+});
+
+test('FirstConversationEntryContent header-actions renders accessible compact links and onboarding UI excludes policy_skip', () => {
+  const baseSession: FirstConversationSession = {
+    available: true,
+    step: 'completed',
+    offer_pending: false,
+    version: 3,
+    answers: { goal: 'work' },
+    goal_hint: null,
+    guidance: null,
+    assessment_enabled: true,
+    assessment_consent: false,
+    assessment_revision: 1,
+    assessment_pending: false,
+    assessment_mode: 'full',
+    policy_skip_reason: null,
+    ai_profile_summary: null,
+    stage1_framework_id: '11111111-1111-4111-8111-111111111111',
+    assessment_satisfied: true,
+    proposal: null,
+  };
+
+  const assessedHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(FirstConversationEntryContent, {
+        session: baseSession,
+        variant: 'header-actions',
+      }),
+    ),
+  );
+  assert.ok(assessedHtml.includes('Xem kết quả đánh giá'));
+  assert.ok(assessedHtml.includes('/student/bat-dau/danh-gia'));
+  assert.equal(assessedHtml.includes('Xem đề xuất'), false);
+
+  const portraitHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(FirstConversationEntryContent, {
+        session: {
+          ...baseSession,
+          step: 'portrait',
+          assessment_revision: 0,
+          assessment_satisfied: false,
+        },
+        variant: 'header-actions',
+      }),
+    ),
+  );
+  assert.ok(portraitHtml.includes('Đánh giá đầu vào'));
+  assert.ok(portraitHtml.includes('Tiếp tục trò chuyện'));
+
+  const candidate = path.join(process.cwd(), 'apps', 'web', 'src', 'first-conversation.tsx');
+  const firstConvoPath = existsSync(candidate)
+    ? candidate
+    : path.join(process.cwd(), 'src', 'first-conversation.tsx');
+  const firstConvoSource = readFileSync(firstConvoPath, 'utf8');
+  assert.equal(firstConvoSource.includes('policy_skip'), false);
+});
+
+test('TrialOfferCard bento-highlight, RecommendedPaidPackageCard, and PreEnrollmentRoadmapFallback render key pricing and fallback selectors', () => {
+  const paidCourse = {
+    id: 'paid-course-1',
+    code: 'WORK-B1-12',
+    title: 'Tiếng Anh Công Việc A2 → B1',
+    description: 'Lộ trình 12 buổi 1–1 thực chiến.',
+    cefr_from: 'A2' as const,
+    cefr_to: 'B1' as const,
+    package_units: 12,
+    lesson_duration_minutes: 60,
+    price_vnd: 3_600_000,
+    onboarding_policy: 'flexible' as const,
+    syllabus_json: [],
+    active: true,
+    version: 1,
+    created_at: '2026-12-05T00:00:00.000Z',
+    is_trial_eligible: true,
+    already_enrolled: false,
+    active_enrollment_id: null,
+  };
+
+  const trialHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(TrialOfferCard, {
+        offer: { course: paidCourse, units: 1 },
+        variant: 'bento-highlight',
+        hasFramework: true,
+      }),
+    ),
+  );
+  assert.ok(trialHtml.includes('data-testid="trial-offer-card"'));
+  assert.equal(trialHtml.includes('bg-learner-highlight'), false);
+  assert.ok(trialHtml.includes('1 buổi học thử 1–1 miễn phí'));
+  assert.ok(trialHtml.includes('0 ₫'));
+  assert.ok(trialHtml.includes('Nhận 1 buổi học thử miễn phí'));
+  assert.ok(trialHtml.includes('/student/khoa-hoc?hoc-thu=paid-course-1'));
+
+  const trialUsedHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(TrialOfferCard, {
+        offer: null,
+        variant: 'bento-highlight',
+        hasFramework: true,
+      }),
+    ),
+  );
+  assert.ok(trialUsedHtml.includes('Chọn gói học'));
+  assert.equal(trialUsedHtml.includes('Nhận 1 buổi học thử miễn phí'), false);
+
+  const paidHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(RecommendedPaidPackageCard, { course: paidCourse }),
+    ),
+  );
+  assert.ok(paidHtml.includes('data-testid="recommended-paid-package-card"'));
+  assert.ok(paidHtml.includes('Tiếng Anh Công Việc A2 → B1'));
+  assert.ok(paidHtml.includes('12 buổi'));
+  assert.ok(paidHtml.includes('3.600.000'));
+  assert.ok(paidHtml.includes('Xem gói &amp; học phí'));
+  assert.ok(paidHtml.includes('/student/khoa-hoc?goi=paid-course-1'));
+
+  const fallbackHtml = renderToStaticMarkup(
+    createElement(MemoryRouter, null, createElement(PreEnrollmentRoadmapFallback)),
+  );
+  assert.ok(fallbackHtml.includes('data-testid="pre-enrollment-roadmap-fallback"'));
+  assert.ok(fallbackHtml.includes('/student/bat-dau/danh-gia'));
+  assert.ok(fallbackHtml.includes('/student/khoa-hoc'));
+
+  // Standalone pre-enrollment catalogPath routes stay inside /student/de-xuat/khoa-hoc
+  const standaloneTrialHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(TrialOfferCard, {
+        offer: { course: paidCourse, units: 1 },
+        variant: 'bento-highlight',
+        hasFramework: true,
+        catalogPath: studentPreEnrollmentCatalogPath,
+      }),
+    ),
+  );
+  assert.ok(standaloneTrialHtml.includes('/student/de-xuat/khoa-hoc?hoc-thu=paid-course-1'));
+
+  const standalonePaidHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(RecommendedPaidPackageCard, {
+        course: paidCourse,
+        catalogPath: studentPreEnrollmentCatalogPath,
+      }),
+    ),
+  );
+  assert.ok(standalonePaidHtml.includes('/student/de-xuat/khoa-hoc?goi=paid-course-1'));
+
+  const standaloneFallbackHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      PreEnrollmentRoadmapFallback({ catalogPath: studentPreEnrollmentCatalogPath }),
+    ),
+  );
+  assert.ok(standaloneFallbackHtml.includes('/student/de-xuat/khoa-hoc'));
+});
+
+test('student-enrollment-gate path helpers resolve pre-enrollment and enrolled redirects without loops', () => {
+  assert.equal(isStudentPreEnrollmentPath(studentPreEnrollmentPath), true);
+  assert.equal(isStudentPreEnrollmentPath('/student/de-xuat/'), true);
+  assert.equal(isStudentPreEnrollmentPath(studentPreEnrollmentRoadmapPath), true);
+  assert.equal(isStudentPreEnrollmentPath(studentPreEnrollmentCatalogPath), true);
+  assert.equal(isStudentPreEnrollmentPath('/student/de-xuat/unknown'), true);
+  assert.equal(isStudentPreEnrollmentPath('/student'), false);
+  assert.equal(isStudentPreEnrollmentPath('/student/de-xuat-khac'), false);
+  assert.equal(isStudentPreEnrollmentPath('/teacher/de-xuat'), false);
+
+  // Unenrolled redirects into standalone /student/de-xuat* preserving catalog/roadmap intent & query params
+  assert.equal(resolvePreEnrollmentRedirect('/student'), studentPreEnrollmentPath);
+  assert.equal(resolvePreEnrollmentRedirect('/student/'), studentPreEnrollmentPath);
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student', '?hoc-thu=trial-1'),
+    '/student/de-xuat/khoa-hoc?hoc-thu=trial-1',
+  );
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student', 'goi=paid-1&giao-vien=t-1'),
+    '/student/de-xuat/khoa-hoc?goi=paid-1&giao-vien=t-1',
+  );
+  assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat'), null);
+  assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/'), null);
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student/de-xuat', '?hoc-thu=trial-1'),
+    '/student/de-xuat/khoa-hoc?hoc-thu=trial-1',
+  );
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student/de-xuat', '?goi=paid-1'),
+    '/student/de-xuat/khoa-hoc?goi=paid-1',
+  );
+  assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/lo-trinh'), null);
+  assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/khoa-hoc', '?hoc-thu=trial-1'), null);
+  assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/foo'), studentPreEnrollmentPath);
+  assert.equal(resolvePreEnrollmentRedirect('/student/khoa-hoc'), studentPreEnrollmentCatalogPath);
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student/khoa-hoc', '?hoc-thu=trial-1&giao-vien=t-1'),
+    '/student/de-xuat/khoa-hoc?hoc-thu=trial-1&giao-vien=t-1',
+  );
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student/khoa-hoc', '?goi=paid-1'),
+    '/student/de-xuat/khoa-hoc?goi=paid-1',
+  );
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student/mua-buoi-dau'),
+    studentPreEnrollmentCatalogPath,
+  );
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student/mua-buoi-dau', '?goi=paid-1'),
+    '/student/de-xuat/khoa-hoc?goi=paid-1',
+  );
+  assert.equal(resolvePreEnrollmentRedirect('/student/lo-trinh'), studentPreEnrollmentRoadmapPath);
+  assert.equal(
+    resolvePreEnrollmentRedirect('/student/lo-trinh', '?tab=tong-quan'),
+    '/student/de-xuat/lo-trinh?tab=tong-quan',
+  );
+  assert.equal(resolvePreEnrollmentRedirect('/student/lich-hoc'), studentPreEnrollmentPath);
+  assert.equal(resolvePreEnrollmentRedirect('/student/bai-tap'), studentPreEnrollmentPath);
+  assert.equal(resolvePreEnrollmentRedirect('/student/hoc-phi'), studentPreEnrollmentPath);
+  assert.equal(resolvePreEnrollmentRedirect('/student/ho-so'), studentPreEnrollmentPath);
+  assert.equal(resolvePreEnrollmentRedirect('/teacher'), null);
+  assert.equal(resolvePreEnrollmentRedirect('/dang-nhap'), null);
+
+  // Enrolled redirects out of /student/de-xuat* into /student* preserving subpath & query params
+  assert.equal(resolveEnrolledRedirect('/student/de-xuat'), '/student');
+  assert.equal(resolveEnrolledRedirect('/student/de-xuat/'), '/student');
+  assert.equal(resolveEnrolledRedirect('/student/de-xuat/unknown'), '/student');
+  assert.equal(
+    resolveEnrolledRedirect('/student/de-xuat', '?hoc-thu=trial-1'),
+    '/student/khoa-hoc?hoc-thu=trial-1',
+  );
+  assert.equal(
+    resolveEnrolledRedirect('/student/de-xuat', '?goi=paid-1'),
+    '/student/khoa-hoc?goi=paid-1',
+  );
+  assert.equal(
+    resolveEnrolledRedirect('/student/de-xuat/khoa-hoc', '?goi=paid-1&giao-vien=t-1'),
+    '/student/khoa-hoc?goi=paid-1&giao-vien=t-1',
+  );
+  assert.equal(resolveEnrolledRedirect('/student/de-xuat/lo-trinh'), '/student/lo-trinh');
+  assert.equal(
+    resolveEnrolledRedirect('/student/de-xuat/lo-trinh', '?ho-so=enr-1'),
+    '/student/lo-trinh?ho-so=enr-1',
+  );
+  assert.equal(resolveEnrolledRedirect('/student'), null);
+  assert.equal(resolveEnrolledRedirect('/student/lich-hoc'), null);
+  assert.equal(resolveEnrolledRedirect('/student/khoa-hoc'), null);
+  assert.equal(resolveEnrolledRedirect('/teacher'), null);
+});
+
+test('loadStudentHasEnrollment deduplicates concurrent reads, flips synchronously on markStudentEnrolled, isolates users, and fails open on 404/network error', async (t) => {
+  clearSessionToken();
+  invalidateStudentEnrollmentGateCache();
+
+  let fetchCalls = 0;
+  let mode: 'empty' | 'enrolled' | 'not_found' | 'network_error' = 'empty';
+  const requestedUrls: string[] = [];
+
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    fetchCalls += 1;
+    requestedUrls.push(input);
+    if (mode === 'network_error') {
+      throw new TypeError('network down');
+    }
+    if (mode === 'not_found') {
+      return new Response(JSON.stringify({ code: 'NOT_FOUND' }), { status: 404 });
+    }
+    return new Response(
+      JSON.stringify({
+        items: mode === 'enrolled' ? [{ id: 'enr-1', status: 'active' }] : [],
+        next_cursor: null,
+      }),
+      { status: 200 },
+    );
+  });
+
+  try {
+    // 1. Concurrent reads deduplicate to 1 request and cache result
+    const [a, b] = await Promise.all([
+      loadStudentHasEnrollment('student-a'),
+      loadStudentHasEnrollment('student-a'),
+    ]);
+    assert.equal(fetchCalls, 1);
+    assert.equal(requestedUrls[0], '/api/v1/enrollments?role=student&limit=1');
+    assert.equal(a, false);
+    assert.equal(b, false);
+    assert.equal(getCachedStudentHasEnrollment('student-a'), false);
+    assert.equal(getCachedStudentHasEnrollment('student-b'), undefined);
+
+    // 2. Cached read avoids extra fetch
+    assert.equal(await loadStudentHasEnrollment('student-a'), false);
+    assert.equal(fetchCalls, 1);
+
+    // 3. markStudentEnrolled flips synchronously to true without fetching
+    markStudentEnrolled('student-a');
+    assert.equal(getCachedStudentHasEnrollment('student-a'), true);
+    assert.equal(await loadStudentHasEnrollment('student-a'), true);
+    assert.equal(fetchCalls, 1);
+
+    // 4. Different userId does not inherit previous user's cache
+    mode = 'empty';
+    assert.equal(await loadStudentHasEnrollment('student-b'), false);
+    assert.equal(fetchCalls, 2);
+    assert.equal(getCachedStudentHasEnrollment('student-b'), false);
+
+    // 5. Invalidation & clearSessionToken force refetch
+    invalidateStudentEnrollmentGateCache();
+    assert.equal(getCachedStudentHasEnrollment('student-b'), undefined);
+    mode = 'enrolled';
+    assert.equal(await loadStudentHasEnrollment('student-b'), true);
+    assert.equal(fetchCalls, 3);
+
+    clearSessionToken();
+    assert.equal(getCachedStudentHasEnrollment('student-b'), undefined);
+
+    // 6. Fail-open: 404 and network errors resolve null and do not cache false
+    mode = 'not_found';
+    assert.equal(await loadStudentHasEnrollment('student-c'), null);
+    assert.equal(getCachedStudentHasEnrollment('student-c'), undefined);
+
+    mode = 'network_error';
+    assert.equal(await loadStudentHasEnrollment('student-c'), null);
+    assert.equal(getCachedStudentHasEnrollment('student-c'), undefined);
+  } finally {
+    clearSessionToken();
+    invalidateStudentEnrollmentGateCache();
+  }
+});
+
+test('student-enrollment-gate retains last known state across 30s TTL expiry and supports silent markStudentEnrolled', async (t) => {
+  clearSessionToken();
+  invalidateStudentEnrollmentGateCache();
+
+  let now = 1_700_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+
+  let fetchCalls = 0;
+  let items: Array<{ id: string; status: string }> = [];
+  t.mock.method(globalThis, 'fetch', async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ items, next_cursor: null }), { status: 200 });
+  });
+
+  function GateProbe({ userId }: { userId: string }) {
+    const gate = useStudentEnrollmentGate(userId, true);
+    return createElement('div', null, `${gate.state}:${String(gate.hasEnrollment)}`);
+  }
+
+  try {
+    // Before first load -> loading
+    assert.ok(
+      renderToStaticMarkup(createElement(GateProbe, { userId: 'student-ttl' })).includes(
+        'loading:undefined',
+      ),
+    );
+
+    // Initial load -> ready:false
+    assert.equal(await loadStudentHasEnrollment('student-ttl'), false);
+    assert.equal(fetchCalls, 1);
+    assert.ok(
+      renderToStaticMarkup(createElement(GateProbe, { userId: 'student-ttl' })).includes(
+        'ready:false',
+      ),
+    );
+
+    // Advance past 30s TTL -> fresh cache expires, but hook MUST retain ready:false (no loading hang!)
+    now += 35_000;
+    assert.equal(getCachedStudentHasEnrollment('student-ttl'), undefined);
+    assert.ok(
+      renderToStaticMarkup(createElement(GateProbe, { userId: 'student-ttl' })).includes(
+        'ready:false',
+      ),
+    );
+
+    // Revalidation fetches updated server state
+    items = [{ id: 'enr-99', status: 'active' }];
+    assert.equal(await loadStudentHasEnrollment('student-ttl'), true);
+    assert.equal(fetchCalls, 2);
+    assert.ok(
+      renderToStaticMarkup(createElement(GateProbe, { userId: 'student-ttl' })).includes(
+        'ready:true',
+      ),
+    );
+
+    // Silent markStudentEnrolled updates cache synchronously without clearing on notifyStudentEnrollmentsChanged
+    invalidateStudentEnrollmentGateCache();
+    assert.ok(
+      renderToStaticMarkup(createElement(GateProbe, { userId: 'student-ttl' })).includes(
+        'loading:undefined',
+      ),
+    );
+    markStudentEnrolled('student-ttl', { silent: true });
+    notifyStudentEnrollmentsChanged();
+    assert.equal(getCachedStudentHasEnrollment('student-ttl'), true);
+    assert.ok(
+      renderToStaticMarkup(createElement(GateProbe, { userId: 'student-ttl' })).includes(
+        'ready:true',
+      ),
+    );
+  } finally {
+    clearSessionToken();
+    invalidateStudentEnrollmentGateCache();
+  }
+});
+
+test('getUserInitials formats Vietnamese multi-word, single-word, and empty names consistently', () => {
+  assert.equal(getUserInitials('Nguyễn Minh Anh'), 'MA');
+  assert.equal(getUserInitials('Lê Minh'), 'LM');
+  assert.equal(getUserInitials('Lan'), 'LA');
+  assert.equal(getUserInitials('   '), 'HV');
+  assert.equal(getUserInitials('', 'U'), 'U');
+});
+
+test('resolveStudentBookingBlock separates ALL_CREDITS_RESERVED from INSUFFICIENT_CREDITS', () => {
+  assert.equal(
+    resolveStudentBookingBlock({
+      role: 'student',
+      enrollmentStatus: 'active',
+      options: {
+        credits: { available: 0, reserved: 1, consumed: 0 },
+        first_payment_confirmed: true,
+      },
+    }),
+    'ALL_CREDITS_RESERVED',
+  );
+  assert.equal(
+    resolveStudentBookingBlock({
+      role: 'student',
+      enrollmentStatus: 'active',
+      options: {
+        credits: { available: 0, reserved: 0, consumed: 1 },
+        first_payment_confirmed: true,
+      },
+    }),
+    'INSUFFICIENT_CREDITS',
+  );
+  assert.equal(
+    resolveStudentBookingBlock({
+      role: 'student',
+      enrollmentStatus: 'active',
+      options: {
+        credits: { available: 0, reserved: 0, consumed: 0 },
+        first_payment_confirmed: false,
+      },
+    }),
+    'INSUFFICIENT_CREDITS',
+  );
+  assert.equal(
+    resolveStudentBookingBlock({
+      role: 'student',
+      enrollmentStatus: 'active',
+      options: {
+        credits: { available: 1, reserved: 0, consumed: 0 },
+        first_payment_confirmed: true,
+      },
+    }),
+    undefined,
+  );
+  assert.equal(
+    resolveStudentBookingBlock({
+      role: 'admin',
+      enrollmentStatus: 'active',
+      options: {
+        credits: { available: 0, reserved: 1, consumed: 0 },
+        first_payment_confirmed: true,
+      },
+    }),
+    undefined,
+  );
+});
+
+test('EnrollmentChangeActions hides Xin bảo lưu for 1-session 0 VND trial while keeping it for paid enrollments', () => {
+  const baseEnrollment: Enrollment = {
+    id: 'enr-trial-1',
+    student_id: 'stu-1',
+    mentor_id: 'tea-1',
+    course_id: 'crs-trial',
+    course_title_snapshot: 'Buổi học thử 1–1 miễn phí',
+    package_units_snapshot: 1,
+    agreed_price_vnd: 0,
+    status: 'active',
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'ready',
+    version: 1,
+    created_at: '2026-12-07T00:00:00Z',
+  };
+
+  const trialHtml = renderToStaticMarkup(
+    createElement(EnrollmentChangeActions, { enrollment: baseEnrollment }),
+  );
+  assert.ok(trialHtml.includes('Xin đổi giáo viên'));
+  assert.equal(trialHtml.includes('Xin bảo lưu'), false);
+
+  const paidHtml = renderToStaticMarkup(
+    createElement(EnrollmentChangeActions, {
+      enrollment: {
+        ...baseEnrollment,
+        id: 'enr-paid-1',
+        package_units_snapshot: 12,
+        agreed_price_vnd: 3_600_000,
+      },
+    }),
+  );
+  assert.ok(paidHtml.includes('Xin đổi giáo viên'));
+  assert.ok(paidHtml.includes('Xin bảo lưu'));
+});
+
+test('resolveJourneyRoadmapSubtitle and resolvePceDashboardFallback align roadmap state when trial lesson is reserved', () => {
+  assert.equal(
+    resolveJourneyRoadmapSubtitle({ moduleIndex: 1, title: 'Module 1 · Mở đầu' }, 1),
+    'Chặng 1 · Mở đầu',
+  );
+  assert.ok(resolveJourneyRoadmapSubtitle(null, 1).includes('Đã đặt buổi học'));
+  assert.equal(
+    resolveJourneyRoadmapSubtitle(null, 0),
+    'Giáo viên đang chuẩn bị bài chặng 1. Bạn vẫn đặt lịch được.',
+  );
+
+  const roadmap: PceRoadmapResponse = {
+    framework: {
+      id: 'fw-1',
+      student_id: 'stu-1',
+      enrollment_id: 'enr-1',
+      entry_cefr: 'A1',
+      target_cefr: 'A2',
+      status: 'draft_preview',
+      profile: {},
+      roadmap: {
+        title: 'Tiếng Anh công việc A1 → A2',
+        summary: 'Tập trung phản xạ.',
+        entry_cefr: 'A1',
+        target_cefr: 'A2',
+        total_weeks: 8,
+        weekly_cadence: { sessions_per_week: 3, minutes_per_session: 30 },
+        module_outlines: [
+          {
+            module_index: 1,
+            title: 'Chặng 1',
+            target_cefr: 'A2',
+            learning_objectives: [],
+            topics: [],
+            focus_skills: ['speaking'],
+          },
+          {
+            module_index: 2,
+            title: 'Chặng 2',
+            target_cefr: 'A2',
+            learning_objectives: [],
+            topics: [],
+            focus_skills: ['listening'],
+          },
+          {
+            module_index: 3,
+            title: 'Chặng 3',
+            target_cefr: 'A2',
+            learning_objectives: [],
+            topics: [],
+            focus_skills: ['writing'],
+          },
+        ],
+      },
+      version: 1,
+      created_at: '2026-12-07T00:00:00Z',
+    },
+    modules: [],
+    packages: [],
+    notice: 'Đề xuất AI sơ bộ',
+  } as unknown as PceRoadmapResponse;
+
+  const fallback = resolvePceDashboardFallback(roadmap);
+  assert.ok(fallback);
+  assert.equal(fallback.outlineCount, 3);
+  assert.equal(fallback.cefrBadge, 'A1 → A2');
+  assert.ok(fallback.kpiSubtitle.includes('A1 → A2'));
+  assert.ok(fallback.coachSummary.includes('A1') && fallback.coachSummary.includes('A2'));
+  assert.equal(resolvePceDashboardFallback(null), null);
+});
+
+test('recommendCoursesForPlacement prefers A1-covering course for A1+career learner while keeping A2+career on work track, and RecommendedPaidPackageCard allows 2-line titles', () => {
+  const catalog: TrialOfferCourse[] = [
+    {
+      id: 'comm-12',
+      code: 'COMM-1V1-12',
+      title: 'Tiếng Anh Giao Tiếp 1–1 (Speakout · 12 buổi)',
+      description: 'Giao tiếp phản xạ từ mất gốc A1 đến B2.',
+      cefr_from: 'A1',
+      cefr_to: 'B2',
+      package_units: 12,
+      lesson_duration_minutes: 60,
+      price_vnd: 3_600_000,
+      is_trial_eligible: false,
+      already_enrolled: false,
+    },
+    {
+      id: 'work-16',
+      code: 'WORK-1V1-16',
+      title: 'Tiếng Anh Công Việc & IELTS Speaking 1–1 (16 buổi)',
+      description: 'Họp dự án và thuyết trình công việc cho người đi làm.',
+      cefr_from: 'A2',
+      cefr_to: 'C1',
+      package_units: 16,
+      lesson_duration_minutes: 60,
+      price_vnd: 4_800_000,
+      is_trial_eligible: false,
+      already_enrolled: false,
+    },
+  ];
+
+  const rankedA1 = recommendCoursesForPlacement(catalog, 'A1', 'career');
+  assert.equal(rankedA1[0]?.courseId, 'comm-12');
+  const rankedA2 = recommendCoursesForPlacement(catalog, 'A2', 'career');
+  assert.equal(rankedA2[0]?.courseId, 'work-16');
+
+  const workCourse = catalog[1];
+  assert.ok(workCourse);
+  const cardHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(RecommendedPaidPackageCard, {
+        course: {
+          ...workCourse,
+          active_enrollment_id: null,
+          syllabus_json: [],
+          lesson_duration_minutes: 60,
+        } as unknown as Parameters<typeof RecommendedPaidPackageCard>[0]['course'],
+      }),
+    ),
+  );
+  assert.ok(cardHtml.includes('line-clamp-2'));
+  assert.equal(cardHtml.includes('line-clamp-1'), false);
+});
+
+test('TrialOfferCard and RecommendedPaidPackageCard use calm @efferd/pricing-2 hairline architecture without yellow bg-learner-highlight slab', () => {
+  const paidCourse = {
+    id: 'work-16',
+    code: 'WORK-1V1-16',
+    title: 'Tiếng Anh Công Việc & IELTS Speaking 1–1 (16 buổi)',
+    description: 'Họp dự án và thuyết trình công việc.',
+    cefr_from: 'A2' as const,
+    cefr_to: 'C1' as const,
+    package_units: 16,
+    lesson_duration_minutes: 60,
+    price_vnd: 4_800_000,
+    onboarding_policy: 'flexible' as const,
+    syllabus_json: [],
+    active: true,
+    version: 1,
+    created_at: '2026-10-01T00:00:00Z',
+    is_trial_eligible: true,
+    already_enrolled: false,
+    active_enrollment_id: null,
+  };
+
+  const trialColumnHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(TrialOfferCard, {
+        offer: { course: paidCourse, units: 1 },
+        variant: 'bento-highlight',
+        hasFramework: true,
+        catalogPath: studentPreEnrollmentCatalogPath,
+      }),
+    ),
+  );
+  assert.equal(trialColumnHtml.includes('bg-learner-highlight'), false);
+  assert.ok(trialColumnHtml.includes('Miễn phí'));
+  assert.ok(trialColumnHtml.includes('1 buổi học thử 1–1 miễn phí · 0 ₫'));
+  assert.ok(trialColumnHtml.includes('Bao gồm trong buổi thử'));
+
+  const trialBarHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(TrialOfferCard, {
+        offer: { course: paidCourse, units: 1 },
+        variant: 'default',
+        hasFramework: true,
+        catalogPath: studentPreEnrollmentCatalogPath,
+      }),
+    ),
+  );
+  assert.equal(trialBarHtml.includes('bg-learner-highlight'), false);
+  assert.ok(trialBarHtml.includes('1 buổi học thử 1–1 miễn phí · 0 ₫'));
+
+  const paidColumnHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(RecommendedPaidPackageCard, {
+        course: paidCourse,
+        catalogPath: studentPreEnrollmentCatalogPath,
+      }),
+    ),
+  );
+  assert.ok(paidColumnHtml.includes('Chi tiết gói học'));
+  assert.ok(paidColumnHtml.includes('4.800.000'));
 });

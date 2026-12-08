@@ -162,6 +162,7 @@ export interface FifoLotInput {
   expired_units?: number | undefined;
   transferred_units?: number | undefined;
   amount_vnd: number;
+  payment_method?: 'cash' | 'bank_transfer' | 'complimentary' | undefined;
   lot_source: 'confirmed_payment' | 'legacy_unreconciled';
   created_at: Date | string;
   allocated_vnd?: number;
@@ -499,7 +500,11 @@ export function computeFifoRefundPlan(
   for (const lot of lots) {
     const lessonUsedInLot = Math.min(lot.remaining_units, remainingLessonUse);
     remainingLessonUse -= lessonUsedInLot;
-    const refundableUnits = Math.max(0, lot.remaining_units - lessonUsedInLot);
+    const isNonRefundableComplimentary =
+      lot.amount_vnd <= 0 || lot.payment_method === 'complimentary';
+    const refundableUnits = isNonRefundableComplimentary
+      ? 0
+      : Math.max(0, lot.remaining_units - lessonUsedInLot);
     const usedBefore =
       lessonUsedInLot +
       lot.held_units +

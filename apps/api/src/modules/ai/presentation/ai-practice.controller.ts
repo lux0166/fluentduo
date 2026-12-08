@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -13,16 +14,31 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBody, ApiConsumes, ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiNoContentResponse,
+  ApiParam,
+  ApiProduces,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { AppConfig } from '../../../shared/config/app-config';
+import { AppError } from '../../../shared/errors/app-error';
 import { Idempotent } from '../../../shared/http/idempotent.decorator';
 import {
   coachAskInput,
   coachAskOutput,
+  coachMessageListOutput,
+  coachThreadListOutput,
+  coachThreadOutput,
+  coachThreadsQuery,
+  createCoachThreadInput,
   createPracticeAttemptInput,
   createPracticeSessionInput,
   createReviewCardInput,
@@ -42,8 +58,10 @@ import {
   studySummaryOutput,
   studySummaryQuery,
 } from '../ai-practice.dto';
+import { AiCoachService } from '../application/ai-coach.service';
 import { AiPracticeService } from '../application/ai-practice.service';
 import { AiSettingsService } from '../application/ai-settings.service';
+import { formatCoachErrorMessage } from '../domain/coach-tools.policy';
 import { parseAudioAttemptRequest } from '../infrastructure/audio-upload';
 
 const reviewCardIdParameter = {
@@ -58,6 +76,7 @@ const reviewCardIdParameter = {
 export class AiPracticeController {
   constructor(
     @Inject(AiPracticeService) private readonly practice: AiPracticeService,
+    @Inject(AiCoachService) private readonly coach: AiCoachService,
     @Inject(AppConfig) private readonly config: AppConfig,
     @Optional() @Inject(AiSettingsService) private readonly settings?: AiSettingsService,
   ) {}
@@ -78,12 +97,113 @@ export class AiPracticeController {
     return this.practice.getStudySummary(actorFrom(req), parsed.enrollment_id);
   }
 
+  @Get('coach/threads')
+  @ApiQueryInput(coachThreadsQuery)
+  @ApiOutput(coachThreadListOutput)
+  listCoachThreads(@Req() req: AuthRequest, @Query() query: unknown) {
+    const parsed = parse(coachThreadsQuery, query);
+    return this.coach.listThreads(actorFrom(req), parsed.enrollment_id);
+  }
+
+  @Post('coach/threads')
+  @ApiInput(createCoachThreadInput)
+  @ApiOutput(coachThreadOutput, 201)
+  createCoachThread(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.coach.createThread(actorFrom(req), parse(createCoachThreadInput, body));
+  }
+
+  @Delete('coach/threads/:id')
+  @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Deleted' })
+  deleteCoachThread(@Req() req: AuthRequest, @Param('id') threadId: string) {
+    return this.coach.deleteThread(actorFrom(req), parse(id, threadId));
+  }
+
+  @Get('coach/threads/:id/messages')
+  @ApiOutput(coachMessageListOutput)
+  listCoachThreadMessages(@Req() req: AuthRequest, @Param('id') threadId: string) {
+    return this.coach.listThreadMessages(actorFrom(req), parse(id, threadId));
+  }
+
   @Post('coach-ask')
   @HttpCode(200)
   @ApiInput(coachAskInput)
   @ApiOutput(coachAskOutput, 200)
   askCoach(@Req() req: AuthRequest, @Body() body: unknown) {
-    return this.practice.askCoach(actorFrom(req), parse(coachAskInput, body));
+    return this.coach.askCoach(actorFrom(req), parse(coachAskInput, body));
+  }
+
+  @Post('coach-ask/stream')
+  @HttpCode(200)
+  @ApiInput(coachAskInput)
+  @ApiProduces('text/event-stream')
+  @ApiResponse({
+    status: 200,
+    description: 'Server-Sent Events stream from Alex AI Coach',
+    content: { 'text/event-stream': { schema: { type: 'string' } } },
+  })
+  async streamCoachAsk(
+    @Req() req: AuthRequest,
+    @Body() body: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
+    const actor = actorFrom(req);
+    const parsed = parse(coachAskInput, body);
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    };
+    res.on('close', onClose);
+
+    const writeEvent = (eventName: string, payload: unknown) => {
+      if (res.writableEnded || abortController.signal.aborted) return;
+      res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const stream = this.coach.streamCoachAsk(actor, parsed, abortController.signal);
+      let headersSent = false;
+      for await (const ev of stream) {
+        if (!headersSent) {
+          headersSent = true;
+          res.status(200);
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+          res.setHeader('Connection', 'keep-alive');
+          res.setHeader('X-Accel-Buffering', 'no');
+          res.flushHeaders?.();
+        }
+        writeEvent(ev.type, ev);
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } catch (error) {
+      if (
+        abortController.signal.aborted ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      if (!res.headersSent) {
+        throw error;
+      }
+      const code = error instanceof AppError ? error.code : 'AI_PROVIDER_ERROR';
+      const message = formatCoachErrorMessage(
+        code,
+        error instanceof AppError ? error.message : null,
+        'Alex tạm thời gặp sự cố kết nối.',
+      );
+      writeEvent('error', { type: 'error', code, message });
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } finally {
+      res.off('close', onClose);
+    }
   }
 
   @Post('sessions')

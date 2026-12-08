@@ -124,11 +124,13 @@ export class BillingRepository {
           confirmedAt,
         ],
       );
-      await rewardReferrerOnFirstPaymentInTx(tx, {
-        enrollmentId: payment.enrollment_id,
-        paymentId: payment.id,
-        now: new Date(confirmedAt),
-      });
+      if (updated.method !== 'complimentary' && updated.amount_vnd > 0) {
+        await rewardReferrerOnFirstPaymentInTx(tx, {
+          enrollmentId: payment.enrollment_id,
+          paymentId: payment.id,
+          now: new Date(confirmedAt),
+        });
+      }
       await deliverNotificationAndEmail(tx, {
         userId: enrollment.student_id,
         dedupeKey: `payment:${payment.id}:confirmed:${enrollment.student_id}`,
