@@ -1339,3 +1339,333 @@ test('portrait assessment completion with live AI speaking triggers refresh_prop
     { action: 'refresh_proposal', version: 6 },
   ]);
 });
+
+test('V3 trial user regressions: free trial billing, early classroom wait, unified tabs, roadmap profile & exam sync, mobile nav, and catalog copy', async ({
+  page,
+}) => {
+  const futureStart = new Date(Date.now() + 90 * 60_000).toISOString();
+  const futureEnd = new Date(Date.now() + 150 * 60_000).toISOString();
+  const lessonId = '00000000-0000-4000-8000-000000000777';
+  const trialEnrollment = {
+    id: trialEnrollmentId,
+    student_id: studentId,
+    mentor_id: matchedTeacherId,
+    course_id: trialCourseId,
+    course_title_snapshot: 'Học thử 1-1 miễn phí',
+    package_units_snapshot: 1,
+    agreed_price_vnd: 0,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
+    status: 'active',
+    version: 2,
+    created_at: NOW,
+  };
+  const b1b2Roadmap = {
+    ...makeSampleRoadmap(trialEnrollmentId),
+    framework: {
+      ...makeSampleRoadmap(trialEnrollmentId).framework,
+      entry_cefr: 'B1',
+      target_cefr: 'B2',
+      learner_profile: {
+        goal_synthesis: {
+          primary_goal: 'work',
+          focus_skills: ['speaking', 'listening'],
+          weekly_days: 5,
+        },
+      },
+      roadmap: {
+        ...makeSampleRoadmap(trialEnrollmentId).framework.roadmap,
+        title: 'Tiếng Anh công việc B1 → B2',
+        entry_cefr: 'B1',
+        target_cefr: 'B2',
+        weekly_cadence: { sessions_per_week: 5, minutes_per_session: 30 },
+      },
+    },
+  };
+
+  let paymentQuoteCalls = 0;
+  let classroomTokenCalls = 0;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({ json: { items: [trialEnrollment], next_cursor: null } });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}`) {
+      return route.fulfill({ json: trialEnrollment });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}/payment-order-quote`) {
+      paymentQuoteCalls += 1;
+      return route.fulfill({
+        json: { available: false, blocked_code: 'INVALID_ORDER_AMOUNT' },
+      });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          totals: { available: 0, reserved: 1, consumed: 0 },
+          detailed_totals: {
+            available: 0,
+            lesson_reserved: 1,
+            refund_held: 0,
+            consumed: 0,
+            refunded: 0,
+          },
+        },
+      });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}/credit-lots`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: trialEnrollmentId,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: {
+            available: 0,
+            lesson_reserved: 1,
+            refund_held: 0,
+            consumed: 0,
+            refunded: 0,
+          },
+          lots: [
+            {
+              id: '00000000-0000-4000-8000-000000000801',
+              payment_id: '00000000-0000-4000-8000-000000000802',
+              enrollment_id: trialEnrollmentId,
+              total_units: 1,
+              remaining_units: 1,
+              held_units: 0,
+              refunded_units: 0,
+              expired_units: 0,
+              transferred_units: 0,
+              expires_at: null,
+              amount_vnd: 0,
+              lot_source: 'confirmed_payment',
+              payment_reference: 'TRIAL-9c0c1234-5678-4abc-9def-0123456789ab',
+              payment_method: 'complimentary',
+              confirmation_source: 'manual_admin',
+              payment_version: 1,
+              created_at: NOW,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/api/v1/payment-records') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000802',
+              enrollment_id: trialEnrollmentId,
+              amount_vnd: 0,
+              credit_units: 1,
+              method: 'complimentary',
+              status: 'confirmed',
+              reference: 'TRIAL-9c0c1234-5678-4abc-9def-0123456789ab',
+              version: 1,
+              created_at: NOW,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}/refund-quote`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: trialEnrollmentId,
+          requested_units: 0,
+          max_refundable_units: 0,
+          amount_vnd: 0,
+          legacy_blocked: false,
+          blocking_payment_ids: [],
+          balance: { available: 0, lesson_reserved: 1, refund_held: 0, consumed: 0, refunded: 0 },
+          allocations: [],
+        },
+      });
+    }
+    if (path === `/api/v1/lessons/${lessonId}`) {
+      return route.fulfill({
+        json: {
+          id: lessonId,
+          enrollment_id: trialEnrollmentId,
+          student_id: studentId,
+          teacher_id: matchedTeacherId,
+          availability_id: '00000000-0000-4000-8000-000000000803',
+          starts_at: futureStart,
+          ends_at: futureEnd,
+          duration_minutes: 60,
+          status: 'scheduled',
+          lesson_kind: 'trial',
+          meeting_url: null,
+          cancellation_policy: null,
+          cancellation_reason: null,
+          cancelled_at: null,
+          ended_at: null,
+          version: 1,
+          created_at: NOW,
+          rescheduled_from_id: null,
+          reschedule_count: 0,
+          series_id: null,
+          teacher_display_name: 'Cô Thu Hà',
+          student_display_name: studentUser.display_name,
+          course_title_snapshot: trialEnrollment.course_title_snapshot,
+          has_notes: false,
+          has_feedback: false,
+        },
+      });
+    }
+    if (path === `/api/v1/lessons/${lessonId}/classroom/token`) {
+      classroomTokenCalls += 1;
+      return route.fulfill({ status: 409, json: { code: 'CLASSROOM_NOT_OPEN_YET' } });
+    }
+    if (path === `/api/v1/students/${studentId}`) {
+      return route.fulfill({
+        json: {
+          user_id: studentId,
+          display_name: studentUser.display_name,
+          contact: '',
+          target_description: '',
+          timezone: 'Asia/Ho_Chi_Minh',
+          weekly_study_goal_days: 4,
+          cefr_target: null,
+          target_deadline: null,
+          preferred_skills: [],
+          version: 1,
+        },
+      });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      return route.fulfill({ json: b1b2Roadmap });
+    }
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({ json: makeCatalog({ trialUsed: true, trialEnrollmentId }) });
+    }
+    if (path === '/api/v1/teachers') {
+      return route.fulfill({ json: makeTeachers() });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}/progress`) {
+      return route.fulfill({
+        json: {
+          rubric_version: 'internal-v1',
+          baseline: null,
+          latest: null,
+          comparison_available: false,
+          deltas: [],
+          lessons: { completed: 0, no_show: 0, cancelled: 0, rescheduled: 0, scheduled: 1 },
+          assignments: { assigned: 0, submitted: 0, reviewed: 0 },
+        },
+      });
+    }
+    if (path === '/api/v1/exams/student-hub') {
+      return route.fulfill({
+        json: {
+          summary: {
+            pending_assigned: 0,
+            avg_percent: null,
+            completed_count: 0,
+            wrong_questions_total: 0,
+          },
+          assigned_exams: [],
+          ai_exams: [],
+          practice_bank: [],
+          recent_attempts: [],
+          kg_focus_topics: [],
+        },
+      });
+    }
+    if (path === '/api/v1/ai-consents') {
+      return route.fulfill({ json: { consented: true, effective_allowed: true } });
+    }
+    if (path === '/api/v1/notifications/preferences') {
+      return route.fulfill({
+        json: {
+          email_booking_enabled: true,
+          email_billing_enabled: true,
+          email_learning_enabled: true,
+          email_marketing_enabled: false,
+          version: 1,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  // 1. V3-01: /student/hoc-phi on 0 VND trial shows upgrade card, accurate FIFO lot, and masks TRIAL UUID
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/student/hoc-phi?ho-so=${trialEnrollmentId}`);
+  await expect(page.getByTestId('trial-billing-upgrade-card')).toBeVisible();
+  await expect(page.locator('.notice-error')).toHaveCount(0);
+  expect(paymentQuoteCalls).toBe(0);
+  const lotsCard = page.getByLabel('Gói buổi đang dùng');
+  await expect(lotsCard).toContainText('Gói học thử 1-1 miễn phí');
+  await expect(lotsCard).toContainText('Còn 0/1 buổi');
+  await expect(lotsCard).toContainText('Đang giữ lịch: 1');
+  await expect(page.locator('main')).not.toContainText('TRIAL-9c0c');
+
+  // 2. V3-04: /student/lop-hoc/:id before open window skips POST /classroom/token and highlights Lịch học
+  await page.goto(`/student/lop-hoc/${lessonId}?ho-so=${trialEnrollmentId}`);
+  await expect(page.getByTestId('classroom-waiting-card')).toBeVisible();
+  await expect(page.locator('.notice-warning')).toBeVisible();
+  await expect(page.locator('.notice-success')).toHaveCount(0);
+  expect(classroomTokenCalls).toBe(0);
+  await expect(
+    page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Lịch học 1-1' }),
+  ).toHaveAttribute('aria-current', 'page');
+
+  // 3. V3-05 & V3-06: /student/nang-luc & /student/tien-bo use unified Learning tabs + pending copy + trial cert note
+  await page.goto(`/student/nang-luc?ho-so=${trialEnrollmentId}`);
+  const folderNav = page.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
+  await expect(folderNav.getByRole('link')).toHaveText(['Tổng quan', 'Lộ trình', 'Bảng học', 'Bài tập']);
+  await expect(page.locator('main')).toContainText('Đang chờ giáo viên xác nhận sau buổi 1.');
+
+  await page.goto(`/student/tien-bo?ho-so=${trialEnrollmentId}`);
+  await expect(page.locator('main')).toContainText('Đang chờ giáo viên xác nhận sau buổi 1.');
+  await expect(page.getByTestId('trial-certificate-note')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Mục tiêu CEFR: C1');
+
+  // 4. V3-06: /student/ho-so falls back to PCE roadmap values for existing trial user
+  await page.goto('/student/ho-so');
+  await expect(page.locator('main')).toContainText('Tiếng Anh công việc B1 → B2');
+  await expect(page.locator('main')).toContainText('5 ngày/tuần');
+
+  // 5. V3-06 & V3-08: /student/de-thi & /student/de-thi/tao-de copy, B1_B2 default, sticky submit visible
+  await page.goto(`/student/de-thi?ho-so=${trialEnrollmentId}`);
+  await expect(page.locator('main')).toContainText('Chưa có');
+  await expect(page.locator('main')).toContainText('bấm Tạo đề thi');
+  await expect(page.locator('main')).not.toContainText('AI ra đề kiểm tra');
+
+  await page.goto(`/student/de-thi/tao-de?ho-so=${trialEnrollmentId}`);
+  await expect(page.getByLabel('Cấp độ')).toHaveValue('B1_B2');
+  const submitBtn = page.getByRole('button', { name: 'Tạo đề thi', exact: true });
+  await expect(submitBtn).toBeVisible();
+  const submitBox = await submitBtn.boundingBox();
+  expect(submitBox && submitBox.y + submitBox.height <= 900).toBe(true);
+
+  // 6. V3-12: /student/khoa-hoc omits free trial subtitle when trialUsed & hides Học phí on 0 VND card
+  await page.goto('/student/khoa-hoc');
+  await expect(page.locator('main')).not.toContainText('đặt 1 buổi học thử 1-1 miễn phí');
+  await expect(
+    page.locator('main').getByRole('link', { name: 'Học phí', exact: true }),
+  ).toHaveCount(0);
+
+  // 7. V3-02 & V3-07: Mobile 390px practice sub-nav, 2-col exams tabs without clipping, and no mobile FAB
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/student/de-thi?ho-so=${trialEnrollmentId}`);
+  await expect(page.getByTestId('mobile-practice-subnav')).toBeVisible();
+  await expect(page.getByTestId('learner-ai-fab')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-toggle')).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Lịch sử/ })).toBeVisible();
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(mobileOverflow).toBe(false);
+});

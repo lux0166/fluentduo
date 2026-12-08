@@ -1516,10 +1516,13 @@ test('LearnerDashboard handles IELTS 0-9 scaling, >3 pending tasks, 0 credits, o
   await page.getByTestId('learner-ai-fab').click();
   const coachRegion = page.getByRole('region', { name: 'Tự luyện AI giữa buổi học', exact: true });
   await expect(coachRegion).toBeVisible();
+  await expect(coachRegion.getByTestId('learner-coach-context-strip')).toBeVisible();
   await expect(coachRegion).toContainText('Band 6,5/9');
   await expect(coachRegion).not.toContainText('/100');
+  await expect(coachRegion.locator('figure svg')).toHaveCount(0);
 
-  // ThresholdSparkChart shades BELOW target line (rect y >= line y1)
+  // ThresholdSparkChart lives in Mục tiêu tab and shades BELOW target line (rect y >= line y1)
+  await coachRegion.getByRole('tab', { name: 'Mục tiêu', exact: true }).click();
   const chartGeometry = await coachRegion.locator('figure svg').evaluate((svg) => {
     const rect = svg.querySelector('rect');
     const line = svg.querySelector('line');
