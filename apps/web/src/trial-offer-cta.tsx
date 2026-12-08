@@ -384,7 +384,7 @@ export function StudentStartPanel({
       reload();
       if (res.provenance !== 'ai_live') {
         setRefreshError(
-          'AI hiện đang bận, tạm giữ bản tóm tắt cơ bản — bạn có thể thử lại sau ít giây.',
+          'AI hiện đang bận, tạm giữ bản tóm tắt cơ bản, bạn có thể thử lại sau ít giây.',
         );
       }
     } catch (error) {
@@ -630,21 +630,31 @@ export function StudentJourneyCards({
     ? journeySteps.findIndex((step) => step.id === journey.current)
     : -1;
 
+  const roadmapSubtitle = framework
+    ? resolveJourneyRoadmapSubtitle(
+        currentModule
+          ? { moduleIndex: currentModule.module_index, title: currentModule.title }
+          : null,
+        totals?.reserved ?? 0,
+      )
+    : '';
+  const mergedJourneyAndRoadmap = Boolean(journey && framework && !trialExhausted);
+
   return (
     <div className="mb-3 flex flex-col gap-2.5" data-testid="student-journey-cards">
-      {journey && (
-        <Card
-          data-testid="student-trial-journey"
-          className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
-        >
-          <div className="flex flex-col gap-2.5 px-4 py-3 md:flex-row md:items-center md:justify-between md:gap-4">
+      {mergedJourneyAndRoadmap && journey && framework ? (
+        <Card className="divide-y divide-border/70 rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none">
+          <div
+            data-testid="student-trial-journey"
+            className="flex flex-col gap-2 px-4 py-3 md:flex-row md:items-center md:justify-between md:gap-4"
+          >
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
               <CardTitle>Hành trình học thử</CardTitle>
               <CardDescription>
                 Đã học {journey.consumed}/{journey.units} buổi
               </CardDescription>
             </div>
-            <ol aria-label="Các bước học thử" className="flex flex-wrap gap-2">
+            <ol aria-label="Các bước học thử" className="flex flex-wrap gap-1.5">
               {journeySteps.map((step, idx) => {
                 const isDone = idx < currentStepIndex;
                 const isCurrent = idx === currentStepIndex;
@@ -663,61 +673,110 @@ export function StudentJourneyCards({
               })}
             </ol>
           </div>
-        </Card>
-      )}
-      {trialExhausted && (
-        <Card
-          data-testid="student-trial-exhausted-card"
-          className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
-        >
-          <CardHeader className="items-center pb-5">
-            <div className="flex flex-col gap-1">
-              <CardTitle>Đã học hết buổi thử</CardTitle>
-              <CardDescription>Tiếp tục lộ trình, giữ nguyên tiến độ.</CardDescription>
-            </div>
-            <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">
-              <Button size="sm" className="min-h-11" asChild>
-                <Link to={nextPaidHref}>
-                  <span>Chọn gói tiếp theo</span>
-                  <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
-                </Link>
-              </Button>
-            </CardAction>
-          </CardHeader>
-        </Card>
-      )}
-      {framework && (
-        <Card
-          data-testid="student-today-roadmap-card"
-          className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
-        >
-          <CardHeader className="items-center pb-5">
-            <div className="flex flex-col gap-1">
+          <div
+            data-testid="student-today-roadmap-card"
+            className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <CardTitle>Lộ trình</CardTitle>
                 <Badge variant="info">
                   {framework.entry_cefr} → {framework.target_cefr}
                 </Badge>
               </div>
-              <CardDescription>
-                {resolveJourneyRoadmapSubtitle(
-                  currentModule
-                    ? { moduleIndex: currentModule.module_index, title: currentModule.title }
-                    : null,
-                  totals?.reserved ?? 0,
-                )}
-              </CardDescription>
+              <CardDescription>{roadmapSubtitle}</CardDescription>
             </div>
-            <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">
-              <Button variant="outline" size="sm" className="min-h-11" asChild>
-                <Link to={'/student/lo-trinh?ho-so=' + encodeURIComponent(enrollment.id)}>
-                  <span>Xem lộ trình</span>
-                  <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
-                </Link>
-              </Button>
-            </CardAction>
-          </CardHeader>
+            <Button variant="outline" size="sm" className="min-h-11 shrink-0 self-start sm:self-center" asChild>
+              <Link to={'/student/lo-trinh?ho-so=' + encodeURIComponent(enrollment.id)}>
+                <span>Xem lộ trình</span>
+                <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
         </Card>
+      ) : (
+        <>
+          {journey && (
+            <Card
+              data-testid="student-trial-journey"
+              className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+            >
+              <div className="flex flex-col gap-2.5 px-4 py-3 md:flex-row md:items-center md:justify-between md:gap-4">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                  <CardTitle>Hành trình học thử</CardTitle>
+                  <CardDescription>
+                    Đã học {journey.consumed}/{journey.units} buổi
+                  </CardDescription>
+                </div>
+                <ol aria-label="Các bước học thử" className="flex flex-wrap gap-2">
+                  {journeySteps.map((step, idx) => {
+                    const isDone = idx < currentStepIndex;
+                    const isCurrent = idx === currentStepIndex;
+                    return (
+                      <li key={step.id} {...(isCurrent ? { 'aria-current': 'step' as const } : {})}>
+                        <Badge
+                          variant={isDone ? 'success' : isCurrent ? 'info' : 'outline'}
+                          {...(isDone
+                            ? { icon: <IconCheck size={13} stroke={2} aria-hidden="true" /> }
+                            : {})}
+                        >
+                          {step.label}
+                        </Badge>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            </Card>
+          )}
+          {trialExhausted && (
+            <Card
+              data-testid="student-trial-exhausted-card"
+              className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+            >
+              <CardHeader className="items-center pb-5">
+                <div className="flex flex-col gap-1">
+                  <CardTitle>Đã học hết buổi thử</CardTitle>
+                  <CardDescription>Tiếp tục lộ trình, giữ nguyên tiến độ.</CardDescription>
+                </div>
+                <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">
+                  <Button size="sm" className="min-h-11" asChild>
+                    <Link to={nextPaidHref}>
+                      <span>Chọn gói tiếp theo</span>
+                      <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </CardAction>
+              </CardHeader>
+            </Card>
+          )}
+          {framework && (
+            <Card
+              data-testid="student-today-roadmap-card"
+              className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+            >
+              <CardHeader className="items-center pb-5">
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle>Lộ trình</CardTitle>
+                    <Badge variant="info">
+                      {framework.entry_cefr} → {framework.target_cefr}
+                    </Badge>
+                  </div>
+                  <CardDescription>{roadmapSubtitle}</CardDescription>
+                </div>
+                <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">
+                  <Button variant="outline" size="sm" className="min-h-11" asChild>
+                    <Link to={'/student/lo-trinh?ho-so=' + encodeURIComponent(enrollment.id)}>
+                      <span>Xem lộ trình</span>
+                      <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </CardAction>
+              </CardHeader>
+            </Card>
+          )}
+        </>
       )}
     </div>
   );

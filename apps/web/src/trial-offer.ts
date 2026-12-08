@@ -218,7 +218,7 @@ export function resolveJourneyRoadmapSubtitle(
     return `Chặng ${currentModule.moduleIndex} · ${stripModulePrefix(currentModule.title)}`;
   }
   if (reservedCredits > 0) {
-    return 'Đã đặt buổi học — giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.';
+    return 'Đã đặt buổi học, giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.';
   }
   return 'Giáo viên đang chuẩn bị bài chặng 1. Bạn vẫn đặt lịch được.';
 }
@@ -251,8 +251,7 @@ export function resolvePceDashboardFallback(
     entryCefr: framework.entry_cefr,
     targetCefr: framework.target_cefr,
     cefrBadge,
-    kpiSubtitle:
-      approvedCount > 0 ? `Lộ trình ${cefrBadge}` : `Đề xuất ${cefrBadge} · Chờ GV duyệt`,
+    kpiSubtitle: approvedCount > 0 ? `Lộ trình ${cefrBadge}` : `Đề xuất ${cefrBadge} · Chờ duyệt`,
     coachSummary: `Đầu vào sơ bộ ${framework.entry_cefr} → mục tiêu ${framework.target_cefr}. Điểm năng lực chính thức sẽ cập nhật sau buổi học thử 1–1.`,
   };
 }

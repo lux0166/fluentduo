@@ -249,12 +249,12 @@ function makeSampleRoadmap(enrollmentId: string | null = null) {
             estimated_lessons: 4,
           },
         ],
-        disclaimer: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+        disclaimer: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
       },
     },
     modules: [],
     packages: [],
-    notice: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+    notice: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
   };
 }
 
@@ -1226,7 +1226,7 @@ test('StudentJourneyCards waits for both shared credits and roadmap on staggered
   const roadmapCard = page.getByTestId('student-today-roadmap-card');
   await expect(roadmapCard).toBeVisible();
   await expect(roadmapCard).toContainText(
-    'Đã đặt buổi học — giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.',
+    'Đã đặt buổi học, giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.',
   );
   const flashed = await page.evaluate(
     () => (window as unknown as { __sawUnreservedFlash?: boolean }).__sawUnreservedFlash ?? false,

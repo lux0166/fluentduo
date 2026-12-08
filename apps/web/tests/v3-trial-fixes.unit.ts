@@ -11,6 +11,10 @@ import {
   isLearnerNavItemGroupedActive,
 } from '../src/components/shell/learner-shell-nav';
 import { getClassroomWindowState } from '../src/classroom-window';
+import { resolveDistinctDailyTip } from '../src/student-daily-plan';
+import { sanitizeDisplayDashes } from '../src/pce/student-roadmap-view';
+import { resolveJourneyRoadmapSubtitle, resolvePceDashboardFallback } from '../src/trial-offer';
+import type { PceRoadmapResponse } from '../src/pce/pce-data';
 
 test('V3-01: isFreeTrialBillingEnrollment detects 0 VND trial enrollments and ignores paid enrollments', () => {
   assert.equal(isFreeTrialBillingEnrollment({ agreed_price_vnd: 0 }), true);
@@ -163,4 +167,69 @@ test('V3-04: getClassroomWindowState matches server 15m pre-open and 30m post-en
     ).state,
     'cancelled',
   );
+});
+
+test('V3-09: resolveDistinctDailyTip suppresses tips duplicating daily plan steps and keeps unique tips', () => {
+  const steps = [
+    {
+      title: 'Chuẩn bị trước buổi học 1-1',
+      detail: 'Mở chi tiết buổi học ngày 09/12 và ghi lại 1-2 câu hỏi muốn trao đổi với giáo viên.',
+    },
+  ];
+  assert.equal(
+    resolveDistinctDailyTip(
+      'Mở chi tiết buổi học ngày 09/12 và ghi lại 1-2 câu hỏi muốn trao đổi với giáo viên.',
+      steps,
+    ),
+    null,
+  );
+  assert.equal(resolveDistinctDailyTip('Chuẩn bị trước buổi học 1-1', steps), null);
+  assert.equal(
+    resolveDistinctDailyTip('Bạn có 3 thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại nhé.', steps),
+    'Bạn có 3 thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại nhé.',
+  );
+  assert.equal(resolveDistinctDailyTip('   ', steps), null);
+});
+
+test('V3-09 & V3-10: trial roadmap subtitle, KPI subtitle, and roadmap disclaimer contain no em-dash and stay concise', () => {
+  const subtitle = resolveJourneyRoadmapSubtitle(null, 1);
+  assert.equal(subtitle.includes('—'), false);
+  assert.equal(
+    subtitle,
+    'Đã đặt buổi học, giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.',
+  );
+
+  assert.equal(
+    sanitizeDisplayDashes('Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh'),
+    'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
+  );
+
+  const roadmap = {
+    framework: {
+      id: 'fw-1',
+      student_id: 'stu-1',
+      enrollment_id: 'enr-1',
+      entry_cefr: 'B1',
+      target_cefr: 'B2',
+      status: 'draft_preview',
+      profile: {},
+      roadmap: {
+        title: 'Tiếng Anh công việc B1 → B2',
+        summary: 'Tập trung phản xạ.',
+        entry_cefr: 'B1',
+        target_cefr: 'B2',
+        total_weeks: 12,
+        weekly_cadence: { sessions_per_week: 5, minutes_per_session: 30 },
+        module_outlines: [],
+      },
+      version: 1,
+      created_at: '2026-12-08T00:00:00Z',
+    },
+    modules: [],
+    packages: [],
+    notice: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
+  } as unknown as PceRoadmapResponse;
+  const fallback = resolvePceDashboardFallback(roadmap);
+  assert.ok(fallback);
+  assert.equal(fallback.kpiSubtitle, 'Đề xuất B1 → B2 · Chờ duyệt');
 });

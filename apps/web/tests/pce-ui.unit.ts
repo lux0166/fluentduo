@@ -134,7 +134,7 @@ const SAMPLE_ROADMAP: PceRoadmapResponse = {
           estimated_lessons: 4,
         },
       ],
-      disclaimer: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+      disclaimer: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
     },
   },
   modules: [
@@ -223,7 +223,7 @@ const SAMPLE_ROADMAP: PceRoadmapResponse = {
       ],
     },
   ],
-  notice: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+  notice: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
 };
 
 const SAMPLE_REVIEW_ITEM: PceReviewQueueItem = {
@@ -435,7 +435,7 @@ test('StudentRoadmapContent renders compact topbar, learner-friendly labels, 2x2
   assert.ok(html.includes('Họp cập nhật đầu tuần'));
   assert.ok(html.includes('/api/v1/pce/content-assets/asset-audio-1/stream'));
   assert.ok(html.includes('/api/v1/pce/content-assets/asset-pdf-1/stream'));
-  assert.ok(html.includes('Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh'));
+  assert.ok(html.includes('Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh'));
   assert.equal(html.includes('LIVE'), false);
   assert.equal(html.includes('space-y-'), false);
   assert.equal(html.includes('space-x-'), false);

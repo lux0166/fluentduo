@@ -18,6 +18,10 @@ import { Button } from '../components/ui/button';
 import { Separator } from '../components/ui/separator';
 import type { AiProfileSummary } from '../first-conversation-data';
 import { PceCompetencyVisualizer } from './pce-competency-radar';
+
+export function sanitizeDisplayDashes(text: string): string {
+  return text.replace(/\s+—\s+/g, ', ').replace(/—/g, ', ');
+}
 import {
   CEFR_TARGET_SCORE,
   compactChipLabel,
@@ -205,8 +209,9 @@ export function StudentRoadmapContent({
     (pkg) => !pkg.module_id || !approvedModuleIds.has(pkg.module_id),
   );
 
-  const footerNotice =
+  const rawFooterNotice =
     framework.status === 'draft_preview' ? (roadmap.notice ?? plan?.disclaimer) : null;
+  const footerNotice = rawFooterNotice ? sanitizeDisplayDashes(rawFooterNotice) : null;
   const hasEstimatedSkills = resolveEstimatedSkills(profile).size > 0;
   const hasLevelSpread = hasSkillLevelSpread(profile, framework.entry_cefr);
 

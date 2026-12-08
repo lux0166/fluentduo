@@ -3301,7 +3301,7 @@ export class PceRepository {
     sql: SqlClient,
     studentId: string,
     reportPackageId?: string | null,
-    disclaimer = 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+    disclaimer = 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
   ): Promise<{
     continuation_framework_id: string;
     framework: CurriculumFrameworkRow;

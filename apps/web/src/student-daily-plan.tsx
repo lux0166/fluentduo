@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconBulb,
-  IconCheck,
   IconChevronRight,
   IconCircle,
   IconCircleCheck,
@@ -35,6 +34,41 @@ const PHASE_LABELS: Record<StudySummary['roadmap']['phase'], string> = {
   paused: 'Hồ sơ tạm dừng',
   closed: 'Hồ sơ đã kết thúc',
 };
+
+function normalizeTipCompare(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+export function resolveDistinctDailyTip(
+  tip: string | null | undefined,
+  steps: ReadonlyArray<{ title: string; detail: string }>,
+): string | null {
+  const trimmed = tip?.trim() ?? '';
+  if (!trimmed) return null;
+  const normalizedTip = normalizeTipCompare(trimmed);
+  if (!normalizedTip) return null;
+
+  for (const step of steps) {
+    const normalizedTitle = normalizeTipCompare(step.title);
+    const normalizedDetail = normalizeTipCompare(step.detail);
+    const combined = `${normalizedTitle} ${normalizedDetail}`.trim();
+    if (
+      (normalizedDetail &&
+        (normalizedTip === normalizedDetail ||
+          normalizedDetail.includes(normalizedTip) ||
+          (normalizedDetail.length >= 16 && normalizedTip.includes(normalizedDetail)))) ||
+      (normalizedTitle &&
+        (normalizedTip === normalizedTitle || normalizedTitle.includes(normalizedTip))) ||
+      (combined && combined.includes(normalizedTip))
+    ) {
+      return null;
+    }
+  }
+  return trimmed;
+}
 
 export interface StudentDailyPlanProps {
   enrollment: Enrollment;
@@ -252,13 +286,14 @@ function StudentDailyPlanContent({
     });
   }
 
-  const resolvedTip =
+  const candidateTip =
     dailyTip ??
     (vocab.due_count > 0
       ? `Bạn có ${vocab.due_count} thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại để giữ chuỗi học tập.`
       : roadmap.focus_goal
         ? `Tập trung vào kỹ năng ${skillNames[roadmap.focus_goal.skill]} (${roadmap.focus_goal.objective}) để đẩy nhanh tiến độ lộ trình.`
         : null);
+  const resolvedTip = resolveDistinctDailyTip(candidateTip, daily.steps);
   const currentTipKey = resolvedTip ? `${enrollmentId}:${resolvedTip}` : null;
   const tipDismissed = currentTipKey !== null && dismissedTipKey === currentTipKey;
 
@@ -412,26 +447,27 @@ function StudentDailyPlanContent({
               )}
             </div>
             <div className="flex flex-col divide-y divide-border/60">
-              {daily.steps.map((step) => {
+              {daily.steps.map((step, idx) => {
                 const done = step.status === 'completed';
                 return (
                   <div key={step.step_id} className="py-0.5 first:pt-0 last:pb-0">
                     <Link
                       to={step.action_href}
+                      data-step-status={done ? 'completed' : 'pending'}
                       className="daily-step-row group flex min-h-12 items-center justify-between gap-2.5 rounded-lg px-2 py-2 text-inherit no-underline transition-colors hover:bg-muted/55 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span
                         className={cn(
-                          'flex size-8 shrink-0 items-center justify-center rounded-lg',
+                          'flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums',
                           done
                             ? 'bg-status-success-bg text-status-success-fg'
-                            : 'bg-learner-teal-soft text-primary',
+                            : 'bg-muted text-muted-foreground',
                         )}
                       >
                         {done ? (
                           <IconCircleCheck size={16} stroke={2} aria-hidden="true" />
                         ) : (
-                          <IconCheck size={16} stroke={2} aria-hidden="true" />
+                          <span aria-hidden="true">{idx + 1}</span>
                         )}
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

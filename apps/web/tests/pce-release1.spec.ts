@@ -21,7 +21,7 @@ const audioAssetId = '00000000-0000-4000-8000-000000000913';
 const pdfAssetId = '00000000-0000-4000-8000-000000000914';
 const syncedPlanId = '00000000-0000-4000-8000-000000000915';
 
-const EXACT_STAGE1_DISCLAIMER = 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh';
+const EXACT_STAGE1_DISCLAIMER = 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh';
 
 const adminUser: User = {
   id: adminId,

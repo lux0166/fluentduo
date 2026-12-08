@@ -165,7 +165,7 @@ function NotificationPreferencesForm({
       (error) => {
         if (errorCode(error) === 'VERSION_CONFLICT') {
           const conflictMsg =
-            'Cài đặt vừa thay đổi ở nơi khác — đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
+            'Cài đặt vừa thay đổi ở nơi khác, đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
           onConflict(conflictMsg);
           return conflictMsg;
         }

@@ -795,7 +795,7 @@ test('Zod schemas validate complete RoadmapDraft, ModuleCurriculumDraft, Learner
         estimated_lessons: 4,
       },
     ],
-    disclaimer: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+    disclaimer: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
   });
 
   const roadmapReport = validatePceOutput({

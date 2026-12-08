@@ -7165,12 +7165,12 @@ test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contras
                   estimated_lessons: 4,
                 },
               ],
-              disclaimer: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+              disclaimer: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
             },
           },
           modules: [],
           packages: [],
-          notice: 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh',
+          notice: 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh',
         },
       });
     }

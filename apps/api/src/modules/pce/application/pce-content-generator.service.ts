@@ -54,7 +54,7 @@ import {
 } from '../domain/pce.types';
 import type { PceGeneratedPackageItem } from '../infrastructure/pce.repository';
 
-export const STAGE1_PREVIEW_DISCLAIMER = 'Đề xuất AI sơ bộ — giáo viên xác nhận khi ghi danh';
+export const STAGE1_PREVIEW_DISCLAIMER = 'Đề xuất AI sơ bộ, giáo viên xác nhận khi ghi danh';
 const PCE_AI_MAX_TOKENS = 4096;
 
 const SKILL_VI: Readonly<Record<Skill, string>> = {

@@ -325,7 +325,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-xs font-medium text-muted-foreground">Điểm trung bình</p>
           <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-            {data.summary.avg_percent !== null ? `${data.summary.avg_percent}%` : '—'}
+            {data.summary.avg_percent !== null ? `${data.summary.avg_percent}%` : 'Chưa có'}
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
