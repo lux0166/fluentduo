@@ -108,11 +108,21 @@ test('Quick Check works before enrollment and uses a consented speaking result o
     max_audio_bytes: maxAudioBytes,
   }));
   const usage = { input_tokens: 1, output_tokens: 1, latency_ms: 1 };
-  const grade = t.mock.method(
+  let speakingCalls = 0;
+  t.mock.method(
     providers,
     'generateStructuredJson',
     async (request: StructuredJsonRequest<unknown>) => {
-      assert.equal(request.audioInput?.mimeType, 'audio/wav');
+      if (!request.audioInput) {
+        return {
+          provider: 'deterministic_fixture',
+          model: 'fixture',
+          data: await request.fixtureOutput(),
+          usage,
+        };
+      }
+      speakingCalls += 1;
+      assert.equal(request.audioInput.mimeType, 'audio/wav');
       const quote = 'We moved the meeting.';
       const parsed = request.validate({
         transcript: quote,
@@ -215,7 +225,7 @@ test('Quick Check works before enrollment and uses a consented speaking result o
     state = await read();
   }
   assert.equal(state.session?.speaking_result?.source, 'ai');
-  assert.equal(grade.mock.callCount(), 1);
+  assert.equal(speakingCalls, 1);
   const before = await conversations.get(owner);
   assert.equal(before.available, true);
   assert.equal(before.proposal?.basis?.mode, 'listening');
@@ -310,9 +320,23 @@ test('speaking consent can be revoked during onboarding edits and clears the que
     }
     return settings;
   });
-  const grade = t.mock.method(providers, 'generateStructuredJson', async () => {
-    throw new Error('A withdrawn recording must not be submitted to the provider');
-  });
+  let speakingCalls = 0;
+  t.mock.method(
+    providers,
+    'generateStructuredJson',
+    async (request: StructuredJsonRequest<unknown>) => {
+      if (!request.audioInput) {
+        return {
+          provider: 'deterministic_fixture',
+          model: 'fixture',
+          data: await request.fixtureOutput(),
+          usage: { input_tokens: 1, output_tokens: 1, latency_ms: 1 },
+        };
+      }
+      speakingCalls += 1;
+      throw new Error('A withdrawn recording must not be submitted to the provider');
+    },
+  );
   await assessments.update(owner, { action: 'start', mode: 'quick' }, randomUUID());
   const startedConsent = await assessments.get(owner);
   assert.notEqual(startedConsent.blueprint, DEEP_BLUEPRINT_ID);
@@ -373,7 +397,7 @@ test('speaking consent can be revoked during onboarding edits and clears the que
     releaseWorker();
   }
   await assessments.onModuleDestroy();
-  assert.equal(grade.mock.callCount(), 0);
+  assert.equal(speakingCalls, 0);
 });
 
 for (const outcome of ['revoked', 'browser_only', 'allowed'] as const) {
@@ -487,6 +511,14 @@ test('Deep 7-Part entry assessment freezes non-repeating snapshots, guards leaks
     providers,
     'generateStructuredJson',
     async (request: StructuredJsonRequest<unknown>) => {
+      if (!request.audioInput) {
+        return {
+          provider: 'deterministic_fixture',
+          model: 'fixture',
+          data: await request.fixtureOutput(),
+          usage: { input_tokens: 1, output_tokens: 1, latency_ms: 1 },
+        };
+      }
       seenPrompts.push(request.user);
       const quote = 'We changed the meeting schedule.';
       const parsed = request.validate({
