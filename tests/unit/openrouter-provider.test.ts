@@ -42,7 +42,7 @@ import type { Actor } from '../../apps/api/src/shared/authorization/actor';
 import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
 import { MemoryThrottleStore } from '../../apps/api/src/shared/authorization/throttle-store';
 import { Clock } from '../../apps/api/src/shared/clock/clock';
-import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import { AppConfig, isNvidiaNimUrl } from '../../apps/api/src/shared/config/app-config';
 import type { Database, SqlClient, Transaction } from '../../apps/api/src/shared/database/database';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
@@ -1479,4 +1479,192 @@ test('ExamsService.generateAiExam and gradeEssayWithAi refresh live config, enfo
   assert.ok(graded.awarded_points >= 0 && graded.awarded_points <= 10);
   assert.ok(graded.comment.length > 0);
   assert.equal(allowed.getAiGenerateCalls(), 1);
+});
+
+test('NVIDIA NIM thinking guard disables hidden thinking by default, retries same json_schema mode on rejection, honors retryOnTimeout=false, and guards testConnection', async () => {
+  const NVIDIA_NIM_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+
+  // 1. isNvidiaNimUrl host detection
+  assert.equal(isNvidiaNimUrl(NVIDIA_NIM_URL), true);
+  assert.equal(isNvidiaNimUrl('https://sub.api.nvidia.com/v1/chat/completions'), true);
+  assert.equal(isNvidiaNimUrl(OPENROUTER_URL), false);
+  assert.equal(isNvidiaNimUrl('https://api.openai.com/v1/chat/completions'), false);
+  assert.equal(isNvidiaNimUrl(null), false);
+
+  const samplePrompt = {
+    system: 'Return JSON',
+    user: 'Generate roadmap',
+    schemaName: 'stage1_test',
+    jsonSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+  };
+
+  // 2. Default / low reasoningEffort sends chat_template_kwargs: { enable_thinking: false }; medium/high & non-NIM omit it
+  const capturedBodies: Array<Record<string, unknown>> = [];
+  const okFetch: FetchLike = async (_url, init) => {
+    capturedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: '{"ok":true}' } }],
+        usage: { prompt_tokens: 12, completion_tokens: 6 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  await executeOpenAiStructuredJson({
+    apiUrl: NVIDIA_NIM_URL,
+    apiKey: 'test-key',
+    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    timeoutMs: 10_000,
+    maxRetries: 0,
+    retryDelayMs: 1,
+    dnsLookup: PUBLIC_DNS,
+    fetchFn: okFetch,
+    prompt: samplePrompt,
+  });
+  await executeOpenAiStructuredJson({
+    apiUrl: NVIDIA_NIM_URL,
+    apiKey: 'test-key',
+    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    reasoningEffort: 'low',
+    timeoutMs: 10_000,
+    maxRetries: 0,
+    retryDelayMs: 1,
+    dnsLookup: PUBLIC_DNS,
+    fetchFn: okFetch,
+    prompt: samplePrompt,
+  });
+  await executeOpenAiStructuredJson({
+    apiUrl: NVIDIA_NIM_URL,
+    apiKey: 'test-key',
+    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    reasoningEffort: 'high',
+    timeoutMs: 10_000,
+    maxRetries: 0,
+    retryDelayMs: 1,
+    dnsLookup: PUBLIC_DNS,
+    fetchFn: okFetch,
+    prompt: samplePrompt,
+  });
+  await executeOpenAiStructuredJson({
+    apiUrl: 'https://api.openai.com/v1/chat/completions',
+    apiKey: 'test-openai-key-1234',
+    model: 'gpt-4o-mini',
+    timeoutMs: 10_000,
+    maxRetries: 0,
+    retryDelayMs: 1,
+    dnsLookup: PUBLIC_DNS,
+    fetchFn: okFetch,
+    prompt: samplePrompt,
+  });
+
+  assert.deepEqual(capturedBodies[0]?.['chat_template_kwargs'], { enable_thinking: false });
+  assert.deepEqual(capturedBodies[1]?.['chat_template_kwargs'], { enable_thinking: false });
+  assert.equal('chat_template_kwargs' in (capturedBodies[2] ?? {}), false);
+  assert.equal('chat_template_kwargs' in (capturedBodies[3] ?? {}), false);
+
+  // 3. Review Focus #1: 400 rejecting chat_template_kwargs retries SAME json_schema mode without downgrading to json_object
+  const retryBodies: Array<Record<string, unknown>> = [];
+  const retryRes = await executeOpenAiStructuredJson({
+    apiUrl: NVIDIA_NIM_URL,
+    apiKey: 'test-key',
+    model: 'nvidia/other-model',
+    timeoutMs: 10_000,
+    maxRetries: 0,
+    retryDelayMs: 1,
+    dnsLookup: PUBLIC_DNS,
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      retryBodies.push(body);
+      if (retryBodies.length === 1) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Unsupported parameter: chat_template_kwargs' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"ok":true}' } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+    prompt: samplePrompt,
+  });
+  assert.deepEqual(retryRes.parsedContent, { ok: true });
+  assert.equal(retryBodies.length, 2);
+  assert.deepEqual(retryBodies[0]?.['chat_template_kwargs'], { enable_thinking: false });
+  assert.equal(
+    (retryBodies[0]?.['response_format'] as Record<string, unknown> | undefined)?.['type'],
+    'json_schema',
+  );
+  assert.equal('chat_template_kwargs' in (retryBodies[1] ?? {}), false);
+  assert.equal(
+    (retryBodies[1]?.['response_format'] as Record<string, unknown> | undefined)?.['type'],
+    'json_schema',
+  );
+
+  // 4. AiProviderRegistry.generateStructuredJson forwards retryOnTimeout=false even when maxRetries=1
+  let timeoutCalls = 0;
+  const registry = new AiProviderRegistry(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: NVIDIA_NIM_URL,
+      AI_API_KEY: 'test-nvidia-key-timeout',
+      AI_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    }),
+    async () => {
+      timeoutCalls += 1;
+      const err = new Error('Simulated timeout');
+      err.name = 'TimeoutError';
+      throw err;
+    },
+    undefined,
+    PUBLIC_DNS,
+  );
+  await assert.rejects(
+    () =>
+      registry.generateStructuredJson({
+        modelTier: 'deep',
+        maxRetries: 1,
+        retryOnTimeout: false,
+        system: 'Return JSON',
+        user: 'Roadmap',
+        schemaName: 'timeout_test',
+        jsonSchema: samplePrompt.jsonSchema,
+        fixtureOutput: () => ({ ok: true }),
+        validate: (raw) => ({ ok: true, data: raw as { ok: boolean } }),
+      }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_PROVIDER_TIMEOUT',
+  );
+  assert.equal(timeoutCalls, 1);
+
+  // 5. AiSettingsService.testConnection sends chat_template_kwargs: { enable_thinking: false } on NVIDIA NIM
+  const harness = new SplitAiSettingsHarness();
+  let testConnBody: Record<string, unknown> | null = null;
+  const settingsService = harness.createService(
+    makeConfig({
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: NVIDIA_NIM_URL,
+      AI_API_KEY: 'test-nvidia-key-conn',
+      AI_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    }),
+    async (_url, init) => {
+      testConnBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  );
+  const connRes = await settingsService.testConnection(makeActor('admin'), {});
+  assert.equal(connRes.ok, true);
+  assert.deepEqual((testConnBody as Record<string, unknown> | null)?.['chat_template_kwargs'], {
+    enable_thinking: false,
+  });
 });

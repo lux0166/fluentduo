@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { activateSignup, secret } from './personalized-flow';
 
-test('email-verified learner completes Deep 7-Part entry assessment, reviews transcript, submits optional demo Speaking, and unlocks /student', async ({
+test('email-verified learner completes Deep 7-Part entry assessment, reviews transcript, submits optional demo Speaking, and lands on standalone /student/de-xuat', async ({
   browser,
   baseURL,
 }) => {
@@ -252,9 +252,11 @@ test('email-verified learner completes Deep 7-Part entry assessment, reviews tra
       await learner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
 
-    // Complete onboarding straight to /student pre-enrollment Bento without intermediate proposal stop
+    // Complete onboarding straight to standalone /student/de-xuat without intermediate proposal stop or LearnerShell
     await learner.getByRole('button', { name: /Xem lộ trình & nhận học thử/ }).click();
-    await expect(learner).toHaveURL(/\/student$/);
+    await expect(learner).toHaveURL(/\/student\/de-xuat$/);
+    await expect(learner.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+    await expect(learner.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
     await expect(learner.getByTestId('trial-offer-card')).toBeVisible();
     await expect(learner.getByTestId('pce-student-roadmap')).toBeVisible();
   } finally {

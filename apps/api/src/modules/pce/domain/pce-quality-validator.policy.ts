@@ -292,6 +292,7 @@ export function validatePceOutput(input: PceArtifactValidationInput): ContentVal
   }> = [];
 
   if (
+    input.stage === 'stage_1_roadmap' ||
     input.stage === 'stage_3_pre_lesson' ||
     input.stage === 'stage_4_remedial' ||
     input.stage === 'stage_5_module_eval' ||
@@ -575,7 +576,11 @@ export function validatePceOutput(input: PceArtifactValidationInput): ContentVal
     allTextEntries.push({ path: `learning_objectives.${idx}`, text: obj });
   }
   for (const [idx, block] of (input.text_blocks ?? []).entries()) {
-    allTextEntries.push({ path: block.path ?? `text_blocks.${idx}`, text: block.text });
+    const blockPath = block.path ?? `text_blocks.${idx}`;
+    allTextEntries.push({ path: blockPath, text: block.text });
+    if (input.stage === 'stage_1_roadmap') {
+      enumLeakEntries.push({ path: blockPath, text: block.text, mode: 'vietnamese_copy' });
+    }
   }
 
   const allLessons = [...(input.lessons ?? []), ...(input.module?.lessons ?? [])];
@@ -613,19 +618,49 @@ export function validatePceOutput(input: PceArtifactValidationInput): ContentVal
       { path: 'roadmap.summary', text: input.roadmap.summary },
       { path: 'roadmap.disclaimer', text: input.roadmap.disclaimer },
     );
+    if (input.stage === 'stage_1_roadmap') {
+      enumLeakEntries.push(
+        { path: 'roadmap.title', text: input.roadmap.title, mode: 'vietnamese_copy' },
+        { path: 'roadmap.summary', text: input.roadmap.summary, mode: 'vietnamese_copy' },
+      );
+    }
     for (const [idx, ms] of input.roadmap.milestones.entries()) {
       allTextEntries.push(
         { path: `roadmap.milestones.${idx}.title`, text: ms.title },
         { path: `roadmap.milestones.${idx}.key_outcome`, text: ms.key_outcome },
       );
+      if (input.stage === 'stage_1_roadmap') {
+        enumLeakEntries.push(
+          { path: `roadmap.milestones.${idx}.title`, text: ms.title, mode: 'vietnamese_copy' },
+          {
+            path: `roadmap.milestones.${idx}.key_outcome`,
+            text: ms.key_outcome,
+            mode: 'vietnamese_copy',
+          },
+        );
+      }
     }
     for (const [idx, mo] of input.roadmap.module_outlines.entries()) {
       allTextEntries.push({ path: `roadmap.module_outlines.${idx}.title`, text: mo.title });
+      if (input.stage === 'stage_1_roadmap') {
+        enumLeakEntries.push({
+          path: `roadmap.module_outlines.${idx}.title`,
+          text: mo.title,
+          mode: 'vietnamese_copy',
+        });
+      }
       for (const [loIdx, lo] of mo.learning_objectives.entries()) {
         allTextEntries.push({
           path: `roadmap.module_outlines.${idx}.learning_objectives.${loIdx}`,
           text: lo,
         });
+        if (input.stage === 'stage_1_roadmap') {
+          enumLeakEntries.push({
+            path: `roadmap.module_outlines.${idx}.learning_objectives.${loIdx}`,
+            text: lo,
+            mode: 'vietnamese_copy',
+          });
+        }
       }
     }
   }

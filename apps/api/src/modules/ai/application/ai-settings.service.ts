@@ -8,8 +8,10 @@ import {
   AppConfig,
   OPENROUTER_HTTP_REFERER,
   OPENROUTER_X_TITLE,
+  isNvidiaNimUrl,
   isOpenRouterUrl,
   isSafeOutboundHttpsUrl,
+  isUnsupportedChatTemplateKwargsError,
 } from '../../../shared/config/app-config';
 import { Database } from '../../../shared/database/database';
 import type { SqlClient, Transaction } from '../../../shared/database/database';
@@ -1226,6 +1228,10 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       } else {
         const endpoint = new URL(targetUrl);
         const isOpenRouter = isOpenRouterUrl(endpoint.href);
+        const disableNvidiaThinking =
+          isNvidiaNimUrl(endpoint.href) &&
+          input.reasoning_effort !== 'medium' &&
+          input.reasoning_effort !== 'high';
         const useReasoningSettings =
           isOpenRouter || isLikelyReasoningModel(model) || input.reasoning_effort !== undefined;
         const headers: Record<string, string> = {
@@ -1246,6 +1252,7 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           ...(isOpenRouter || input.reasoning_effort !== undefined
             ? { reasoning: { effort: input.reasoning_effort ?? 'low' } }
             : {}),
+          ...(disableNvidiaThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         };
         response = await safeOutboundFetch(
           endpoint.href,
@@ -1256,6 +1263,25 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           },
           { fetchFn: fetchImpl, dnsLookup: this.dnsLookup, timeoutMs },
         );
+        if (disableNvidiaThinking && (response.status === 400 || response.status === 422)) {
+          const errorSnippet = await response
+            .text()
+            .then((text) => text.slice(0, 1024))
+            .catch(() => '');
+          if (isUnsupportedChatTemplateKwargsError(errorSnippet)) {
+            const retryBody = { ...body };
+            delete retryBody.chat_template_kwargs;
+            response = await safeOutboundFetch(
+              endpoint.href,
+              {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(retryBody),
+              },
+              { fetchFn: fetchImpl, dnsLookup: this.dnsLookup, timeoutMs },
+            );
+          }
+        }
       }
 
       const latencyMs = Math.max(0, Date.now() - startedAt);

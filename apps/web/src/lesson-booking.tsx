@@ -18,6 +18,7 @@ import {
   weekStart,
 } from './dates';
 import { invalidateTeachersCache, loadTeachers } from './enrollments';
+import { resolveStudentBookingBlock } from './learner-schedule-utils';
 import {
   Balance,
   Empty,
@@ -131,22 +132,15 @@ export function LessonBooking({
   const seriesWeeks = requestedWeeks ?? options?.default_weeks;
   const seriesMinimum = options?.min_weeks;
   const bookingBlock = options?.[mode === 'weekly' ? 'series_block' : 'single_block'];
-  let studentBlock: 'INVALID_STATE' | 'ONBOARDING_INCOMPLETE' | 'INSUFFICIENT_CREDITS' | undefined;
-  if (role === 'student') {
-    if (enrollment.status !== 'active' || options?.single_block === 'INVALID_STATE') {
-      studentBlock = 'INVALID_STATE';
-    } else if (
-      enrollment.onboarding_status === 'awaiting_plan' ||
-      options?.single_block === 'ONBOARDING_INCOMPLETE'
-    ) {
-      studentBlock = 'ONBOARDING_INCOMPLETE';
-    } else if (
-      options &&
-      (options.credits.available < 1 || options.first_payment_confirmed === false)
-    ) {
-      studentBlock = 'INSUFFICIENT_CREDITS';
-    }
-  }
+  const studentBlock = resolveStudentBookingBlock({
+    role,
+    enrollmentStatus: enrollment.status,
+    onboardingStatus: enrollment.onboarding_status,
+    options,
+  });
+  const hideModeToggle =
+    diagnostic ||
+    (role === 'student' && (!options || options.credits.available < (options.min_weeks ?? 2)));
   const slotCounts = new Map<string, number>();
   if (slots.result.state === 'ready') {
     for (const slot of slots.result.data) {
@@ -251,18 +245,29 @@ export function LessonBooking({
       {studentBlock ? (
         <Empty
           action={
-            studentBlock === 'INSUFFICIENT_CREDITS' ? (
+            studentBlock === 'ALL_CREDITS_RESERVED' ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button asChild size="sm">
+                  <Link to={'/student?ho-so=' + enrollment.id}>Về Hôm nay</Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={schedulePath + '?ho-so=' + enrollment.id}>Xem lịch học</Link>
+                </Button>
+              </div>
+            ) : studentBlock === 'INSUFFICIENT_CREDITS' ? (
               <TextLink to={billingPath + '?ho-so=' + enrollment.id}>Xem học phí</TextLink>
             ) : undefined
           }
         >
-          {studentBlock === 'INSUFFICIENT_CREDITS'
-            ? options?.first_payment_confirmed === false
-              ? 'Bạn có thể đặt buổi đầu sau khi học phí được xác nhận.'
-              : 'Bạn đã hết số buổi có thể đặt.'
-            : studentBlock === 'INVALID_STATE'
-              ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
-              : 'Bạn đã có buổi đánh giá đầu vào. Chờ giáo viên hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'}
+          {studentBlock === 'ALL_CREDITS_RESERVED'
+            ? `Bạn đã đặt lịch cho toàn bộ số buổi hiện có (đang giữ chỗ ${options?.credits.reserved ?? 1} buổi).`
+            : studentBlock === 'INSUFFICIENT_CREDITS'
+              ? options?.first_payment_confirmed === false
+                ? 'Bạn có thể đặt buổi đầu sau khi học phí được xác nhận.'
+                : 'Bạn đã hết số buổi có thể đặt.'
+              : studentBlock === 'INVALID_STATE'
+                ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
+                : 'Bạn đã có buổi đánh giá đầu vào. Chờ giáo viên hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'}
         </Empty>
       ) : teachers.result.state !== 'ready' ? (
         <LoadState
@@ -274,64 +279,65 @@ export function LessonBooking({
       ) : (
         <Card>
           <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
-            <div
-              className="flex flex-wrap items-end justify-between gap-3"
-              hidden={diagnostic || (role === 'student' && !options)}
-            >
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Chế độ đặt lịch">
-                <Button
-                  type="button"
-                  variant={mode === 'single' ? 'default' : 'outline'}
-                  aria-pressed={mode === 'single'}
-                  onClick={() => {
-                    action.clearError();
-                    setSeriesPreview(undefined);
-                    setMode('single');
-                  }}
-                >
-                  <IconCalendarTime data-icon="inline-start" aria-hidden="true" />
-                  <span>Đặt từng buổi</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant={mode === 'weekly' ? 'default' : 'outline'}
-                  aria-pressed={mode === 'weekly'}
-                  disabled={role === 'student' && options?.series_block === 'INSUFFICIENT_CREDITS'}
-                  onClick={() => {
-                    action.clearError();
-                    setSlot(undefined);
-                    setMode('weekly');
-                  }}
-                >
-                  <IconCalendarRepeat data-icon="inline-start" aria-hidden="true" />
-                  <span>
-                    {options
-                      ? `Lặp hàng tuần (${options.min_weeks}–${options.max_weeks} tuần)`
-                      : 'Lặp hàng tuần'}
-                  </span>
-                </Button>
-              </div>
-              {mode === 'weekly' && options && (
-                <div className="w-full sm:w-44">
-                  <Field id="series-weeks" label="Số tuần lặp">
-                    <NativeSelect
-                      id="series-weeks"
-                      value={seriesWeeks ?? ''}
-                      onChange={(event) => {
-                        setSeriesPreview(undefined);
-                        setSeriesWeeks(Number(event.target.value));
-                      }}
-                    >
-                      {options?.week_options.map((weeks) => (
-                        <option key={weeks} value={String(weeks)}>
-                          {weeks} tuần
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  </Field>
+            {!hideModeToggle && (
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Chế độ đặt lịch">
+                  <Button
+                    type="button"
+                    variant={mode === 'single' ? 'default' : 'outline'}
+                    aria-pressed={mode === 'single'}
+                    onClick={() => {
+                      action.clearError();
+                      setSeriesPreview(undefined);
+                      setMode('single');
+                    }}
+                  >
+                    <IconCalendarTime data-icon="inline-start" aria-hidden="true" />
+                    <span>Đặt từng buổi</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={mode === 'weekly' ? 'default' : 'outline'}
+                    aria-pressed={mode === 'weekly'}
+                    disabled={
+                      role === 'student' && options?.series_block === 'INSUFFICIENT_CREDITS'
+                    }
+                    onClick={() => {
+                      action.clearError();
+                      setSlot(undefined);
+                      setMode('weekly');
+                    }}
+                  >
+                    <IconCalendarRepeat data-icon="inline-start" aria-hidden="true" />
+                    <span>
+                      {options
+                        ? `Lặp hàng tuần (${options.min_weeks}–${options.max_weeks} tuần)`
+                        : 'Lặp hàng tuần'}
+                    </span>
+                  </Button>
                 </div>
-              )}
-            </div>
+                {mode === 'weekly' && options && (
+                  <div className="w-full sm:w-44">
+                    <Field id="series-weeks" label="Số tuần lặp">
+                      <NativeSelect
+                        id="series-weeks"
+                        value={seriesWeeks ?? ''}
+                        onChange={(event) => {
+                          setSeriesPreview(undefined);
+                          setSeriesWeeks(Number(event.target.value));
+                        }}
+                      >
+                        {options?.week_options.map((weeks) => (
+                          <option key={weeks} value={String(weeks)}>
+                            {weeks} tuần
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="max-w-md">
               <Field id="booking-teacher" label="Giáo viên cho buổi học">
@@ -368,16 +374,18 @@ export function LessonBooking({
               </Field>
             </div>
 
-            {selectedTeacher && (selectedTeacher.bio || selectedTeacher.timezone) && (
-              <p className="text-xs text-muted-foreground">
-                {selectedTeacher.bio && <span>{selectedTeacher.bio} </span>}
-                {selectedTeacher.timezone && (
-                  <span>
-                    Múi giờ của giáo viên: {timezoneDisplayLabel(selectedTeacher.timezone)}.
-                  </span>
-                )}
-              </p>
-            )}
+            {selectedTeacher &&
+              (selectedTeacher.bio ||
+                (selectedTeacher.timezone && selectedTeacher.timezone !== viewerTimezone)) && (
+                <p className="text-xs text-muted-foreground">
+                  {selectedTeacher.bio && <span>{selectedTeacher.bio} </span>}
+                  {selectedTeacher.timezone && selectedTeacher.timezone !== viewerTimezone && (
+                    <span>
+                      Múi giờ của giáo viên: {timezoneDisplayLabel(selectedTeacher.timezone)}.
+                    </span>
+                  )}
+                </p>
+              )}
             {options && (
               <div className="flex flex-wrap gap-2">
                 <Badge variant="secondary">Thời lượng: {lessonDurationMinutes} phút/buổi</Badge>
@@ -432,7 +440,7 @@ export function LessonBooking({
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {selectedTeacher?.display_name ?? 'Chọn giáo viên để xem giờ trống'} ·{' '}
-                    {timezoneDisplayLabel(viewerTimezone)} · {lessonDurationMinutes} phút/buổi
+                    {lessonDurationMinutes} phút/buổi
                   </p>
                 </div>
                 <WeekControls

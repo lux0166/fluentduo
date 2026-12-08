@@ -34418,6 +34418,15 @@ export interface operations {
                             }[];
                         }[];
                         notice: string | null;
+                        ai_profile_summary?: {
+                            headline: string;
+                            assessment_commentary?: string;
+                            goals: string[];
+                            barriers: string[];
+                            recommended_focus: string;
+                            /** @enum {string} */
+                            provenance: "ai_live" | "deterministic_fallback";
+                        } | null;
                     };
                 };
             };
@@ -34456,6 +34465,15 @@ export interface operations {
                         status: "draft_preview" | "pending_review" | "approved" | "active" | "superseded";
                         /** @enum {string} */
                         provenance: "ai_live" | "deterministic_fallback";
+                        profile_summary?: {
+                            headline: string;
+                            assessment_commentary?: string;
+                            goals: string[];
+                            barriers: string[];
+                            recommended_focus: string;
+                            /** @enum {string} */
+                            provenance: "ai_live" | "deterministic_fallback";
+                        } | null;
                     };
                 };
             };
@@ -39720,6 +39738,7 @@ export interface operations {
                         policy_skip_reason: string | null;
                         ai_profile_summary: {
                             headline: string;
+                            assessment_commentary?: string;
                             goals: string[];
                             barriers: string[];
                             recommended_focus: string;

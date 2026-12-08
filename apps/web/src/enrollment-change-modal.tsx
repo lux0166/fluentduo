@@ -290,6 +290,9 @@ export function EnrollmentChangeActions({
 
   if (enrollment.status === 'closed') return null;
 
+  const isSingleFreeTrial =
+    enrollment.agreed_price_vnd === 0 && enrollment.package_units_snapshot <= 1;
+
   return (
     <>
       <Button
@@ -303,16 +306,18 @@ export function EnrollmentChangeActions({
         <span>Xin đổi giáo viên</span>
       </Button>
       {enrollment.status === 'active' ? (
-        <Button
-          type="button"
-          variant="outline"
-          size={size}
-          className={buttonClassName}
-          onClick={() => setModalKind('pause')}
-        >
-          <IconPlayerPause data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-          <span>Xin bảo lưu</span>
-        </Button>
+        !isSingleFreeTrial && (
+          <Button
+            type="button"
+            variant="outline"
+            size={size}
+            className={buttonClassName}
+            onClick={() => setModalKind('pause')}
+          >
+            <IconPlayerPause data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+            <span>Xin bảo lưu</span>
+          </Button>
+        )
       ) : (
         <Button
           type="button"

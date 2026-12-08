@@ -1,14 +1,18 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { IconArrowRight, IconBook2, IconCheck, IconGift, IconMap2 } from '@tabler/icons-react';
+import { IconArrowRight, IconCheck, IconMap2, IconRefresh } from '@tabler/icons-react';
 import { request, useLoad } from './api';
 import type { Enrollment, Output } from './api';
 import { formatVnd } from './billing-types';
+import { errorMessage } from './copy';
+import { invalidateFirstConversationCache } from './first-conversation-data';
 import { FirstConversationEntry } from './first-conversation-entry';
-import { loadStudentPceRoadmap, stripModulePrefix } from './pce/pce-data';
+import { generateStudentPceRoadmap, loadStudentPceRoadmap } from './pce/pce-data';
 import { StudentRoadmapContent } from './pce/student-roadmap-view';
 import {
   complimentaryTrialUnits,
   placementFromRoadmap,
+  resolveJourneyRoadmapSubtitle,
   resolveNextPaidCourse,
   resolveTrialExhausted,
   resolveTrialJourneyForEnrollment,
@@ -32,7 +36,7 @@ const TRIAL_MICRO_STEPS = [
 ] as const;
 
 export function useTrialOffer(scopeKey: string, enabled = true) {
-  const { result } = useLoad(
+  const { result, reload } = useLoad(
     enabled ? 'trial-offer:' + scopeKey : 'trial-offer:skip:' + scopeKey,
     async (signal) => {
       if (!enabled) return null;
@@ -66,6 +70,7 @@ export function useTrialOffer(scopeKey: string, enabled = true) {
     nextPaidCourse,
     catalog,
     placement,
+    reload,
   };
 }
 
@@ -73,14 +78,16 @@ export function TrialOfferCard({
   offer,
   variant = 'default',
   hasFramework = true,
+  catalogPath = '/student/khoa-hoc',
 }: {
   offer: TrialOfferResult<CatalogCourse> | null;
   variant?: 'default' | 'bento-highlight' | undefined;
   hasFramework?: boolean | undefined;
+  catalogPath?: string | undefined;
 }) {
   const href = offer
-    ? '/student/khoa-hoc?hoc-thu=' + encodeURIComponent(offer.course.id)
-    : '/student/khoa-hoc';
+    ? catalogPath + '?hoc-thu=' + encodeURIComponent(offer.course.id)
+    : catalogPath;
   const ctaLabel = offer ? `Nhận ${offer.units} buổi học thử miễn phí` : 'Chọn gói học';
 
   if (variant === 'bento-highlight') {
@@ -88,61 +95,68 @@ export function TrialOfferCard({
       <section
         data-testid="trial-offer-card"
         aria-label={offer ? 'Ưu đãi học thử 1–1 miễn phí' : 'Chọn gói học'}
-        className="flex flex-1 flex-col justify-between gap-2.5 rounded-2xl border border-learner-highlight-border bg-learner-highlight p-3.5 text-learner-highlight-foreground shadow-[0_6px_16px_-4px_rgb(180_83_9_/_0.18),0_2px_4px_-1px_rgb(28_25_23_/_0.05)]"
+        className="flex min-w-0 flex-col bg-card"
       >
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-4 border-b border-[color:var(--pce-hairline)] p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--brand-paper)] px-2.5 py-0.5 text-[0.6875rem] font-semibold text-learner-highlight-accent shadow-xs">
-              <IconGift size={13} stroke={2} aria-hidden="true" />
-              <span>{offer ? 'Học thử 1–1 miễn phí' : 'Tiếp tục lộ trình'}</span>
+            <span className="text-[11px] font-semibold tracking-wider text-primary uppercase">
+              {offer ? 'Học thử 1–1' : 'Tiếp tục lộ trình'}
             </span>
             {offer && (
-              <span className="text-xs font-semibold text-learner-highlight-muted tabular-nums">
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 1–1 · 60 phút
               </span>
             )}
           </div>
 
-          <div className="flex flex-col gap-0.5">
-            <h2 className="text-[1.0625rem] font-bold leading-snug tracking-tight text-learner-highlight-foreground">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[1.75rem] leading-none font-semibold tracking-tight text-foreground tabular-nums">
+                {offer ? 'Miễn phí' : 'Gói 1–1'}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {offer ? '/ 1 buổi' : '/ chính thức'}
+              </span>
+            </div>
+            <h2 className="m-0 min-h-9 text-xs font-medium leading-snug text-foreground">
               {offer ? '1 buổi học thử 1–1 miễn phí · 0 ₫' : 'Sẵn sàng chọn gói học chính thức'}
             </h2>
-            <p className="text-xs leading-relaxed text-learner-highlight-muted">
-              {offer
-                ? hasFramework
-                  ? 'Trải nghiệm ngay cùng giáo viên 1–1 để xác nhận năng lực và chốt lộ trình.'
-                  : 'Đặt 1 buổi học thử 1–1 để giáo viên đánh giá trực tiếp và mở lộ trình chi tiết.'
-                : 'Bạn đã dùng quyền lợi học thử 1–1. Chọn gói học phù hợp để tiếp tục lộ trình.'}
-            </p>
           </div>
 
-          {offer && (
-            <ol className="m-0 flex list-none flex-col gap-1 p-0 text-xs font-medium text-learner-highlight-muted">
-              {TRIAL_MICRO_STEPS.map((stepText, idx) => (
-                <li key={stepText} className="flex items-start gap-2 leading-snug">
-                  <span
-                    className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-learner-highlight-foreground text-[0.625rem] font-bold text-learner-highlight tabular-nums"
+          <Button size="sm" className="w-full justify-between font-medium" asChild>
+            <Link to={href}>
+              <span>{ctaLabel}</span>
+              <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
+
+        <div className="flex flex-1 flex-col gap-3 p-5 sm:p-6">
+          <p className="m-0 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            {offer ? 'Bao gồm trong buổi thử' : 'Bước tiếp theo'}
+          </p>
+          {offer ? (
+            <ol className="m-0 flex list-none flex-col gap-2.5 p-0 text-xs leading-relaxed text-foreground/85">
+              {TRIAL_MICRO_STEPS.map((stepText) => (
+                <li key={stepText} className="flex items-start gap-2">
+                  <IconCheck
+                    size={15}
+                    stroke={2}
+                    className="mt-0.5 shrink-0 text-primary"
                     aria-hidden="true"
-                  >
-                    {idx + 1}
-                  </span>
+                  />
                   <span>{stepText}</span>
                 </li>
               ))}
             </ol>
+          ) : (
+            <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+              {hasFramework
+                ? 'Bạn đã dùng quyền lợi học thử 1–1. Chọn gói học phù hợp để tiếp tục lộ trình.'
+                : 'Chọn gói học phù hợp để bắt đầu lộ trình 1–1 cùng giáo viên.'}
+            </p>
           )}
         </div>
-
-        <Button
-          size="xs"
-          className="h-9 w-full justify-between rounded-xl bg-learner-highlight-foreground px-3.5 text-xs font-semibold text-learner-highlight hover:bg-learner-highlight-foreground/90 focus-visible:ring-offset-learner-highlight"
-          asChild
-        >
-          <Link to={href}>
-            <span>{ctaLabel}</span>
-            <IconArrowRight data-icon="inline-end" stroke={2} aria-hidden="true" />
-          </Link>
-        </Button>
       </section>
     );
   }
@@ -152,37 +166,37 @@ export function TrialOfferCard({
     : 'Chọn gói học để bắt đầu lộ trình chính thức.';
 
   return (
-    <Card
+    <section
       data-testid="trial-offer-card"
-      className="rounded-2xl border-learner-highlight-border bg-learner-highlight text-learner-highlight-foreground shadow-none"
+      aria-label={offer ? 'Ưu đãi học thử 1–1 miễn phí' : 'Chọn gói học'}
+      className="flex flex-col justify-between gap-3 border border-[color:var(--pce-hairline)] bg-card px-5 py-4 sm:flex-row sm:items-center sm:px-6"
     >
-      <CardHeader className="items-center py-3.5">
-        <div className="flex flex-col gap-0.5">
-          <CardTitle className="text-base text-learner-highlight-foreground">
-            {offer ? '1 buổi học thử 1–1 miễn phí · 0 ₫' : 'Bắt đầu học'}
-          </CardTitle>
-          <CardDescription className="text-xs text-learner-highlight-muted">
-            {description}
-          </CardDescription>
-        </div>
-        <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">
-          <Button
-            size="xs"
-            className="h-9 rounded-xl bg-learner-highlight-foreground px-3.5 text-xs font-semibold text-learner-highlight hover:bg-learner-highlight-foreground/90 focus-visible:ring-offset-learner-highlight"
-            asChild
-          >
-            <Link to={href}>
-              <span>{ctaLabel}</span>
-              <IconArrowRight data-icon="inline-end" stroke={2} aria-hidden="true" />
-            </Link>
-          </Button>
-        </CardAction>
-      </CardHeader>
-    </Card>
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] font-semibold tracking-wider text-primary uppercase">
+          {offer ? 'Học thử 1–1 · 60 phút' : 'Tiếp tục lộ trình'}
+        </span>
+        <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+          {offer ? '1 buổi học thử 1–1 miễn phí · 0 ₫' : 'Bắt đầu học'}
+        </h2>
+        <p className="m-0 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Button size="sm" className="shrink-0 justify-between font-medium sm:w-auto" asChild>
+        <Link to={href}>
+          <span>{ctaLabel}</span>
+          <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
+        </Link>
+      </Button>
+    </section>
   );
 }
 
-export function RecommendedPaidPackageCard({ course }: { course: CatalogCourse }) {
+export function RecommendedPaidPackageCard({
+  course,
+  catalogPath = '/student/khoa-hoc',
+}: {
+  course: CatalogCourse;
+  catalogPath?: string | undefined;
+}) {
   const cefrLabel =
     course.cefr_from || course.cefr_to
       ? `CEFR ${course.cefr_from ?? 'A1'} – ${course.cefr_to ?? 'C1'}`
@@ -192,78 +206,138 @@ export function RecommendedPaidPackageCard({ course }: { course: CatalogCourse }
     <section
       data-testid="recommended-paid-package-card"
       aria-label="Gói lộ trình đề xuất"
-      className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3.5"
+      className="flex min-w-0 flex-col bg-[color:var(--learner-surface-card)]"
     >
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-4 border-b border-[color:var(--pce-hairline)] p-5 sm:p-6">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-semibold text-muted-foreground">
-            <IconBook2 size={14} stroke={1.85} className="text-primary" aria-hidden="true" />
-            <span>Gói lộ trình đề xuất</span>
+          <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            Gói lộ trình đề xuất
           </span>
           {cefrLabel && (
-            <Badge variant="outline" className="px-2 py-0 text-[0.6875rem]">
+            <span className="text-xs font-medium text-muted-foreground tabular-nums">
               {cefrLabel}
-            </Badge>
+            </span>
           )}
         </div>
 
-        <h3 className="line-clamp-1 text-sm font-semibold leading-snug text-foreground">
-          {course.title}
-        </h3>
-
-        <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="text-muted-foreground tabular-nums">
-            {course.package_units} buổi 1–1 · {course.lesson_duration_minutes} phút
-          </span>
-          <span className="text-sm font-bold text-foreground tabular-nums">
-            {formatVnd(course.price_vnd)}
-          </span>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-[1.75rem] leading-none font-semibold tracking-tight text-foreground tabular-nums">
+              {formatVnd(course.price_vnd)}
+            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              / {course.package_units} buổi
+            </span>
+          </div>
+          <h3 className="m-0 min-h-9 line-clamp-2 text-xs font-medium leading-snug text-foreground">
+            {course.title}
+          </h3>
         </div>
+
+        <Button variant="outline" size="sm" className="w-full justify-between font-medium" asChild>
+          <Link to={catalogPath + '?goi=' + encodeURIComponent(course.id)}>
+            <span>Xem gói &amp; học phí</span>
+            <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
+          </Link>
+        </Button>
       </div>
 
-      <Button
-        variant="outline"
-        size="xs"
-        className="w-full justify-between rounded-xl font-medium"
-        asChild
-      >
-        <Link to={'/student/khoa-hoc?goi=' + encodeURIComponent(course.id)}>
-          <span>Xem gói &amp; học phí</span>
-          <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
-        </Link>
-      </Button>
+      <div className="flex flex-1 flex-col gap-3 p-5 sm:p-6">
+        <p className="m-0 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+          Chi tiết gói học
+        </p>
+        <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-xs leading-relaxed text-foreground/85">
+          <li className="flex items-start gap-2">
+            <IconCheck
+              size={15}
+              stroke={2}
+              className="mt-0.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span className="tabular-nums">
+              {course.package_units} buổi 1–1 · {course.lesson_duration_minutes} phút/buổi
+            </span>
+          </li>
+          <li className="flex items-start gap-2">
+            <IconCheck
+              size={15}
+              stroke={2}
+              className="mt-0.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span>Giáo viên theo sát lộ trình cá nhân</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <IconCheck
+              size={15}
+              stroke={2}
+              className="mt-0.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span>Chỉ thanh toán khi bạn chọn đăng ký</span>
+          </li>
+        </ul>
+      </div>
     </section>
   );
 }
 
-export function PreEnrollmentRoadmapFallback() {
+export function PreEnrollmentRoadmapFallback({
+  catalogPath = '/student/khoa-hoc',
+  onGenerate,
+  generating = false,
+  generateError = null,
+}: {
+  catalogPath?: string | undefined;
+  onGenerate?: (() => void) | undefined;
+  generating?: boolean | undefined;
+  generateError?: string | null | undefined;
+} = {}) {
   return (
     <section
       data-testid="pre-enrollment-roadmap-fallback"
       aria-label="Khởi tạo lộ trình cá nhân"
-      className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-5"
+      className="flex flex-col justify-between gap-5 bg-card p-6 sm:p-7"
     >
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-learner-teal-soft text-primary">
-            <IconMap2 size={17} stroke={1.85} aria-hidden="true" />
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center gap-2 text-primary">
+          <IconMap2 size={16} stroke={1.85} aria-hidden="true" />
+          <span className="text-[11px] font-semibold tracking-wider uppercase">
+            Lộ trình cá nhân
           </span>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">
-            Lộ trình cá nhân đang sẵn sàng khởi tạo
-          </h2>
         </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <h2 className="m-0 text-lg font-semibold tracking-tight text-foreground">
+          Lộ trình cá nhân đang sẵn sàng khởi tạo
+        </h2>
+        <p className="m-0 max-w-[54ch] text-sm leading-relaxed text-muted-foreground">
           Bạn có thể xem lại kết quả đánh giá đầu vào hoặc nhận ngay 1 buổi học thử 1–1 miễn phí (0
           ₫) để giáo viên đánh giá trực tiếp và mở lộ trình chi tiết theo mục tiêu của bạn.
         </p>
+        {generateError && (
+          <p className="m-0 text-xs font-medium text-destructive" role="alert">
+            {generateError}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="xs" className="rounded-xl font-medium" asChild>
+        {onGenerate && (
+          <Button
+            type="button"
+            size="sm"
+            className="font-medium"
+            disabled={generating}
+            onClick={onGenerate}
+          >
+            <IconRefresh data-icon="inline-start" stroke={1.85} aria-hidden="true" />
+            <span>{generating ? 'Đang tạo lộ trình AI…' : 'Tạo lộ trình AI ngay'}</span>
+          </Button>
+        )}
+        <Button variant="outline" size="sm" className="font-medium" asChild>
           <Link to="/student/bat-dau/danh-gia">Xem đánh giá đầu vào</Link>
         </Button>
-        <Button variant="ghost" size="xs" className="rounded-xl font-medium text-primary" asChild>
-          <Link to="/student/khoa-hoc">
+        <Button variant="ghost" size="sm" className="font-medium text-primary" asChild>
+          <Link to={catalogPath}>
             <span>Khám phá khóa học</span>
             <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />
           </Link>
@@ -277,42 +351,82 @@ export function StudentStartPanel({
   mode,
   showRoadmap,
   userId,
+  catalogPath = '/student/khoa-hoc',
+  roadmapPath = '/student/lo-trinh',
 }: {
   mode?: 'bento' | 'roadmap' | 'compact' | undefined;
   showRoadmap?: boolean | undefined;
   userId?: string | undefined;
+  catalogPath?: string | undefined;
+  roadmapPath?: string | undefined;
 }) {
   const effectiveMode: 'bento' | 'roadmap' | 'compact' =
     mode ?? (showRoadmap ? 'roadmap' : 'compact');
-  const { ready, offer, roadmap, nextPaidCourse } = useTrialOffer(
+  const { ready, offer, roadmap, nextPaidCourse, reload } = useTrialOffer(
     'student-start:' + (userId ?? 'anon'),
   );
+  const [refreshingRoadmap, setRefreshingRoadmap] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const hasFramework = Boolean(roadmap?.framework);
   const headerActions = userId ? (
     <FirstConversationEntry userId={userId} variant="header-actions" />
   ) : undefined;
 
+  async function handleRefreshRoadmap() {
+    if (refreshingRoadmap) return;
+    setRefreshingRoadmap(true);
+    setRefreshError(null);
+    try {
+      const res = await generateStudentPceRoadmap();
+      invalidateFirstConversationCache();
+      reload();
+      if (res.provenance !== 'ai_live') {
+        setRefreshError(
+          'AI hiện đang bận, tạm giữ bản tóm tắt cơ bản — bạn có thể thử lại sau ít giây.',
+        );
+      }
+    } catch (error) {
+      setRefreshError(errorMessage(error));
+    } finally {
+      setRefreshingRoadmap(false);
+    }
+  }
+
   if (effectiveMode === 'bento') {
     if (!ready) {
       return (
-        <div className="flex flex-col gap-3" data-testid="student-start-panel">
-          <Skeleton className="h-8 w-72 rounded-xl" />
-          <div className="pce-bento-top">
-            <div className="pce-bento-lead">
-              <Skeleton className="h-52 w-full rounded-2xl" />
-              <Skeleton className="h-32 w-full rounded-2xl" />
+        <div className="pce-hairline-frame" data-testid="student-start-panel">
+          <div className="pce-hairline-hero" data-pricing-cols="2">
+            <div className="pce-hairline-editorial bg-card p-6 sm:p-7">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-8 w-64" />
+              <Skeleton className="h-24 w-full" />
             </div>
-            <Skeleton className="h-[22rem] w-full rounded-2xl" />
+            <div className="bg-card p-6">
+              <Skeleton className="h-60 w-full" />
+            </div>
+            <div className="bg-card p-6">
+              <Skeleton className="h-60 w-full" />
+            </div>
           </div>
-          <Skeleton className="h-36 w-full rounded-2xl" />
+          <div className="bg-card p-6">
+            <Skeleton className="h-64 w-full" />
+          </div>
         </div>
       );
     }
 
     const pricingStack = (
       <>
-        <TrialOfferCard offer={offer} variant="bento-highlight" hasFramework={hasFramework} />
-        {nextPaidCourse && <RecommendedPaidPackageCard course={nextPaidCourse} />}
+        <TrialOfferCard
+          offer={offer}
+          variant="bento-highlight"
+          hasFramework={hasFramework}
+          catalogPath={catalogPath}
+        />
+        {nextPaidCourse && (
+          <RecommendedPaidPackageCard course={nextPaidCourse} catalogPath={catalogPath} />
+        )}
       </>
     );
 
@@ -321,26 +435,40 @@ export function StudentStartPanel({
         <div className="flex min-w-0 flex-col" data-testid="student-start-panel">
           <StudentRoadmapContent
             roadmap={roadmap}
+            aiProfileSummary={roadmap.ai_profile_summary}
             variant="bento"
-            detailHref="/student/lo-trinh"
+            detailHref={roadmapPath}
             headerActions={headerActions}
             leadSlot={pricingStack}
+            pricingColumns={nextPaidCourse ? 2 : 1}
+            onRefreshRoadmap={() => void handleRefreshRoadmap()}
+            refreshingRoadmap={refreshingRoadmap}
+            refreshError={refreshError}
           />
         </div>
       );
     }
 
     return (
-      <div className="flex min-w-0 flex-col gap-3" data-testid="student-start-panel">
+      <div className="flex min-w-0 flex-col gap-4" data-testid="student-start-panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-[1.375rem]">
+          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             Bắt đầu hành trình học
           </h1>
           {headerActions}
         </div>
-        <div className="pce-bento-top">
-          <div className="pce-bento-lead">{pricingStack}</div>
-          <PreEnrollmentRoadmapFallback />
+        <div className="pce-hairline-frame">
+          <div className="pce-hairline-hero" data-pricing-cols={nextPaidCourse ? '2' : '1'}>
+            <div className="pce-hairline-editorial flex flex-col">
+              <PreEnrollmentRoadmapFallback
+                catalogPath={catalogPath}
+                onGenerate={() => void handleRefreshRoadmap()}
+                generating={refreshingRoadmap}
+                generateError={refreshError}
+              />
+            </div>
+            {pricingStack}
+          </div>
         </div>
       </div>
     );
@@ -349,11 +477,29 @@ export function StudentStartPanel({
   if (effectiveMode === 'roadmap') {
     return (
       <div className="flex flex-col gap-4" data-testid="student-start-panel">
-        <TrialOfferCard offer={offer} variant="default" hasFramework={hasFramework} />
+        <TrialOfferCard
+          offer={offer}
+          variant="default"
+          hasFramework={hasFramework}
+          catalogPath={catalogPath}
+        />
         {roadmap?.framework ? (
-          <StudentRoadmapContent roadmap={roadmap} variant="workspace" />
+          <StudentRoadmapContent
+            roadmap={roadmap}
+            aiProfileSummary={roadmap.ai_profile_summary}
+            variant="workspace"
+            showAiEvaluation
+            onRefreshRoadmap={() => void handleRefreshRoadmap()}
+            refreshingRoadmap={refreshingRoadmap}
+            refreshError={refreshError}
+          />
         ) : ready ? (
-          <PreEnrollmentRoadmapFallback />
+          <PreEnrollmentRoadmapFallback
+            catalogPath={catalogPath}
+            onGenerate={() => void handleRefreshRoadmap()}
+            generating={refreshingRoadmap}
+            generateError={refreshError}
+          />
         ) : (
           <Skeleton className="h-64 w-full rounded-2xl" />
         )}
@@ -363,8 +509,15 @@ export function StudentStartPanel({
 
   return (
     <div className="flex flex-col gap-3" data-testid="student-start-panel">
-      <TrialOfferCard offer={offer} variant="default" hasFramework={hasFramework} />
-      {nextPaidCourse && <RecommendedPaidPackageCard course={nextPaidCourse} />}
+      <TrialOfferCard
+        offer={offer}
+        variant="default"
+        hasFramework={hasFramework}
+        catalogPath={catalogPath}
+      />
+      {nextPaidCourse && (
+        <RecommendedPaidPackageCard course={nextPaidCourse} catalogPath={catalogPath} />
+      )}
     </div>
   );
 }
@@ -508,9 +661,12 @@ export function StudentJourneyCards({ enrollment }: { enrollment: Enrollment }) 
                 </Badge>
               </div>
               <CardDescription>
-                {currentModule
-                  ? `Chặng ${currentModule.module_index} · ${stripModulePrefix(currentModule.title)}`
-                  : 'Giáo viên đang chuẩn bị bài chặng 1. Bạn vẫn đặt lịch được.'}
+                {resolveJourneyRoadmapSubtitle(
+                  currentModule
+                    ? { moduleIndex: currentModule.module_index, title: currentModule.title }
+                    : null,
+                  totals?.reserved ?? 0,
+                )}
               </CardDescription>
             </div>
             <CardAction className="max-sm:col-start-1 max-sm:row-start-3 max-sm:row-span-1 max-sm:justify-self-start">

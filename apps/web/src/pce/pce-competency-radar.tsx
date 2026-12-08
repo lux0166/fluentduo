@@ -75,6 +75,11 @@ export function PceCompetencyVisualizer({
   const skillBars = buildPceSkillBars(profile, entryCefr, targetCefr);
   const estimatedSet = resolveEstimatedSkills(profile);
   const axisCount = spider.axes.length;
+  const measuredCount =
+    spider.mode === 'deep_7part'
+      ? axisCount
+      : spider.axes.filter((axis) => !estimatedSet.has(axis.id as PceCoreSkill)).length;
+  const isPartialSkillsRadar = spider.mode === 'skills_4' && measuredCount < 3;
 
   const ringPolygons = RINGS.map((pct) => ({
     pct,
@@ -188,19 +193,38 @@ export function PceCompetencyVisualizer({
           </text>
 
           <polygon points={targetPoly.polygonPoints} className="pce-radar-target" />
-          <polygon points={actualPoly.polygonPoints} className="pce-radar-actual" />
+          {isPartialSkillsRadar ? (
+            actualPoly.points.map((pt, idx) => {
+              const axis = spider.axes[idx];
+              if (!axis || estimatedSet.has(axis.id as PceCoreSkill)) return null;
+              return (
+                <line
+                  key={`measured-${axis.id}`}
+                  x1={CX}
+                  y1={CY}
+                  x2={pt.x}
+                  y2={pt.y}
+                  data-state={axis.state}
+                  className="pce-radar-measured-spoke"
+                />
+              );
+            })
+          ) : (
+            <polygon points={actualPoly.polygonPoints} className="pce-radar-actual" />
+          )}
 
           {actualPoly.points.map((pt, idx) => {
             const axis = spider.axes[idx];
             if (!axis) return null;
             const unmeasuredAxis =
               spider.mode === 'skills_4' && estimatedSet.has(axis.id as PceCoreSkill);
+            if (isPartialSkillsRadar && unmeasuredAxis) return null;
             return (
               <circle
                 key={axis.id}
                 cx={pt.x}
                 cy={pt.y}
-                r={4.25}
+                r={isPartialSkillsRadar ? 5.25 : 4.25}
                 data-state={unmeasuredAxis ? 'unmeasured' : axis.state}
                 className="pce-radar-node"
               >

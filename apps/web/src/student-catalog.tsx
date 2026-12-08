@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { IconBook2, IconCheck, IconClock, IconGift, IconRoute } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
@@ -12,6 +12,11 @@ import {
   type PlacementCefrLevel,
 } from './curriculum-recommendation';
 import { invalidateFirstConversationCache } from './first-conversation-data';
+import {
+  isStudentPreEnrollmentPath,
+  markStudentEnrolled,
+  notifyStudentEnrollmentsChanged,
+} from './student-enrollment-gate';
 import {
   extractFrameworkProfile,
   invalidateStudentPceRoadmapCache,
@@ -82,6 +87,7 @@ function EnrollCourseModal({
   const canTrialThisCourse = course.is_trial_eligible && !trialUsed;
   const trialUnits = complimentaryTrialUnits(course);
   const [teacherId, setTeacherId] = useState(initialTeacherId ?? '');
+  const autoSelectedTeacherRef = useRef(Boolean(initialTeacherId));
   const [requestKind, setRequestKind] = useState<'trial' | 'standard' | 'upgrade'>(
     initialRequestKind ??
       (canTrialThisCourse ? 'trial' : hasExistingEnrollment ? 'upgrade' : 'standard'),
@@ -103,12 +109,23 @@ function EnrollCourseModal({
       : [];
 
   useEffect(() => {
-    if (!initialTeacherId || teachersLoad.result.state !== 'ready') return;
-    const exists = teachersLoad.result.data.some((t) => t.id === initialTeacherId);
-    if (!exists && teacherId === initialTeacherId) {
-      setTeacherId('');
+    if (teachersLoad.result.state !== 'ready') return;
+    if (initialTeacherId) {
+      const exists = teachersLoad.result.data.some((t) => t.id === initialTeacherId);
+      if (!exists && teacherId === initialTeacherId) {
+        autoSelectedTeacherRef.current = false;
+        setTeacherId('');
+        return;
+      }
     }
-  }, [initialTeacherId, teacherId, teachersLoad.result]);
+    if (!autoSelectedTeacherRef.current && !teacherId) {
+      const topRanked = rankTeachersForPlacement(teachersLoad.result.data, placement)[0];
+      if (topRanked) {
+        autoSelectedTeacherRef.current = true;
+        setTeacherId(topRanked.teacher.id);
+      }
+    }
+  }, [initialTeacherId, placement, teacherId, teachersLoad.result]);
 
   const slotsLoad = useLoad('student-catalog:slots:' + teacherId, (signal) => {
     if (!teacherId) return Promise.resolve<Slot[]>([]);
@@ -222,6 +239,7 @@ function EnrollCourseModal({
                 value={teacherId}
                 disabled={action.busy}
                 onChange={(event) => {
+                  autoSelectedTeacherRef.current = true;
                   setTeacherId(event.target.value);
                   action.clearError();
                 }}
@@ -291,7 +309,16 @@ function EnrollCourseModal({
   );
 }
 
-export function StudentCatalogPage({ userId }: { userId: string }) {
+export function StudentCatalogPage({
+  userId,
+  backTo = '/student',
+  backLabel,
+}: {
+  userId: string;
+  backTo?: string | undefined;
+  backLabel?: string | undefined;
+}) {
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [modalTarget, setModalTarget] = useState<{
@@ -367,13 +394,11 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
   const paidCourses = sortedItems.filter((course) => course.price_vnd > 0);
 
   function handleEnrolled(saved: EnrollmentRequest, course: CatalogCourse) {
-    setModalTarget(null);
     invalidateFirstConversationCache();
     invalidateStudentPceRoadmapCache();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('fluentduo:enrollments-changed'));
-    }
     if (saved.enrollment_id) {
+      const wasOnPreEnrollment = isStudentPreEnrollmentPath(pathname);
+      markStudentEnrolled(userId, { silent: true });
       if (saved.request_kind === 'trial') {
         void navigate(
           '/student/lich-hoc?ho-so=' + encodeURIComponent(saved.enrollment_id) + '&dat=1',
@@ -381,7 +406,14 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
       } else {
         void navigate('/student/hoc-phi?ho-so=' + encodeURIComponent(saved.enrollment_id));
       }
+      if (!wasOnPreEnrollment) {
+        notifyStudentEnrollmentsChanged();
+      }
       return;
+    }
+    setModalTarget(null);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('fluentduo:enrollments-changed'));
     }
     setNotice('Đã gửi yêu cầu ghi danh cho khóa ' + course.title + '.');
     reload();
@@ -551,7 +583,9 @@ export function StudentCatalogPage({ userId }: { userId: string }) {
         aside={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="xs" className="rounded-xl font-medium" asChild>
-              <Link to="/student">{hasExistingEnrollment ? 'Về Hôm nay' : 'Về tổng quan'}</Link>
+              <Link to={backTo}>
+                {backLabel ?? (hasExistingEnrollment ? 'Về Hôm nay' : 'Về tổng quan')}
+              </Link>
             </Button>
           </div>
         }

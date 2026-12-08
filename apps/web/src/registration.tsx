@@ -126,7 +126,7 @@ export function Registration({ kind }: { kind: Kind }) {
             <p>
               {tutor
                 ? 'FluentDuo sẽ xem hồ sơ và liên hệ qua email bạn đã điền. Bạn nhận tài khoản giáo viên sau khi hồ sơ được duyệt.'
-                : 'Mở email xác minh từ FluentDuo và nhập mật khẩu vừa đặt để kích hoạt tài khoản. Hãy kiểm tra cả thư rác.'}
+                : 'Mở liên kết trong email xác minh từ FluentDuo và nhấn Xác minh và bắt đầu để kích hoạt tài khoản. Hãy kiểm tra cả thư rác.'}
             </p>
             <div className="registration-receipt">
               <span>Mã hồ sơ</span>

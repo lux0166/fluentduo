@@ -3,7 +3,9 @@ import {
   AppConfig,
   OPENROUTER_HTTP_REFERER,
   OPENROUTER_X_TITLE,
+  isNvidiaNimUrl,
   isOpenRouterUrl,
+  isUnsupportedChatTemplateKwargsError,
 } from '../../../shared/config/app-config';
 import type { SqlClient } from '../../../shared/database/database';
 import type {
@@ -102,7 +104,7 @@ function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export { isOpenRouterUrl };
+export { isNvidiaNimUrl, isOpenRouterUrl };
 
 export function computeRetryBackoffMs(
   attempt: number,
@@ -1005,6 +1007,7 @@ export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportP
   modelTier?: 'deep' | 'fast' | undefined;
   routingHint?: AiRoutingHint | undefined;
   maxRetries?: number | undefined;
+  retryOnTimeout?: boolean | undefined;
   authorizeAudioDispatch?: (tx: SqlClient) => Promise<void>;
   fixtureOutput: () => TOutput | Promise<TOutput>;
   validate: (
@@ -1091,6 +1094,7 @@ export async function executeOpenAiStructuredJson(params: {
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics; model: string }> {
   const startedAt = Date.now();
   const isOpenRouter = isOpenRouterUrl(params.apiUrl);
+  const isNvidiaNim = isNvidiaNimUrl(params.apiUrl);
 
   let userContent: unknown = params.prompt.user;
   if (params.prompt.audioInput) {
@@ -1149,6 +1153,8 @@ export async function executeOpenAiStructuredJson(params: {
     const formatModes: ReadonlyArray<'json_schema' | 'json_object' | 'prompt_only'> = skipJsonSchema
       ? ['json_object', 'prompt_only']
       : ['json_schema', 'json_object', 'prompt_only'];
+    let sendNvidiaNoThinking =
+      isNvidiaNim && params.reasoningEffort !== 'medium' && params.reasoningEffort !== 'high';
     let okResponse: Response | null = null;
 
     for (let modeIdx = 0; modeIdx < formatModes.length; modeIdx += 1) {
@@ -1167,6 +1173,7 @@ export async function executeOpenAiStructuredJson(params: {
         ],
         ...(effectiveMaxTokens !== undefined ? { max_tokens: effectiveMaxTokens } : {}),
         ...(includeReasoning ? { reasoning: { effort: effectiveReasoningEffort } } : {}),
+        ...(sendNvidiaNoThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         ...(params.stream ? { stream: true, stream_options: { include_usage: true } } : {}),
       };
 
@@ -1208,6 +1215,15 @@ export async function executeOpenAiStructuredJson(params: {
       }
 
       const errorText = await readErrorBodySnippet(response);
+      if (
+        (response.status === 400 || response.status === 422) &&
+        sendNvidiaNoThinking &&
+        isUnsupportedChatTemplateKwargsError(errorText)
+      ) {
+        sendNvidiaNoThinking = false;
+        modeIdx -= 1;
+        continue;
+      }
       if (
         (response.status === 400 || response.status === 422) &&
         modeIdx < formatModes.length - 1 &&
@@ -1339,6 +1355,7 @@ export async function executeGeminiStructuredJson(params: {
   dispatch?: OutboundDispatch | undefined;
   maxRetries?: number | undefined;
   retryDelayMs?: number | undefined;
+  retryOnTimeout?: boolean | undefined;
   prompt: StructuredJsonTransportParams;
 }): Promise<{ parsedContent: unknown; usage: AiUsageMetrics }> {
   const endpointUrl = buildGeminiGenerateContentUrl(params.baseUrl, params.model);
@@ -1382,6 +1399,7 @@ export async function executeGeminiStructuredJson(params: {
     dispatch: params.dispatch,
     maxRetries: params.maxRetries,
     retryDelayMs: params.retryDelayMs,
+    retryOnTimeout: params.retryOnTimeout,
   });
 
   const body = await readJsonResponseWithLimit(
@@ -2964,6 +2982,7 @@ export class AiProviderRegistry {
         fetchFn: fetchImpl,
         dnsLookup: this.dnsLookup,
         maxRetries: request.maxRetries,
+        retryOnTimeout: request.retryOnTimeout,
         prompt: primaryCloudPrompt,
       });
       parsedContent = res.parsedContent;
@@ -2983,6 +3002,7 @@ export class AiProviderRegistry {
         fetchFn: fetchImpl,
         dnsLookup: this.dnsLookup,
         maxRetries: request.maxRetries,
+        retryOnTimeout: request.retryOnTimeout,
         prompt: primaryCloudPrompt,
       });
       parsedContent = res.parsedContent;

@@ -22,6 +22,12 @@ import {
   loadFirstConversation,
   resolveStudentGateDestination,
 } from './first-conversation-data';
+import {
+  isStudentPreEnrollmentPath,
+  resolveEnrolledRedirect,
+  resolvePreEnrollmentRedirect,
+  useStudentEnrollmentGate,
+} from './student-enrollment-gate';
 import { WorkspaceArea } from './workspace-area';
 import './pce/pce.css';
 
@@ -102,6 +108,11 @@ const AdminTeachingQuality = lazy(() =>
 );
 const LearnerSettingsPage = lazy(() =>
   import('./learner-settings').then((module) => ({ default: module.LearnerSettingsPage })),
+);
+const StudentPreEnrollmentPage = lazy(() =>
+  import('./student-pre-enrollment').then((module) => ({
+    default: module.StudentPreEnrollmentPage,
+  })),
 );
 
 const StaffProfile = lazy(() =>
@@ -219,6 +230,7 @@ function Workspace({
     },
     { retainOnReload: true },
   );
+  const enrollmentGate = useStudentEnrollmentGate(user.id, isStudentWorkspace);
   const notifications = useLoad(
     isAdminWorkspace ? 'unread-notifications:' + user.id : 'unread-notifications:skip:' + user.id,
     async (signal) =>
@@ -243,7 +255,10 @@ function Workspace({
       'ticket.updated': handleRealtimeSignal,
       'payment_order.updated': handleRealtimeSignal,
     },
-    { enabled: Boolean(role), userId: user.id },
+    {
+      enabled: Boolean(role) && (!isStudentWorkspace || enrollmentGate.hasEnrollment === true),
+      userId: user.id,
+    },
   );
   useEffect(() => {
     if (!isAdminWorkspace || sseConnected) return;
@@ -433,6 +448,35 @@ function Workspace({
     if (studentGate.result.data.available === true) {
       const destination = resolveStudentGateDestination(studentGate.result.data);
       if (destination) return <Navigate to={destination} replace />;
+    }
+
+    if (enrollmentGate.state === 'loading') {
+      return <PublicStatus title="Đang kiểm tra trạng thái hồ sơ học…" loading />;
+    }
+    if (enrollmentGate.hasEnrollment === false) {
+      const preEnrollmentTarget = resolvePreEnrollmentRedirect(pathname, search);
+      if (preEnrollmentTarget) return <Navigate to={preEnrollmentTarget} replace />;
+      return (
+        <ChunkErrorBoundary standalone="workspace">
+          <Suspense fallback={<PublicStatus title="Đang tải đề xuất lộ trình…" loading />}>
+            <StudentPreEnrollmentPage user={user} logout={logout} />
+          </Suspense>
+        </ChunkErrorBoundary>
+      );
+    }
+    if (enrollmentGate.hasEnrollment === true) {
+      const enrolledTarget = resolveEnrolledRedirect(pathname, search);
+      if (enrolledTarget) return <Navigate to={enrolledTarget} replace />;
+    } else if (isStudentPreEnrollmentPath(pathname)) {
+      const preEnrollmentTarget = resolvePreEnrollmentRedirect(pathname, search);
+      if (preEnrollmentTarget) return <Navigate to={preEnrollmentTarget} replace />;
+      return (
+        <ChunkErrorBoundary standalone="workspace">
+          <Suspense fallback={<PublicStatus title="Đang tải đề xuất lộ trình…" loading />}>
+            <StudentPreEnrollmentPage user={user} logout={logout} />
+          </Suspense>
+        </ChunkErrorBoundary>
+      );
     }
   }
 

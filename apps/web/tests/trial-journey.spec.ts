@@ -62,6 +62,25 @@ function boxesOverlap(
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
+async function expectStandalonePreEnrollmentShell(page: Page) {
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.getByTestId('pre-enrollment-header')).toBeVisible();
+  await expect(page.getByTestId('pre-enrollment-nav')).toBeVisible();
+  await expect(page.getByTestId('learner-theme-toggle')).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
+  await expect(page.locator('.learner-fleet-rail')).toHaveCount(0);
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
+  await expect(page.locator('nav.nav-dock')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-fab')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-popup')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-pre-enrollment')).toHaveCount(0);
+  await expect(page.getByTestId('learner-quick-search')).toHaveCount(0);
+  await expect(page.locator('a[href="/student/thong-bao"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/student/tin-nhan"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/student/ho-tro"]')).toHaveCount(0);
+}
+
 const studentUser: User = {
   id: studentId,
   display_name: 'Minh Học Viên',
@@ -426,12 +445,13 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 1-unit tria
     .toBe(true);
   await maybeScreenshot(page, 'trial-proposal-390x844.png', true);
 
-  // Click primary CTA -> PATCH complete -> navigate to /student/khoa-hoc -> modal auto-opens with 1-session cap
+  // Click primary CTA -> PATCH complete -> navigate to standalone /student/de-xuat/khoa-hoc -> modal auto-opens with 1-session cap
   await page.setViewportSize({ width: 1366, height: 650 });
   await ctaBtn.click();
 
-  await expect(page).toHaveURL(/\/student\/khoa-hoc$/);
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
   expect(patchPayloads.some((p) => p.action === 'complete')).toBe(true);
+  await expectStandalonePreEnrollmentShell(page);
 
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -447,9 +467,14 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 1-unit tria
   expect(optionTexts[1]).toContain('Phù hợp');
   expect(optionTexts[2]).toContain('Thầy Nam');
   expect(optionTexts[2]).not.toContain('Phù hợp');
+
+  // Auto-selects the top-ranked matched teacher so upcoming slots and trial CTA are immediately ready
+  await expect(teacherSelect).toHaveValue(matchedTeacherId);
+  await expect(dialog.getByText('Giờ rảnh sắp tới')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Xác nhận học thử miễn phí/ })).toBeEnabled();
 });
 
-test('direct post-assessment landing opens single-viewport /student Bento with 1x deduped fetches, 3-item nav, Alex pre-enrollment state, Dark Mode AA contrast, and zero FAB overlap', async ({
+test('direct post-assessment landing opens standalone /student/de-xuat with 1x deduped fetches, zero LearnerShell chrome, minimal account menu, and Dark Mode AA contrast', async ({
   page,
 }) => {
   let step: 'portrait' | 'completed' = 'portrait';
@@ -560,9 +585,10 @@ test('direct post-assessment landing opens single-viewport /student Bento with 1
   trackingStudentRequests = true;
   await continueBtn.click();
 
-  // Direct landing on /student Bento without intermediate /student/bat-dau stop
-  await expect(page).toHaveURL(/\/student$/);
+  // Direct landing on standalone /student/de-xuat without intermediate /student/bat-dau stop or LearnerShell chrome
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
   expect(patchActions).toContain('complete');
+  await expectStandalonePreEnrollmentShell(page);
 
   const trialCard = page.getByTestId('trial-offer-card');
   const paidCard = page.getByTestId('recommended-paid-package-card');
@@ -571,19 +597,21 @@ test('direct post-assessment landing opens single-viewport /student Bento with 1
   await expect(paidCard).toBeVisible();
   await expect(roadmap).toBeVisible();
 
-  // Strictly 1 request each to pce/roadmap and first-conversation on /student mount
+  // Strictly 1 request each to pce/roadmap and first-conversation on /student/de-xuat mount
   expect(roadmapRequestsOnStudent).toBe(1);
   expect(firstConvRequestsOnStudent).toBe(1);
 
   // Content integrity: Warm Gold 1-session free trial + companion paid package + honest skills
   await expect(trialCard.getByText('1 buổi học thử 1–1 miễn phí · 0 ₫')).toBeVisible();
-  await expect(trialCard.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' })).toBeVisible();
+  await expect(
+    trialCard.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' }),
+  ).toHaveAttribute('href', `/student/de-xuat/khoa-hoc?hoc-thu=${trialCourseId}`);
   await expect(paidCard.getByText('Tiếng Anh Công Việc A2 → B1')).toBeVisible();
   await expect(paidCard.getByText(/12 buổi 1–1/)).toBeVisible();
   await expect(paidCard.getByText(/3\.600\.000/)).toBeVisible();
   await expect(paidCard.getByRole('link', { name: 'Xem gói & học phí' })).toHaveAttribute(
     'href',
-    `/student/khoa-hoc?goi=${paidCourseId}`,
+    `/student/de-xuat/khoa-hoc?goi=${paidCourseId}`,
   );
   await expect(
     roadmap.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
@@ -595,43 +623,66 @@ test('direct post-assessment landing opens single-viewport /student Bento with 1
     roadmap.getByText('Chưa đo · GV xác nhận buổi 1', { exact: true }).first(),
   ).toBeVisible();
   await expect(roadmap.getByText('Ước lượng', { exact: true })).toHaveCount(0);
+  await expect(roadmap.getByTestId('pce-ai-evaluation-card')).toBeVisible();
   await expect(roadmap.getByRole('link', { name: 'Xem lộ trình chi tiết' })).toHaveAttribute(
     'href',
-    '/student/lo-trinh',
+    '/student/de-xuat/lo-trinh',
   );
 
-  // Streamlined 3-item pre-enrollment nav rail & folder tabs
-  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  // Standalone 3-item header navigation (zero LearnerShell rail/dock/tabs)
+  const nav = page.getByTestId('pre-enrollment-nav');
   await expect(nav.getByRole('link')).toHaveCount(3);
-  await expect(nav.getByRole('link', { name: 'Bắt đầu', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Lộ trình đề xuất', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Đề xuất', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Lộ trình', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toHaveCount(0);
 
-  // Single-viewport fit at 1440x900: all 4 chặng visible inside main#main + zero overlap with Alex FAB
+  // Minimal AccountDropdown: only Đổi mật khẩu, Giới thiệu FluentDuo, Đăng xuất; portaled content keeps zero learner shell leakage
+  await expect(page).toHaveTitle('Đề xuất lộ trình · FluentDuo');
+  await page
+    .getByTestId('pre-enrollment-header')
+    .getByRole('button', { name: /Tài khoản|Minh Học Viên/ })
+    .click();
+  const accountDialog = page.getByRole('dialog');
+  await expect(accountDialog).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
+  await expect(accountDialog).toHaveAttribute('data-workspace-shell', 'pre-enrollment');
+  await expect(
+    accountDialog.getByRole('link', { name: 'Đổi mật khẩu', exact: true }),
+  ).toBeVisible();
+  await expect(
+    accountDialog.getByRole('link', { name: 'Giới thiệu FluentDuo', exact: true }),
+  ).toBeVisible();
+  await expect(accountDialog.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeVisible();
+  await expect(accountDialog.getByRole('link', { name: 'Thông tin học viên' })).toHaveCount(0);
+  await expect(accountDialog.getByRole('link', { name: 'Tin nhắn 1-1' })).toHaveCount(0);
+  await expect(accountDialog.getByRole('link', { name: 'Hỗ trợ & Yêu cầu' })).toHaveCount(0);
+  await expect(accountDialog.getByRole('link', { name: 'Học phí & hoàn buổi' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Single-viewport fit at 1440x900: all 4 chặng visible inside main#main
   const modules = roadmap.locator('.pce-module-card');
   await expect(modules).toHaveCount(4);
   const mainBox = await page.locator('main#main').boundingBox();
-  const fabBox = await page.getByTestId('learner-ai-fab').boundingBox();
-  if (!mainBox || !fabBox) {
-    throw new Error('Expected main#main and learner-ai-fab bounding boxes');
+  if (!mainBox) {
+    throw new Error('Expected main#main bounding box');
   }
 
   for (let i = 0; i < 4; i += 1) {
     const box = await modules.nth(i).boundingBox();
     if (!box) throw new Error(`Expected module card ${i} bounding box`);
     expect(box.y + box.height).toBeLessThanOrEqual(mainBox.y + mainBox.height + 2);
-    expect(boxesOverlap(box, fabBox)).toBe(false);
   }
   const trialBox = await trialCard.boundingBox();
   const paidBox = await paidCard.boundingBox();
   if (!trialBox || !paidBox) {
     throw new Error('Expected trial and paid package card bounding boxes');
   }
-  expect(boxesOverlap(trialBox, fabBox)).toBe(false);
-  expect(boxesOverlap(paidBox, fabBox)).toBe(false);
+  expect(boxesOverlap(trialBox, paidBox)).toBe(false);
 
   // Zero inline hex fills on SVG radar in Light mode
+  const brandLogo = page.getByTestId('pre-enrollment-header').locator('.brand-link img');
+  await expect(brandLogo).toHaveAttribute('src', '/brand/fluentduo-logo.svg');
   await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
   await maybePreEnrollmentScreenshot(page, 'pre-enrollment-1440-light.png', false);
 
@@ -639,14 +690,6 @@ test('direct post-assessment landing opens single-viewport /student Bento with 1
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
-  const detailLink1024 = await roadmap
-    .getByRole('link', { name: 'Xem lộ trình chi tiết' })
-    .boundingBox();
-  const fab1024 = await page.getByTestId('learner-ai-fab').boundingBox();
-  if (!detailLink1024 || !fab1024) {
-    throw new Error('Expected detail link and FAB bounding boxes at 1024x768');
-  }
-  expect(boxesOverlap(detailLink1024, fab1024)).toBe(false);
   await maybePreEnrollmentScreenshot(page, 'pre-enrollment-1024-light.png', false);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -657,28 +700,14 @@ test('direct post-assessment landing opens single-viewport /student Bento with 1
 
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // Alex · Gia sư AI pre-enrollment welcome state (zero failing chat form)
-  await page.getByTestId('learner-ai-toggle').click();
-  const preAi = page.getByTestId('learner-ai-pre-enrollment');
-  await expect(preAi).toBeVisible();
-  await expect(preAi.getByRole('link', { name: 'Nhận học thử miễn phí' })).toHaveAttribute(
-    'href',
-    '/student/khoa-hoc',
-  );
-  await expect(preAi.getByRole('link', { name: 'Xem lộ trình đề xuất' })).toHaveAttribute(
-    'href',
-    '/student/lo-trinh',
-  );
-  await expect(preAi.locator('form')).toHaveCount(0);
-  await page.getByTestId('learner-ai-close').click();
-  await expect(preAi).toHaveCount(0);
-
-  // Toggle Dark Mode -> WCAG AA contrast & zero inline hex fills on /student and /student/lo-trinh
-  await page.getByRole('button', { name: 'Chuyển chế độ Tối' }).click();
-  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
+  // Toggle Dark Mode -> WCAG AA contrast, dark logo swap, and zero inline hex fills on /student/de-xuat and /student/de-xuat/lo-trinh
+  await page.getByTestId('learner-theme-toggle').click();
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toHaveAttribute(
     'data-learner-theme',
     'dark',
   );
+  await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'dark');
+  await expect(brandLogo).toHaveAttribute('src', '/brand/fluentduo-logo-dark.svg');
   await page.mouse.move(720, 12);
   await page.evaluate(() => {
     const active = document.activeElement;
@@ -703,17 +732,26 @@ test('direct post-assessment landing opens single-viewport /student Bento with 1
   );
   await maybePreEnrollmentScreenshot(page, 'pre-enrollment-1440-dark.png', false);
 
-  // Dark Mode on /student/lo-trinh unified Teal/Gold workspace variant
-  await page.goto('/student/lo-trinh');
+  // Dark Mode on /student/de-xuat/lo-trinh unified Teal/Gold standalone roadmap view
+  await page.goto('/student/de-xuat/lo-trinh');
+  await expectStandalonePreEnrollmentShell(page);
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
+  await expect(
+    page.getByTestId('pce-student-roadmap').getByTestId('pce-ai-evaluation-card'),
+  ).toBeVisible();
   await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
   expect(
     await contrastRatio(page.getByTestId('pce-student-roadmap').locator('.pce-roadmap-heading')),
   ).toBeGreaterThanOrEqual(4.5);
+  expect(
+    await contrastRatio(
+      page.getByTestId('pce-student-roadmap').locator('.pce-ai-brief-body').first(),
+    ),
+  ).toBeGreaterThanOrEqual(4.5);
   await maybePreEnrollmentScreenshot(page, 'pre-enrollment-lo-trinh-1440-dark.png', false);
 
-  // Zero horizontal overflow from 1440 down to 320px on /student
-  await page.goto('/student');
+  // Zero horizontal overflow from 1440 down to 320px on /student/de-xuat
+  await page.goto('/student/de-xuat');
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   for (const viewport of [
     { width: 1440, height: 900 },
@@ -729,7 +767,7 @@ test('direct post-assessment landing opens single-viewport /student Bento with 1
   }
 });
 
-test('/student without enrollment switches CTA when trial_used is true, keeps paid trial-eligible course purchasable, and renders clean fallback when framework is null', async ({
+test('unenrolled visits to /student/* redirect into standalone /student/de-xuat preserving params, handle trial_used, and render fallback when framework is null', async ({
   page,
 }) => {
   let trialUsed = false;
@@ -783,12 +821,17 @@ test('/student without enrollment switches CTA when trial_used is true, keeps pa
     if (path === '/api/v1/student/enrollment-request') {
       return route.fulfill({ json: { course_id: null, request: null } });
     }
+    if (path === '/api/v1/teachers') {
+      return route.fulfill({ json: makeTeachers() });
+    }
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
-  // Case (b): /student with 0 enrollments and trial available
+  // Case (b): /student, /student/lich-hoc, /student/bai-tap redirect cleanly to standalone /student/de-xuat
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/student');
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expectStandalonePreEnrollmentShell(page);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' })).toBeVisible();
   await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
@@ -799,9 +842,25 @@ test('/student without enrollment switches CTA when trial_used is true, keeps pa
     .toBe(true);
   await maybeScreenshot(page, 'trial-student-empty-1366x650.png');
 
-  // Pre-enrollment /student/lo-trinh renders unified workspace roadmap + trial CTA
+  await page.goto('/student/lich-hoc');
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expectStandalonePreEnrollmentShell(page);
+
+  await page.goto('/student/bai-tap');
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expectStandalonePreEnrollmentShell(page);
+
+  // Pre-enrollment /student/lo-trinh redirects to standalone /student/de-xuat/lo-trinh with accessible h1 + trial CTA
   await page.goto('/student/lo-trinh');
-  await expect(page.getByText('Lộ trình cá nhân: AI đề xuất, giáo viên duyệt.')).toBeVisible();
+  await expect(page).toHaveURL(/\/student\/de-xuat\/lo-trinh$/);
+  await expectStandalonePreEnrollmentShell(page);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Lộ trình đề xuất', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Về trang đề xuất', exact: true })).toHaveAttribute(
+    'href',
+    '/student/de-xuat',
+  );
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
   await expect
@@ -809,30 +868,66 @@ test('/student without enrollment switches CTA when trial_used is true, keeps pa
     .toBe(true);
   await maybeScreenshot(page, 'trial-roadmap-pre-enrollment-1366x650.png', true);
 
-  // Case (c): trial_used = true -> CTA switches to "Chọn gói học", and paid course with is_trial_eligible = true stays purchasable on /student/khoa-hoc
+  // Stale-while-revalidate regression: advancing past 30s TTL must never freeze on loading spinner during SPA navigation
+  await page.evaluate(() => {
+    const origNow = Date.now;
+    Date.now = () => origNow() + 60_000;
+  });
+  await page
+    .getByTestId('pre-enrollment-nav')
+    .getByRole('link', { name: 'Đề xuất', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByText('Đang kiểm tra trạng thái hồ sơ học…')).toHaveCount(0);
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+
+  // Deep link /student/khoa-hoc?hoc-thu=... redirects to /student/de-xuat/khoa-hoc preserving param & auto-opening trial modal
+  await page.goto(`/student/khoa-hoc?hoc-thu=${trialCourseId}`);
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
+  await expectStandalonePreEnrollmentShell(page);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Deep link /student/khoa-hoc?goi=... redirects to /student/de-xuat/khoa-hoc preserving paid package param
+  await page.goto(`/student/khoa-hoc?goi=${paidCourseId}`);
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
+  await expectStandalonePreEnrollmentShell(page);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/Tiếng Anh Công Việc A2 → B1/)).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Case (c): trial_used = true -> CTA switches to "Chọn gói học", and paid course with is_trial_eligible = true stays purchasable on standalone /student/de-xuat/khoa-hoc
   trialUsed = true;
   await page.goto('/student');
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Chọn gói học' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Chọn gói học' })).toHaveAttribute(
+    'href',
+    '/student/de-xuat/khoa-hoc',
+  );
   await expect(page.getByRole('link', { name: /Nhận 1 buổi học thử miễn phí/ })).toHaveCount(0);
   await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
 
   await page.goto('/student/khoa-hoc');
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
+  await expectStandalonePreEnrollmentShell(page);
   await expect(page.getByTestId('personalized-curriculum-card')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Đã dùng lượt học thử' })).toBeDisabled();
   const paidEnrollBtn = page.getByRole('button', { name: 'Đăng ký học' });
   await expect(paidEnrollBtn).toBeVisible();
   await expect(paidEnrollBtn).toBeEnabled();
 
-  // Deep link ?hoc-thu=<free-course-id> when trial_used=true must NOT open checkout modal for 0 VND trial course
+  // Deep link ?hoc-thu=<free-course-id> when trial_used=true must redirect to standalone catalog and NOT open checkout modal
   await page.goto(`/student/khoa-hoc?hoc-thu=${trialCourseId}`);
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
   await expect(page.getByRole('button', { name: 'Đã dùng lượt học thử' })).toBeDisabled();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // Case (d): framework === null -> clean fallback card renders alongside trial offer card
+  // Case (d): framework === null -> clean fallback card renders alongside trial offer card on /student/de-xuat
   trialUsed = false;
   returnNullFramework = true;
   await page.goto('/student');
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByTestId('pre-enrollment-roadmap-fallback')).toBeVisible();
   await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
@@ -1038,9 +1133,27 @@ test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without
     .toBe(true);
   await maybeScreenshot(page, 'trial-roadmap-enrolled-1366x650.png', true);
 
-  // Unpaid standard enrollment (totals 0/0/0) must NEVER falsely display "Hành trình học thử"
+  // Enrolled 1-unit trial student visiting /student/de-xuat* redirects cleanly to /student* in LearnerShell
+  await page.goto('/student/de-xuat');
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toHaveCount(0);
+
+  await page.goto('/student/de-xuat/lo-trinh');
+  await expect(page).toHaveURL(/\/student\/lo-trinh$/);
+  await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
+
+  await page.goto(`/student/de-xuat/khoa-hoc?goi=${paidCourseId}`);
+  await expect(page).toHaveURL(/\/student\/khoa-hoc$/);
+  await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Unpaid standard enrollment (totals 0/0/0) must NEVER falsely display "Hành trình học thử" and redirects from /student/de-xuat to /student
   activeMode = 'unpaid_paid_course';
-  await page.goto('/student');
+  await page.goto('/student/de-xuat');
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Xem lộ trình' })).toHaveAttribute(
     'href',
     `/student/lo-trinh?ho-so=${unpaidEnrollmentId}`,
@@ -1049,7 +1162,7 @@ test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without
   await expect(page.getByTestId('student-trial-journey')).toHaveCount(0);
 });
 
-test('portrait assessment completion with live AI speaking triggers refresh_proposal after complete before landing on /student Bento', async ({
+test('portrait assessment completion with live AI speaking triggers refresh_proposal after complete before landing on standalone /student/de-xuat', async ({
   page,
 }) => {
   let step: 'portrait' | 'completed' = 'portrait';
@@ -1143,7 +1256,8 @@ test('portrait assessment completion with live AI speaking triggers refresh_prop
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student/bat-dau/danh-gia');
   await page.getByRole('button', { name: /Xem lộ trình & nhận học thử/ }).click();
-  await expect(page).toHaveURL(/\/student$/);
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expectStandalonePreEnrollmentShell(page);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   expect(patchCalls).toEqual([
     { action: 'complete', version: 5 },

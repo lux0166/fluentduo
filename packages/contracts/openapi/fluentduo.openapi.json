@@ -109235,6 +109235,60 @@
                     "notice": {
                       "nullable": true,
                       "type": "string"
+                    },
+                    "ai_profile_summary": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "headline": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "assessment_commentary": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "goals": {
+                          "maxItems": 6,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        },
+                        "barriers": {
+                          "maxItems": 6,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        },
+                        "recommended_focus": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 400
+                        },
+                        "provenance": {
+                          "type": "string",
+                          "enum": [
+                            "ai_live",
+                            "deterministic_fallback"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "headline",
+                        "goals",
+                        "barriers",
+                        "recommended_focus",
+                        "provenance"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -109333,6 +109387,60 @@
                         "ai_live",
                         "deterministic_fallback"
                       ]
+                    },
+                    "profile_summary": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "headline": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "assessment_commentary": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "goals": {
+                          "maxItems": 6,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        },
+                        "barriers": {
+                          "maxItems": 6,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        },
+                        "recommended_focus": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 400
+                        },
+                        "provenance": {
+                          "type": "string",
+                          "enum": [
+                            "ai_live",
+                            "deterministic_fallback"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "headline",
+                        "goals",
+                        "barriers",
+                        "recommended_focus",
+                        "provenance"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -129115,6 +129223,11 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 300
+                            },
+                            "assessment_commentary": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
                             },
                             "goals": {
                               "maxItems": 6,

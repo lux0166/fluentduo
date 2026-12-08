@@ -92,6 +92,20 @@ export function isOpenRouterUrl(value: string | null | undefined): boolean {
   }
 }
 
+export function isNvidiaNimUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host === 'integrate.api.nvidia.com' || host.endsWith('.api.nvidia.com');
+  } catch {
+    return false;
+  }
+}
+
+export function isUnsupportedChatTemplateKwargsError(errorText: string): boolean {
+  return /chat_template_kwargs|enable_thinking|extra_body|unknown.*param/i.test(errorText);
+}
+
 export const SANDBOX_WEBHOOK_FALLBACK_SECRET = 'fluentduo-sandbox-webhook-secret';
 export const SANDBOX_CLASSROOM_WEBHOOK_SECRET = 'fluentduo-sandbox-classroom-webhook-secret';
 

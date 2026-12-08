@@ -386,8 +386,18 @@ export class PceApprovalService {
     } else {
       framework = await this.repo.findLatestFrameworkForStudent(this.db, actor.id);
     }
+    const aiProfileSummary =
+      typeof this.repo.findSessionAiProfileSummary === 'function'
+        ? await this.repo.findSessionAiProfileSummary(this.db, actor.id).catch(() => null)
+        : null;
     if (!framework) {
-      return { framework: null, modules: [], packages: [], notice: null };
+      return {
+        framework: null,
+        modules: [],
+        packages: [],
+        notice: null,
+        ai_profile_summary: aiProfileSummary,
+      };
     }
 
     // STRICT HITL GATE: Students NEVER see 'outlined', 'generating', or 'pending_review' modules/packages.
@@ -410,6 +420,7 @@ export class PceApprovalService {
       modules: approvedModules.map((m) => toModuleView(m, lessonsByModule.get(m.id) ?? [])),
       packages: visiblePackages.map((p) => toPackageView(p, itemsByPackage.get(p.id) ?? [])),
       notice: approvedModules.length > 0 ? APPROVED_NOTICE : STAGE1_PREVIEW_DISCLAIMER,
+      ai_profile_summary: aiProfileSummary,
     };
   }
 
@@ -424,6 +435,7 @@ export class PceApprovalService {
       framework_id: result.framework_id,
       status: result.status,
       provenance: result.provenance,
+      profile_summary: result.profile_summary ?? null,
     };
   }
 

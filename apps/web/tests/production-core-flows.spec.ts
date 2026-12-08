@@ -384,13 +384,15 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/student/khoa-hoc');
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
 
-  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
-  await expect(nav.getByRole('link', { name: 'Bắt đầu', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Lộ trình đề xuất', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: 'Thi & Luyện đề' })).toHaveCount(0);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
+  const preNav = page.getByTestId('pre-enrollment-nav');
+  await expect(preNav.getByRole('link', { name: 'Đề xuất', exact: true })).toBeVisible();
+  await expect(preNav.getByRole('link', { name: 'Lộ trình', exact: true })).toBeVisible();
+  await expect(preNav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toHaveCount(0);
   await expect(page.getByTestId('personalized-curriculum-card')).toHaveCount(0);
 
   await page.getByLabel('Trình độ hiện tại').selectOption('A1');
@@ -410,6 +412,9 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
     mentor_id: teacherId,
     request_kind: 'trial',
   });
+  await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
+  await expect(page).toHaveTitle('Học viên · FluentDuo');
+  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
   await expect(nav.getByRole('link', { name: 'Học phí', exact: true })).toBeVisible();
   await expect(page.getByText(/1\. Chọn giáo viên & số buổi \(1 buổi khả dụng\)/)).toBeVisible();
 });
@@ -540,11 +545,13 @@ test('hard-gates /student and /student/* until onboarding interview and initial 
   const skipBox = await page.locator('.journey-skip-link').boundingBox();
   expect(skipBox?.width ?? 0).toBeLessThanOrEqual(2);
 
-  // 3. Completed interview + submitted assessment -> /student unlocks cleanly with 1-session trial CTA + fallback
+  // 3. Completed interview + submitted assessment (0 enrollments) -> /student redirects cleanly to standalone /student/de-xuat with 1-session trial CTA + fallback
   step = 'completed';
   assessmentRevision = 1;
   await page.goto('/student');
-  await expect(page).toHaveURL(/\/student$/);
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
   await expect(page.getByTestId('student-zero-enrollment-hub')).toHaveCount(0);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByTestId('pre-enrollment-roadmap-fallback')).toBeVisible();
@@ -616,9 +623,34 @@ test('1-click email verification activates without password and opens /student/b
 test('learner can open and dismiss floating Gia sư AI popup without shifting main width and preference persists', async ({
   page,
 }) => {
+  const activeEnrollment = {
+    id: enrollmentId,
+    student_id: studentId,
+    mentor_id: teacherId,
+    course_id: courseTrialId,
+    course_title_snapshot: 'Tiếng Anh Công Việc & Phỏng Vấn 1-1',
+    package_units_snapshot: 12,
+    agreed_price_vnd: 3600000,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
+    status: 'active',
+    version: 1,
+    created_at: '2026-12-03T10:00:00Z',
+  };
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({ json: { items: [activeEnrollment], next_cursor: null } });
+    }
+    if (path === `/api/v1/enrollments/${enrollmentId}`) {
+      return route.fulfill({ json: activeEnrollment });
+    }
+    if (path === `/api/v1/enrollments/${enrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: { items: [], next_cursor: null, totals: { available: 4, reserved: 0, consumed: 0 } },
+      });
+    }
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
@@ -827,6 +859,22 @@ test('Quick Assessment workspace renders focused 2-skill layout, single-question
   await expect(page.getByText('2 / 2')).toBeVisible();
   await expect(page.getByText('1 / 2')).toBeVisible();
   await expect(page.getByText('Nói chưa đánh giá.')).toBeVisible();
+  const quickAiSummary = page.getByTestId('quick-ai-summary');
+  await expect(quickAiSummary).toBeVisible();
+  await expect(quickAiSummary).toContainText('Alex · Gia sư AI');
+  await expect(quickAiSummary).toContainText('3/4');
+  const quickShellNavyLeaks = await page.evaluate(() => {
+    const nodes = Array.from(document.querySelectorAll('.aw-shell, .aw-shell *'));
+    return nodes.filter((el) => {
+      const s = getComputedStyle(el);
+      return (
+        s.color.includes('13, 28, 77') ||
+        s.backgroundColor.includes('13, 28, 77') ||
+        s.borderTopColor.includes('13, 28, 77')
+      );
+    }).length;
+  });
+  expect(quickShellNavyLeaks).toBe(0);
   await expect(page.locator('body')).not.toContainText('/100');
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -835,7 +883,7 @@ test('Quick Assessment workspace renders focused 2-skill layout, single-question
   );
 });
 
-test('zero-enrollment /student after onboarding shows clean status without rejected onboarding hub card', async ({
+test('zero-enrollment /student after onboarding redirects to standalone /student/de-xuat without rejected onboarding hub card', async ({
   page,
 }) => {
   await page.route('**/api/v1/**', async (route) => {
@@ -847,11 +895,14 @@ test('zero-enrollment /student after onboarding shows clean status without rejec
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/student');
 
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
   await expect(page.getByTestId('student-zero-enrollment-hub')).toHaveCount(0);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Chọn gói học' })).toHaveAttribute(
     'href',
-    '/student/khoa-hoc',
+    '/student/de-xuat/khoa-hoc',
   );
 });
 
@@ -1556,4 +1607,296 @@ test('Deep 7-Part Assessment renders 40-question Part matrix, zero-Navy portaled
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+});
+
+test('deep assessment results surface real ai_live commentary and upgrade deterministic_fallback on retry without Navy leak', async ({
+  page,
+}) => {
+  const deepExam = {
+    bank_version: 'deep-v1',
+    recommended_minutes: 25,
+    total_questions: 40,
+    parts: [
+      { part: 1, skill: 'listening', title: 'Part 1 · Mô tả tranh', count: 2 },
+      { part: 7, skill: 'reading', title: 'Part 7 · Đọc hiểu', count: 8 },
+    ],
+    groups: [
+      {
+        group_id: 'g-p1',
+        part: 1,
+        skill: 'listening',
+        media_kind: 'photo',
+        image_path: '/assessment/p1.png',
+        audio_path: '/audio/sample.mp3',
+        transcript: 'People are reviewing charts at a desk.',
+        translation_vi: 'Mọi người đang xem biểu đồ tại bàn.',
+      },
+    ],
+    questions: [
+      {
+        id: 'p1_q1',
+        number: 1,
+        part: 1,
+        skill: 'listening',
+        group_id: 'g-p1',
+        cefr_band: 'A1_A2',
+        prompt: 'Look at the picture.',
+        audio_only_options: false,
+        options: [
+          { key: 'a', text: 'Reviewing charts' },
+          { key: 'b', text: 'Boarding a train' },
+          { key: 'c', text: 'Planting trees' },
+          { key: 'd', text: 'Closing a door' },
+        ],
+        review: {
+          user_answer: 'a',
+          correct_answer: 'a',
+          is_correct: true,
+          explanation_vi: 'Ảnh mô tả nhóm đang xem biểu đồ.',
+        },
+      },
+    ],
+  };
+  let provenance: 'deterministic_fallback' | 'ai_live' = 'deterministic_fallback';
+  let generateCalls = 0;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf') {
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    }
+    if (path === '/api/v1/student/first-conversation/assessment' && req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          mode: 'deep',
+          onboarding_step: 'portrait',
+          onboarding_version: 2,
+          blueprint: 'deep-placement-v1',
+          speaking_mode: 'unavailable',
+          speaking_prompt: 'Talk about your workplace communication goals.',
+          listening: null,
+          deep_exam: deepExam,
+          session: {
+            version: 3,
+            evidence_revision: 1,
+            listening_answers: {},
+            listening_result: null,
+            responses: { p1_q1: 'a' },
+            flagged_questions: [],
+            diagnostic_result: {
+              bank_version: 'deep-v1',
+              total_correct: 28,
+              total_questions: 40,
+              total_percent: 70,
+              listening_correct: 15,
+              listening_total: 20,
+              reading_correct: 13,
+              reading_total: 20,
+              indicative_band: 'B1',
+              evidence_disclaimer: 'preliminary_pending_teacher_confirmation',
+              elapsed_seconds: 615,
+              part_breakdown: [
+                {
+                  part: 1,
+                  skill: 'listening',
+                  label: 'Part 1 · Mô tả tranh',
+                  correct: 2,
+                  total: 2,
+                  percent: 100,
+                },
+                {
+                  part: 2,
+                  skill: 'listening',
+                  label: 'Part 2 · Hỏi – đáp',
+                  correct: 4,
+                  total: 5,
+                  percent: 80,
+                },
+                {
+                  part: 3,
+                  skill: 'listening',
+                  label: 'Part 3 · Hội thoại',
+                  correct: 5,
+                  total: 7,
+                  percent: 71,
+                },
+                {
+                  part: 4,
+                  skill: 'listening',
+                  label: 'Part 4 · Bài nói ngắn',
+                  correct: 4,
+                  total: 6,
+                  percent: 67,
+                },
+                {
+                  part: 5,
+                  skill: 'reading',
+                  label: 'Part 5 · Hoàn thành câu',
+                  correct: 6,
+                  total: 8,
+                  percent: 75,
+                },
+                {
+                  part: 6,
+                  skill: 'reading',
+                  label: 'Part 6 · Điền đoạn văn',
+                  correct: 3,
+                  total: 4,
+                  percent: 75,
+                },
+                {
+                  part: 7,
+                  skill: 'reading',
+                  label: 'Part 7 · Đọc hiểu',
+                  correct: 4,
+                  total: 8,
+                  percent: 50,
+                },
+              ],
+              cefr_breakdown: [
+                { band: 'A1_A2', correct: 9, total: 10, percent: 90 },
+                { band: 'B1', correct: 11, total: 14, percent: 79 },
+                { band: 'B2', correct: 6, total: 11, percent: 55 },
+                { band: 'C1', correct: 2, total: 5, percent: 40 },
+              ],
+              strengths: [1, 2],
+              priority_gaps: [7],
+            },
+            started_at: '2026-12-04T03:00:00.000Z',
+            submitted_at: '2026-12-04T03:10:15.000Z',
+            consent: false,
+            consent_matches_mode: false,
+            can_upload: false,
+            speaking_status: 'not_started',
+            speaking_result: null,
+          },
+        },
+      });
+    }
+    if (path === '/api/v1/student/pce/roadmap' && req.method() === 'GET') {
+      const isLive = provenance === 'ai_live';
+      return route.fulfill({
+        json: {
+          framework: {
+            id: '33333333-3333-4333-8333-333333333333',
+            student_id: studentUser.id,
+            enrollment_id: null,
+            assessment_mode: 'full',
+            entry_cefr: 'B1',
+            target_cefr: 'B2',
+            status: 'draft_preview',
+            version: isLive ? 2 : 1,
+            provenance,
+            learner_profile: {
+              entry_cefr: 'B1',
+              target_cefr: 'B2',
+              skill_scores: { listening: 75, reading: 65 },
+              estimated_skills: ['speaking', 'writing'],
+              strengths: ['Nghe ý chính'],
+              priority_gaps: [{ label: 'Đọc hiểu Part 7', severity: 'high' }],
+            },
+            roadmap: {
+              title: 'Lộ trình Công việc B1 → B2',
+              summary: 'Tăng tốc đọc hiểu tài liệu kép và phản xạ họp nhóm công sở.',
+              total_weeks: 8,
+              weekly_cadence: { sessions_per_week: 2 },
+              milestones: [
+                {
+                  module_index: 1,
+                  title: 'Đọc hiểu báo cáo & email kép',
+                  target_cefr: 'B2',
+                  focus_skills: ['reading'],
+                  key_outcome: 'Xử lý nhanh email kép công sở dưới 3 phút',
+                  estimated_weeks: 3,
+                },
+              ],
+              module_outlines: [
+                {
+                  module_index: 1,
+                  title: 'Chặng 1: Đọc hiểu báo cáo & email kép',
+                  target_cefr: 'B2',
+                  focus_skills: ['reading'],
+                  estimated_lessons: 4,
+                  learning_objectives: ['Đọc lướt tìm mốc thời gian và điều kiện'],
+                },
+              ],
+              disclaimer: 'Lộ trình sơ bộ · Giáo viên xác nhận ở buổi học thử 1–1.',
+            },
+            validation_report: {
+              passed: true,
+              axes: {
+                difficulty: { status: 'pass', notes: [] },
+                accuracy: { status: 'pass', notes: [] },
+                copyright: { status: 'pass', notes: [] },
+                rubric: { status: 'pass', notes: [] },
+              },
+            },
+            updated_at: '2026-12-07T08:00:00.000Z',
+          },
+          ai_profile_summary: isLive
+            ? {
+                headline: 'Công việc B1 → B2',
+                assessment_commentary:
+                  'AI nhận thấy bạn mạnh ở Part 1–2 (80%+) nhưng hụt tốc độ đọc hiểu Part 7 (50%). Nói và Viết sẽ được giáo viên kiểm tra trực tiếp ở buổi 1–1.',
+                goals: ['Đọc nhanh tài liệu công việc'],
+                barriers: ['Quá tải chi tiết ở bài đọc kép'],
+                recommended_focus: 'Ưu tiên chiến lược đọc lướt Part 7 ngay chặng 1.',
+                provenance: 'ai_live',
+              }
+            : null,
+          modules: [],
+          packages: [],
+          notice: null,
+        },
+      });
+    }
+    if (path === '/api/v1/student/pce/roadmap/generate' && req.method() === 'POST') {
+      generateCalls += 1;
+      provenance = 'ai_live';
+      return route.fulfill({
+        status: 201,
+        json: {
+          framework_id: '33333333-3333-4333-8333-333333333333',
+          provenance: 'ai_live',
+          status: 'draft_preview',
+          reused: false,
+          profile_summary: null,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('/student/bat-dau/danh-gia');
+
+  const deepSummary = page.getByTestId('deep-ai-summary');
+  await expect(deepSummary).toBeVisible();
+  const retryBtn = deepSummary.getByRole('button', { name: 'Phân tích lại bằng AI' });
+  await expect(retryBtn).toBeVisible();
+
+  await retryBtn.click();
+  await expect.poll(() => generateCalls).toBe(1);
+  await expect(deepSummary).toContainText('Phân tích AI cá nhân hóa');
+  await expect(deepSummary).toContainText(
+    'AI nhận thấy bạn mạnh ở Part 1–2 (80%+) nhưng hụt tốc độ đọc hiểu Part 7 (50%).',
+  );
+  await expect(deepSummary).toContainText('Xử lý nhanh email kép công sở dưới 3 phút');
+  await expect(deepSummary.getByRole('button', { name: 'Phân tích lại bằng AI' })).toHaveCount(0);
+
+  const navyCount = await page.evaluate(() => {
+    const nodes = Array.from(document.querySelectorAll('.aw-shell, .aw-shell *'));
+    return nodes.filter((el) => {
+      const s = getComputedStyle(el);
+      return (
+        s.color.includes('13, 28, 77') ||
+        s.backgroundColor.includes('13, 28, 77') ||
+        s.borderTopColor.includes('13, 28, 77')
+      );
+    }).length;
+  });
+  expect(navyCount).toBe(0);
 });

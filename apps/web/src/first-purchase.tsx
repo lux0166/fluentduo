@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
 import { formatVnd } from './billing-types';
@@ -8,6 +8,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './com
 import { NativeSelect } from './components/ui/native-select';
 import type { Course } from './courses';
 import { DAY_MS, fullDay, MAX_BOOKING_DAYS, timeRange } from './dates';
+import {
+  isStudentPreEnrollmentPath,
+  markStudentEnrolled,
+  notifyStudentEnrollmentsChanged,
+} from './student-enrollment-gate';
 import { Field, Heading, LoadState, Notice } from './ui';
 
 const statePath = '/student/enrollment-request';
@@ -214,6 +219,7 @@ function TeacherSelection({
 }
 
 export function FirstPurchasePage({ userId }: { userId: string }) {
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const { result, reload } = useLoad('first-purchase-page:' + userId, loadFirstPurchase);
   const [editing, setEditing] = useState(false);
@@ -249,7 +255,12 @@ export function FirstPurchasePage({ userId }: { userId: string }) {
           onCancel={() => setEditing(false)}
           onSaved={(saved) => {
             if (saved.enrollment_id) {
+              const wasOnPreEnrollment = isStudentPreEnrollmentPath(pathname);
+              markStudentEnrolled(userId, { silent: true });
               navigate('/student/hoc-phi?ho-so=' + saved.enrollment_id);
+              if (!wasOnPreEnrollment) {
+                notifyStudentEnrollmentsChanged();
+              }
               return;
             }
             setEditing(false);

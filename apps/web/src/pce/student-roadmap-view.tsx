@@ -1,10 +1,21 @@
 import { useEffect, useId, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { IconArrowRight, IconExternalLink, IconMessageChatbot } from '@tabler/icons-react';
+import {
+  IconArrowRight,
+  IconCheck,
+  IconExternalLink,
+  IconMessageChatbot,
+  IconRefresh,
+} from '@tabler/icons-react';
 import { useLoad } from '../api';
 import { AiTypewriterText } from '../components/ai-typewriter-text';
-import { AI_TUTOR_LABEL, buildProposalAiSummary } from '../components/ai-typewriter-utils';
+import {
+  AI_TUTOR_LABEL,
+  buildLiveAiEvaluationText,
+  buildProposalAiSummary,
+} from '../components/ai-typewriter-utils';
 import { Button } from '../components/ui/button';
+import { Separator } from '../components/ui/separator';
 import type { AiProfileSummary } from '../first-conversation-data';
 import { PceCompetencyVisualizer } from './pce-competency-radar';
 import {
@@ -14,6 +25,7 @@ import {
   extractFrameworkRoadmap,
   extractLessonPlan,
   extractOutlineGapScore,
+  extractRoadmapAiProfileSummary,
   formatPceSkill,
   hasSkillLevelSpread,
   isAudioAssetMime,
@@ -105,17 +117,28 @@ function ApprovedPackageBlock({
 
 export function StudentRoadmapContent({
   roadmap,
+  aiProfileSummary,
   variant = 'workspace',
   detailHref,
   leadSlot,
+  pricingColumns,
   headerActions,
+  showAiEvaluation = false,
+  onRefreshRoadmap,
+  refreshingRoadmap = false,
+  refreshError = null,
 }: {
   roadmap: PceRoadmapResponse;
   aiProfileSummary?: AiProfileSummary | null | undefined;
   variant?: 'proposal' | 'workspace' | 'bento' | undefined;
   detailHref?: string | undefined;
   leadSlot?: ReactNode | undefined;
+  pricingColumns?: 1 | 2 | undefined;
   headerActions?: ReactNode | undefined;
+  showAiEvaluation?: boolean | undefined;
+  onRefreshRoadmap?: (() => void) | undefined;
+  refreshingRoadmap?: boolean | undefined;
+  refreshError?: string | null | undefined;
 }) {
   const newTabHintId = useId();
   const framework = roadmap.framework;
@@ -127,9 +150,17 @@ export function StudentRoadmapContent({
     framework.status,
     Boolean(framework.enrollment_id),
   );
+  const resolvedAiSummary = extractRoadmapAiProfileSummary(roadmap, aiProfileSummary);
+  const liveAiText =
+    framework.provenance === 'ai_live' ? buildLiveAiEvaluationText(resolvedAiSummary, plan) : null;
+  const isAiLive =
+    framework.provenance === 'ai_live' && Boolean(liveAiText || plan?.summary?.trim());
+  const isFallback = framework.provenance === 'deterministic_fallback';
+  const milestoneByIndex = new Map((plan?.milestones ?? []).map((m) => [m.module_index, m]));
   const proposalSummary =
     variant === 'proposal'
-      ? buildProposalAiSummary({
+      ? (liveAiText ??
+        buildProposalAiSummary({
           entryCefr: framework.entry_cefr,
           targetCefr: framework.target_cefr,
           totalWeeks: plan?.total_weeks,
@@ -139,8 +170,27 @@ export function StudentRoadmapContent({
             .map((gap) => compactChipLabel(gap.label))
             .filter(Boolean),
           estimatedSkillLabels: Array.from(resolveEstimatedSkills(profile)).map(formatPceSkill),
-        })
+        }))
       : null;
+
+  const fallbackEvalParts: string[] = [];
+  if (plan?.summary?.trim()) fallbackEvalParts.push(plan.summary.trim());
+  const recFocus = resolvedAiSummary?.recommended_focus?.trim();
+  if (
+    recFocus &&
+    !fallbackEvalParts.some((part) => part.toLowerCase().includes(recFocus.toLowerCase()))
+  ) {
+    fallbackEvalParts.push(recFocus);
+  }
+  const aiEvaluationText =
+    liveAiText ??
+    (fallbackEvalParts.length > 0
+      ? fallbackEvalParts.join(' ')
+      : `Lộ trình ${framework.entry_cefr} → ${framework.target_cefr} được dựng từ kết quả đánh giá đầu vào và mục tiêu cá nhân của bạn.`);
+  const evaluationGoals = isAiLive ? (resolvedAiSummary?.goals ?? []).slice(0, 2) : [];
+  const evaluationBarriers = isAiLive ? (resolvedAiSummary?.barriers ?? []).slice(0, 2) : [];
+  const showEvaluationCard =
+    variant === 'bento' || (variant === 'workspace' && showAiEvaluation === true);
 
   const approvedModules = roadmap.modules.filter(
     (mod) => mod.status === 'approved' || mod.status === 'completed',
@@ -160,11 +210,71 @@ export function StudentRoadmapContent({
   const hasEstimatedSkills = resolveEstimatedSkills(profile).size > 0;
   const hasLevelSpread = hasSkillLevelSpread(profile, framework.entry_cefr);
 
-  function renderOutlineCard(outline: (typeof outlinedModules)[number], compactMode: boolean) {
+  function renderEditorialAiEvaluation() {
+    return (
+      <div className="flex flex-col gap-2.5" data-testid="pce-ai-evaluation-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <IconMessageChatbot size={15} stroke={1.85} aria-hidden="true" />
+              <span>{AI_TUTOR_LABEL}</span>
+            </span>
+            {isAiLive && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                <IconCheck size={13} stroke={2} aria-hidden="true" />
+                <span>Phân tích AI cá nhân hóa</span>
+              </span>
+            )}
+          </div>
+          {isFallback && onRefreshRoadmap && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="font-medium"
+              disabled={refreshingRoadmap}
+              onClick={onRefreshRoadmap}
+            >
+              <IconRefresh data-icon="inline-start" stroke={1.85} aria-hidden="true" />
+              <span>{refreshingRoadmap ? 'Đang phân tích lại…' : 'Phân tích lại bằng AI'}</span>
+            </Button>
+          )}
+        </div>
+        <p className="pce-ai-brief-body m-0 max-w-[58ch]">{aiEvaluationText}</p>
+        {(evaluationGoals.length > 0 || evaluationBarriers.length > 0) && (
+          <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+            {evaluationGoals.length > 0 && (
+              <div className="flex items-baseline gap-1.5">
+                <dt className="text-muted-foreground">Mục tiêu:</dt>
+                <dd className="m-0 font-medium text-foreground">{evaluationGoals.join(', ')}</dd>
+              </div>
+            )}
+            {evaluationBarriers.length > 0 && (
+              <div className="flex items-baseline gap-1.5">
+                <dt className="text-muted-foreground">Rào cản:</dt>
+                <dd className="m-0 font-medium text-foreground">{evaluationBarriers.join(', ')}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+        {refreshError && (
+          <p className="m-0 text-xs font-medium text-destructive" role="alert">
+            {refreshError}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  function renderOutlineCard(outline: (typeof outlinedModules)[number]) {
     const cleanTitle = stripModulePrefix(outline.title);
     const objectives = outline.learning_objectives ?? [];
-    const resourceLine =
-      objectives.find((line) => line.startsWith('Học liệu:')) ?? objectives[0] ?? null;
+    const milestone = milestoneByIndex.get(outline.module_index);
+    const cueLine =
+      milestone?.key_outcome?.trim() ||
+      objectives.find((line) => line.startsWith('Học liệu:')) ||
+      objectives[0] ||
+      null;
     const gapScore = extractOutlineGapScore(outline, profile);
     const targetPct = CEFR_TARGET_SCORE[outline.target_cefr] ?? 60;
     const gapState =
@@ -208,10 +318,10 @@ export function StudentRoadmapContent({
           </div>
         )}
 
-        {(skillSummary || (!compactMode && resourceLine)) && (
+        {(skillSummary || cueLine) && (
           <div className="pce-module-foot">
             {skillSummary && <span className="pce-module-skills">{skillSummary}</span>}
-            {!compactMode && resourceLine && <span className="pce-module-cue">{resourceLine}</span>}
+            {cueLine && <span className="pce-module-cue">{cueLine}</span>}
           </div>
         )}
       </li>
@@ -220,6 +330,7 @@ export function StudentRoadmapContent({
 
   if (variant === 'bento') {
     const visibleOutlines = outlinedModules.slice(0, 4);
+    const resolvedPricingCols = leadSlot ? String(pricingColumns ?? 1) : '0';
     return (
       <section
         className="pce-roadmap"
@@ -227,38 +338,60 @@ export function StudentRoadmapContent({
         data-testid="pce-student-roadmap"
         aria-label="Lộ trình cá nhân đề xuất"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 md:flex-nowrap">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl xl:text-[1.375rem]">
-              {plan?.title ?? 'Lộ trình đề xuất cho bạn'}
-            </h1>
-            <span className="pce-cefr-badge">
-              {framework.entry_cefr} → {framework.target_cefr}
-            </span>
-            {plan?.total_weeks ? (
-              <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                Dự kiến {plan.total_weeks} tuần
-              </span>
-            ) : null}
-            {plan?.weekly_cadence?.sessions_per_week ? (
-              <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                · {plan.weekly_cadence.sessions_per_week} buổi/tuần
-              </span>
-            ) : null}
-            <span className="pce-status-pill" data-tone={statusBadge.tone}>
-              <span className="pce-status-dot" aria-hidden="true" />
-              <span>{statusBadge.label}</span>
-            </span>
+        <div className="pce-hairline-frame">
+          <div className="pce-hairline-hero" data-pricing-cols={resolvedPricingCols}>
+            <div className="pce-hairline-editorial flex min-w-0 flex-col justify-between gap-5 bg-card p-5 sm:p-7">
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Đề xuất cá nhân hóa
+                  </span>
+                  {headerActions && (
+                    <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <h1 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-tight">
+                    {plan?.title ?? 'Lộ trình đề xuất cho bạn'}
+                  </h1>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
+                    <span className="pce-cefr-badge">
+                      {framework.entry_cefr} → {framework.target_cefr}
+                    </span>
+                    {plan?.total_weeks ? (
+                      <span className="font-medium tabular-nums">
+                        Dự kiến {plan.total_weeks} tuần
+                      </span>
+                    ) : null}
+                    {plan?.weekly_cadence?.sessions_per_week ? (
+                      <span className="font-medium tabular-nums">
+                        · {plan.weekly_cadence.sessions_per_week} buổi/tuần
+                      </span>
+                    ) : null}
+                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
+                      <span
+                        className="inline-block size-1.5 shrink-0 rounded-full bg-primary"
+                        aria-hidden="true"
+                      />
+                      <span>{statusBadge.label}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {showEvaluationCard && (
+                <div className="flex flex-col gap-4">
+                  <Separator />
+                  {renderEditorialAiEvaluation()}
+                </div>
+              )}
+            </div>
+
+            {leadSlot}
           </div>
-          {headerActions && (
-            <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
-          )}
-        </div>
 
-        <div className="pce-bento-top">
-          {leadSlot && <div className="pce-bento-lead">{leadSlot}</div>}
-
-          <div className="pce-bento-card">
+          <div className="flex flex-col gap-4 bg-card p-5 sm:p-7">
             <div className="pce-sheet-head">
               <h2 className="pce-sheet-title">Hồ sơ năng lực</h2>
               <span className="pce-sheet-note">
@@ -274,39 +407,34 @@ export function StudentRoadmapContent({
               compact
             />
           </div>
-        </div>
 
-        {visibleOutlines.length > 0 && (
-          <div className="pce-bento-card">
-            <div className="pce-sheet-head items-center">
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                <h2 className="pce-sheet-title">Lộ trình dự kiến theo chặng</h2>
-                {footerNotice && (
-                  <span className="pce-sheet-note hidden lg:inline">{footerNotice}</span>
-                )}
+          {visibleOutlines.length > 0 && (
+            <div className="flex flex-col bg-card">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--pce-hairline)] px-5 py-4 sm:px-7">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <h2 className="pce-sheet-title">Lộ trình dự kiến theo chặng</h2>
+                  {footerNotice && (
+                    <span className="pce-sheet-note hidden lg:inline">{footerNotice}</span>
+                  )}
+                </div>
+                <Button variant="ghost" size="xs" className="font-medium text-primary" asChild>
+                  <Link to={detailHref ?? '/student/lo-trinh'}>
+                    <span>Xem lộ trình chi tiết</span>
+                    <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
+                  </Link>
+                </Button>
               </div>
-              <Button
-                variant="ghost"
-                size="xs"
-                className="rounded-xl font-medium text-primary"
-                asChild
-              >
-                <Link to={detailHref ?? '/student/lo-trinh'}>
-                  <span>Xem lộ trình chi tiết</span>
-                  <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
-                </Link>
-              </Button>
-            </div>
 
-            <ol
-              className="pce-module-grid"
-              data-count={visibleOutlines.length}
-              aria-label="Các chặng của lộ trình"
-            >
-              {visibleOutlines.map((outline) => renderOutlineCard(outline, true))}
-            </ol>
-          </div>
-        )}
+              <ol
+                className="pce-module-grid"
+                data-count={visibleOutlines.length}
+                aria-label="Các chặng của lộ trình"
+              >
+                {visibleOutlines.map((outline) => renderOutlineCard(outline))}
+              </ol>
+            </div>
+          )}
+        </div>
       </section>
     );
   }
@@ -356,9 +484,16 @@ export function StudentRoadmapContent({
                 </span>
               }
               text={proposalSummary}
-              storageKey={`proposal-summary:${framework.id}:${framework.version}`}
+              storageKey={`proposal-summary:${framework.id}:${framework.version}:${framework.provenance}`}
               className="pce-ai-brief-body"
             />
+          </div>
+        )}
+
+        {variant === 'workspace' && showEvaluationCard && (
+          <div className="flex flex-col gap-3 pt-1">
+            <Separator />
+            {renderEditorialAiEvaluation()}
           </div>
         )}
       </div>
@@ -483,8 +618,12 @@ export function StudentRoadmapContent({
             <h3 className="pce-sheet-title">Lộ trình dự kiến theo chặng</h3>
             {footerNotice && <span className="pce-sheet-note">{footerNotice}</span>}
           </div>
-          <ol className="pce-module-grid" aria-label="Các chặng của lộ trình">
-            {outlinedModules.map((outline) => renderOutlineCard(outline, false))}
+          <ol
+            className="pce-module-grid"
+            data-count={outlinedModules.length}
+            aria-label="Các chặng của lộ trình"
+          >
+            {outlinedModules.map((outline) => renderOutlineCard(outline))}
           </ol>
         </div>
       )}

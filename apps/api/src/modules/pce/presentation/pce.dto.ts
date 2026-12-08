@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { id, version } from '../../../bootstrap/input';
+import { aiProfileSummarySchema } from '../../first-conversation/first-conversation.schemas';
 import {
   cefrBandSchema,
   moduleAdaptationSummarySchema,
@@ -144,12 +145,14 @@ export const studentPceRoadmapOutputSchema = z.strictObject({
   modules: z.array(pceModuleViewSchema),
   packages: z.array(pcePackageViewSchema),
   notice: z.string().nullable(),
+  ai_profile_summary: aiProfileSummarySchema.nullable().optional(),
 });
 
 export const generateStage1RoadmapOutputSchema = z.strictObject({
   framework_id: id,
   status: pceFrameworkStatusSchema,
   provenance: pceFrameworkProvenanceSchema,
+  profile_summary: aiProfileSummarySchema.nullable().optional(),
 });
 
 export const pceCitationViewSchema = z.strictObject({

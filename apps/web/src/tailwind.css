@@ -279,7 +279,18 @@
   background-color: var(--background);
 }
 
-[data-workspace-shell='learner'] {
+html:has([data-workspace-shell='pre-enrollment']),
+body:has([data-workspace-shell='pre-enrollment']) {
+  background-color: #f2f4f0;
+}
+
+html[data-learner-theme='dark']:has([data-workspace-shell='pre-enrollment']),
+html[data-learner-theme='dark'] body:has([data-workspace-shell='pre-enrollment']) {
+  background-color: #0d0e0d;
+}
+
+[data-workspace-shell='learner'],
+[data-workspace-shell='pre-enrollment'] {
   --background: #f2f4f0;
   --foreground: #1c1917;
   --card: #ffffff;
@@ -372,7 +383,8 @@
   background-image: none;
 }
 
-html[data-learner-theme='dark'] [data-workspace-shell='learner'] {
+html[data-learner-theme='dark'] [data-workspace-shell='learner'],
+html[data-learner-theme='dark'] [data-workspace-shell='pre-enrollment'] {
   --background: #0d0e0d;
   --foreground: #f4f4f2;
   --card: #181a18;
@@ -1057,11 +1069,13 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   }
 }
 
-[data-workspace-shell='learner'] .page-heading {
+[data-workspace-shell='learner'] .page-heading,
+[data-workspace-shell='pre-enrollment'] .page-heading {
   margin: 0 0 14px;
 }
 
-[data-workspace-shell='learner'] .page-heading h1 {
+[data-workspace-shell='learner'] .page-heading h1,
+[data-workspace-shell='pre-enrollment'] .page-heading h1 {
   font-size: 1.375rem;
   line-height: 1.25;
   letter-spacing: -0.02em;
@@ -1072,7 +1086,8 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   color: #0f172a;
 }
 
-[data-workspace-shell='learner'] ::selection {
+[data-workspace-shell='learner'] ::selection,
+[data-workspace-shell='pre-enrollment'] ::selection {
   background-color: #ffedd5;
   color: #1c1917;
 }
@@ -1100,7 +1115,8 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
     --fd-color-muted-on-paper: #1e293b;
   }
 
-  [data-workspace-shell='learner'] {
+  [data-workspace-shell='learner'],
+  [data-workspace-shell='pre-enrollment'] {
     --border: #78716c;
     --input: #1c1917;
     --muted-foreground: #292524;

@@ -13,7 +13,7 @@ export function PopoverContent({
   workspaceShell = '',
   ...props
 }: ComponentProps<typeof PopoverPrimitive.Content> & {
-  workspaceShell?: '' | 'learner' | 'teacher' | 'admin';
+  workspaceShell?: '' | 'learner' | 'pre-enrollment' | 'teacher' | 'admin';
 }) {
   return (
     <PopoverPrimitive.Portal>

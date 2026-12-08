@@ -4,16 +4,28 @@ import {
   IconArrowRight,
   IconBook,
   IconChartBar,
+  IconCheck,
   IconCircleCheckFilled,
   IconCircleDashed,
   IconFileCheck,
   IconHeadphones,
   IconMessageChatbot,
   IconMicrophone,
+  IconRefresh,
 } from '@tabler/icons-react';
 import { AiTypewriterText } from '../components/ai-typewriter-text';
-import { AI_TUTOR_LABEL, buildDeepResultAiSummary } from '../components/ai-typewriter-utils';
+import {
+  AI_TUTOR_LABEL,
+  buildDeepResultAiSummary,
+  buildLiveAiEvaluationText,
+} from '../components/ai-typewriter-utils';
 import type { QuickCheckUpdate, QuickCheckView } from '../first-conversation-data';
+import {
+  extractFrameworkRoadmap,
+  extractRoadmapAiProfileSummary,
+  stripModulePrefix,
+  type PceRoadmapResponse,
+} from '../pce/pce-data';
 import { QuickCheckRecording } from '../quick-check-recording';
 import {
   resolveAdjacentQuestion,
@@ -91,6 +103,12 @@ export function DeepResultsView({
   exam,
   session,
   diagnostic,
+  roadmap = null,
+  roadmapLoading = false,
+  onRegenerateRoadmap,
+  regeneratingRoadmap = false,
+  regenerateError = null,
+  isEnrolled = false,
   busy,
   activeTab,
   onTabChange,
@@ -102,6 +120,12 @@ export function DeepResultsView({
   exam: DeepExamData;
   session: Session;
   diagnostic: DeepDiagnostic;
+  roadmap?: PceRoadmapResponse | null | undefined;
+  roadmapLoading?: boolean | undefined;
+  onRegenerateRoadmap?: (() => void) | undefined;
+  regeneratingRoadmap?: boolean | undefined;
+  regenerateError?: string | null | undefined;
+  isEnrolled?: boolean | undefined;
   busy: boolean;
   activeTab: 'overview' | 'review';
   onTabChange: (tab: 'overview' | 'review') => void;
@@ -216,6 +240,18 @@ export function DeepResultsView({
       }),
     [diagnostic, grade],
   );
+  const framework = roadmap?.framework ?? null;
+  const plan = framework ? extractFrameworkRoadmap(framework) : null;
+  const aiProfileSummary = extractRoadmapAiProfileSummary(roadmap);
+  const liveAiText =
+    framework?.provenance === 'ai_live' ? buildLiveAiEvaluationText(aiProfileSummary, plan) : null;
+  const isAiLive = framework?.provenance === 'ai_live' && Boolean(liveAiText);
+  const isFallback = framework?.provenance === 'deterministic_fallback';
+  const summaryText = liveAiText ?? deepAiSummary;
+  const summaryGoals = isAiLive ? (aiProfileSummary?.goals ?? []).slice(0, 2) : [];
+  const summaryBarriers = isAiLive ? (aiProfileSummary?.barriers ?? []).slice(0, 2) : [];
+  const previewOutlines = (plan?.module_outlines ?? []).slice(0, 4);
+  const milestoneByIndex = new Map((plan?.milestones ?? []).map((m) => [m.module_index, m]));
 
   function jumpToReviewQuestion(questionId: string, preferQuestionsOnMobile = false) {
     setReviewQuestionId(questionId);
@@ -285,19 +321,115 @@ export function DeepResultsView({
 
               <div
                 data-testid="deep-ai-summary"
-                className="flex flex-col gap-1.5 rounded-lg border border-[color:var(--aw-border)] border-l-[3px] border-l-[#b93824] bg-[color:var(--aw-surface)] px-3.5 py-3"
+                className="flex flex-col gap-2 rounded-lg border border-[color:var(--aw-border)] border-l-[3px] border-l-[color:var(--aw-coral)] bg-[color:var(--aw-surface)] px-3.5 py-3"
               >
-                <AiTypewriterText
-                  header={
+                {roadmapLoading && !framework ? (
+                  <div className="flex flex-col gap-1">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[color:var(--aw-text)]">
                       <IconMessageChatbot size={15} stroke={1.9} aria-hidden="true" />
                       <span>{AI_TUTOR_LABEL}</span>
                     </span>
-                  }
-                  text={deepAiSummary}
-                  storageKey={`deep-summary:${diagnostic.total_correct}:${diagnostic.elapsed_seconds}:${grade ? 'spk' : 'nospk'}`}
-                  className="text-xs leading-relaxed text-[color:var(--aw-text)] sm:text-sm"
-                />
+                    <p
+                      className="m-0 text-xs text-[color:var(--aw-muted)]"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      Đang tải nhận xét AI…
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[color:var(--aw-text)]">
+                          <IconMessageChatbot size={15} stroke={1.9} aria-hidden="true" />
+                          <span>{AI_TUTOR_LABEL}</span>
+                        </span>
+                        {isAiLive && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[color:var(--aw-border)] bg-[color:var(--aw-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--aw-text)]">
+                            <IconCheck size={12} stroke={2} aria-hidden="true" />
+                            <span>Phân tích AI cá nhân hóa</span>
+                          </span>
+                        )}
+                      </div>
+                      {isFallback && onRegenerateRoadmap && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[color:var(--aw-border-strong)] bg-[color:var(--aw-surface)] px-2.5 py-1 text-xs font-semibold text-[color:var(--aw-text)] transition-colors hover:bg-[color:var(--aw-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--aw-coral)] disabled:opacity-60"
+                          disabled={regeneratingRoadmap}
+                          onClick={onRegenerateRoadmap}
+                        >
+                          <IconRefresh size={13} stroke={1.9} aria-hidden="true" />
+                          <span>
+                            {regeneratingRoadmap ? 'Đang phân tích lại…' : 'Phân tích lại bằng AI'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    <AiTypewriterText
+                      text={summaryText}
+                      storageKey={`deep-summary:${diagnostic.total_correct}:${diagnostic.elapsed_seconds}:${grade ? 'spk' : 'nospk'}:${framework?.id ?? 'local'}:${framework?.provenance ?? 'fallback'}`}
+                      className="text-xs leading-relaxed text-[color:var(--aw-text)] sm:text-sm"
+                    />
+                    {(summaryGoals.length > 0 || summaryBarriers.length > 0) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {summaryGoals.map((goal) => (
+                          <span
+                            key={`dg:${goal}`}
+                            className="rounded-full border border-[color:var(--aw-border)] bg-[color:var(--aw-surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--aw-text)]"
+                          >
+                            Mục tiêu: {goal}
+                          </span>
+                        ))}
+                        {summaryBarriers.map((barrier) => (
+                          <span
+                            key={`db:${barrier}`}
+                            className="rounded-full border border-[color:var(--aw-border)] bg-[color:var(--aw-surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--aw-text)]"
+                          >
+                            Rào cản: {barrier}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {previewOutlines.length > 0 && (
+                      <ol className="m-0 flex list-none flex-col gap-1 border-t border-[color:var(--aw-border)] pt-2 p-0">
+                        {previewOutlines.map((outline) => {
+                          const outcome = milestoneByIndex
+                            .get(outline.module_index)
+                            ?.key_outcome?.trim();
+                          return (
+                            <li
+                              key={outline.module_index}
+                              className="flex flex-col gap-0.5 text-xs text-[color:var(--aw-text)]"
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <span className="font-semibold">
+                                  Chặng {outline.module_index}: {stripModulePrefix(outline.title)}
+                                </span>
+                                <span className="text-[11px] font-semibold text-[color:var(--aw-muted)] tabular-nums">
+                                  {outline.target_cefr}
+                                </span>
+                              </div>
+                              {outcome && (
+                                <span className="text-[11px] text-[color:var(--aw-muted)]">
+                                  {outcome}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                    {regenerateError && (
+                      <p
+                        className="m-0 text-xs font-semibold text-[color:var(--aw-coral)]"
+                        role="alert"
+                      >
+                        {regenerateError}
+                      </p>
+                    )}
+                  </>
+                )}
               </div>
 
               <div className="aw-diagnostic-hero">
@@ -575,7 +707,9 @@ export function DeepResultsView({
                 >
                   <span>
                     {view.onboarding_step === 'completed'
-                      ? 'Cập nhật lộ trình & về không gian học'
+                      ? isEnrolled
+                        ? 'Cập nhật lộ trình & về không gian học'
+                        : 'Cập nhật lộ trình & về đề xuất'
                       : 'Xem lộ trình & nhận học thử'}
                   </span>
                   <span aria-hidden="true">→</span>
@@ -710,7 +844,9 @@ export function DeepResultsView({
                         >
                           <span>
                             {view.onboarding_step === 'completed'
-                              ? 'Cập nhật lộ trình & về không gian học'
+                              ? isEnrolled
+                                ? 'Cập nhật lộ trình & về không gian học'
+                                : 'Cập nhật lộ trình & về đề xuất'
                               : 'Xem lộ trình & nhận học thử'}
                           </span>
                           <span aria-hidden="true">→</span>

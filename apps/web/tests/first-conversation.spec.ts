@@ -160,8 +160,10 @@ test('an email-verified learner can defer, resume, and complete their first conv
       'Tập lại tình huống bạn sắp gặp',
     );
     await expectNoOverflow(applicant);
-    await applicant.getByRole('button', { name: 'Vào không gian học' }).click();
-    await expect(applicant).toHaveURL(/\/student$/);
+    await applicant.getByRole('button', { name: 'Xem đề xuất lộ trình' }).click();
+    await expect(applicant).toHaveURL(/\/student\/de-xuat$/);
+    await expect(applicant.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+    await expect(applicant.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
     await expect(applicant.getByTestId('trial-offer-card')).toBeVisible();
 
     const other = await otherContext.newPage();

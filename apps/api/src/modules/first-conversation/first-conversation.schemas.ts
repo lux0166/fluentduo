@@ -50,6 +50,7 @@ export const onboardingAssessmentMode = z.enum(['full', 'quick', 'policy_skip'])
 
 export const aiProfileSummarySchema = z.strictObject({
   headline: z.string().trim().min(1).max(300),
+  assessment_commentary: z.string().trim().min(1).max(500).optional(),
   goals: z.array(z.string().trim().min(1).max(200)).max(6),
   barriers: z.array(z.string().trim().min(1).max(200)).max(6),
   recommended_focus: z.string().trim().min(1).max(400),
@@ -196,7 +197,7 @@ export const PCE_STAGE1_TRIGGER = Symbol('PCE_STAGE1_TRIGGER');
 export interface Stage1FrameworkTrigger {
   generateStage1Framework(
     studentId: string,
-    options?: { trigger?: string; forceRefresh?: boolean },
+    options?: { trigger?: string; forceRefresh?: boolean; upgradeFallbackOnly?: boolean },
   ): Promise<{
     framework_id: string;
     status: string;

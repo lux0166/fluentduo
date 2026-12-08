@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
-import { ApiError, useAction, useLoad } from './api';
+import { AI_REQUEST_TIMEOUT_MS, ApiError, useAction, useLoad } from './api';
 import { errorMessage } from './copy';
 import {
   firstConversationApi,
@@ -24,8 +24,14 @@ import {
   GoalFields,
   ScenarioFields,
 } from './first-conversation-fields';
+import { invalidateStudentPceRoadmapCache } from './pce/pce-data';
 import { StudentRoadmapView } from './pce/student-roadmap-view';
 import { PublicPage, PublicStatus } from './public-page';
+import {
+  studentPreEnrollmentCatalogPath,
+  studentPreEnrollmentPath,
+  useStudentEnrollmentGate,
+} from './student-enrollment-gate';
 import { useTrialOffer } from './trial-offer-cta';
 import './first-conversation.css';
 import './pce/pce.css';
@@ -47,6 +53,7 @@ function describeCapacity(capacity: ConversationCapacity | undefined) {
 
 function ConversationStep({
   session,
+  isEnrolled,
   busy,
   error,
   conflict,
@@ -56,6 +63,7 @@ function ConversationStep({
   onRevokeConsent,
 }: {
   session: FirstConversationSession;
+  isEnrolled: boolean;
   busy: boolean;
   error: string;
   conflict: boolean;
@@ -95,9 +103,12 @@ function ConversationStep({
     `proposal:${session.version}:${session.stage1_framework_id ?? 'none'}`,
     step === 'proposal' || step === 'completed',
   );
+  const catalogBase = isEnrolled ? '/student/khoa-hoc' : studentPreEnrollmentCatalogPath;
+  const postCompletePath = isEnrolled ? '/student' : studentPreEnrollmentPath;
+  const postCompleteLabel = isEnrolled ? 'Vào không gian học' : 'Xem đề xuất lộ trình';
   const trialCtaPath = trialOffer
-    ? '/student/khoa-hoc?hoc-thu=' + encodeURIComponent(trialOffer.course.id)
-    : '/student/khoa-hoc';
+    ? catalogBase + '?hoc-thu=' + encodeURIComponent(trialOffer.course.id)
+    : catalogBase;
   const trialCtaLabel = trialOffer
     ? `Nhận ${trialOffer.units} buổi học thử miễn phí`
     : 'Chọn gói học';
@@ -557,8 +568,11 @@ function ConversationStep({
                     Điều chỉnh đề xuất
                   </button>
                 ) : step === 'completed' ? (
-                  <Link to="/student" className="journey-text-link first-conversation-secondary">
-                    Vào không gian học
+                  <Link
+                    to={postCompletePath}
+                    className="journey-text-link first-conversation-secondary"
+                  >
+                    {postCompleteLabel}
                   </Link>
                 ) : (
                   <>
@@ -576,7 +590,7 @@ function ConversationStep({
                       disabled={busy}
                       onClick={() => onCommand({ action: 'complete' })}
                     >
-                      Vào không gian học
+                      {postCompleteLabel}
                     </button>
                   </>
                 )}
@@ -621,6 +635,13 @@ export function FirstConversationPage({ userId }: { userId: string }) {
   const [conflict, setConflict] = useState(false);
   const pending =
     result.state === 'ready' && result.data.available && result.data.assessment_pending;
+  const checkEnrollment =
+    result.state === 'ready' &&
+    result.data.available === true &&
+    (result.data.step === 'proposal' || result.data.step === 'completed');
+  const enrollmentGate = useStudentEnrollmentGate(userId, checkEnrollment);
+  const isEnrolled = enrollmentGate.state === 'ready' && enrollmentGate.hasEnrollment === true;
+  const postOnboardingDestination = isEnrolled ? '/student' : studentPreEnrollmentPath;
   useAssessmentPolling(pending, refreshing, reload);
   if (result.state === 'loading') return <PublicStatus title="Đang mở cuộc trò chuyện…" loading />;
   if (result.state === 'error') {
@@ -643,18 +664,34 @@ export function FirstConversationPage({ userId }: { userId: string }) {
     session.step === 'completed' &&
     (!session.assessment_enabled || isAssessmentSatisfied(session))
   ) {
-    return <Navigate to="/student" replace />;
+    if (enrollmentGate.state === 'loading') {
+      return <PublicStatus title="Đang mở đề xuất lộ trình…" loading />;
+    }
+    return <Navigate to={postOnboardingDestination} replace />;
   }
 
   function submit(command: Command) {
     setConflict(false);
     const body: FirstConversationUpdate = { ...command, version: session.version };
+    const useAiTimeout =
+      command.action === 'confirm' ||
+      command.action === 'refresh_proposal' ||
+      command.action === 'complete';
     void action.run(
       async () => {
-        await action.send<void>(firstConversationApi, { method: 'PATCH', body }, true);
+        await action.send<void>(
+          firstConversationApi,
+          {
+            method: 'PATCH',
+            body,
+            ...(useAiTimeout ? { timeoutMs: AI_REQUEST_TIMEOUT_MS } : {}),
+          },
+          true,
+        );
         invalidateFirstConversationCache();
+        invalidateStudentPceRoadmapCache();
         if (command.action === 'defer' || command.action === 'complete') {
-          navigate('/student', { replace: true });
+          navigate(postOnboardingDestination, { replace: true });
         } else if (command.action === 'select_assessment_mode') {
           navigate(firstConversationAssessmentPath);
         } else {
@@ -677,8 +714,13 @@ export function FirstConversationPage({ userId }: { userId: string }) {
     const body: FirstConversationUpdate = { action: 'complete', version: session.version };
     void action.run(
       async () => {
-        await action.send<void>(firstConversationApi, { method: 'PATCH', body }, true);
+        await action.send<void>(
+          firstConversationApi,
+          { method: 'PATCH', body, timeoutMs: AI_REQUEST_TIMEOUT_MS },
+          true,
+        );
         invalidateFirstConversationCache();
+        invalidateStudentPceRoadmapCache();
         void navigate(path, { replace: true });
       },
       (error) => {
@@ -692,6 +734,7 @@ export function FirstConversationPage({ userId }: { userId: string }) {
     <ConversationStep
       key={session.version}
       session={session}
+      isEnrolled={isEnrolled}
       busy={action.busy}
       error={action.error}
       conflict={conflict}

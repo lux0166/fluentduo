@@ -13,7 +13,9 @@ import {
   compactChipLabel,
   computeStage3Timeline,
   contentAssetStreamUrl,
+  extractFrameworkRoadmap,
   extractOutlineGapScore,
+  extractRoadmapAiProfileSummary,
   extractStage3Plan,
   extractStage4Remedial,
   extractStage5Eval,
@@ -35,6 +37,7 @@ import {
   mapGoalToTrialTrack,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
+  normalizeStudentRoadmapResponse,
   parseObjectivesText,
   resolveEstimatedSkills,
   stripModulePrefix,
@@ -1364,6 +1367,19 @@ test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-s
   assert.ok(html.includes('Xem lộ trình chi tiết'));
   assert.ok(html.includes('Đề xuất AI sơ bộ · Chưa ghi danh'));
 
+  const standaloneBentoHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: SAMPLE_ROADMAP,
+        variant: 'bento',
+        detailHref: '/student/de-xuat/lo-trinh',
+      }),
+    ),
+  );
+  assert.ok(standaloneBentoHtml.includes('href="/student/de-xuat/lo-trinh"'));
+
   const pceCss = readFileSync(
     path.join(
       existsSync(path.join(process.cwd(), 'apps', 'web', 'src'))
@@ -1376,6 +1392,54 @@ test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-s
   );
   assert.ok(pceCss.includes(".pce-roadmap[data-variant='bento'] .pce-module-grid[data-count='3']"));
   assert.ok(pceCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr));'));
+  assert.ok(
+    pceCss.includes(".pce-roadmap[data-variant='workspace'] .pce-module-grid[data-count='3']"),
+  );
+
+  // Workspace variant also emits data-count on .pce-module-grid for balanced 3-card layout
+  const workspaceHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: SAMPLE_ROADMAP,
+        variant: 'workspace',
+      }),
+    ),
+  );
+  assert.ok(workspaceHtml.includes('class="pce-module-grid" data-count="'));
+
+  // Quick 1-measured-skill radar avoids misleading filled polygon over 3 unmeasured axes
+  const baseFramework = SAMPLE_ROADMAP.framework;
+  assert.ok(baseFramework);
+  const quickRoadmap = {
+    ...SAMPLE_ROADMAP,
+    framework: {
+      ...baseFramework,
+      assessment_mode: 'quick',
+      learner_profile: {
+        entry_cefr: 'A1',
+        target_cefr: 'A2',
+        skill_scores: { listening: 25 },
+        skill_cefr: { listening: 'A1' },
+        estimated_skills: ['reading', 'speaking', 'writing'],
+        strengths: ['Nghe ý chính'],
+        priority_gaps: [],
+      },
+    },
+  } as unknown as typeof SAMPLE_ROADMAP;
+  const quickHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: quickRoadmap,
+        variant: 'bento',
+      }),
+    ),
+  );
+  assert.ok(quickHtml.includes('pce-radar-measured-spoke'));
+  assert.equal(quickHtml.includes('pce-radar-actual'), false);
 });
 
 test('loadStudentPceRoadmap deduplicates concurrent calls, scopes by enrollmentId, and respects invalidation', async (t) => {
@@ -1412,4 +1476,216 @@ test('loadStudentPceRoadmap deduplicates concurrent calls, scopes by enrollmentI
     clearSessionToken();
     invalidateStudentPceRoadmapCache();
   }
+});
+
+test('extractFrameworkRoadmap extracts milestones, extractRoadmapAiProfileSummary handles legacy mocks, and normalizeStudentRoadmapResponse guards malformed payloads', () => {
+  const roadmapWithMilestones = {
+    ...SAMPLE_ROADMAP.framework,
+    roadmap: {
+      ...(SAMPLE_ROADMAP.framework?.roadmap as Record<string, unknown>),
+      milestones: [
+        {
+          module_index: 1,
+          title: 'Nghe hội thoại công sở',
+          target_cefr: 'B1',
+          focus_skills: ['listening', 'speaking'],
+          key_outcome: 'Nắm trọn 3 ý chính trong cuộc họp 15 phút',
+          estimated_weeks: 3,
+        },
+      ],
+    },
+  } as NonNullable<typeof SAMPLE_ROADMAP.framework>;
+
+  const extracted = extractFrameworkRoadmap(roadmapWithMilestones);
+  assert.equal(extracted?.milestones?.length, 1);
+  assert.equal(
+    extracted?.milestones?.[0]?.key_outcome,
+    'Nắm trọn 3 ý chính trong cuộc họp 15 phút',
+  );
+
+  // Legacy mock missing recommended_focus and provenance does not crash
+  const legacySummary = extractRoadmapAiProfileSummary(
+    {
+      ...SAMPLE_ROADMAP,
+      ai_profile_summary: {
+        headline: 'Công việc B1 → B2',
+        goals: ['Họp nhóm'],
+        barriers: ['Nghe nhanh'],
+      } as unknown as NonNullable<typeof SAMPLE_ROADMAP.ai_profile_summary>,
+    },
+    null,
+  );
+  assert.equal(legacySummary?.headline, 'Công việc B1 → B2');
+  assert.equal(legacySummary?.provenance, 'deterministic_fallback');
+
+  // Malformed E2E payload without framework/modules/packages normalizes cleanly to null
+  assert.equal(normalizeStudentRoadmapResponse({ items: [], next_cursor: null }), null);
+  assert.equal(normalizeStudentRoadmapResponse(null), null);
+  assert.equal(
+    normalizeStudentRoadmapResponse(SAMPLE_ROADMAP)?.framework?.id,
+    SAMPLE_ROADMAP.framework?.id,
+  );
+});
+
+test('StudentRoadmapContent renders real ai_live evaluation card on bento, opt-in workspace, and proposal while preserving enrolled workspace default', () => {
+  const liveSummary = {
+    headline: 'Nghe công sở A2 → B1',
+    assessment_commentary:
+      'Bạn đúng 2/4 câu Nghe nhanh và nắm tốt ý chính hội thoại ngắn. Nói, Đọc, Viết sẽ xác nhận ở buổi học thử 1–1.',
+    goals: ['Nghe họp nhóm rõ ý'],
+    barriers: ['Nghe bắt chi tiết'],
+    recommended_focus: 'Ưu tiên Nghe hội thoại công sở ở chặng 1.',
+    provenance: 'ai_live' as const,
+  };
+  const liveRoadmap = {
+    ...SAMPLE_ROADMAP,
+    ai_profile_summary: liveSummary,
+    framework: {
+      ...SAMPLE_ROADMAP.framework,
+      provenance: 'ai_live' as const,
+      roadmap: {
+        ...(SAMPLE_ROADMAP.framework?.roadmap as Record<string, unknown>),
+        summary: '3 chặng nâng Nghe hội thoại và phản xạ công sở từ A2 lên B1.',
+        milestones: [
+          {
+            module_index: 1,
+            title: 'Nghe hội thoại công sở',
+            target_cefr: 'B2',
+            focus_skills: ['listening', 'speaking'],
+            key_outcome: 'Nắm trọn 3 ý chính trong họp 15 phút',
+            estimated_weeks: 3,
+          },
+        ],
+      },
+    },
+  } as unknown as typeof SAMPLE_ROADMAP;
+
+  const bentoHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: liveRoadmap,
+        variant: 'bento',
+      }),
+    ),
+  );
+  assert.ok(bentoHtml.includes('data-testid="pce-ai-evaluation-card"'));
+  assert.ok(bentoHtml.includes('Phân tích AI cá nhân hóa'));
+  assert.ok(bentoHtml.includes(liveSummary.assessment_commentary));
+  assert.ok(bentoHtml.includes(liveSummary.recommended_focus));
+  assert.ok(bentoHtml.includes('Nắm trọn 3 ý chính trong họp 15 phút'));
+  assert.equal(bentoHtml.includes('>Ước lượng<'), false);
+
+  const fallbackBentoHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: SAMPLE_ROADMAP,
+        variant: 'bento',
+        onRefreshRoadmap: () => undefined,
+      }),
+    ),
+  );
+  assert.ok(fallbackBentoHtml.includes('Phân tích lại bằng AI'));
+
+  const optInWorkspaceHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: liveRoadmap,
+        variant: 'workspace',
+        showAiEvaluation: true,
+      }),
+    ),
+  );
+  assert.ok(optInWorkspaceHtml.includes('data-testid="pce-ai-evaluation-card"'));
+
+  const enrolledDefaultWorkspaceHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: SAMPLE_ROADMAP,
+        variant: 'workspace',
+      }),
+    ),
+  );
+  assert.equal(
+    enrolledDefaultWorkspaceHtml.includes('data-testid="pce-ai-evaluation-card"'),
+    false,
+  );
+  assert.equal(enrolledDefaultWorkspaceHtml.includes('Phân tích lại bằng AI'), false);
+
+  const proposalLiveHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: liveRoadmap,
+        aiProfileSummary: liveSummary,
+        variant: 'proposal',
+      }),
+    ),
+  );
+  assert.ok(proposalLiveHtml.includes('data-testid="pce-ai-summary"'));
+  assert.ok(proposalLiveHtml.includes(liveSummary.assessment_commentary));
+
+  // Provenance mismatch guard: fallback framework must NOT render stale ai_live commentary alongside retry button
+  const mismatchedFallback = {
+    ...SAMPLE_ROADMAP,
+    ai_profile_summary: liveSummary,
+    framework: {
+      ...SAMPLE_ROADMAP.framework,
+      provenance: 'deterministic_fallback' as const,
+    },
+  } as unknown as typeof SAMPLE_ROADMAP;
+  const mismatchedHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: mismatchedFallback,
+        variant: 'bento',
+        onRefreshRoadmap: () => undefined,
+      }),
+    ),
+  );
+  assert.ok(mismatchedHtml.includes('Phân tích lại bằng AI'));
+  assert.equal(mismatchedHtml.includes(liveSummary.assessment_commentary), false);
+  assert.equal(mismatchedHtml.includes('Phân tích AI cá nhân hóa'), false);
+
+  // Empty ai_live framework (no summary, no ai_profile_summary) must NOT show live AI badge on hardcoded fallback copy
+  const emptyLiveFramework = {
+    ...SAMPLE_ROADMAP,
+    ai_profile_summary: null,
+    framework: {
+      ...SAMPLE_ROADMAP.framework,
+      provenance: 'ai_live' as const,
+      roadmap: {
+        ...(SAMPLE_ROADMAP.framework?.roadmap as Record<string, unknown>),
+        summary: '',
+      },
+    },
+  } as unknown as typeof SAMPLE_ROADMAP;
+  const emptyLiveHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: emptyLiveFramework,
+        variant: 'bento',
+      }),
+    ),
+  );
+  assert.equal(emptyLiveHtml.includes('Phân tích AI cá nhân hóa'), false);
+
+  // Architectural hairline grid verification (no left-border AI slop box or rounded pill-soup tags on bento / opt-in workspace)
+  assert.ok(bentoHtml.includes('pce-hairline-frame'));
+  assert.ok(bentoHtml.includes('pce-hairline-hero'));
+  assert.equal(bentoHtml.includes('pce-ai-brief '), false);
+  assert.equal(bentoHtml.includes('pce-ai-tag'), false);
+  assert.equal(optInWorkspaceHtml.includes('pce-ai-tag'), false);
 });

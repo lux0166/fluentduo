@@ -10,6 +10,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
+import { getUserInitials } from './user-initials';
 
 export function AccountDropdown({
   name,
@@ -17,12 +18,14 @@ export function AccountDropdown({
   account,
   compact = false,
   metaBreakpoint = 'lg',
+  workspaceShell,
 }: {
   name: string;
   role: Role;
   account: ReactNode;
   compact?: boolean;
   metaBreakpoint?: 'lg' | 'xl';
+  workspaceShell?: '' | 'learner' | 'pre-enrollment' | 'teacher' | 'admin' | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
@@ -32,7 +35,7 @@ export function AccountDropdown({
     setOpen(false);
   }, [pathname]);
 
-  const initial = name.trim().charAt(0).toUpperCase() || 'U';
+  const initial = getUserInitials(name, 'U');
   const themeChoices: ReadonlyArray<{
     value: LearnerThemePreference;
     label: string;
@@ -89,7 +92,7 @@ export function AccountDropdown({
           </button>
         </PopoverTrigger>
         <PopoverContent
-          workspaceShell={role === 'student' ? 'learner' : role}
+          workspaceShell={workspaceShell ?? (role === 'student' ? 'learner' : role)}
           align="end"
           sideOffset={8}
           className="account-menu w-72 max-w-[90vw] p-2"

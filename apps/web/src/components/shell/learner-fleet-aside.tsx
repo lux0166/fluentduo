@@ -1279,6 +1279,12 @@ export function LearnerDefaultCoachPanel() {
     );
   }
 
+  const hasActiveChat =
+    coachChat.replies.length > 0 ||
+    Boolean(coachChat.streaming) ||
+    coachChat.asking ||
+    Boolean(coachChat.activeEntity);
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col justify-between gap-2 p-3">
       <Tabs
@@ -1337,50 +1343,71 @@ export function LearnerDefaultCoachPanel() {
             </div>
           )}
 
-          <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">
-                {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+          {hasActiveChat ? (
+            <div
+              data-testid="learner-coach-rec-compact"
+              className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-border bg-[color:var(--learner-surface-card)] px-2.5 py-1.5"
+            >
+              <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+                Gợi ý:{' '}
+                <span className="font-semibold text-foreground">
+                  {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+                </span>
               </span>
-              <Badge variant="info">
-                {activeRec
-                  ? (skillNames[activeRec.skill] ?? activeRec.skill)
-                  : dueReviewCount > 0
-                    ? 'Sổ từ FSRS'
-                    : 'Tự luyện AI'}
-              </Badge>
-            </div>
-            {activeRec?.rationale && (
-              <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                {activeRec.rationale}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-full bg-[color:var(--secondary)]"
-                asChild
+              <button
+                type="button"
+                onClick={() => setCoachTab('feed')}
+                className="shrink-0 cursor-pointer rounded-full px-2 py-0.5 text-xs font-semibold text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Link to={applyHref}>{activeRec ? 'Áp dụng' : 'Mở Tự luyện AI'}</Link>
-              </Button>
-              {recList.length > 1 ? (
+                Xem
+              </button>
+            </div>
+          ) : (
+            <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  {activeRec ? activeRec.topic_title : 'Tự luyện theo mục tiêu'}
+                </span>
+                <Badge variant="info">
+                  {activeRec
+                    ? (skillNames[activeRec.skill] ?? activeRec.skill)
+                    : dueReviewCount > 0
+                      ? 'Sổ từ FSRS'
+                      : 'Tự luyện AI'}
+                </Badge>
+              </div>
+              {activeRec?.rationale && (
+                <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                  {activeRec.rationale}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
                 <Button
-                  type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-full"
-                  onClick={() => setDismissedIndex((n) => n + 1)}
+                  className="rounded-full bg-[color:var(--secondary)]"
+                  asChild
                 >
-                  Để sau
+                  <Link to={applyHref}>{activeRec ? 'Áp dụng' : 'Mở Tự luyện AI'}</Link>
                 </Button>
-              ) : (
-                <Button variant="outline" size="sm" className="rounded-full" asChild>
-                  <Link to={'/student/nang-luc' + suffix}>Bản đồ tri thức</Link>
-                </Button>
-              )}
+                {recList.length > 1 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => setDismissedIndex((n) => n + 1)}
+                  >
+                    Để sau
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" className="rounded-full" asChild>
+                    <Link to={'/student/nang-luc' + suffix}>Bản đồ tri thức</Link>
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           <LearnerCoachThreadFeed coachChat={coachChat} profileHref={'/student/ho-so' + suffix} />
 

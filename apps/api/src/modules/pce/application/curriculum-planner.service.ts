@@ -179,20 +179,39 @@ export class CurriculumPlannerService
 
   async generateStage1Framework(
     studentId: string,
-    options: { trigger?: string; forceRefresh?: boolean } = {},
+    options: { trigger?: string; forceRefresh?: boolean; upgradeFallbackOnly?: boolean } = {},
   ): Promise<Stage1GenerationResult> {
+    let existingForUpgrade: Awaited<
+      ReturnType<PceRepository['findLatestFrameworkForStudent']>
+    > | null = null;
     // Do not overwrite an already enrolled/active framework if triggered manually post-enrollment
-    if (options.forceRefresh) {
+    if (options.forceRefresh || options.upgradeFallbackOnly) {
       const existing = await this.repo.findLatestFrameworkForStudent(this.db, studentId);
-      if (existing && existing.enrollment_id !== null && existing.status !== 'draft_preview') {
+      if (existing) {
         const existingValidation =
           existing.validation_report_json as unknown as ContentValidationReport;
-        return {
+        const asExistingResult = (): Stage1GenerationResult => ({
           framework_id: existing.id,
           status: existing.status === 'superseded' ? 'draft_preview' : existing.status,
           provenance: existing.provenance,
           validation_report: existingValidation,
-        };
+        });
+        if (existing.enrollment_id !== null && existing.status !== 'draft_preview') {
+          return asExistingResult();
+        }
+        if (options.upgradeFallbackOnly) {
+          if (existing.provenance === 'ai_live') {
+            return asExistingResult();
+          }
+          const liveEnabled =
+            typeof this.generator.isLiveTextEnabled === 'function'
+              ? await this.generator.isLiveTextEnabled()
+              : false;
+          if (!liveEnabled) {
+            return asExistingResult();
+          }
+          existingForUpgrade = existing;
+        }
       }
     }
 
@@ -231,9 +250,21 @@ export class CurriculumPlannerService
       answers: bundle.answers,
       policySkipReason: bundle.policySkipReason,
       deepDiagnostic: bundle.evidenceInput.deep_diagnostic ?? null,
+      quickListening: bundle.evidenceInput.quick_check?.listening_result ?? null,
       verifiedMaterials,
       allowLiveAi,
     });
+
+    if (options.upgradeFallbackOnly && existingForUpgrade && generated.provenance !== 'ai_live') {
+      return {
+        framework_id: existingForUpgrade.id,
+        status:
+          existingForUpgrade.status === 'superseded' ? 'draft_preview' : existingForUpgrade.status,
+        provenance: existingForUpgrade.provenance,
+        validation_report:
+          existingForUpgrade.validation_report_json as unknown as ContentValidationReport,
+      };
+    }
 
     const saved = await this.db.transaction(async (tx) => {
       const persisted = await this.repo.upsertStage1Framework(tx, {

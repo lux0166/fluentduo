@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Enrollment, Output, User } from '../src/api';
 
-test('retired /student/mua-buoi-dau redirects to /student/khoa-hoc where learner selects a mentor, goes straight to VietQR checkout, and stays gated on /student/tu-luyen until paid', async ({
+test('retired /student/mua-buoi-dau redirects unenrolled learner to standalone /student/de-xuat/khoa-hoc, unlocks LearnerShell on checkout, and stays gated on /student/tu-luyen until paid', async ({
   page,
 }) => {
   const createdAt = '2026-11-20T00:00:00Z';
@@ -190,7 +190,9 @@ test('retired /student/mua-buoi-dau redirects to /student/khoa-hoc where learner
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/student/mua-buoi-dau');
-  await expect(page).toHaveURL(/\/student\/khoa-hoc$/);
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Đăng ký học' }).click();
   const dialog = page.getByRole('dialog');
@@ -202,6 +204,9 @@ test('retired /student/mua-buoi-dau redirects to /student/khoa-hoc where learner
   await dialog.getByRole('button', { name: 'Xác nhận và thanh toán' }).click();
 
   await expect(page).toHaveURL('/student/hoc-phi?ho-so=' + enrollmentId);
+  await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
+  await expect(page).toHaveTitle('Học viên · FluentDuo');
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toHaveCount(0);
   await expect(page.getByText(/Giáo viên phụ trách An/)).toBeVisible();
   await expect(page.getByText(/600\.000/)).toBeVisible();
   await expect(page.getByText('Mã có hiệu lực 30 phút kể từ lúc tạo.')).toBeVisible();

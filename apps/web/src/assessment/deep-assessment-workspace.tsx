@@ -10,7 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { request } from '../api';
+import { AI_REQUEST_TIMEOUT_MS, request } from '../api';
 import {
   firstConversationAssessmentApi,
   loadQuickCheck,
@@ -23,6 +23,7 @@ import {
   computePartProgress,
   createSerializedSaveQueue,
   findFirstUnansweredQuestionId,
+  isAssessmentTimeoutError,
   isInvalidStateError,
   isVersionConflictError,
   mergeResponsesLocalWins,
@@ -60,11 +61,12 @@ function randomKey(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-async function sendAssessmentPatch(body: QuickCheckUpdate): Promise<void> {
+async function sendAssessmentPatch(body: QuickCheckUpdate, timeoutMs?: number): Promise<void> {
   await request<void>(firstConversationAssessmentApi, {
     method: 'PATCH',
     body,
     key: randomKey(),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
   });
 }
 
@@ -373,17 +375,21 @@ export function DeepAssessmentWorkspace({
       await flushDraft(false);
       const boundedElapsed = clampSubmittedElapsedSeconds(elapsedSeconds);
       const submitWithVersion = (version: number, payload: Record<string, DeepOptionKey>) =>
-        sendAssessmentPatch({
-          action: 'submit_assessment',
-          version,
-          responses: payload,
-          elapsed_seconds: boundedElapsed,
-        });
+        sendAssessmentPatch(
+          {
+            action: 'submit_assessment',
+            version,
+            responses: payload,
+            elapsed_seconds: boundedElapsed,
+          },
+          AI_REQUEST_TIMEOUT_MS,
+        );
       const latestVersion = queueRef.current?.getVersion() ?? session.version;
       try {
         await submitWithVersion(latestVersion, answersRef.current);
       } catch (err) {
-        if (!isVersionConflictError(err) && !isInvalidStateError(err)) throw err;
+        const timeoutErr = isAssessmentTimeoutError(err);
+        if (!isVersionConflictError(err) && !isInvalidStateError(err) && !timeoutErr) throw err;
         const fresh = await loadQuickCheck(new AbortController().signal);
         if (fresh.session?.submitted_at || fresh.session?.diagnostic_result) {
           setConfirmOpen(false);
@@ -391,6 +397,7 @@ export function DeepAssessmentWorkspace({
           onSubmitted();
           return;
         }
+        if (timeoutErr) throw err;
         const refreshedVersion = fresh.session?.version;
         if (!refreshedVersion) throw err;
         const mergedResponses = mergeResponsesLocalWins(
@@ -646,7 +653,7 @@ export function DeepAssessmentWorkspace({
                     void handleConfirmSubmit();
                   }}
                 >
-                  {submitting ? 'Đang chấm bài…' : 'Vẫn nộp bài'}
+                  {submitting ? 'Đang chấm bài & AI phân tích lộ trình…' : 'Vẫn nộp bài'}
                 </AlertDialogAction>
                 <AlertDialogCancel
                   variant="default"
@@ -672,7 +679,7 @@ export function DeepAssessmentWorkspace({
                     void handleConfirmSubmit();
                   }}
                 >
-                  {submitting ? 'Đang chấm bài…' : 'Nộp bài ngay'}
+                  {submitting ? 'Đang chấm bài & AI phân tích lộ trình…' : 'Nộp bài ngay'}
                 </AlertDialogAction>
               </>
             )}

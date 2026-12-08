@@ -2,17 +2,26 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import {
   IconBook2,
+  IconCheck,
   IconChevronDown,
   IconCircleCheckFilled,
   IconCircleDashed,
   IconClock,
   IconHeadphones,
+  IconMessageChatbot,
   IconMicrophone,
+  IconRefresh,
 } from '@tabler/icons-react';
-import { ApiError, useAction, useLoad } from './api';
+import { AI_REQUEST_TIMEOUT_MS, ApiError, useAction, useLoad } from './api';
 import { DeepAssessmentWorkspace } from './assessment/deep-assessment-workspace';
 import { DeepResultsView } from './assessment/deep-results-view';
 import type { SaveSyncState } from './assessment/deep-assessment-state';
+import { AiTypewriterText } from './components/ai-typewriter-text';
+import {
+  AI_TUTOR_LABEL,
+  buildLiveAiEvaluationText,
+  buildQuickResultFallbackSummary,
+} from './components/ai-typewriter-utils';
 import { WaveformAudioPlayer } from './components/waveform-audio-player';
 import { errorMessage } from './copy';
 import { applyLearnerThemeToDocument, useLearnerTheme } from './learner-theme';
@@ -26,9 +35,19 @@ import {
   type QuickCheckUpdate,
   type QuickCheckView,
 } from './first-conversation-data';
-import { invalidateStudentPceRoadmapCache } from './pce/pce-data';
+import {
+  extractFrameworkRoadmap,
+  extractRoadmapAiProfileSummary,
+  generateStudentPceRoadmap,
+  invalidateStudentPceRoadmapCache,
+  loadStudentPceRoadmap,
+  normalizeStudentRoadmapResponse,
+  stripModulePrefix,
+  type PceRoadmapResponse,
+} from './pce/pce-data';
 import { PublicStatus } from './public-page';
 import { QuickCheckRecording } from './quick-check-recording';
+import { studentPreEnrollmentPath, useStudentEnrollmentGate } from './student-enrollment-gate';
 import './public-foundation.css';
 import './public-page.css';
 import './first-conversation.css';
@@ -202,7 +221,7 @@ function Listening({
               aria-busy={busy || undefined}
               title={!complete ? 'Hoàn thành đủ 4 câu hỏi để nộp phần Nghe' : undefined}
             >
-              Nộp phần Nghe
+              {busy ? 'Đang chấm bài & AI phân tích…' : 'Nộp phần Nghe'}
             </button>
           </div>
         </div>
@@ -279,6 +298,12 @@ function Listening({
 function Results({
   view,
   session,
+  roadmap = null,
+  roadmapLoading = false,
+  onRegenerateRoadmap,
+  regeneratingRoadmap = false,
+  regenerateError = null,
+  isEnrolled,
   busy,
   onConsent,
   onUpload,
@@ -286,6 +311,12 @@ function Results({
 }: {
   view: QuickCheckView;
   session: Session;
+  roadmap?: PceRoadmapResponse | null | undefined;
+  roadmapLoading?: boolean | undefined;
+  onRegenerateRoadmap?: (() => void) | undefined;
+  regeneratingRoadmap?: boolean | undefined;
+  regenerateError?: string | null | undefined;
+  isEnrolled: boolean;
   busy: boolean;
   onConsent: (mode: ConsentMode | null) => void;
   onUpload: (blob: Blob, fingerprint: string) => void;
@@ -300,6 +331,23 @@ function Results({
   const listeningTotal = gist + details;
   const ringCircumference = 2 * Math.PI * 22;
   const ringOffset = ringCircumference * (1 - listeningTotal / 4);
+  const framework = roadmap?.framework ?? null;
+  const plan = framework ? extractFrameworkRoadmap(framework) : null;
+  const aiProfileSummary = extractRoadmapAiProfileSummary(roadmap);
+  const liveAiText =
+    framework?.provenance === 'ai_live' ? buildLiveAiEvaluationText(aiProfileSummary, plan) : null;
+  const isAiLive = framework?.provenance === 'ai_live' && Boolean(liveAiText);
+  const isFallback = framework?.provenance === 'deterministic_fallback';
+  const fallbackSummary = buildQuickResultFallbackSummary({
+    correct: listeningTotal,
+    total: 4,
+    mainIdea: gist,
+    details,
+    hasSpeakingScore: Boolean(grade),
+  });
+  const quickSummaryText = liveAiText ?? fallbackSummary;
+  const previewOutlines = (plan?.module_outlines ?? []).slice(0, 3);
+  const milestoneByIndex = new Map((plan?.milestones ?? []).map((m) => [m.module_index, m]));
 
   const speakingBadgeState = grade ? 'done' : pending ? 'pending' : 'idle';
   const speakingBadgeText = grade
@@ -528,6 +576,93 @@ function Results({
         </section>
       </div>
 
+      <section
+        data-testid="quick-ai-summary"
+        aria-label="Nhận xét AI và đề xuất lộ trình"
+        className="aw-card flex flex-col gap-2.5 border-l-[3px] border-l-[color:var(--aw-coral)]"
+      >
+        {roadmapLoading && !framework ? (
+          <div className="flex flex-col gap-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[color:var(--aw-text)]">
+              <IconMessageChatbot size={15} stroke={1.9} aria-hidden="true" />
+              <span>{AI_TUTOR_LABEL}</span>
+            </span>
+            <p
+              className="m-0 text-xs text-[color:var(--aw-muted)]"
+              role="status"
+              aria-live="polite"
+            >
+              Đang tải nhận xét AI…
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[color:var(--aw-text)]">
+                  <IconMessageChatbot size={15} stroke={1.9} aria-hidden="true" />
+                  <span>{AI_TUTOR_LABEL}</span>
+                </span>
+                {isAiLive && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[color:var(--aw-border)] bg-[color:var(--aw-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--aw-text)]">
+                    <IconCheck size={12} stroke={2} aria-hidden="true" />
+                    <span>Phân tích AI cá nhân hóa</span>
+                  </span>
+                )}
+              </div>
+              {isFallback && onRegenerateRoadmap && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[color:var(--aw-border-strong)] bg-[color:var(--aw-surface)] px-2.5 py-1 text-xs font-semibold text-[color:var(--aw-text)] transition-colors hover:bg-[color:var(--aw-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--aw-coral)] disabled:opacity-60"
+                  disabled={regeneratingRoadmap}
+                  onClick={onRegenerateRoadmap}
+                >
+                  <IconRefresh size={13} stroke={1.9} aria-hidden="true" />
+                  <span>
+                    {regeneratingRoadmap ? 'Đang phân tích lại…' : 'Phân tích lại bằng AI'}
+                  </span>
+                </button>
+              )}
+            </div>
+            <AiTypewriterText
+              text={quickSummaryText}
+              storageKey={`quick-summary:${listeningTotal}:${grade ? 'spk' : 'nospk'}:${framework?.id ?? 'local'}:${framework?.provenance ?? 'fallback'}`}
+              className="text-xs leading-relaxed text-[color:var(--aw-text)] sm:text-sm"
+            />
+            {previewOutlines.length > 0 && (
+              <ol className="m-0 flex list-none flex-col gap-1 border-t border-[color:var(--aw-border)] pt-2 p-0">
+                {previewOutlines.map((outline) => {
+                  const outcome = milestoneByIndex.get(outline.module_index)?.key_outcome?.trim();
+                  return (
+                    <li
+                      key={outline.module_index}
+                      className="flex flex-col gap-0.5 text-xs text-[color:var(--aw-text)]"
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="font-semibold">
+                          Chặng {outline.module_index}: {stripModulePrefix(outline.title)}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[color:var(--aw-muted)] tabular-nums">
+                          {outline.target_cefr}
+                        </span>
+                      </div>
+                      {outcome && (
+                        <span className="text-[11px] text-[color:var(--aw-muted)]">{outcome}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {regenerateError && (
+              <p className="m-0 text-xs font-semibold text-[color:var(--aw-coral)]" role="alert">
+                {regenerateError}
+              </p>
+            )}
+          </>
+        )}
+      </section>
+
       <div className="aw-result-cta-bar">
         <button
           type="button"
@@ -538,7 +673,9 @@ function Results({
         >
           <span>
             {view.onboarding_step === 'completed'
-              ? 'Cập nhật lộ trình & về không gian học'
+              ? isEnrolled
+                ? 'Cập nhật lộ trình & về không gian học'
+                : 'Cập nhật lộ trình & về đề xuất'
               : 'Xem lộ trình & nhận học thử'}
           </span>
           <span aria-hidden="true">→</span>
@@ -586,6 +723,48 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   const phase = hasSubmitted ? 'results' : session ? (isDeep ? 'active' : 'listening') : 'gateway';
   const ready = view !== null;
   const pending = session?.speaking_status === 'queued' || session?.speaking_status === 'grading';
+  const checkEnrollment = phase === 'results' && view?.onboarding_step === 'completed';
+  const enrollmentGate = useStudentEnrollmentGate(userId, checkEnrollment);
+  const isEnrolled = checkEnrollment && enrollmentGate.hasEnrollment === true;
+  const returnDestination = isEnrolled ? '/student' : studentPreEnrollmentPath;
+  const returnLinkLabel = isEnrolled ? 'Về không gian học' : 'Về đề xuất lộ trình';
+  const roadmapScope =
+    phase === 'results'
+      ? 'quick-check-roadmap:' + userId + ':' + (session?.version ?? 0)
+      : 'quick-check-roadmap:skip:' + userId;
+  const { result: roadmapResult, reload: reloadRoadmap } = useLoad(
+    roadmapScope,
+    async (signal) => {
+      if (phase !== 'results') return null;
+      const raw = await loadStudentPceRoadmap(signal).catch(() => null);
+      return normalizeStudentRoadmapResponse(raw);
+    },
+    { retainOnReload: true },
+  );
+  const roadmap = roadmapResult.state === 'ready' ? roadmapResult.data : null;
+  const roadmapLoading = phase === 'results' && roadmapResult.state === 'loading';
+  const [regeneratingRoadmap, setRegeneratingRoadmap] = useState(false);
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
+
+  async function handleRegenerateRoadmap() {
+    if (regeneratingRoadmap) return;
+    setRegeneratingRoadmap(true);
+    setRegenerateError(null);
+    try {
+      const res = await generateStudentPceRoadmap();
+      invalidateFirstConversationCache();
+      reloadRoadmap();
+      if (res.provenance !== 'ai_live') {
+        setRegenerateError(
+          'AI hiện đang bận, tạm giữ bản tóm tắt cơ bản — bạn có thể thử lại sau ít giây.',
+        );
+      }
+    } catch (error) {
+      setRegenerateError(errorMessage(error));
+    } finally {
+      setRegeneratingRoadmap(false);
+    }
+  }
   useEffect(() => {
     if (ready) title.current?.focus();
   }, [ready, phase]);
@@ -625,7 +804,16 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           ? 'Bài Nghe'
           : 'Kết quả đánh giá';
   function update(body: QuickCheckUpdate) {
-    return action.send<void>(firstConversationAssessmentApi, { method: 'PATCH', body }, true);
+    const useAiTimeout = body.action === 'submit_listening' || body.action === 'submit_assessment';
+    return action.send<void>(
+      firstConversationAssessmentApi,
+      {
+        method: 'PATCH',
+        body,
+        ...(useAiTimeout ? { timeoutMs: AI_REQUEST_TIMEOUT_MS } : {}),
+      },
+      true,
+    );
   }
 
   async function openProposal(useEvidence: boolean) {
@@ -634,27 +822,43 @@ export function QuickCheckPage({ userId }: { userId: string }) {
       if (useEvidence) {
         await action.send<void>(
           firstConversationApi,
-          { method: 'PATCH', body: { action: 'complete', version } },
+          {
+            method: 'PATCH',
+            body: { action: 'complete', version },
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
+          },
           true,
         );
         version += 1;
         if (session?.speaking_result?.source === 'ai') {
           await action.send<void>(
             firstConversationApi,
-            { method: 'PATCH', body: { action: 'refresh_proposal', version } },
+            {
+              method: 'PATCH',
+              body: { action: 'refresh_proposal', version },
+              timeoutMs: AI_REQUEST_TIMEOUT_MS,
+            },
             true,
           );
         }
       } else {
         await action.send<void>(
           firstConversationApi,
-          { method: 'PATCH', body: { action: 'confirm', version } },
+          {
+            method: 'PATCH',
+            body: { action: 'confirm', version },
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
+          },
           true,
         );
         version += 1;
         await action.send<void>(
           firstConversationApi,
-          { method: 'PATCH', body: { action: 'complete', version } },
+          {
+            method: 'PATCH',
+            body: { action: 'complete', version },
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
+          },
           true,
         );
       }
@@ -662,26 +866,38 @@ export function QuickCheckPage({ userId }: { userId: string }) {
       if (useEvidence) {
         await action.send<void>(
           firstConversationApi,
-          { method: 'PATCH', body: { action: 'refresh_proposal', version } },
+          {
+            method: 'PATCH',
+            body: { action: 'refresh_proposal', version },
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
+          },
           true,
         );
         version += 1;
       }
       await action.send<void>(
         firstConversationApi,
-        { method: 'PATCH', body: { action: 'complete', version } },
+        {
+          method: 'PATCH',
+          body: { action: 'complete', version },
+          timeoutMs: AI_REQUEST_TIMEOUT_MS,
+        },
         true,
       );
     } else if (currentView.onboarding_step === 'completed' && useEvidence) {
       await action.send<void>(
         firstConversationApi,
-        { method: 'PATCH', body: { action: 'refresh_proposal', version } },
+        {
+          method: 'PATCH',
+          body: { action: 'refresh_proposal', version },
+          timeoutMs: AI_REQUEST_TIMEOUT_MS,
+        },
         true,
       );
     }
     invalidateFirstConversationCache();
     invalidateStudentPceRoadmapCache();
-    navigate('/student', { replace: true });
+    navigate(returnDestination, { replace: true });
   }
 
   function run(work: () => Promise<void>) {
@@ -742,7 +958,12 @@ export function QuickCheckPage({ userId }: { userId: string }) {
         <div className="aw-header-inner">
           <div className="aw-header-brand">
             {phase === 'results' && currentView.onboarding_step === 'completed' ? (
-              <Link to="/student" aria-label="Về không gian học FluentDuo">
+              <Link
+                to={returnDestination}
+                aria-label={
+                  isEnrolled ? 'Về không gian học FluentDuo' : 'Về đề xuất lộ trình FluentDuo'
+                }
+              >
                 <img src={logoSrc} width={148} height={34} alt="FluentDuo" />
               </Link>
             ) : (
@@ -785,8 +1006,8 @@ export function QuickCheckPage({ userId }: { userId: string }) {
               </button>
             ) : phase === 'results' ? (
               currentView.onboarding_step === 'completed' ? (
-                <Link className="link-button" to="/student">
-                  Về không gian học
+                <Link className="link-button" to={returnDestination}>
+                  {returnLinkLabel}
                 </Link>
               ) : null
             ) : (
@@ -977,6 +1198,8 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             saveNowRef={deepSaveRef}
             onSaveStateChange={setSaveState}
             onSubmitted={() => {
+              invalidateFirstConversationCache();
+              invalidateStudentPceRoadmapCache();
               setResultsTab('overview');
               reload();
             }}
@@ -989,6 +1212,12 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             exam={view.deep_exam}
             session={session}
             diagnostic={session.diagnostic_result}
+            roadmap={roadmap}
+            roadmapLoading={roadmapLoading}
+            onRegenerateRoadmap={() => void handleRegenerateRoadmap()}
+            regeneratingRoadmap={regeneratingRoadmap}
+            regenerateError={regenerateError}
+            isEnrolled={isEnrolled}
             activeTab={resultsTab}
             busy={action.busy}
             onTabChange={setResultsTab}
@@ -1037,6 +1266,8 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             onSubmit={(answers) =>
               run(async () => {
                 await update({ action: 'submit_listening', version: session.version, answers });
+                invalidateFirstConversationCache();
+                invalidateStudentPceRoadmapCache();
                 setSaveState('saved');
                 reload();
               })
@@ -1048,6 +1279,12 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           <Results
             view={view}
             session={session}
+            roadmap={roadmap}
+            roadmapLoading={roadmapLoading}
+            onRegenerateRoadmap={() => void handleRegenerateRoadmap()}
+            regeneratingRoadmap={regeneratingRoadmap}
+            regenerateError={regenerateError}
+            isEnrolled={isEnrolled}
             busy={action.busy}
             onConsent={(mode) =>
               run(async () => {

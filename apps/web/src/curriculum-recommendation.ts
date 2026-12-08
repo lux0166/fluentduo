@@ -203,7 +203,7 @@ export function recommendCoursesForPlacement(
       const reasons: string[] = [];
 
       if (inRange) {
-        score += 50;
+        score += 60;
         reasons.push(
           course.cefr_from || course.cefr_to
             ? `Khớp trình độ ${level} (${course.cefr_from ?? 'Pre-A1'}–${course.cefr_to ?? 'C2'})`

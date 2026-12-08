@@ -1,5 +1,5 @@
-import { useSearchParams } from 'react-router';
-import { lazy, Suspense, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { IconSearch } from '@tabler/icons-react';
 import {
@@ -20,10 +20,7 @@ import { NativeSelect } from './components/ui/native-select';
 import { useTeacherWorkspace } from './teacher-workspace-context';
 import { Empty, Field, Heading, LoadState } from './ui';
 import { enrollmentStatusLabels } from './status-badges';
-
-const StudentStartPanel = lazy(() =>
-  import('./trial-offer-cta').then((m) => ({ default: m.StudentStartPanel })),
-);
+import { studentPreEnrollmentPath } from './student-enrollment-gate';
 
 export type Teacher = Output<'/api/v1/teachers'>['items'][number];
 type EnrollmentPage = Output<'/api/v1/enrollments'>;
@@ -119,13 +116,11 @@ export async function loadTeachers(
 
 export function EnrollmentArea({
   scope,
-  userId,
   heading,
   resetParamsOnEnrollmentChange = [],
   children,
 }: {
   scope: string;
-  userId?: string | undefined;
   heading?: { title: string; description?: string | undefined; hint?: string | undefined };
   resetParamsOnEnrollmentChange?: string[] | undefined;
   children: (enrollment: Enrollment, updated: (row: Enrollment) => void) => ReactNode;
@@ -253,12 +248,9 @@ export function EnrollmentArea({
           : undefined;
   const loadingDefault = !selected && findDefault && active.result.state === 'loading';
 
-  const suppressEmptyStudentTodayHeading =
-    !current && scope === 'student:today' && !selected && !listError;
-
   return (
     <>
-      {!current && heading && !suppressEmptyStudentTodayHeading && (
+      {!current && heading && (
         <Heading
           title={heading.title}
           {...(heading.description !== undefined && { description: heading.description })}
@@ -406,14 +398,16 @@ export function EnrollmentArea({
       ) : selected ? (
         <Empty>Hồ sơ này không có trong danh sách của bạn. Chọn một hồ sơ khác ở phía trên.</Empty>
       ) : scope.startsWith('student:') ? (
-        <Suspense fallback={<LoadState />}>
-          <StudentStartPanel
-            mode={
-              scope === 'student:today' ? 'bento' : scope === 'student:plan' ? 'roadmap' : 'compact'
-            }
-            userId={userId}
-          />
-        </Suspense>
+        <Empty
+          action={
+            <Button variant="outline" size="sm" asChild>
+              <Link to={studentPreEnrollmentPath}>Xem đề xuất &amp; học thử miễn phí</Link>
+            </Button>
+          }
+        >
+          Chưa có hồ sơ học nào đang hoạt động. Bạn có thể xem lộ trình đề xuất hoặc đăng ký buổi
+          học thử 1–1 miễn phí.
+        </Empty>
       ) : (
         <Empty>
           {scope.startsWith('teacher:')

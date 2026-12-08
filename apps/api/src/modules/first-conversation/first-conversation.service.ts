@@ -45,6 +45,7 @@ type SessionRow = {
   policy_skip_reason?: string | null;
   ai_profile_summary?: AiProfileSummary | null;
   stage1_framework_id?: string | null;
+  stage1_framework_provenance?: 'ai_live' | 'deterministic_fallback' | null;
 };
 
 const nextStep = {
@@ -270,7 +271,15 @@ export class FirstConversationService {
              AND cf.status <> 'superseded'
            ORDER BY (cf.enrollment_id IS NOT NULL) DESC, cf.created_at DESC, cf.id DESC
            LIMIT 1
-         ) AS stage1_framework_id
+         ) AS stage1_framework_id,
+         (
+           SELECT cf.provenance
+           FROM curriculum_frameworks cf
+           WHERE cf.student_id = s.student_id
+             AND cf.status <> 'superseded'
+           ORDER BY (cf.enrollment_id IS NOT NULL) DESC, cf.created_at DESC, cf.id DESC
+           LIMIT 1
+         ) AS stage1_framework_provenance
        FROM first_conversation_sessions s
        LEFT JOIN admission_requests a ON a.id=s.admission_id AND a.user_id=s.student_id
        LEFT JOIN first_conversation_assessments q ON q.student_id=s.student_id
@@ -348,7 +357,7 @@ export class FirstConversationService {
   async update(actor: Actor, input: FirstConversationInput, key: unknown): Promise<void> {
     requireRole(actor, 'student');
     if (!this.config.env.FIRST_CONVERSATION_ENABLED) throw new AppError(404, 'NOT_FOUND');
-    let shouldTriggerStage1 = false;
+    let stage1TriggerOptions: { trigger: string; upgradeFallbackOnly?: boolean } | null = null;
     await this.idempotency.execute(
       actor,
       'student:first-conversation',
@@ -394,7 +403,17 @@ export class FirstConversationService {
             current.step === 'portrait' &&
             !current.stage1_framework_id)
         ) {
-          shouldTriggerStage1 = true;
+          stage1TriggerOptions = { trigger: `first_conversation:${input.action}` };
+        } else if (
+          input.action === 'complete' &&
+          current.step === 'portrait' &&
+          current.stage1_framework_id &&
+          current.stage1_framework_provenance === 'deterministic_fallback'
+        ) {
+          stage1TriggerOptions = {
+            trigger: 'first_conversation:complete_retry',
+            upgradeFallbackOnly: true,
+          };
         }
         return { status: 204, body: null };
       },
@@ -403,11 +422,9 @@ export class FirstConversationService {
       },
     );
 
-    if (shouldTriggerStage1 && this.stage1Trigger) {
+    if (stage1TriggerOptions && this.stage1Trigger) {
       try {
-        await this.stage1Trigger.generateStage1Framework(actor.id, {
-          trigger: `first_conversation:${input.action}`,
-        });
+        await this.stage1Trigger.generateStage1Framework(actor.id, stage1TriggerOptions);
       } catch (error) {
         this.logger.warn(
           `Stage 1 framework synthesis deferred after ${input.action}: ${error instanceof Error ? error.message : 'unknown'}`,

@@ -3,11 +3,13 @@ import { IconInfoCircle } from '@tabler/icons-react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
-type WorkspaceShell = '' | 'learner' | 'teacher' | 'admin';
+type WorkspaceShell = '' | 'learner' | 'pre-enrollment' | 'teacher' | 'admin';
 
 function readShellAttr(el: HTMLElement | null): WorkspaceShell {
   const attr = el?.closest('[data-workspace-shell]')?.getAttribute('data-workspace-shell');
-  return attr === 'learner' || attr === 'teacher' || attr === 'admin' ? attr : '';
+  return attr === 'learner' || attr === 'pre-enrollment' || attr === 'teacher' || attr === 'admin'
+    ? attr
+    : '';
 }
 
 /**

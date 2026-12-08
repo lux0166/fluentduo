@@ -443,3 +443,90 @@ test('buildDeterministicAiProfileSummary produces structured Vietnamese profile 
   assert.ok(summary.barriers.length >= 1);
   assert.ok(summary.recommended_focus.length >= 10);
 });
+
+test('FirstConversationService.complete from portrait retries Stage 1 with upgradeFallbackOnly=true when existing framework is deterministic_fallback', async () => {
+  const student = makeStudentActor();
+  const existingFrameworkId = randomUUID();
+  const triggerCalls: Array<{
+    studentId: string;
+    trigger?: string | undefined;
+    upgradeFallbackOnly?: boolean | undefined;
+  }> = [];
+
+  const sessionState: Record<string, unknown> = {
+    step: 'portrait',
+    offer_pending: false,
+    answers: {
+      goal: 'work',
+      scenario: 'Thuyết trình báo cáo dự án',
+      scenario_choice: 'work_presentation',
+      capacity: { mode: 'known', days: 3, minutes: 30 },
+      barrier: 'finding_words',
+      deadline: 'week',
+    },
+    proposal: null,
+    version: 4,
+    goal_hint: null,
+    assessment_consent: false,
+    assessment_mode: 'quick',
+    policy_skip_reason: null,
+    ai_profile_summary: null,
+    stage1_framework_id: existingFrameworkId,
+    stage1_framework_provenance: 'deterministic_fallback',
+  };
+
+  const fakeDb: SqlClient = {
+    async query<T extends object>(sql: string, values?: readonly unknown[]) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (normalized.startsWith('SELECT s.step')) {
+        return { rows: [{ ...sessionState }] as T[], rowCount: 1 };
+      }
+      if (normalized.startsWith('UPDATE first_conversation_sessions')) {
+        sessionState.step = values?.[1];
+        sessionState.version = Number(sessionState.version) + 1;
+        return { rows: [] as T[], rowCount: 1 };
+      }
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+
+  const fakeAssessments = {
+    enabled: () => true,
+    evidence: async () => ({
+      revision: 1,
+      listening: { correct: 2, total: 4, main_idea: 1, details: 1 },
+      speaking: null,
+      diagnostic: null,
+      pending: false,
+    }),
+  } as unknown as FirstConversationAssessmentService;
+
+  const planner: Stage1FrameworkTrigger = {
+    async generateStage1Framework(studentId, options) {
+      triggerCalls.push({
+        studentId,
+        trigger: options?.trigger,
+        upgradeFallbackOnly: options?.upgradeFallbackOnly,
+      });
+      return {
+        framework_id: existingFrameworkId,
+        status: 'draft_preview',
+        provenance: 'ai_live',
+      };
+    },
+  };
+
+  const service = new FirstConversationService(
+    fakeDb as unknown as Database,
+    makeConfig(),
+    makePassThroughIdempotency(fakeDb as Transaction),
+    fakeAssessments,
+    planner,
+  );
+
+  await service.update(student, { action: 'complete', version: 4 }, randomUUID());
+  assert.equal(triggerCalls.length, 1);
+  assert.equal(triggerCalls[0]?.studentId, student.id);
+  assert.equal(triggerCalls[0]?.trigger, 'first_conversation:complete_retry');
+  assert.equal(triggerCalls[0]?.upgradeFallbackOnly, true);
+});

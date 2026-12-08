@@ -37,6 +37,8 @@ import {
 } from './rubric-catalog';
 import { assignmentDeadline } from './assignment-state';
 import { taskStatus } from './today-tasks';
+import type { PceRoadmapResponse } from './pce/pce-data';
+import { resolvePceDashboardFallback } from './trial-offer';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -502,16 +504,18 @@ function ThresholdSparkChart({
   targetRatio,
   targetLabel,
   summaryText,
+  emptyText,
 }: {
   values: readonly { label: string; ratio: number; formatted: string }[];
   targetRatio: number | null;
   targetLabel?: string | undefined;
   summaryText: string;
+  emptyText?: string | undefined;
 }) {
   if (values.length < 2) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
-        Chưa đủ điểm để vẽ xu hướng{targetLabel ? ` (${targetLabel})` : ''}.
+        {emptyText ?? `Chưa đủ điểm để vẽ xu hướng${targetLabel ? ` (${targetLabel})` : ''}.`}
       </div>
     );
   }
@@ -833,6 +837,7 @@ export function LearnerDashboard({
   scheduleHref,
   billingHref,
   dashboardView: controlledDashboardView,
+  pceRoadmap,
 }: {
   enrollment: Enrollment;
   upcoming: ReturnType<typeof useLoad<UpcomingLessonsData>>;
@@ -845,6 +850,7 @@ export function LearnerDashboard({
   scheduleHref: string;
   billingHref: string;
   dashboardView?: 'overview' | 'throughput' | 'insights' | undefined;
+  pceRoadmap?: PceRoadmapResponse | null | undefined;
 }) {
   const asideCtx = useLearnerAside();
   const [perfTab, setPerfTab] = useState<'skills' | 'schedule'>('skills');
@@ -1062,6 +1068,8 @@ export function LearnerDashboard({
       })
     : [];
 
+  const pceFallback = resolvePceDashboardFallback(pceRoadmap);
+
   const thresholdSummary =
     thresholdPoints.length >= 2
       ? `Biểu đồ điểm các kỹ năng${targetLabel ? ` so với ${targetLabel}` : ''}: ${thresholdPoints
@@ -1069,7 +1077,9 @@ export function LearnerDashboard({
           .join(', ')}.`
       : targetLabel
         ? `Chưa có đủ điểm đánh giá để so sánh với ${targetLabel}.`
-        : 'Chưa có đủ điểm đánh giá hoặc mốc điểm mục tiêu trên lộ trình.';
+        : pceFallback
+          ? pceFallback.coachSummary
+          : 'Chưa có đủ điểm đánh giá hoặc mốc điểm mục tiêu trên lộ trình.';
 
   const bestSkill = hasRealSkillScores
     ? [...SKILL_KEYS].sort((a, b) => {
@@ -1370,16 +1380,20 @@ export function LearnerDashboard({
                     <div className="flex items-end justify-between gap-2">
                       <div className="flex items-baseline gap-1">
                         <span className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums sm:text-[1.75rem]">
-                          {todayData.plan ? todayData.plan.items.length : 0}
+                          {todayData.plan
+                            ? todayData.plan.items.length
+                            : (pceFallback?.outlineCount ?? 0)}
                         </span>
                         <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-                          mục tiêu
+                          {todayData.plan || !pceFallback ? 'mục tiêu' : 'chặng'}
                         </span>
                       </div>
                       <PlanTargetsBar plan={todayData.plan} scale={scale} />
                     </div>
                     <p className="truncate text-[0.6875rem] text-muted-foreground">
-                      {todayData.plan ? todayData.plan.goal : 'Chưa có lộ trình'}
+                      {todayData.plan
+                        ? todayData.plan.goal
+                        : (pceFallback?.kpiSubtitle ?? 'Chưa có lộ trình')}
                     </p>
                   </div>
                 </Card>
@@ -2111,7 +2125,9 @@ export function LearnerDashboard({
                   <Badge variant="info">
                     {overallSummary
                       ? formatScoreWithUnit(overallSummary.overall_score, scale)
-                      : `${avgPercentDisplay}%`}
+                      : !hasRealSkillScores && pceFallback
+                        ? pceFallback.cefrBadge
+                        : `${avgPercentDisplay}%`}
                   </Badge>
                 </div>
                 <ThresholdSparkChart
@@ -2119,17 +2135,24 @@ export function LearnerDashboard({
                   targetRatio={targetRatio}
                   targetLabel={targetLabel}
                   summaryText={thresholdSummary}
+                  emptyText={!targetLabel && pceFallback ? pceFallback.coachSummary : undefined}
                 />
                 <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
                   <div className="flex items-center gap-4 text-xs">
                     <div>
                       <span className="block text-muted-foreground">
-                        {bestSkill ? `Tốt nhất (${skillNames[bestSkill]})` : 'Đã học'}
+                        {bestSkill
+                          ? `Tốt nhất (${skillNames[bestSkill]})`
+                          : consumedCredits === 0 && reservedCredits > 0
+                            ? 'Đã giữ chỗ'
+                            : 'Đã học'}
                       </span>
                       <strong className="font-semibold text-foreground tabular-nums">
                         {bestScore != null
                           ? formatScoreWithUnit(bestScore, scale)
-                          : `${consumedCredits} buổi`}
+                          : consumedCredits === 0 && reservedCredits > 0
+                            ? `${reservedCredits} buổi`
+                            : `${consumedCredits} buổi`}
                       </strong>
                     </div>
                     <div>
@@ -2145,56 +2168,80 @@ export function LearnerDashboard({
                 </div>
               </div>
 
-              {/* Recommendation Card */}
-              <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 shadow-none">
-                {recsLoad.result.state === 'error' && (
-                  <div className="flex flex-col items-start gap-2">
-                    <Notice error>
-                      Không tải được gợi ý tự luyện AI. {recsLoad.result.message}
-                    </Notice>
-                    <Button type="button" variant="outline" size="sm" onClick={recsLoad.reload}>
-                      <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                      <span>Tải lại gợi ý AI</span>
+              {/* Recommendation Card (collapses to compact bar while Alex chat is active) */}
+              {recsLoad.result.state !== 'error' &&
+              (coachChat.replies.length > 0 ||
+                Boolean(coachChat.streaming) ||
+                coachChat.asking ||
+                Boolean(coachChat.activeEntity)) ? (
+                <div
+                  data-testid="learner-dashboard-coach-rec-compact"
+                  className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-border bg-[color:var(--learner-surface-card)] px-2.5 py-1.5"
+                >
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">
+                    Gợi ý:{' '}
+                    <span className="font-semibold text-foreground">
+                      {topRec ? topRec.topic_title : 'Luyện nhanh 4 kỹ năng'}
+                    </span>
+                  </span>
+                  <Link
+                    to={buildWithEnrollment('/student/tu-luyen', enrollment)}
+                    className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Tự luyện
+                  </Link>
+                </div>
+              ) : (
+                <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 shadow-none">
+                  {recsLoad.result.state === 'error' && (
+                    <div className="flex flex-col items-start gap-2">
+                      <Notice error>
+                        Không tải được gợi ý tự luyện AI. {recsLoad.result.message}
+                      </Notice>
+                      <Button type="button" variant="outline" size="sm" onClick={recsLoad.reload}>
+                        <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                        <span>Tải lại gợi ý AI</span>
+                      </Button>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                      <IconTargetArrow size={15} stroke={1.75} aria-hidden="true" />
+                      <span>Gợi ý tiếp theo</span>
+                    </span>
+                    {recs && dailyLimitValue !== null && (
+                      <span className="tabular-nums">
+                        {dailyUsedCount}/{dailyLimitValue} lượt
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {topRec ? topRec.topic_title : 'Luyện nhanh 4 kỹ năng'}
+                    </h3>
+                    <Badge variant="outline" className="bg-card">
+                      {dueReviewCount > 0 ? `${dueReviewCount} thẻ` : '4 kỹ năng'}
+                    </Badge>
+                  </div>
+                  {topRec && (
+                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {topRec.rationale}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" className="rounded-full" asChild>
+                      <Link to={buildWithEnrollment('/student/tu-luyen', enrollment)}>
+                        Tự luyện AI
+                      </Link>
+                    </Button>
+                    <Button variant="outline" size="sm" className="rounded-full bg-card" asChild>
+                      <Link to={buildWithEnrollment('/student/lo-trinh', enrollment)}>
+                        Xem lộ trình
+                      </Link>
                     </Button>
                   </div>
-                )}
-                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                    <IconTargetArrow size={15} stroke={1.75} aria-hidden="true" />
-                    <span>Gợi ý tiếp theo</span>
-                  </span>
-                  {recs && dailyLimitValue !== null && (
-                    <span className="tabular-nums">
-                      {dailyUsedCount}/{dailyLimitValue} lượt
-                    </span>
-                  )}
                 </div>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {topRec ? topRec.topic_title : 'Luyện nhanh 4 kỹ năng'}
-                  </h3>
-                  <Badge variant="outline" className="bg-card">
-                    {dueReviewCount > 0 ? `${dueReviewCount} thẻ` : '4 kỹ năng'}
-                  </Badge>
-                </div>
-                {topRec && (
-                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                    {topRec.rationale}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" className="rounded-full" asChild>
-                    <Link to={buildWithEnrollment('/student/tu-luyen', enrollment)}>
-                      Tự luyện AI
-                    </Link>
-                  </Button>
-                  <Button variant="outline" size="sm" className="rounded-full bg-card" asChild>
-                    <Link to={buildWithEnrollment('/student/lo-trinh', enrollment)}>
-                      Xem lộ trình
-                    </Link>
-                  </Button>
-                </div>
-              </div>
+              )}
 
               {/* Live Inline AI Coach Thread Feed (Alex 2.0) & Contextual Prompts */}
               <LearnerCoachThreadFeed

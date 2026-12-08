@@ -440,14 +440,21 @@ test('Flow A: student completes interview, selects from 2-mode assessment (no po
   await expect(page.locator('.aw-shell')).toBeVisible();
   expect(await countNavyElements(page, '.aw-shell, .aw-shell *')).toBe(0);
 
-  // Finish assessment -> directly completes onboarding and unlocks /student Bento without redirect loop
+  // Finish assessment -> directly completes onboarding and lands on standalone /student/de-xuat without redirect loop or LearnerShell
   await page.getByRole('button', { name: /Xem lộ trình & nhận học thử/ }).click();
-  await expect(page).toHaveURL(/\/student$/);
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
 
   const roadmapSection = page.getByTestId('pce-student-roadmap');
   await expect(roadmapSection).toBeVisible();
   await expect(roadmapSection.getByTestId('pce-competency-radar')).toBeVisible();
-  await expect(roadmapSection.locator('svg.pce-radar-svg polygon.pce-radar-actual')).toBeVisible();
+  await expect(
+    roadmapSection.locator('svg.pce-radar-svg line.pce-radar-measured-spoke'),
+  ).toHaveCount(1);
+  await expect(roadmapSection.locator('svg.pce-radar-svg circle.pce-radar-node')).toHaveCount(1);
+  await expect(roadmapSection.locator('svg.pce-radar-svg circle.pce-radar-node')).toBeVisible();
+  await expect(roadmapSection.locator('svg.pce-radar-svg polygon.pce-radar-actual')).toHaveCount(0);
   await expect(roadmapSection.getByText('B1 → B2', { exact: true }).first()).toBeVisible();
   await expect(roadmapSection.getByText('Dự kiến 8 tuần', { exact: true })).toBeVisible();
   await expect(roadmapSection.getByText(/2 buổi\/tuần/)).toBeVisible();

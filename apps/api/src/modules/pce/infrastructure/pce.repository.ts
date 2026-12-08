@@ -11,6 +11,7 @@ import type {
 import type { ListeningResult, SpeakingResult } from '../../first-conversation/assessment.schemas';
 import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
 import {
+  aiProfileSummarySchema,
   conversationAnswers,
   type AiProfileSummary,
   type ConversationAnswers,
@@ -812,6 +813,23 @@ export class PceRepository {
        WHERE student_id = $1`,
       [studentId, JSON.stringify(summary)],
     );
+  }
+
+  async findSessionAiProfileSummary(
+    sql: SqlClient,
+    studentId: string,
+  ): Promise<AiProfileSummary | null> {
+    const res = await sql.query<{ ai_profile_summary: unknown }>(
+      `SELECT ai_profile_summary
+       FROM first_conversation_sessions
+       WHERE student_id = $1
+       LIMIT 1`,
+      [studentId],
+    );
+    const raw = res.rows[0]?.ai_profile_summary;
+    if (!raw || typeof raw !== 'object') return null;
+    const parsed = aiProfileSummarySchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
   }
 
   async findLatestFrameworkForStudent(

@@ -7,6 +7,7 @@ import {
   type Output,
 } from '../api';
 import type { PlacementCefrLevel } from '../curriculum-recommendation';
+import type { AiProfileSummary } from '../first-conversation-data';
 import type { TrialTrackId } from '../trial-lesson-data';
 
 export type PceRoadmapResponse = Output<'/api/v1/student/pce/roadmap'>;
@@ -217,6 +218,15 @@ export interface PceRoadmapModuleOutline {
   estimated_lessons?: number | undefined;
 }
 
+export interface PceRoadmapMilestone {
+  module_index: number;
+  title: string;
+  target_cefr: PceCefrBand;
+  focus_skills?: string[] | undefined;
+  key_outcome?: string | undefined;
+  estimated_weeks?: number | undefined;
+}
+
 export interface PceRoadmapData {
   title?: string | undefined;
   summary?: string | undefined;
@@ -230,6 +240,7 @@ export interface PceRoadmapData {
         self_study_minutes_per_week?: number | undefined;
       }
     | undefined;
+  milestones?: PceRoadmapMilestone[] | undefined;
   module_outlines?: PceRoadmapModuleOutline[] | undefined;
   disclaimer?: string | undefined;
 }
@@ -846,6 +857,26 @@ export function extractFrameworkRoadmap(
   if (!framework || !isRecord(framework.roadmap)) return null;
   const raw = framework.roadmap;
   const rawCadence = isRecord(raw.weekly_cadence) ? raw.weekly_cadence : undefined;
+  const rawMilestones = Array.isArray(raw.milestones) ? raw.milestones : [];
+  const milestones: PceRoadmapMilestone[] = rawMilestones.flatMap((entry) => {
+    if (!isRecord(entry)) return [];
+    const moduleIndex = asNumber(entry.module_index);
+    const title = asString(entry.title);
+    const targetCefr = asString(entry.target_cefr) as PceCefrBand | undefined;
+    if (!moduleIndex || !title || !targetCefr) return [];
+    return [
+      {
+        module_index: moduleIndex,
+        title,
+        target_cefr: targetCefr,
+        focus_skills: asStringArray(entry.focus_skills),
+        ...(asString(entry.key_outcome) ? { key_outcome: asString(entry.key_outcome) } : {}),
+        ...(asNumber(entry.estimated_weeks) !== undefined
+          ? { estimated_weeks: asNumber(entry.estimated_weeks) }
+          : {}),
+      },
+    ];
+  });
   const rawOutlines = Array.isArray(raw.module_outlines) ? raw.module_outlines : [];
   const module_outlines: PceRoadmapModuleOutline[] = rawOutlines.flatMap((entry) => {
     if (!isRecord(entry)) return [];
@@ -887,8 +918,51 @@ export function extractFrameworkRoadmap(
           },
         }
       : {}),
+    milestones,
     module_outlines,
     ...(asString(raw.disclaimer) ? { disclaimer: asString(raw.disclaimer) } : {}),
+  };
+}
+
+export function normalizeStudentRoadmapResponse(raw: unknown): PceRoadmapResponse | null {
+  if (!isRecord(raw) || !('framework' in raw)) return null;
+  const framework = isRecord(raw.framework) ? (raw.framework as PceFrameworkView) : null;
+  return {
+    framework,
+    modules: Array.isArray(raw.modules) ? (raw.modules as PceModuleView[]) : [],
+    packages: Array.isArray(raw.packages) ? (raw.packages as PceLearningPackageView[]) : [],
+    notice: typeof raw.notice === 'string' ? raw.notice : null,
+    ...('ai_profile_summary' in raw
+      ? {
+          ai_profile_summary: isRecord(raw.ai_profile_summary)
+            ? (raw.ai_profile_summary as AiProfileSummary)
+            : null,
+        }
+      : {}),
+  };
+}
+
+export function extractRoadmapAiProfileSummary(
+  roadmap: PceRoadmapResponse | null | undefined,
+  fallback?: AiProfileSummary | null | undefined,
+): AiProfileSummary | null {
+  const candidate = roadmap?.ai_profile_summary ?? fallback ?? null;
+  if (!isRecord(candidate)) return null;
+  const headline = asString(candidate.headline);
+  if (!headline) return null;
+  const commentary = asString(candidate.assessment_commentary);
+  const recommendedFocus = asString(candidate.recommended_focus) ?? '';
+  const provenance =
+    candidate.provenance === 'ai_live' || candidate.provenance === 'deterministic_fallback'
+      ? candidate.provenance
+      : 'deterministic_fallback';
+  return {
+    headline,
+    ...(commentary ? { assessment_commentary: commentary } : {}),
+    goals: asStringArray(candidate.goals),
+    barriers: asStringArray(candidate.barriers),
+    recommended_focus: recommendedFocus,
+    provenance,
   };
 }
 
@@ -1644,7 +1718,8 @@ export function loadStudentPceRoadmap(
         }
         throw error;
       })
-      .then((value) => {
+      .then((raw) => {
+        const value = normalizeStudentRoadmapResponse(raw);
         if (roadmapCacheGeneration === generation) {
           cachedRoadmaps.set(cacheKey, {
             value,

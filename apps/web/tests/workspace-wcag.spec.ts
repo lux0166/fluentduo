@@ -6858,7 +6858,7 @@ test('Learner, Admin, and Teacher workspaces apply Inter typography and unified 
   await page.keyboard.press('Escape');
 });
 
-test('pre-enrollment /student Bento satisfies WCAG AA contrast, 44px touch targets, and zero overflow in Light & Dark modes', async ({
+test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contrast, 44px touch targets, and zero overflow in Light & Dark modes', async ({
   page,
 }) => {
   await page.route('**/api/v1/**', async (route) => {
@@ -7096,20 +7096,29 @@ test('pre-enrollment /student Bento satisfies WCAG AA contrast, 44px touch targe
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student');
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
 
-  // Touch target >= 44px on FAB & nav rail links
-  const fabBox = await page.getByTestId('learner-ai-fab').boundingBox();
-  expect(fabBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-  expect(fabBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // Zero LearnerShell chrome on standalone pre-enrollment page
+  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-fab')).toHaveCount(0);
+  await expect(page.locator('nav[aria-label="Điều hướng chính"]')).toHaveCount(0);
+  await expect(page.locator('nav.nav-dock')).toHaveCount(0);
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
 
-  const railLinks = page.locator('nav[aria-label="Điều hướng chính"] a');
-  await expect(railLinks).toHaveCount(3);
+  // Touch targets >= 44px on standalone header nav links and theme toggle
+  const themeBtnBox = await page.getByTestId('learner-theme-toggle').boundingBox();
+  expect(themeBtnBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(themeBtnBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  const headerNavLinks = page.getByTestId('pre-enrollment-nav').locator('a');
+  await expect(headerNavLinks).toHaveCount(3);
   for (let i = 0; i < 3; i += 1) {
-    const box = await railLinks.nth(i).boundingBox();
-    expect(box?.width ?? 0).toBeGreaterThanOrEqual(40);
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
+    const box = await headerNavLinks.nth(i).boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
 
   // Light mode contrast >= 4.5 on primary headings, gold card, and paid card
@@ -7125,11 +7134,12 @@ test('pre-enrollment /student Bento satisfies WCAG AA contrast, 44px touch targe
   await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
 
   // Dark mode contrast >= 4.5 and zero inline hex SVG fills
-  await page.getByRole('button', { name: 'Chuyển chế độ Tối' }).click();
-  await expect(page.locator('[data-workspace-shell="learner"]')).toHaveAttribute(
+  await page.getByTestId('learner-theme-toggle').click();
+  await expect(page.getByTestId('student-pre-enrollment-shell')).toHaveAttribute(
     'data-learner-theme',
     'dark',
   );
+  await expect(page.locator('html')).toHaveAttribute('data-learner-theme', 'dark');
   expect(
     await contrastRatio(page.getByTestId('trial-offer-card').locator('h2')),
   ).toBeGreaterThanOrEqual(4.5);
@@ -7141,15 +7151,15 @@ test('pre-enrollment /student Bento satisfies WCAG AA contrast, 44px touch targe
   ).toBeGreaterThanOrEqual(4.5);
   await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
 
-  // Mobile 390px: zero horizontal overflow and >= 44px mobile dock targets
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-    .toBe(true);
-  const mobileDockLinks = page.locator('nav.nav-dock a');
-  await expect(mobileDockLinks).toHaveCount(3);
-  for (let i = 0; i < 3; i += 1) {
-    const box = await mobileDockLinks.nth(i).boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // Mobile 390px and 320px: zero horizontal overflow and >= 44px standalone header targets
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+    for (let i = 0; i < 3; i += 1) {
+      const box = await headerNavLinks.nth(i).boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
   }
 });

@@ -1,5 +1,14 @@
 /* FluentDuo PCE — Scannable Roadmap, 3-Mode Selector & Teacher HITL Workbench */
 
+:root {
+  --pce-hairline: rgb(20 21 20 / 0.11);
+}
+
+[data-theme='dark'],
+[data-learner-theme='dark'] {
+  --pce-hairline: rgb(255 255 255 / 0.12);
+}
+
 .pce-roadmap {
   display: flex;
   flex-direction: column;
@@ -19,13 +28,90 @@
   color: var(--foreground, #1c1917);
 }
 
+[data-workspace-shell='pre-enrollment'] .pce-roadmap[data-variant='workspace'] {
+  border-color: var(--pce-hairline, rgb(20 21 20 / 0.11));
+  border-radius: 0;
+  background: var(--card, #ffffff);
+}
+
+[data-workspace-shell='pre-enrollment'] .pce-roadmap[data-variant='workspace'] .pce-module-grid {
+  gap: 1px;
+  border: 1px solid var(--pce-hairline, rgb(20 21 20 / 0.11));
+  background: var(--pce-hairline, rgb(20 21 20 / 0.11));
+}
+
+[data-workspace-shell='pre-enrollment'] .pce-roadmap[data-variant='workspace'] .pce-module-card {
+  border: 0;
+  border-radius: 0;
+  background: var(--card, #ffffff);
+  box-shadow: none;
+}
+
+[data-theme='dark']
+  [data-workspace-shell='pre-enrollment']
+  .pce-roadmap[data-variant='workspace']
+  .pce-module-card,
+[data-learner-theme='dark']
+  [data-workspace-shell='pre-enrollment']
+  .pce-roadmap[data-variant='workspace']
+  .pce-module-card {
+  border: 0;
+  border-radius: 0;
+  background: var(--card, #181a18);
+}
+
 .pce-roadmap[data-variant='bento'] {
-  gap: 0.75rem;
+  gap: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--foreground, #1c1917);
+}
+
+/* @efferd/pricing-2 Architectural Hairline Frame & Hero Grid */
+.pce-hairline-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+  border: 1px solid var(--pce-hairline, rgb(20 21 20 / 0.11));
+  background: var(--pce-hairline, rgb(20 21 20 / 0.11));
+}
+
+.pce-hairline-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  background: var(--pce-hairline, rgb(20 21 20 / 0.11));
+}
+
+@media (min-width: 48rem) {
+  .pce-hairline-hero[data-pricing-cols='2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pce-hairline-hero[data-pricing-cols='2'] > .pce-hairline-editorial {
+    grid-column: span 2 / span 2;
+  }
+
+  .pce-hairline-hero[data-pricing-cols='1'] {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 64rem) {
+  .pce-hairline-hero[data-pricing-cols='2'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .pce-hairline-hero[data-pricing-cols='2'] > .pce-hairline-editorial {
+    grid-column: span 2 / span 2;
+  }
+
+  .pce-hairline-hero[data-pricing-cols='1'] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
 }
 
 .pce-bento-top {
@@ -49,7 +135,7 @@
 
 @media (max-width: 79.99rem) {
   .pce-roadmap[data-variant='bento'] {
-    padding-block-end: 3.75rem;
+    padding-block-end: 2rem;
   }
 }
 
@@ -73,7 +159,8 @@
 
 .pce-roadmap[data-variant='bento'] .pce-module-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.625rem;
+  gap: 1px;
+  background: var(--pce-hairline, rgb(20 21 20 / 0.11));
 }
 
 .pce-roadmap[data-variant='bento'] .pce-module-grid[data-count='3'] {
@@ -89,11 +176,18 @@
 }
 
 .pce-roadmap[data-variant='bento'] .pce-module-card {
-  gap: 0.4375rem;
-  padding: 0.75rem 0.875rem;
-  border-radius: 0.875rem;
+  gap: 0.5rem;
+  padding: 1.125rem 1.375rem;
+  border: 0;
+  border-radius: 0;
   background: var(--card, #ffffff);
   box-shadow: none;
+  transition: background-color 150ms ease;
+}
+
+.pce-roadmap[data-variant='bento'] .pce-module-card:hover {
+  border-color: transparent;
+  background: var(--learner-surface-card, #fafbf9);
 }
 
 .pce-roadmap[data-variant='bento'] .pce-module-name {
@@ -603,6 +697,20 @@
   stroke-linejoin: round;
 }
 
+.pce-radar-measured-spoke {
+  stroke: var(--primary, #0f766e);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.pce-radar-measured-spoke[data-state='in_progress'] {
+  stroke: var(--learner-dot-gold, #b45309);
+}
+
+.pce-radar-measured-spoke[data-state='weak'] {
+  stroke: var(--status-danger-fg, #b91c1c);
+}
+
 .pce-radar-entry {
   fill: rgba(100, 116, 139, 0.1);
   stroke: #64748b;
@@ -1016,6 +1124,12 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+@media (min-width: 64rem) {
+  .pce-roadmap[data-variant='workspace'] .pce-module-grid[data-count='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .pce-module-list {
@@ -2182,11 +2296,30 @@
 }
 
 [data-theme='dark'] .pce-roadmap[data-variant='bento'] .pce-module-card,
+[data-learner-theme='dark'] .pce-roadmap[data-variant='bento'] .pce-module-card {
+  border: 0;
+  border-radius: 0;
+  background: var(--card, #181a18);
+}
+
+[data-theme='dark'] .pce-roadmap[data-variant='bento'] .pce-module-card:hover,
+[data-learner-theme='dark'] .pce-roadmap[data-variant='bento'] .pce-module-card:hover {
+  border-color: transparent;
+  background: #1d201d;
+}
+
 [data-theme='dark'] .pce-roadmap[data-variant='workspace'] .pce-module-card,
-[data-learner-theme='dark'] .pce-roadmap[data-variant='bento'] .pce-module-card,
 [data-learner-theme='dark'] .pce-roadmap[data-variant='workspace'] .pce-module-card {
   background: var(--learner-panel-bg, var(--card, #141514));
   border-color: var(--border, rgb(255 255 255 / 0.1));
+}
+
+[data-theme='dark'] [data-workspace-shell='pre-enrollment'] .pce-roadmap[data-variant='workspace'],
+[data-learner-theme='dark']
+  [data-workspace-shell='pre-enrollment']
+  .pce-roadmap[data-variant='workspace'] {
+  border-color: var(--pce-hairline, rgb(255 255 255 / 0.12));
+  background: var(--card, #181a18);
 }
 
 [data-theme='dark'] .pce-module-card:hover,

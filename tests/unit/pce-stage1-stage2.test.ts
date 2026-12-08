@@ -21,7 +21,13 @@ import {
 import { KnowledgeGraphRepository } from '../../apps/api/src/modules/ai/infrastructure/knowledge-graph.repository';
 import { buildLearnerKnowledgeGraph } from '../../apps/api/src/modules/ai/domain/knowledge-graph-policy';
 import { analyzeLearnerGaps } from '../../apps/api/src/modules/pce/domain/knowledge-gap-analyzer.policy';
+import { calibrateTargetDifficulty } from '../../apps/api/src/modules/pce/domain/difficulty-calibration.policy';
 import { CurriculumPlannerService } from '../../apps/api/src/modules/pce/application/curriculum-planner.service';
+import { PceApprovalService } from '../../apps/api/src/modules/pce/application/pce-approval.service';
+import {
+  generateStage1RoadmapOutputSchema,
+  studentPceRoadmapOutputSchema,
+} from '../../apps/api/src/modules/pce/presentation/pce.dto';
 import type { LearningMaterialRetrieverService } from '../../apps/api/src/modules/pce/application/learning-material-retriever.service';
 import {
   PceContentGeneratorService,
@@ -828,4 +834,539 @@ test('KnowledgeGraphRepository preserves unassessed mastery_state for unmeasured
   assert.equal(speakingNode?.mastery_score, null);
   assert.equal(writingNode?.mastery_state, 'unassessed');
   assert.equal(writingNode?.mastery_score, null);
+});
+
+test('Stage 1 requires assessment_commentary in request JSON schema, scans profile_summary in 4-axis validator, awaits refreshConfig, and avoids fixture churn on upgradeFallbackOnly', async () => {
+  const studentId = randomUUID();
+  let capturedRequest: StructuredJsonRequest<unknown> | null = null;
+  let refreshConfigCalls = 0;
+
+  const quickEvidenceBundle = (): LearnerEvidenceBundle => {
+    const base = makeEvidenceBundle(studentId);
+    return {
+      ...base,
+      assessmentMode: 'quick',
+      evidenceInput: {
+        ...base.evidenceInput,
+        assessment_mode: 'quick',
+        deep_diagnostic: null,
+        quick_check: {
+          listening_result: { gist: 1, details: 1 },
+          speaking_result: null,
+        },
+      },
+    };
+  };
+
+  // 1. Sync modeSummary says fixture, but refreshConfig returns live DB override -> generator runs live AI
+  const refreshLiveProviders = {
+    modeSummary: () => ({
+      ai_enabled: true,
+      execution_mode: 'fixture',
+      provider: 'deterministic_fixture',
+      model: 'fluentduo-fixture-v1',
+      daily_limit: 50,
+    }),
+    refreshConfig: async () => {
+      refreshConfigCalls += 1;
+      return {
+        ai_enabled: true,
+        execution_mode: 'live',
+        provider: 'openai_compatible',
+        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      };
+    },
+    async generateStructuredJson<T>(request: StructuredJsonRequest<T>) {
+      capturedRequest = request as StructuredJsonRequest<unknown>;
+      const candidate = {
+        profile_summary: {
+          headline: 'Nghe công sở A2 → B1',
+          assessment_commentary:
+            'Bạn trả lời đúng 2/4 câu Nghe nhanh và nắm được ý chính hội thoại ngắn. Các kỹ năng Nói, Đọc, Viết chưa đo trực tiếp và sẽ xác nhận ở buổi 1–1; chặng 1 ưu tiên phản xạ Nghe công sở.',
+          goals: ['Nắm trọn ý chính cuộc họp ngắn'],
+          barriers: ['Nghe bắt chi tiết chưa đều'],
+          recommended_focus: 'Tập trung Nghe hội thoại công sở và phản xạ Nói cơ bản lên B1.',
+        },
+        roadmap: {
+          title: 'Tiếng Anh Công Sở A2 → B1',
+          summary: '3 chặng nâng Nghe hội thoại và phản xạ công sở từ A2 lên B1.',
+          entry_cefr: 'A2',
+          target_cefr: 'B1',
+          total_weeks: 9,
+          weekly_cadence: {
+            sessions_per_week: 3,
+            minutes_per_session: 45,
+            self_study_minutes_per_week: 90,
+          },
+          milestones: [
+            {
+              module_index: 1,
+              title: 'Nghe hội thoại ngắn',
+              target_cefr: 'B1',
+              focus_skills: ['listening', 'speaking'],
+              key_outcome: 'Nắm trọn ý chính và chi tiết cuộc họp ngắn',
+              estimated_weeks: 3,
+            },
+            {
+              module_index: 2,
+              title: 'Phản xạ giao tiếp công sở',
+              target_cefr: 'B1',
+              focus_skills: ['speaking', 'listening'],
+              key_outcome: 'Trình bày cập nhật tiến độ rõ ràng',
+              estimated_weeks: 3,
+            },
+            {
+              module_index: 3,
+              title: 'Đọc và viết email ngắn',
+              target_cefr: 'B1',
+              focus_skills: ['reading', 'writing'],
+              key_outcome: 'Đọc hiểu và phản hồi email công việc',
+              estimated_weeks: 3,
+            },
+          ],
+          module_outlines: [
+            {
+              module_index: 1,
+              title: 'Nghe hội thoại ngắn',
+              target_cefr: 'B1',
+              learning_objectives: ['Bắt ý chính và chi tiết chính xác'],
+              topics: ['listening_short_conversations'],
+              focus_skills: ['listening', 'speaking'],
+              estimated_lessons: 3,
+            },
+            {
+              module_index: 2,
+              title: 'Phản xạ giao tiếp công sở',
+              target_cefr: 'B1',
+              learning_objectives: ['Nói theo bố cục 3 ý rõ ràng'],
+              topics: ['work_meeting'],
+              focus_skills: ['speaking', 'listening'],
+              estimated_lessons: 3,
+            },
+            {
+              module_index: 3,
+              title: 'Đọc và viết email ngắn',
+              target_cefr: 'B1',
+              learning_objectives: ['Viết email xác nhận lịch mạch lạc'],
+              topics: ['work_email'],
+              focus_skills: ['reading', 'writing'],
+              estimated_lessons: 3,
+            },
+          ],
+          disclaimer: STAGE1_PREVIEW_DISCLAIMER,
+        },
+      };
+      const checked = request.validate(candidate);
+      assert.equal(checked.ok, true);
+      return {
+        data: checked.ok ? checked.data : (candidate as T),
+        provider: 'openai_compatible' as const,
+        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        usage: { input_tokens: 310, output_tokens: 520, latency_ms: 8100 },
+      };
+    },
+  } as unknown as AiProviderRegistry;
+
+  let upsertCalls = 0;
+  const fakeRepo = {
+    loadLearnerEvidence: async () => quickEvidenceBundle(),
+    findLatestFrameworkForStudent: async () => null,
+    upsertStage1Framework: async () => {
+      upsertCalls += 1;
+      return { frameworkId: '00000000-0000-4000-8000-000000000201', moduleIds: [], packageId: 'p' };
+    },
+    updateSessionAiProfileSummary: async () => undefined,
+  } as unknown as PceRepository;
+  const fakeRetriever = {
+    retrieveForObjective: async () => ({
+      retrieved: [],
+      missingSlots: [],
+      missingTotal: 0,
+      requestedTotal: 0,
+      provenanceHint: 'ai_only' as const,
+      sourceContentIds: [],
+    }),
+  } as unknown as LearningMaterialRetrieverService;
+
+  const planner = new CurriculumPlannerService(
+    makeFakeDatabase(),
+    fakeRepo,
+    fakeRetriever,
+    new PceContentGeneratorService(refreshLiveProviders),
+  );
+  const quickRes = await planner.generateStage1Framework(studentId, {
+    trigger: 'submit_listening',
+  });
+  assert.equal(refreshConfigCalls >= 1, true);
+  assert.equal(quickRes.provenance, 'ai_live');
+  assert.ok(quickRes.profile_summary?.assessment_commentary?.includes('2/4'));
+  assert.equal(upsertCalls, 1);
+
+  assert.ok(capturedRequest);
+  const reqObj = capturedRequest as StructuredJsonRequest<unknown>;
+  assert.equal(reqObj.maxTokens, 4096);
+  assert.equal(reqObj.retryOnTimeout, false);
+  const profileSummarySchemaNode = (
+    reqObj.jsonSchema['properties'] as Record<string, Record<string, unknown>>
+  )?.['profile_summary'];
+  const requiredFields = (profileSummarySchemaNode?.['required'] as string[] | undefined) ?? [];
+  assert.equal(requiredFields.includes('assessment_commentary'), true);
+
+  const parsedUser = JSON.parse(reqObj.user) as Record<string, unknown>;
+  assert.equal(parsedUser['quick_listening_score'], '2/4');
+  assert.ok(Array.isArray(parsedUser['unmeasured_skills_vi']));
+  assert.equal((parsedUser['unmeasured_skills_vi'] as string[]).includes('Nói'), true);
+  assert.equal('scores' in parsedUser && parsedUser['mode'] === 'quick', false);
+
+  // 2. Review Focus #5: <script> inside profile_summary.assessment_commentary triggers 4-axis validation rejection -> fallback
+  const xssProviders = {
+    modeSummary: () => ({
+      ai_enabled: true,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      daily_limit: 50,
+    }),
+    async generateStructuredJson<T>(request: StructuredJsonRequest<T>) {
+      const candidate = {
+        profile_summary: {
+          headline: 'Nghe công sở A2 → B1',
+          assessment_commentary: '<script>alert(1)</script> Bạn cần luyện thêm Nghe.',
+          goals: ['Nắm ý chính'],
+          barriers: ['Khó bắt chi tiết'],
+          recommended_focus: 'Tập trung Nghe hội thoại.',
+        },
+        roadmap: (await request.fixtureOutput()) as Record<string, unknown>,
+      };
+      const baseFixture = (await request.fixtureOutput()) as {
+        roadmap: Record<string, unknown>;
+      };
+      const payload = { ...candidate, roadmap: baseFixture.roadmap };
+      const checked = request.validate(payload);
+      assert.equal(checked.ok, true);
+      return {
+        data: checked.ok ? checked.data : (payload as T),
+        provider: 'openai_compatible' as const,
+        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        usage: { input_tokens: 100, output_tokens: 100, latency_ms: 500 },
+      };
+    },
+  } as unknown as AiProviderRegistry;
+
+  const xssPlanner = new CurriculumPlannerService(
+    makeFakeDatabase(),
+    fakeRepo,
+    fakeRetriever,
+    new PceContentGeneratorService(xssProviders),
+  );
+  const xssRes = await xssPlanner.generateStage1Framework(studentId, {
+    trigger: 'submit_listening',
+  });
+  assert.equal(xssRes.provenance, 'deterministic_fallback');
+
+  // 3. Review Focus #4: upgradeFallbackOnly does 0 DB writes in fixture mode and preserves existing row when live retry still falls back
+  const existingFallback = {
+    id: '00000000-0000-4000-8000-000000000209',
+    enrollment_id: null,
+    status: 'draft_preview' as const,
+    provenance: 'deterministic_fallback' as const,
+    validation_report_json: { passed: true, issues: [] },
+  };
+  let fixtureUpserts = 0;
+  const fixtureUpgradeRepo = {
+    loadLearnerEvidence: async () => quickEvidenceBundle(),
+    findLatestFrameworkForStudent: async () => existingFallback,
+    upsertStage1Framework: async () => {
+      fixtureUpserts += 1;
+      return { frameworkId: 'new-id', moduleIds: [], packageId: 'p' };
+    },
+    updateSessionAiProfileSummary: async () => undefined,
+  } as unknown as PceRepository;
+  const fixtureProviders = {
+    modeSummary: () => ({
+      ai_enabled: true,
+      execution_mode: 'fixture',
+      provider: 'deterministic_fixture',
+      model: 'fluentduo-fixture-v1',
+      daily_limit: 50,
+    }),
+  } as unknown as AiProviderRegistry;
+  const fixturePlanner = new CurriculumPlannerService(
+    makeFakeDatabase(),
+    fixtureUpgradeRepo,
+    fakeRetriever,
+    new PceContentGeneratorService(fixtureProviders),
+  );
+  const fixtureUpgradeRes = await fixturePlanner.generateStage1Framework(studentId, {
+    trigger: 'first_conversation:complete_retry',
+    upgradeFallbackOnly: true,
+  });
+  assert.equal(fixtureUpgradeRes.framework_id, existingFallback.id);
+  assert.equal(fixtureUpserts, 0);
+
+  const failingLiveProviders = {
+    modeSummary: () => ({
+      ai_enabled: true,
+      execution_mode: 'live',
+      provider: 'openai_compatible',
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      daily_limit: 50,
+    }),
+    async generateStructuredJson() {
+      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Timed out', true);
+    },
+  } as unknown as AiProviderRegistry;
+  const liveFailPlanner = new CurriculumPlannerService(
+    makeFakeDatabase(),
+    fixtureUpgradeRepo,
+    fakeRetriever,
+    new PceContentGeneratorService(failingLiveProviders),
+  );
+  const liveFailUpgradeRes = await liveFailPlanner.generateStage1Framework(studentId, {
+    trigger: 'first_conversation:complete_retry',
+    upgradeFallbackOnly: true,
+  });
+  assert.equal(liveFailUpgradeRes.framework_id, existingFallback.id);
+  assert.equal(fixtureUpserts, 0);
+});
+
+test('PceApprovalService exposes ai_profile_summary on getStudentRoadmap (both branches + mock-safe) and profile_summary on generateStudentRoadmap', async () => {
+  const studentId = randomUUID();
+  const frameworkId = randomUUID();
+  const actor: Actor = {
+    id: studentId,
+    roles: ['student'],
+    permissions: [],
+    display_name: 'Học Viên Test',
+    email: 'learner@example.invalid',
+    must_change_password: false,
+    session_id: randomUUID(),
+    csrf_token_hash: '0'.repeat(64),
+  };
+
+  const liveSummary = {
+    headline: 'Nghe công sở A2 → B1',
+    assessment_commentary: 'Bạn trả lời đúng 2/4 câu Nghe nhanh; chặng 1 ưu tiên Nghe hội thoại.',
+    goals: ['Nghe họp ngắn rõ ý'],
+    barriers: ['Nghe bắt chi tiết'],
+    recommended_focus: 'Tập trung Nghe hội thoại và phản xạ Nói cơ bản.',
+    provenance: 'ai_live' as const,
+  };
+
+  const sampleFrameworkRow = {
+    id: frameworkId,
+    student_id: studentId,
+    enrollment_id: null,
+    source_assessment_id: null,
+    assessment_mode: 'quick' as const,
+    status: 'draft_preview' as const,
+    entry_cefr: 'A2' as const,
+    target_cefr: 'B1' as const,
+    learner_profile_json: {},
+    roadmap_json: {},
+    validation_report_json: {
+      passed: true,
+      axes: {
+        schema_completeness: { passed: true, score: 100, issues: [] },
+        cefr_alignment: { passed: true, score: 100, issues: [] },
+        pedagogical_safety: { passed: true, score: 100, issues: [] },
+        licensing_and_provenance: { passed: true, score: 100, issues: [] },
+      },
+      issues: [],
+      checked_at: '2026-12-07T00:00:00Z',
+    },
+    provenance: 'ai_live' as const,
+    approved_by: null,
+    approved_at: null,
+    version: 1,
+    created_at: '2026-12-07T00:00:00Z',
+    updated_at: '2026-12-07T00:00:00Z',
+  };
+
+  // 1. Both !framework and framework branches return ai_profile_summary
+  let currentFramework: typeof sampleFrameworkRow | null = null;
+  const repoWithSummary = {
+    findLatestFrameworkForStudent: async () => currentFramework,
+    findSessionAiProfileSummary: async () => liveSummary,
+    listModulesByFramework: async () => [],
+    listPackagesByFramework: async () => [],
+    listLessonsByModuleIds: async () => new Map(),
+    listPackageItemsByPackageIds: async () => new Map(),
+  } as unknown as PceRepository;
+
+  const fakePlanner = {
+    generateStage1Framework: async () => ({
+      framework_id: frameworkId,
+      status: 'draft_preview' as const,
+      provenance: 'ai_live' as const,
+      validation_report: sampleFrameworkRow.validation_report_json,
+      profile_summary: liveSummary,
+    }),
+  } as unknown as CurriculumPlannerService;
+
+  const service = new PceApprovalService(
+    makeFakeDatabase(),
+    new Clock(),
+    repoWithSummary,
+    fakePlanner,
+  );
+
+  const emptyRes = await service.getStudentRoadmap(actor);
+  assert.deepEqual(emptyRes.ai_profile_summary, liveSummary);
+  assert.equal(studentPceRoadmapOutputSchema.safeParse(emptyRes).success, true);
+
+  currentFramework = sampleFrameworkRow;
+  const fullRes = await service.getStudentRoadmap(actor);
+  assert.deepEqual(fullRes.ai_profile_summary, liveSummary);
+  assert.equal(studentPceRoadmapOutputSchema.safeParse(fullRes).success, true);
+
+  const genRes = await service.generateStudentRoadmap(actor);
+  assert.deepEqual(genRes.profile_summary, liveSummary);
+  assert.equal(generateStage1RoadmapOutputSchema.safeParse(genRes).success, true);
+
+  // 2. Legacy mock repo omitting findSessionAiProfileSummary does not crash -> ai_profile_summary: null
+  const legacyRepo = {
+    findLatestFrameworkForStudent: async () => null,
+  } as unknown as PceRepository;
+  const legacyService = new PceApprovalService(makeFakeDatabase(), new Clock(), legacyRepo, {
+    generateStage1Framework: async () => ({
+      framework_id: frameworkId,
+      status: 'draft_preview' as const,
+      provenance: 'deterministic_fallback' as const,
+      validation_report: sampleFrameworkRow.validation_report_json,
+    }),
+  } as unknown as CurriculumPlannerService);
+  const legacyEmpty = await legacyService.getStudentRoadmap(actor);
+  assert.equal(legacyEmpty.ai_profile_summary, null);
+  const legacyGen = await legacyService.generateStudentRoadmap(actor);
+  assert.equal(legacyGen.profile_summary, null);
+});
+
+test('Stage 1 runtime validator rejects Quick-mode /100, raw English skill names, and Stage 1 internal enum leaks', async () => {
+  const studentId = randomUUID();
+  const base = makeEvidenceBundle(studentId);
+  const quickEvidence: LearnerEvidenceBundle = {
+    ...base,
+    assessmentMode: 'quick',
+    evidenceInput: {
+      ...base.evidenceInput,
+      assessment_mode: 'quick',
+      deep_diagnostic: null,
+      quick_check: {
+        listening_result: { gist: 1, details: 1 },
+        speaking_result: null,
+      },
+    },
+  };
+  const profile = analyzeLearnerGaps(quickEvidence.evidenceInput);
+  const envelopes = [1, 2, 3].map((idx) => calibrateTargetDifficulty(profile, idx));
+
+  const makePayload = (commentary: string) => ({
+    profile_summary: {
+      headline: 'Nghe công sở A2 → B1',
+      assessment_commentary: commentary,
+      goals: ['Nghe họp nhóm rõ ý'],
+      barriers: ['Nghe bắt chi tiết'],
+      recommended_focus: 'Ưu tiên Nghe hội thoại công sở ở chặng 1.',
+    },
+    roadmap: {
+      title: 'Lộ trình Công việc A2 → B1',
+      summary: '3 chặng củng cố Nghe hội thoại công sở.',
+      entry_cefr: profile.entry_cefr,
+      target_cefr: profile.target_cefr,
+      total_weeks: 6,
+      weekly_cadence: {
+        sessions_per_week: 2,
+        minutes_per_session: 45,
+        self_study_minutes_per_week: 60,
+      },
+      milestones: envelopes.map((e) => ({
+        module_index: e.module_index,
+        title: `Chặng công sở ${e.module_index}`,
+        target_cefr: e.target_cefr,
+        focus_skills: ['listening' as const],
+        key_outcome: 'Nắm trọn ý chính hội thoại ngắn',
+        estimated_weeks: 2,
+      })),
+      module_outlines: envelopes.map((e) => ({
+        module_index: e.module_index,
+        title: `Chặng công sở ${e.module_index}`,
+        target_cefr: e.target_cefr,
+        learning_objectives: ['Nghe nắm ý chính cuộc họp'],
+        topics: ['work_meeting'],
+        focus_skills: ['listening' as const],
+        estimated_lessons: e.recommended_lessons_count,
+      })),
+      disclaimer: STAGE1_PREVIEW_DISCLAIMER,
+    },
+  });
+
+  const makeGenerator = (candidatePayload: unknown) => {
+    let validationPassed: boolean | null = null;
+    const providers = {
+      modeSummary: () => ({
+        ai_enabled: true,
+        execution_mode: 'live',
+        provider: 'openai_compatible',
+        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        daily_limit: 50,
+      }),
+      refreshConfig: async () => ({ ai_enabled: true, execution_mode: 'live' }),
+      generateStructuredJson: async <T>(req: StructuredJsonRequest<T>) => {
+        const res = req.validate(candidatePayload);
+        validationPassed = res.ok;
+        if (!res.ok) throw new Error(res.reason);
+        return {
+          data: res.data,
+          provider: 'openai_compatible',
+          model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+          latencyMs: 50,
+        };
+      },
+    } as unknown as AiProviderRegistry;
+    return {
+      generator: new PceContentGeneratorService(providers),
+      getValidationPassed: () => validationPassed,
+    };
+  };
+
+  // 1. Quick-mode "/100" leak rejected inside validate -> falls back cleanly
+  const slash100 = makeGenerator(
+    makePayload('Bạn đạt 50/100 ở bài Nghe nhanh. Nói, Đọc, Viết sẽ xác nhận ở buổi 1-1.'),
+  );
+  const res100 = await slash100.generator.generateStage1Roadmap({
+    profile,
+    envelopes,
+    answers: quickEvidence.answers,
+    quickListening: { gist: 1, details: 1 },
+  });
+  assert.equal(slash100.getValidationPassed(), false);
+  assert.equal(res100.provenance, 'deterministic_fallback');
+
+  // 2. Raw English skill word "speaking" rejected inside validate -> falls back cleanly
+  const engSkill = makeGenerator(
+    makePayload('Bạn đúng 2/4 câu Nghe. Kỹ năng speaking và writing sẽ xác nhận ở buổi 1-1.'),
+  );
+  const resEng = await engSkill.generator.generateStage1Roadmap({
+    profile,
+    envelopes,
+    answers: quickEvidence.answers,
+    quickListening: { gist: 1, details: 1 },
+  });
+  assert.equal(engSkill.getValidationPassed(), false);
+  assert.equal(resEng.provenance, 'deterministic_fallback');
+
+  // 3. Stage 1 internal enum leak in profile_summary rejected by 4-axis validator
+  const enumLeak = makeGenerator(
+    makePayload(
+      'Bạn đúng 2/4 câu Nghe nhanh (mức ưu tiên: high). Giáo viên sẽ xác nhận ở buổi 1-1.',
+    ),
+  );
+  const resEnum = await enumLeak.generator.generateStage1Roadmap({
+    profile,
+    envelopes,
+    answers: quickEvidence.answers,
+    quickListening: { gist: 1, details: 1 },
+  });
+  assert.equal(resEnum.provenance, 'deterministic_fallback');
 });

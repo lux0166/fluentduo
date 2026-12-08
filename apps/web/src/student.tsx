@@ -30,6 +30,7 @@ import { LessonDisputeActions } from './lesson-dispute-modal';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LessonPcePanel } from './pce/lesson-pce-panel';
+import { loadStudentPceRoadmap } from './pce/pce-data';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { loadFirstPurchase } from './first-purchase';
@@ -265,6 +266,12 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
       { signal },
     ),
   );
+  const pceRoadmapLoad = useLoad(
+    enrollment.id + ':today-pce-roadmap',
+    (signal) => loadStudentPceRoadmap(signal, enrollment.id).catch(() => null),
+    { retainOnReload: true },
+  );
+  const pceRoadmap = pceRoadmapLoad.result.state === 'ready' ? pceRoadmapLoad.result.data : null;
   const upcomingLesson = upcoming.result.state === 'ready' ? upcoming.result.data : undefined;
   const next = upcomingLesson?.next;
   const schedule = withEnrollment('/student/lich-hoc', enrollment) + '&dat=1';
@@ -417,6 +424,7 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
             scheduleHref={schedule}
             billingHref={billing}
             dashboardView={dashboardView}
+            pceRoadmap={pceRoadmap}
           />
         </Suspense>
       )}
@@ -1190,7 +1198,6 @@ export function StudentArea({ user }: { user: User }) {
           element={
             <EnrollmentArea
               scope="student:today"
-              userId={user.id}
               heading={{
                 title: 'Hôm nay',
                 description: 'Buổi học sắp tới, bài tập cần nộp và số buổi còn lại.',
@@ -1244,7 +1251,6 @@ export function StudentArea({ user }: { user: User }) {
           element={
             <EnrollmentArea
               scope="student:plan"
-              userId={user.id}
               heading={{
                 title: 'Lộ trình học',
                 description: 'Lộ trình cá nhân: AI đề xuất, giáo viên duyệt.',

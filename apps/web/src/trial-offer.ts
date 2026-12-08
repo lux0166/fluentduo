@@ -5,8 +5,10 @@ import {
 } from './curriculum-recommendation';
 import {
   extractFrameworkProfile,
+  extractFrameworkRoadmap,
   mapCefrToPlacementLevel,
   mapGoalToTrialTrack,
+  stripModulePrefix,
   type PceRoadmapResponse,
 } from './pce/pce-data';
 import type { TrialTrackId } from './trial-lesson-data';
@@ -206,4 +208,51 @@ export function rankTeachersForPlacement<T extends RankableTeacher>(
     teacher,
     matched: score > 0,
   }));
+}
+
+export function resolveJourneyRoadmapSubtitle(
+  currentModule: { moduleIndex: number; title: string } | null | undefined,
+  reservedCredits: number,
+): string {
+  if (currentModule) {
+    return `Chặng ${currentModule.moduleIndex} · ${stripModulePrefix(currentModule.title)}`;
+  }
+  if (reservedCredits > 0) {
+    return 'Đã đặt buổi học — giáo viên sẽ xác nhận trình độ và mở bài chặng 1 sau buổi này.';
+  }
+  return 'Giáo viên đang chuẩn bị bài chặng 1. Bạn vẫn đặt lịch được.';
+}
+
+export interface PceDashboardFallback {
+  outlineCount: number;
+  entryCefr: string;
+  targetCefr: string;
+  cefrBadge: string;
+  kpiSubtitle: string;
+  coachSummary: string;
+}
+
+export function resolvePceDashboardFallback(
+  roadmap: PceRoadmapResponse | null | undefined,
+): PceDashboardFallback | null {
+  const framework =
+    roadmap && typeof roadmap.framework === 'object' && roadmap.framework !== null
+      ? roadmap.framework
+      : null;
+  if (!framework) return null;
+  const plan = extractFrameworkRoadmap(framework);
+  const approvedCount = Array.isArray(roadmap?.modules)
+    ? roadmap.modules.filter((m) => m.status === 'approved' || m.status === 'completed').length
+    : 0;
+  const outlineCount = approvedCount > 0 ? approvedCount : (plan?.module_outlines?.length ?? 0);
+  const cefrBadge = `${framework.entry_cefr} → ${framework.target_cefr}`;
+  return {
+    outlineCount,
+    entryCefr: framework.entry_cefr,
+    targetCefr: framework.target_cefr,
+    cefrBadge,
+    kpiSubtitle:
+      approvedCount > 0 ? `Lộ trình ${cefrBadge}` : `Đề xuất ${cefrBadge} · Chờ GV duyệt`,
+    coachSummary: `Đầu vào sơ bộ ${framework.entry_cefr} → mục tiêu ${framework.target_cefr}. Điểm năng lực chính thức sẽ cập nhật sau buổi học thử 1–1.`,
+  };
 }
