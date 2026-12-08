@@ -76,21 +76,19 @@ test('student enters Tự luyện AI via 6th nav tab and /student/lo-trinh CTA, 
 
     const navPracticeLink = student
       .locator('nav.nav-dock')
-      .getByRole('link', { name: 'Tự luyện AI', exact: true });
+      .getByRole('link', { name: 'Tự luyện & Đề', exact: true });
     await expect(navPracticeLink).toBeVisible();
     await navPracticeLink.click();
     await expect(student).toHaveURL(/\/student\/tu-luyen/);
 
-    // 3. Diagnostic warmup gate banner & permanent formative disclaimer are visible; weakest_skills hidden
+    // 3. Diagnostic warmup gate banner & visible h1 are displayed; weakest_skills hidden
     await expect(
-      student.getByRole('note', { name: 'Lưu ý phạm vi tự luyện AI', exact: true }),
-    ).toContainText('Không thay thế điểm chính thức');
+      student.getByRole('heading', { level: 1, name: 'Tự luyện AI', exact: true }),
+    ).toBeVisible();
     await expect(student.getByTestId('practice-warmup-banner')).toContainText(
-      'Khởi động chẩn đoán (không cá nhân hóa trước khi hoàn tất đánh giá đầu vào)',
+      'Khởi động chẩn đoán (chưa cá nhân hóa trước đánh giá đầu vào)',
     );
-    await expect(
-      student.getByRole('region', { name: 'Kỹ năng nên ưu tiên', exact: true }),
-    ).toHaveCount(0);
+    await expect(student.locator('[aria-label="Kỹ năng nên ưu tiên"]')).toHaveCount(0);
 
     // 4. Start Reading warmup session -> verify answer keys hidden pre-completion -> submit attempt 1 -> complete & reveal
     const recRegion = student.getByRole('region', { name: 'Gợi ý bài tự luyện', exact: true });
@@ -249,7 +247,7 @@ test('student enters Tự luyện AI via 6th nav tab and /student/lo-trinh CTA, 
         navCount: document.querySelectorAll('nav.nav-dock a').length,
       }));
       expect(overflowCheck.noOverflow, `Horizontal overflow detected at ${width}px`).toBe(true);
-      expect(overflowCheck.navCount).toBe(width >= 768 ? 7 : 6);
+      expect(overflowCheck.navCount).toBe(width >= 768 ? 6 : 5);
     }
   } finally {
     for (const context of contexts) {

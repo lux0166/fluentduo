@@ -628,6 +628,7 @@ export function PracticeConversationWorkspace({
                           <span className="text-sm font-semibold text-foreground">
                             {item.topic_title}
                           </span>
+                          <Badge variant="outline">{item.persona_name}</Badge>
                           <Badge variant={item.status === 'completed' ? 'success' : 'secondary'}>
                             {item.status === 'completed'
                               ? 'Xong'
@@ -637,8 +638,7 @@ export function PracticeConversationWorkspace({
                           </Badge>
                         </div>
                         <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                          {item.persona_name} · {fullDay(item.created_at)}{' '}
-                          {timeLabel(item.created_at)} ·{' '}
+                          {fullDay(item.created_at)} {timeLabel(item.created_at)} ·{' '}
                           {formatTurnProgressLabel(item.student_turn_count, item.max_student_turns)}
                         </p>
                       </div>
@@ -807,7 +807,7 @@ export function PracticeConversationWorkspace({
                               [turn.id]: !prev[turn.id],
                             }))
                           }
-                          className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-status-warning-border bg-status-warning-bg px-3 py-1 text-xs font-medium text-status-warning-fg"
+                          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-status-warning-border bg-status-warning-bg px-3.5 py-1.5 text-xs font-medium text-status-warning-fg"
                         >
                           <span>
                             Sửa tự nhiên hơn ·{' '}
@@ -870,7 +870,7 @@ export function PracticeConversationWorkspace({
                                 type="button"
                                 disabled={turnAction.busy}
                                 onClick={() => sendTextTurn(reply, 'typed')}
-                                className="min-h-10 cursor-pointer rounded-xl border border-border bg-muted/25 px-3 py-2 text-left text-xs text-foreground transition-colors hover:bg-muted"
+                                className="min-h-11 cursor-pointer rounded-xl border border-border bg-muted/25 px-3 py-2 text-left text-xs text-foreground transition-colors hover:bg-muted"
                               >
                                 {reply}
                               </button>
@@ -1007,8 +1007,8 @@ export function PracticeConversationWorkspace({
                           <li key={idx} className="text-muted-foreground">
                             <span className="font-medium text-status-success-fg">
                               {err.corrected_expression}
-                            </span>{' '}
-                            — {err.explanation}
+                            </span>
+                            : {err.explanation}
                           </li>
                         ))}
                       </ul>

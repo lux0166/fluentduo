@@ -787,11 +787,10 @@ export function PracticeSpeakingWorkspace({
               {!isCapturing ? (
                 <Button
                   type="button"
-                  variant="ghost"
                   disabled={!canSubmitAttempt || isFinalizing || isEncodingAudio}
                   onClick={startSpeechCapture}
                   data-testid="speaking-start-rec-btn"
-                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  className="rounded-full"
                 >
                   <IconMicrophone data-icon="inline-start" aria-hidden="true" />
                   <span>
@@ -972,7 +971,7 @@ export function PracticeSpeakingWorkspace({
             </div>
 
             <div>
-              <strong className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <strong className="mb-1.5 block text-xs font-semibold text-foreground">
                 Gợi ý triển khai ý (Cue card)
               </strong>
               <ol className="practice-checklist list-decimal">
@@ -1092,8 +1091,7 @@ export function PracticeSpeakingWorkspace({
               {canSubmitAttempt ? (
                 <Button
                   type="submit"
-                  variant="ghost"
-                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  className="rounded-full"
                   disabled={
                     waitingForCapture ||
                     (!canSubmitWithAudio && !transcriptText.trim()) ||
@@ -1108,7 +1106,7 @@ export function PracticeSpeakingWorkspace({
                       : submitAction.busy
                         ? 'Đang gửi bài nói…'
                         : canSubmitWithAudio
-                          ? `Nộp bản thu âm Nói — 4/4 tiêu chí (lượt ${attempts.length + 1}/3)`
+                          ? `Nộp bản thu âm Nói (4/4 tiêu chí, lượt ${attempts.length + 1}/3)`
                           : `Nộp bài Nói (lượt ${attempts.length + 1}/3)`}
                   </span>
                 </Button>

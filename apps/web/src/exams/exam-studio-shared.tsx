@@ -3,8 +3,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
 import {
-  BEAUTIFUL_SHADOW_MD,
-  BEAUTIFUL_SHADOW_SM,
   resolveExamGenerationModeLabel,
   resolveExamTrackLabel,
   type ExamCefrLevel,
@@ -80,13 +78,6 @@ export const STUDIO_LEVEL_OPTIONS: readonly StudioLevelOption[] = [
   { id: 'C2', label: 'C2 (Thành thạo)', badge: 'C2', cefr: 'C2' },
 ];
 
-export const STUDIO_SKILL_DOT_CLASSES: Record<ExamSkill, string> = {
-  listening: 'bg-primary',
-  speaking: 'bg-amber-500',
-  reading: 'bg-violet-500',
-  writing: 'bg-sky-500',
-};
-
 export const STUDIO_SKILL_BAR_CLASSES: Record<ExamSkill, string> = {
   listening: 'bg-primary',
   speaking: 'bg-primary/80',
@@ -120,7 +111,7 @@ export function ExamStudioBlueprintCard({
   subtitle?: string;
 }) {
   return (
-    <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_SM)}>
+    <Card className="border-border bg-card shadow-xs">
       <CardHeader>
         <CardTitle className="text-base">Cấu trúc đề thi</CardTitle>
         <CardDescription>{subtitle}</CardDescription>
@@ -149,13 +140,7 @@ export function ExamStudioBlueprintCard({
           {blueprint.map((item) => (
             <div key={item.skill} className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                  <span
-                    className={cn('size-2 rounded-full', STUDIO_SKILL_DOT_CLASSES[item.skill])}
-                    aria-hidden="true"
-                  />
-                  {item.label}
-                </span>
+                <span className="font-medium text-foreground">{item.label}</span>
                 <span className="text-muted-foreground tabular-nums">
                   {item.count} câu ({item.percent}%)
                 </span>
@@ -163,7 +148,7 @@ export function ExamStudioBlueprintCard({
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                 <div
                   className={cn(
-                    'h-full rounded-full transition-all',
+                    'h-full rounded-full transition-[width] duration-150 ease-out',
                     STUDIO_SKILL_BAR_CLASSES[item.skill],
                   )}
                   style={{ width: `${Math.max(4, item.percent)}%` }}
@@ -194,7 +179,7 @@ export function ExamStudioProgressCard({
   description?: string;
 }) {
   return (
-    <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_MD)}>
+    <Card className="border-border bg-card shadow-xs">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>

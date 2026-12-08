@@ -641,11 +641,10 @@ export function PracticeListeningWorkspace({
               {!isPlaying ? (
                 <Button
                   type="button"
-                  variant="ghost"
                   disabled={serverAudioLoading}
                   onClick={() => startPlayback(0)}
                   data-testid="listening-play-btn"
-                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  className="rounded-full"
                 >
                   <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
                   <span>
@@ -966,9 +965,8 @@ export function PracticeListeningWorkspace({
                     {canSubmitAttempt ? (
                       <Button
                         type="submit"
-                        variant="ghost"
                         disabled={!allAnswered || submitAction.busy}
-                        className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                        className="rounded-full"
                       >
                         <IconHeadphones data-icon="inline-start" aria-hidden="true" />
                         <span>

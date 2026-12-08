@@ -38,11 +38,8 @@ import {
   STUDIO_LEVEL_OPTIONS,
   STUDIO_PROGRESS_STAGES,
   STUDIO_SKILL_BAR_CLASSES,
-  STUDIO_SKILL_DOT_CLASSES,
 } from './exam-studio-shared';
 import {
-  BEAUTIFUL_SHADOW_MD,
-  BEAUTIFUL_SHADOW_SM,
   clampExamDurationInput,
   computeExamSkillBlueprint,
   estimateExamDurationMinutes,
@@ -61,7 +58,6 @@ const DEFAULT_GOAL = STUDIO_DEFAULT_GOAL;
 const GOAL_PRESETS = STUDIO_GOAL_PRESETS;
 const DEFAULT_LEVEL = STUDIO_DEFAULT_LEVEL;
 const LEVEL_OPTIONS = STUDIO_LEVEL_OPTIONS;
-const SKILL_DOT_CLASSES = STUDIO_SKILL_DOT_CLASSES;
 const SKILL_BAR_CLASSES = STUDIO_SKILL_BAR_CLASSES;
 const PROGRESS_STAGES = STUDIO_PROGRESS_STAGES;
 
@@ -285,10 +281,12 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
             </Link>
           </Button>
           <div>
-            <h1 className="m-0 text-2xl font-bold tracking-tight text-foreground">Tạo đề thi</h1>
+            <h1 className="m-0 text-2xl font-semibold tracking-tight text-foreground">
+              Tạo đề thi
+            </h1>
             <p className="m-0 mt-1 text-sm text-muted-foreground">
-              Tạo đề đánh giá phù hợp với mục tiêu và trình độ học viên — ưu tiên kho đề chuẩn hóa
-              hoặc để Alex AI biên soạn trực tiếp.
+              Tạo đề đánh giá phù hợp với mục tiêu và trình độ của bạn, ưu tiên kho đề chuẩn hóa
+              hoặc để AI biên soạn trực tiếp.
             </p>
           </div>
         </div>
@@ -309,7 +307,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
 
       <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* Left column: Cấu hình đề thi */}
-        <Card className={cn('h-fit border-border bg-card', BEAUTIFUL_SHADOW_SM)}>
+        <Card className="h-fit border-border bg-card shadow-xs">
           <CardHeader className="pb-4">
             <CardTitle className="text-base">Cấu hình đề thi</CardTitle>
           </CardHeader>
@@ -367,7 +365,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                     <label
                       key={skill}
                       className={cn(
-                        'flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors',
+                        'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors',
                         checked
                           ? 'border-primary/40 bg-primary/5 text-foreground'
                           : 'border-border bg-background text-muted-foreground hover:bg-muted/50',
@@ -394,11 +392,11 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                     disabled={action.busy || questionCount <= 4}
                     onClick={() => adjustQuestionCount(-2)}
                     aria-label="Giảm số câu hỏi"
-                    className="inline-flex size-10 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex size-11 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <IconMinus size={15} aria-hidden="true" />
                   </button>
-                  <span className="min-w-12 text-center text-sm font-bold text-foreground tabular-nums">
+                  <span className="min-w-12 text-center text-sm font-semibold text-foreground tabular-nums">
                     {questionCount}
                   </span>
                   <button
@@ -406,7 +404,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                     disabled={action.busy || questionCount >= 40}
                     onClick={() => adjustQuestionCount(2)}
                     aria-label="Tăng số câu hỏi"
-                    className="inline-flex size-10 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex size-11 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <IconPlus size={15} aria-hidden="true" />
                   </button>
@@ -427,7 +425,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                       setDurationDraft(null);
                     }}
                     className={cn(
-                      'cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                      'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3.5 text-xs font-medium transition-colors',
                       questionCount === presetCount
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted',
@@ -443,21 +441,17 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               <span className="text-xs font-semibold text-foreground">Bối cảnh / Chủ đề</span>
               <div className="flex flex-wrap gap-1.5">
                 {topics.map((topic) => (
-                  <span
+                  <button
                     key={topic}
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-foreground"
+                    type="button"
+                    disabled={action.busy}
+                    aria-label={`Xóa chủ đề ${topic}`}
+                    onClick={() => removeTopic(topic)}
+                    className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <span>{topic}</span>
-                    <button
-                      type="button"
-                      disabled={action.busy}
-                      aria-label={`Xóa chủ đề ${topic}`}
-                      onClick={() => removeTopic(topic)}
-                      className="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                    >
-                      <IconX size={12} aria-hidden="true" />
-                    </button>
-                  </span>
+                    <IconX size={13} className="text-muted-foreground" aria-hidden="true" />
+                  </button>
                 ))}
                 {addingTopic ? (
                   <div className="flex w-full items-center gap-1.5 pt-1">
@@ -472,7 +466,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                       }}
                       placeholder="VD: Phỏng vấn xin việc, du lịch..."
                       maxLength={50}
-                      className="h-9 text-xs"
+                      className="min-h-11 text-xs"
                     />
                     <Button type="button" size="sm" variant="outline" onClick={addTopic}>
                       Thêm
@@ -484,7 +478,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                       type="button"
                       disabled={action.busy}
                       onClick={() => setAddingTopic(true)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full border border-dashed border-border px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
                     >
                       <IconPlus size={12} aria-hidden="true" />
                       <span>Thêm chủ đề</span>
@@ -499,7 +493,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               <button
                 type="button"
                 onClick={() => setAdvancedOpen((prev) => !prev)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-semibold text-foreground"
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-semibold text-foreground"
               >
                 <span className="inline-flex items-center gap-2">
                   <IconSettings size={15} className="text-muted-foreground" aria-hidden="true" />
@@ -541,7 +535,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                         disabled={action.busy}
                         onClick={() => setGenerationMode(opt.value)}
                         className={cn(
-                          'flex cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-left transition-colors',
+                          'flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-lg border px-2.5 py-2 text-left transition-colors',
                           generationMode === opt.value
                             ? 'border-primary bg-primary/8 text-foreground'
                             : 'border-border bg-card text-muted-foreground hover:bg-muted/50',
@@ -578,11 +572,11 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                         }
                         setDurationDraft(null);
                       }}
-                      className="h-9 text-xs"
+                      className="min-h-11 text-xs"
                     />
                   </div>
 
-                  <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-foreground">
                     <Checkbox
                       checked={autoStartExam}
                       disabled={action.busy}
@@ -624,7 +618,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                 <div key={s.num} className="flex flex-1 items-center gap-2.5">
                   <span
                     className={cn(
-                      'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors',
+                      'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition-colors',
                       done || active
                         ? 'bg-primary text-primary-foreground'
                         : 'bg-muted text-muted-foreground',
@@ -655,7 +649,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
 
           {/* Main Stage Card */}
           {step === 1 && (
-            <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_MD)}>
+            <Card className="border-border bg-card shadow-xs">
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-lg">Sẵn sàng tạo đề cá nhân hóa</CardTitle>
@@ -731,7 +725,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
           )}
 
           {step === 2 && (
-            <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_MD)}>
+            <Card className="border-border bg-card shadow-xs">
               <CardHeader className="pb-3">
                 <CardTitle className="text-xl">Đang tạo đề thi...</CardTitle>
                 <CardDescription>
@@ -741,7 +735,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               <CardContent className="flex flex-col gap-4">
                 <div className="flex items-center gap-3">
                   <Progress value={progressPercent} className="h-2.5 flex-1" />
-                  <span className="text-xs font-bold text-foreground tabular-nums">
+                  <span className="text-xs font-semibold text-foreground tabular-nums">
                     {progressPercent}%
                   </span>
                 </div>
@@ -791,7 +785,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
           )}
 
           {step === 3 && generatedPaper && (
-            <Card className={cn('border-primary/35 bg-card', BEAUTIFUL_SHADOW_MD)}>
+            <Card className="border-primary/35 bg-card shadow-xs">
               <CardHeader>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="default">
@@ -884,9 +878,9 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
             </Card>
           )}
 
-          {/* Bottom 2 summary cards matching mockup */}
+          {/* Bottom 2 summary cards */}
           <div className="grid gap-4 md:grid-cols-2">
-            <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_SM)}>
+            <Card className="border-border bg-card shadow-xs">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <IconFileDescription size={18} className="text-primary" aria-hidden="true" />
@@ -906,7 +900,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
 
                   <dt className="text-muted-foreground">Kỹ năng</dt>
                   <dd className="m-0 font-medium text-foreground">
-                    {displayedBlueprint.map((b) => b.label).join(' · ')}
+                    {displayedBlueprint.map((b) => b.label).join(', ')}
                   </dd>
 
                   <dt className="text-muted-foreground">Số câu hỏi</dt>
@@ -938,7 +932,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               </CardContent>
             </Card>
 
-            <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_SM)}>
+            <Card className="border-border bg-card shadow-xs">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <IconStack2 size={18} className="text-primary" aria-hidden="true" />
@@ -951,16 +945,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                     key={row.skill}
                     className="grid grid-cols-[92px_56px_40px_1fr] items-center gap-2 text-xs"
                   >
-                    <span className="inline-flex items-center gap-2 font-medium text-foreground">
-                      <span
-                        className={cn(
-                          'size-2.5 shrink-0 rounded-full',
-                          SKILL_DOT_CLASSES[row.skill],
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{row.label}</span>
-                    </span>
+                    <span className="truncate font-medium text-foreground">{row.label}</span>
                     <span className="text-right font-semibold text-foreground tabular-nums">
                       {row.count} câu
                     </span>
@@ -970,7 +955,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                     <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                       <div
                         className={cn(
-                          'h-full rounded-full transition-all',
+                          'h-full rounded-full transition-[width] duration-150 ease-out',
                           SKILL_BAR_CLASSES[row.skill],
                         )}
                         style={{ width: `${Math.max(8, row.percent)}%` }}

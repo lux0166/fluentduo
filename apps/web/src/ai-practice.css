@@ -196,7 +196,7 @@
 
   .practice-checklist {
     margin: 0;
-    padding-left: 18px;
+    padding-left: 20px;
     display: grid;
     gap: var(--fd-space-1);
     font-size: var(--fd-text-sm);
@@ -437,7 +437,7 @@
   .weekly-dots {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 3px;
+    gap: 4px;
   }
 
   .weekly-dot {
@@ -520,7 +520,7 @@
   }
 
   [data-workspace-shell='learner'] .daily-step-row .row-copy {
-    gap: 3px;
+    gap: 4px;
   }
 
   [data-workspace-shell='learner'] .daily-step-row .row-copy strong,

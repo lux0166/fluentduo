@@ -65,7 +65,8 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     // 2. Student opens /student/tu-luyen and creates a Listening practice session
     await student.goto(`/student/tu-luyen?ho-so=${enrollment.id}`);
     const folderNav = student.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
-    await folderNav.getByRole('link', { name: 'Nghe', exact: true }).click();
+    const skillSelector = student.getByTestId('practice-skill-selector');
+    await skillSelector.getByRole('button', { name: 'Nghe', exact: true }).click();
     const creatorRegion = student.getByRole('region', {
       name: 'Tự chọn cấu hình phiên luyện tập',
       exact: true,
@@ -115,7 +116,7 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
     );
 
     // 3. Student creates a Speaking practice session -> verifies 3/4 criteria & omitted Pronunciation card
-    await folderNav.getByRole('link', { name: 'Nói', exact: true }).click();
+    await skillSelector.getByRole('button', { name: 'Nói', exact: true }).click();
     await creatorRegion
       .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
       .click();
@@ -156,11 +157,8 @@ test('student completes Listening session (transcript unlocked post-submit), Spe
       'pronunciation_intelligibility',
     );
 
-    // 4. Student switches to dedicated Ôn tập dock and interacts with the FSRS Spaced-Repetition Deck synced from the speaking attempt error
-    await student
-      .locator('nav.nav-dock')
-      .getByRole('link', { name: 'Ôn tập', exact: true })
-      .click();
+    // 4. Student switches to dedicated Ôn tập tab and interacts with the FSRS Spaced-Repetition Deck synced from the speaking attempt error
+    await folderNav.getByRole('link', { name: 'Ôn tập', exact: true }).click();
     const reviewDeck = student.getByTestId('practice-review-deck');
     await expect(reviewDeck).toBeVisible();
     await reviewDeck.getByRole('button', { name: 'Đồng bộ thẻ', exact: true }).click();

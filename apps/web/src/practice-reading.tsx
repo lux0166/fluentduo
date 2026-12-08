@@ -323,8 +323,8 @@ export function PracticeReadingWorkspace({
                 </button>
                 <Button
                   type="button"
-                  variant="ghost"
-                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  variant="outline"
+                  className="rounded-full"
                   onClick={() =>
                     setSaveCardInitial({
                       skill: 'reading',
@@ -335,7 +335,7 @@ export function PracticeReadingWorkspace({
                   }
                 >
                   <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
-                  <span>+ Lưu vào FSRS</span>
+                  <span>Lưu vào sổ từ</span>
                 </Button>
               </div>
             </div>
@@ -504,8 +504,7 @@ export function PracticeReadingWorkspace({
               {canSubmitAttempt ? (
                 <Button
                   type="submit"
-                  variant="ghost"
-                  className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                  className="rounded-full"
                   disabled={!allAnswered || submitAction.busy}
                 >
                   <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />

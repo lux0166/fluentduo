@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   IconBolt,
-  IconCheck,
   IconClock,
   IconFileCheck,
   IconPaperclip,
@@ -11,7 +10,7 @@ import {
   IconSparkles,
   IconTargetArrow,
 } from '@tabler/icons-react';
-import { AI_REQUEST_TIMEOUT_MS, request, useAction, useLoad } from '../api';
+import { request, useAction, useLoad } from '../api';
 import type { Enrollment } from '../api';
 import { fullDay } from '../dates';
 import { Empty, Field, Heading, Notice } from '../ui';
@@ -33,14 +32,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { cn } from '@/lib/utils';
 import {
-  BEAUTIFUL_SHADOW_LG,
-  BEAUTIFUL_SHADOW_SM,
   resolveExamSkillLabel,
   resolveExamTrackLabel,
   type ExamHubResponse,
@@ -50,7 +45,6 @@ import {
 } from './exams-utils';
 
 type ExamHubTab = 'assigned' | 'ai' | 'bank' | 'history';
-type CefrOption = 'A2' | 'B1' | 'B2' | 'C1';
 
 function parseHubTab(raw: string | null): ExamHubTab {
   if (raw === 'ai' || raw === 'bank' || raw === 'history') return raw;
@@ -191,13 +185,6 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   const [trackFilter, setTrackFilter] = useState<'all' | ExamTrack>('all');
   const [skillFilter, setSkillFilter] = useState<'all' | ExamSkill>('all');
 
-  const [aiDialogOpen, setAiDialogOpen] = useState(false);
-  const [aiTrack, setAiTrack] = useState<ExamTrack>('ielts');
-  const [aiCefr, setAiCefr] = useState<CefrOption>('B2');
-  const [aiSkills, setAiSkills] = useState<ExamSkill[]>(['reading', 'writing']);
-  const [aiDuration, setAiDuration] = useState('15');
-  const [aiTopic, setAiTopic] = useState('');
-
   const [catDialogOpen, setCatDialogOpen] = useState(() => params.get('cat') === '1');
   const [catTrack, setCatTrack] = useState<ExamTrack>('ielts');
   const [catSkills, setCatSkills] = useState<Array<'listening' | 'reading'>>([
@@ -251,35 +238,6 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
           },
         },
       );
-      void navigate(`/student/de-thi/lam-bai/${started.attempt.id}`);
-    });
-  }
-
-  function handleGenerateAiExam() {
-    void action.run(async () => {
-      const generated = await action.send<{ id: string }>('/exams/ai-generate', {
-        method: 'POST',
-        timeoutMs: AI_REQUEST_TIMEOUT_MS,
-        body: {
-          enrollment_id: enrollment.id,
-          exam_track: aiTrack,
-          cefr_level: aiCefr,
-          focus_skills: aiSkills.length > 0 ? aiSkills : ['reading'],
-          duration_minutes: Number(aiDuration) || 15,
-          ...(aiTopic.trim() && { topic_hint: aiTopic.trim() }),
-        },
-      });
-      const started = await action.send<{ attempt: { id: string } }>(
-        `/exams/papers/${generated.id}/attempts`,
-        {
-          method: 'POST',
-          body: {
-            enrollment_id: enrollment.id,
-            attempt_mode: 'exam',
-          },
-        },
-      );
-      setAiDialogOpen(false);
       void navigate(`/student/de-thi/lam-bai/${started.attempt.id}`);
     });
   }
@@ -344,15 +302,12 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
             <Button asChild>
               <Link to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}>
                 <IconSparkles data-icon="inline-start" aria-hidden="true" />
-                Tạo đề thi mới
+                Tạo đề thi
               </Link>
             </Button>
-            <Button type="button" variant="secondary" onClick={() => setCatDialogOpen(true)}>
+            <Button type="button" variant="outline" onClick={() => setCatDialogOpen(true)}>
               <IconTargetArrow data-icon="inline-start" aria-hidden="true" />
               Kiểm tra thích ứng
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setAiDialogOpen(true)}>
-              Tạo nhanh
             </Button>
           </div>
         }
@@ -361,27 +316,27 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
       {actionErrorText && <Notice error>{actionErrorText}</Notice>}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className={cn('rounded-xl border border-border bg-card p-4', BEAUTIFUL_SHADOW_SM)}>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-xs font-medium text-muted-foreground">Bài được giao</p>
-          <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
             {data.summary.pending_assigned}
           </p>
         </div>
-        <div className={cn('rounded-xl border border-border bg-card p-4', BEAUTIFUL_SHADOW_SM)}>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-xs font-medium text-muted-foreground">Điểm trung bình</p>
-          <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
             {data.summary.avg_percent !== null ? `${data.summary.avg_percent}%` : '—'}
           </p>
         </div>
-        <div className={cn('rounded-xl border border-border bg-card p-4', BEAUTIFUL_SHADOW_SM)}>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-xs font-medium text-muted-foreground">Lượt đã hoàn thành</p>
-          <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
             {data.summary.completed_count}
           </p>
         </div>
-        <div className={cn('rounded-xl border border-border bg-card p-4', BEAUTIFUL_SHADOW_SM)}>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-xs font-medium text-muted-foreground">Câu sai cần ôn</p>
-          <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
             {data.summary.wrong_questions_total}
           </p>
         </div>
@@ -417,14 +372,9 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
 
         <TabsContent value="ai" className="flex flex-col gap-4">
           {data.kg_focus_topics.length > 0 && (
-            <div
-              className={cn(
-                'flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/50 px-4 py-3 text-xs',
-                BEAUTIFUL_SHADOW_SM,
-              )}
-            >
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/50 px-4 py-3 text-xs shadow-xs">
               <IconTargetArrow className="size-4 text-primary" aria-hidden="true" />
-              <span className="font-semibold text-foreground">Trọng tâm Knowledge Graph:</span>
+              <span className="font-semibold text-foreground">Trọng tâm cần cải thiện:</span>
               {data.kg_focus_topics.map((topic) => (
                 <Badge key={topic} variant="secondary">
                   {topic}
@@ -439,7 +389,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <Button asChild>
                   <Link to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}>
                     <IconSparkles data-icon="inline-start" aria-hidden="true" />
-                    Tạo đề thi đầu tiên (Kho đề / AI)
+                    Tạo đề thi đầu tiên
                   </Link>
                 </Button>
               }
@@ -518,10 +468,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
               {data.recent_attempts.map((attempt) => (
                 <div
                   key={attempt.id}
-                  className={cn(
-                    'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4',
-                    BEAUTIFUL_SHADOW_SM,
-                  )}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-xs"
                 >
                   <div className="flex flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -560,116 +507,8 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={aiDialogOpen} onOpenChange={setAiDialogOpen}>
-        <DialogContent workspaceShell="learner" className={cn('sm:max-w-lg', BEAUTIFUL_SHADOW_LG)}>
-          <DialogHeader>
-            <DialogTitle>AI ra đề kiểm tra cá nhân hóa</DialogTitle>
-            <DialogDescription>
-              Đề thi bấm giờ được tạo theo trình độ và các điểm yếu từ Knowledge Graph của bạn.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-col gap-4">
-            <Field id="ai-exam-track" label="Mục tiêu đề">
-              <ToggleGroup
-                type="single"
-                value={aiTrack}
-                onValueChange={(val) => {
-                  if (val) setAiTrack(val as ExamTrack);
-                }}
-              >
-                <ToggleGroupItem value="ielts">IELTS</ToggleGroupItem>
-                <ToggleGroupItem value="toeic">TOEIC</ToggleGroupItem>
-                <ToggleGroupItem value="cefr">CEFR</ToggleGroupItem>
-                <ToggleGroupItem value="general">Giao tiếp</ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-
-            <Field id="ai-exam-cefr" label="Trình độ">
-              <ToggleGroup
-                type="single"
-                value={aiCefr}
-                onValueChange={(val) => {
-                  if (val) setAiCefr(val as CefrOption);
-                }}
-              >
-                <ToggleGroupItem value="A2">A2</ToggleGroupItem>
-                <ToggleGroupItem value="B1">B1</ToggleGroupItem>
-                <ToggleGroupItem value="B2">B2</ToggleGroupItem>
-                <ToggleGroupItem value="C1">C1</ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-
-            <Field
-              id="ai-exam-skills"
-              label="Kỹ năng trọng tâm (ưu tiên truy xuất kho đề chuẩn hóa)"
-            >
-              <ToggleGroup
-                type="multiple"
-                value={aiSkills}
-                onValueChange={(vals) => {
-                  if (vals.length > 0) setAiSkills(vals as ExamSkill[]);
-                }}
-              >
-                <ToggleGroupItem value="listening">Nghe</ToggleGroupItem>
-                <ToggleGroupItem value="reading">Đọc</ToggleGroupItem>
-                <ToggleGroupItem value="writing">Viết</ToggleGroupItem>
-                <ToggleGroupItem value="speaking">Nói</ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-
-            <Field id="ai-exam-duration" label="Thời lượng làm bài">
-              <ToggleGroup
-                type="single"
-                value={aiDuration}
-                onValueChange={(val) => {
-                  if (val) setAiDuration(val);
-                }}
-              >
-                <ToggleGroupItem value="10">10 phút</ToggleGroupItem>
-                <ToggleGroupItem value="15">15 phút</ToggleGroupItem>
-                <ToggleGroupItem value="20">20 phút</ToggleGroupItem>
-                <ToggleGroupItem value="30">30 phút</ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-
-            <Field id="ai-exam-topic" label="Chủ đề muốn tập trung (tùy chọn)">
-              <Input
-                id="ai-exam-topic"
-                value={aiTopic}
-                onChange={(e) => setAiTopic(e.target.value)}
-                placeholder="VD: Thuyết trình sản phẩm, viết email từ chối khéo..."
-                maxLength={120}
-              />
-            </Field>
-
-            {data.kg_focus_topics.length > 0 && (
-              <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <IconCheck className="size-4 text-primary" aria-hidden="true" />
-                Tự động lồng ghép điểm yếu: {data.kg_focus_topics.slice(0, 2).join(', ')}
-              </p>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy}
-              onClick={() => setAiDialogOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button type="button" disabled={action.busy} onClick={handleGenerateAiExam}>
-              <IconSparkles data-icon="inline-start" aria-hidden="true" />
-              {action.busy ? 'Đang tạo đề…' : 'Tạo đề & Bắt đầu thi'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={catDialogOpen} onOpenChange={handleCatDialogOpenChange}>
-        <DialogContent workspaceShell="learner" className={cn('sm:max-w-md', BEAUTIFUL_SHADOW_LG)}>
+        <DialogContent workspaceShell="learner" className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Kiểm tra thích ứng</DialogTitle>
             <DialogDescription>

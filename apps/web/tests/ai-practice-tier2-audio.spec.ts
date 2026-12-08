@@ -94,6 +94,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
 
     await student.goto(`/student/tu-luyen?ho-so=${enrollment.id}`);
     const folderNav = student.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
+    const skillSelector = student.getByTestId('practice-skill-selector');
     const creatorRegion = student.getByRole('region', {
       name: 'Tự chọn cấu hình phiên luyện tập',
       exact: true,
@@ -104,7 +105,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await student.getByTestId('ai-practice-settings-btn').click();
       await expect(student.locator('body')).toContainText('Âm thanh máy chủ (4/4 tiêu chí)');
       await student.keyboard.press('Escape');
-      await folderNav.getByRole('link', { name: 'Nghe', exact: true }).click();
+      await skillSelector.getByRole('button', { name: 'Nghe', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -122,7 +123,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await expect(student.getByTestId('listening-transcript-revealed')).toHaveCount(0);
 
       // 2. Speaking real multipart WAV upload (silent WAV rejected honestly; valid WAV scores 4/4 criteria)
-      await folderNav.getByRole('link', { name: 'Nói', exact: true }).click();
+      await skillSelector.getByRole('button', { name: 'Nói', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -164,7 +165,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
       await expect(student.getByTestId('speaking-attempt-local-replay')).toBeVisible();
     } else {
       // In default browser_only mode, verify strict guards + Speaking UI hides server file upload + FSRS easy
-      await folderNav.getByRole('link', { name: 'Nói', exact: true }).click();
+      await skillSelector.getByRole('button', { name: 'Nói', exact: true }).click();
       await creatorRegion
         .getByRole('button', { name: 'Tạo phiên luyện tập mới', exact: true })
         .click();
@@ -208,10 +209,7 @@ test('Tier 2 Server Audio UI wiring (provider_audio upload & Listening WAV playe
         speakingWs.getByRole('region', { name: 'Nhận xét bài nói theo rubric', exact: true }),
       ).toContainText('đã chấm 3/4 tiêu chí');
 
-      await student
-        .locator('nav.nav-dock')
-        .getByRole('link', { name: 'Ôn tập', exact: true })
-        .click();
+      await folderNav.getByRole('link', { name: 'Ôn tập', exact: true }).click();
       const reviewDeck = student.getByTestId('practice-review-deck');
       await reviewDeck.getByRole('button', { name: 'Đồng bộ thẻ', exact: true }).click();
       const firstCard = reviewDeck.getByTestId('fsrs-focus-card').first();

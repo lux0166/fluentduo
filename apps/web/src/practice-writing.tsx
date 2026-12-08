@@ -387,8 +387,7 @@ export function PracticeWritingWorkspace({
                   {canSubmitAttempt ? (
                     <Button
                       type="submit"
-                      variant="ghost"
-                      className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                      className="rounded-full"
                       disabled={!essayText.trim() || submitAction.busy}
                     >
                       <IconPencil data-icon="inline-start" aria-hidden="true" />
@@ -522,9 +521,9 @@ export function PracticeWritingWorkspace({
                                       canQuickFix && (
                                         <Button
                                           type="button"
-                                          variant="ghost"
+                                          variant="outline"
                                           size="sm"
-                                          className="learner-btn-yellow rounded-full border border-[color:var(--learner-highlight)] bg-[color:var(--learner-highlight)] px-3.5 text-xs font-bold text-[color:var(--learner-highlight-foreground)] hover:bg-[color:var(--learner-highlight)]/90 hover:text-[color:var(--learner-highlight-foreground)]"
+                                          className="rounded-full px-3.5"
                                           onClick={() => {
                                             setEssayText((prev) =>
                                               prev.replace(err.quote, err.correction),
@@ -628,9 +627,7 @@ export function PracticeWritingWorkspace({
           )}
 
           <section className="fleet-canvas-card" aria-label="Đề bài luyện viết">
-            <strong className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Đề bài luyện viết
-            </strong>
+            <strong className="text-sm font-semibold text-foreground">Đề bài luyện viết</strong>
             <p className="m-0 text-xs leading-relaxed text-foreground">{prompt.prompt_text}</p>
             {prompt.chart_notes && (
               <div className="ai-privacy-note">

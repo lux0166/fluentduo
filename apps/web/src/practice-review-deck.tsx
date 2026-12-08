@@ -106,24 +106,30 @@ function CardStatusBadge({ card }: { card: ReviewCard }) {
   const stability = card.fsrs_stability;
   const retrievability = card.fsrs_retrievability;
 
-  const metricLabel =
+  const statusLabel =
+    card.status === 'mastered'
+      ? 'Thành thạo'
+      : card.is_due
+        ? 'Đến hạn'
+        : `Hẹn ${fullDay(card.due_at)}`;
+
+  const badgeLabel =
     typeof stability === 'number' && typeof retrievability === 'number' && stability > 0
-      ? `${fsrsStateLabel(state)} · S ${formatNumberVi(Math.round(stability * 10) / 10)}ng · R ${Math.round(retrievability * 100)}%`
+      ? card.status === 'mastered'
+        ? `Độ nhớ ${Math.round(retrievability * 100)}% · Thành thạo`
+        : card.is_due
+          ? `Độ nhớ ${Math.round(retrievability * 100)}% · Đến hạn`
+          : `Độ nhớ ${Math.round(retrievability * 100)}% · Ôn lại sau ${Math.max(1, Math.round(stability))} ngày`
       : state
-        ? `${fsrsStateLabel(state)} · Mức ${card.leitner_box}/5`
-        : `Mức ${card.leitner_box}/5`;
+        ? `${fsrsStateLabel(state)} (Mức ${card.leitner_box}/5) · ${statusLabel}`
+        : `Mức ${card.leitner_box}/5 · ${statusLabel}`;
 
   return (
     <Badge
       variant={card.status === 'mastered' ? 'success' : card.is_due ? 'warning' : 'secondary'}
       className="tabular-nums"
     >
-      {metricLabel} ·{' '}
-      {card.status === 'mastered'
-        ? 'Thành thạo'
-        : card.is_due
-          ? 'Đến hạn'
-          : `Hẹn ${fullDay(card.due_at)}`}
+      {badgeLabel}
     </Badge>
   );
 }
@@ -443,9 +449,9 @@ export function PracticeReviewDeck({
             <h2 className="text-base font-semibold tracking-tight text-foreground">
               Thẻ ôn tập FSRS
             </h2>
-            <InfoTip label="Giải thích thuật toán FSRS">
-              FSRS tính độ khó (D), độ bền trí nhớ (S) và xác suất nhớ lại (R) của từng thẻ để xếp
-              thẻ sắp quên lên trước và giảm lượt ôn dư thừa.
+            <InfoTip label="Giải thích lịch ôn tập ngắt quãng">
+              Hệ thống ước tính độ nhớ của từng thẻ để xếp thẻ sắp quên lên trước và giảm lượt ôn dư
+              thừa.
             </InfoTip>
           </div>
 
@@ -901,7 +907,7 @@ export function PracticeReviewDeck({
                               <strong className="font-semibold">
                                 {chosenMcqObj.isCorrect
                                   ? 'Chính xác! '
-                                  : `Chưa đúng — Đáp án là "${normalized.targetAnswer}". `}
+                                  : `Chưa đúng. Đáp án là "${normalized.targetAnswer}". `}
                               </strong>
                               {normalized.explanation !== normalized.targetAnswer && (
                                 <span className="text-foreground">{normalized.explanation}</span>

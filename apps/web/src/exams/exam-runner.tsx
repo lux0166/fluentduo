@@ -56,9 +56,6 @@ import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
-  BEAUTIFUL_SHADOW_LG,
-  BEAUTIFUL_SHADOW_MD,
-  BEAUTIFUL_SHADOW_SM,
   buildHighlightedErrorSegments,
   classifyExamAttachmentKind,
   computeAttemptProgress,
@@ -234,7 +231,7 @@ function ExamSpeakingRecorder({
                   onAudioUploaded(questionId);
                 } catch {
                   setRecError(
-                    'Không thể tải file ghi âm lên máy chủ — bài vẫn được chấm qua bản ghi lời nói.',
+                    'Không thể tải tệp ghi âm lên máy chủ. Bài vẫn được chấm qua bản ghi lời nói.',
                   );
                 } finally {
                   setUploading(false);
@@ -317,8 +314,8 @@ function ExamSpeakingRecorder({
           <span
             key={idx}
             className={cn(
-              'flex-1 rounded-full transition-all',
-              recording ? 'animate-pulse bg-primary' : 'bg-muted-foreground/25',
+              'flex-1 rounded-full transition-[height,background-color] duration-150 ease-out',
+              recording ? 'motion-safe:animate-pulse bg-primary' : 'bg-muted-foreground/25',
             )}
             style={{
               height: `${recording ? heightPct : Math.max(18, Math.round(heightPct * 0.45))}%`,
@@ -395,7 +392,7 @@ function RubricFeedbackBlock({
               seg.error ? (
                 <mark
                   key={idx}
-                  title={`${seg.error.correction} — ${seg.error.explanation}`}
+                  title={`${seg.error.correction}: ${seg.error.explanation}`}
                   className="learner-err-span rounded-sm bg-destructive/15 px-1 py-0.5 text-foreground underline decoration-destructive decoration-wavy underline-offset-2"
                 >
                   {seg.text}
@@ -520,11 +517,11 @@ function ExamWaveformAudioPlayer({ attachment }: { attachment: ExamAttachment })
     }
   }
 
-  function seekToBar(index: number) {
+  function seekToPercent(percent: number) {
     const el = audioRef.current;
     if (!el || !duration || !Number.isFinite(duration)) return;
-    const ratio = (index + 0.5) / WAVEFORM_BARS.length;
-    el.currentTime = ratio * duration;
+    const clamped = Math.min(100, Math.max(0, percent));
+    el.currentTime = (clamped / 100) * duration;
     setCurrentTime(el.currentTime);
   }
 
@@ -545,7 +542,7 @@ function ExamWaveformAudioPlayer({ attachment }: { attachment: ExamAttachment })
           type="button"
           onClick={togglePlay}
           aria-label={playing ? 'Tạm dừng đoạn nghe' : 'Phát đoạn nghe'}
-          className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-transform active:scale-95"
+          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-transform active:scale-[0.98]"
         >
           {playing ? (
             <IconPlayerPause size={18} aria-hidden="true" />
@@ -558,38 +555,40 @@ function ExamWaveformAudioPlayer({ attachment }: { attachment: ExamAttachment })
           {formatCountdownSeconds(currentTime)} / {formatCountdownSeconds(duration)}
         </span>
 
-        <div
-          className="flex h-9 flex-1 items-center gap-1"
-          role="group"
-          aria-label="Thanh tiến trình âm thanh"
-        >
-          {WAVEFORM_BARS.map((heightPct, idx) => {
-            const played = idx / WAVEFORM_BARS.length <= ratio;
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => seekToBar(idx)}
-                aria-label={`Tua đến ${Math.round(((idx + 1) / WAVEFORM_BARS.length) * 100)}%`}
-                className="flex h-full flex-1 cursor-pointer items-center justify-center border-0 bg-transparent p-0"
-              >
-                <span
-                  className={cn(
-                    'w-full max-w-[4px] rounded-full transition-colors',
-                    played ? 'bg-primary' : 'bg-muted-foreground/30',
-                  )}
-                  style={{ height: `${heightPct}%` }}
-                />
-              </button>
-            );
-          })}
+        <div className="relative flex min-h-11 flex-1 items-center rounded-lg focus-within:ring-2 focus-within:ring-ring">
+          <div className="flex h-9 w-full items-center gap-1" aria-hidden="true">
+            {WAVEFORM_BARS.map((heightPct, idx) => {
+              const played = idx / WAVEFORM_BARS.length <= ratio;
+              return (
+                <span key={idx} className="flex h-full flex-1 items-center justify-center">
+                  <span
+                    className={cn(
+                      'w-full max-w-[4px] rounded-full transition-colors',
+                      played ? 'bg-primary' : 'bg-muted-foreground/30',
+                    )}
+                    style={{ height: `${heightPct}%` }}
+                  />
+                </span>
+              );
+            })}
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(ratio * 100)}
+            disabled={!duration}
+            onChange={(e) => seekToPercent(Number(e.target.value))}
+            aria-label="Thanh tiến trình âm thanh"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+          />
         </div>
 
         <button
           type="button"
           onClick={cycleRate}
           title="Đổi tốc độ phát"
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground tabular-nums hover:bg-muted"
+          className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground tabular-nums transition-colors hover:bg-muted"
         >
           <IconVolume size={14} className="text-muted-foreground" aria-hidden="true" />
           <span>{rate.toFixed(rate === 1.25 ? 2 : 1)}×</span>
@@ -603,7 +602,7 @@ function ExamAttachmentsPanel({ attachments }: { attachments: readonly ExamAttac
   const newTabHintId = useId();
   if (attachments.length === 0) return null;
   return (
-    <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_SM)}>
+    <Card className="border-border bg-card shadow-xs">
       <span id={newTabHintId} className="sr-only">
         Mở trong thẻ mới
       </span>
@@ -1007,16 +1006,16 @@ export function ExamRunner() {
           </Badge>
         </div>
 
-        <Card className={cn('border-border bg-card', BEAUTIFUL_SHADOW_LG)}>
+        <Card className="border-border bg-card shadow-xs">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <CardTitle className="text-xl">
+                  <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
                     {attempt.attempt_mode === 'adaptive' && adaptiveSummary
                       ? `Kiểm tra thích ứng (${adaptiveSummary.target_track.toUpperCase()})`
                       : paper.title}
-                  </CardTitle>
+                  </h1>
                   {paper.learning_package && (
                     <Badge
                       variant={
@@ -1024,9 +1023,9 @@ export function ExamRunner() {
                       }
                     >
                       {paper.learning_package.provenance === 'retrieved'
-                        ? 'Kho R2 chuẩn hóa'
+                        ? 'Kho đề chuẩn hóa'
                         : paper.learning_package.provenance === 'hybrid'
-                          ? `Kết hợp R2 (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
+                          ? `Kết hợp kho chuẩn (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
                           : 'AI biên soạn'}
                     </Badge>
                   )}
@@ -1041,11 +1040,11 @@ export function ExamRunner() {
                     ? 'Phần trắc nghiệm đã tự động chấm. Phần tự luận đang chờ giảng viên duyệt điểm.'
                     : attempt.passed
                       ? `Đạt yêu cầu (≥ ${paper.pass_percent}%).`
-                      : `Chưa đạt ngưỡng ${paper.pass_percent}% — bạn có thể ôn lại các câu sai ngay.`}
+                      : `Chưa đạt ngưỡng ${paper.pass_percent}%. Bạn có thể ôn lại các câu sai ngay.`}
                 </p>
               </div>
               <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-extrabold text-foreground tabular-nums">
+                <span className="text-4xl font-semibold text-foreground tabular-nums">
                   {attempt.percent_score}%
                 </span>
                 <span className="text-sm text-muted-foreground">
@@ -1061,7 +1060,7 @@ export function ExamRunner() {
                 role="region"
                 aria-label="Vòng lặp đồng bộ sau bài thi"
               >
-                <span className="font-semibold text-foreground">Vòng lặp đồng bộ:</span>
+                <span className="font-semibold text-foreground">Đã đồng bộ sau bài thi:</span>
                 <Button asChild variant="outline" size="sm">
                   <Link
                     to={`/student/on-tap?ho-so=${encodeURIComponent(attempt.enrollment_id)}&nguon=exam_error`}
@@ -1076,7 +1075,7 @@ export function ExamRunner() {
                       to={`/student/nang-luc?ho-so=${encodeURIComponent(attempt.enrollment_id)}`}
                     >
                       <IconChartDots3 data-icon="inline-start" aria-hidden="true" />
-                      Knowledge Graph đã cập nhật
+                      Hồ sơ năng lực đã cập nhật
                     </Link>
                   </Button>
                 )}
@@ -1086,7 +1085,7 @@ export function ExamRunner() {
                       to={`/student/lo-trinh?ho-so=${encodeURIComponent(attempt.enrollment_id)}`}
                     >
                       <IconRoute data-icon="inline-start" aria-hidden="true" />
-                      Lộ trình PCE đã hiệu chỉnh
+                      Lộ trình học đã cập nhật
                     </Link>
                   </Button>
                 )}
@@ -1177,7 +1176,7 @@ export function ExamRunner() {
             const userAnswer = answers[q.id] ?? '';
             const qAttachments = resolveQuestionAttachments(q, attachments);
             return (
-              <Card key={q.id} className={BEAUTIFUL_SHADOW_SM}>
+              <Card key={q.id} className="border-border bg-card shadow-xs">
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -1335,7 +1334,7 @@ export function ExamRunner() {
           </Button>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="m-0 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+              <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
                 {isAdaptiveInProgress && adaptiveSummary
                   ? `Kiểm tra thích ứng (${adaptiveSummary.target_track.toUpperCase()})`
                   : paper.title}
@@ -1359,12 +1358,7 @@ export function ExamRunner() {
       {errorBanner && <Notice error>{errorBanner}</Notice>}
 
       {isAdaptiveInProgress && catProgress && (
-        <div
-          className={cn(
-            'flex flex-col gap-3 rounded-2xl border border-primary/30 bg-card p-4',
-            BEAUTIFUL_SHADOW_SM,
-          )}
-        >
+        <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-card p-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="default">CEFR ước lượng: {catProgress.estimatedCefr}</Badge>
@@ -1376,7 +1370,7 @@ export function ExamRunner() {
           </div>
           <div className="flex flex-col gap-1">
             <div className="flex justify-between text-[11px] text-muted-foreground">
-              <span>Độ hội tụ ước lượng trình độ (1 − SE)</span>
+              <span>Độ ổn định ước lượng trình độ</span>
               <span className="tabular-nums">{catProgress.confidencePercent}%</span>
             </div>
             <Progress value={catProgress.confidencePercent} className="h-2" />
@@ -1408,7 +1402,7 @@ export function ExamRunner() {
       <div className="grid gap-5 lg:grid-cols-[230px_minmax(0,1fr)_256px]">
         {/* Left sidebar: Tiến độ bài thi & Sections */}
         <aside className="flex flex-col gap-4">
-          <div className={cn('rounded-2xl border border-border bg-card p-4', BEAUTIFUL_SHADOW_SM)}>
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
             <p className="m-0 text-sm font-semibold text-foreground">Tiến độ bài thi</p>
             <div className="mt-2.5 flex items-center justify-between text-xs">
               <span className="font-semibold text-foreground tabular-nums">
@@ -1439,7 +1433,7 @@ export function ExamRunner() {
                       if (first) setCurrentIndex(first.globalIndex);
                     }}
                     className={cn(
-                      'flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                      'flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
                       isCurrentSec
                         ? 'border-primary/35 bg-primary/10 text-foreground'
                         : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -1474,12 +1468,12 @@ export function ExamRunner() {
 
         {/* Center stage: Active question */}
         {activeQuestion && activeSection && (
-          <Card className={cn('h-fit border-border bg-card', BEAUTIFUL_SHADOW_MD)}>
+          <Card className="h-fit border-border bg-card shadow-xs">
             <CardHeader className="border-b border-border/60 pb-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="inline-flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <SkillIcon skill={activeSection.skill} size={17} />
+                  <span className="shrink-0 text-primary" aria-hidden="true">
+                    <SkillIcon skill={activeSection.skill} size={18} />
                   </span>
                   <div>
                     <CardTitle className="text-base">
@@ -1505,7 +1499,7 @@ export function ExamRunner() {
                         disabled={activeOrderPos === 0}
                         onClick={goPrevQuestion}
                         aria-label="Quay lại mục trước"
-                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <IconChevronLeft size={16} aria-hidden="true" />
                       </button>
@@ -1514,7 +1508,7 @@ export function ExamRunner() {
                         disabled={activeOrderPos >= orderedGlobalIndices.length - 1}
                         onClick={goNextQuestion}
                         aria-label="Chuyển sang mục sau"
-                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <IconChevronRight size={16} aria-hidden="true" />
                       </button>
@@ -1740,16 +1734,14 @@ export function ExamRunner() {
         {/* Right sidebar: Timer + Collapsible question grid + Flag/Save + Submit */}
         <aside className="flex flex-col gap-4">
           {remainingSeconds !== null && (
-            <div
-              className={cn('rounded-2xl border border-border bg-card p-4', BEAUTIFUL_SHADOW_SM)}
-            >
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
               <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <IconClock size={15} aria-hidden="true" />
                 <span>Thời gian còn lại</span>
               </div>
               <p
                 className={cn(
-                  'm-0 mt-1.5 text-2xl font-bold tracking-tight tabular-nums',
+                  'm-0 mt-1.5 text-2xl font-semibold tracking-tight tabular-nums',
                   remainingSeconds <= 120 ? 'text-destructive' : 'text-foreground',
                 )}
               >
@@ -1759,12 +1751,7 @@ export function ExamRunner() {
             </div>
           )}
 
-          <div
-            className={cn(
-              'flex flex-col gap-3 rounded-2xl border border-border bg-card p-4',
-              BEAUTIFUL_SHADOW_SM,
-            )}
-          >
+          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-xs">
             <p className="m-0 text-sm font-semibold text-foreground">Danh sách câu hỏi</p>
 
             <div className="flex flex-col gap-2.5">
@@ -1780,7 +1767,7 @@ export function ExamRunner() {
                     <button
                       type="button"
                       onClick={() => toggleSectionCollapse(sec.skill)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-2 py-1 text-left text-xs font-semibold text-foreground"
+                      className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 py-2 text-left text-xs font-semibold text-foreground"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <SkillIcon skill={sec.skill} size={14} />
@@ -1797,7 +1784,7 @@ export function ExamRunner() {
                     </button>
 
                     {!collapsed && (
-                      <div className="mt-2 grid grid-cols-5 gap-1.5">
+                      <div className="mt-2 grid grid-cols-4 gap-1.5">
                         {sec.items.map((item) => {
                           const status = resolveQuestionStatus({
                             questionId: item.question.id,
@@ -1816,7 +1803,7 @@ export function ExamRunner() {
                               }}
                               aria-label={`Câu ${item.displayNumber}`}
                               className={cn(
-                                'inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border text-xs font-bold tabular-nums transition-colors',
+                                'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border text-xs font-semibold tabular-nums transition-colors',
                                 isActive &&
                                   'border-primary bg-card text-primary ring-2 ring-primary/30',
                                 !isActive &&
@@ -1824,7 +1811,7 @@ export function ExamRunner() {
                                   'border-primary bg-primary text-primary-foreground',
                                 !isActive &&
                                   status === 'flagged' &&
-                                  'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                                  'border-status-warning-border bg-status-warning-bg text-status-warning-fg',
                                 !isActive &&
                                   status === 'unanswered' &&
                                   'border-border bg-muted/35 text-muted-foreground hover:bg-muted',

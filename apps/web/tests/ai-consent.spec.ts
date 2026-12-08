@@ -75,20 +75,15 @@ test('Student AI consent toggle disables AI generation across Learner & Teacher 
     const blockedBody = (await blockedTeacherJob.json()) as { code: string };
     expect(blockedBody.code).toBe('AI_CONSENT_REQUIRED');
 
-    // Verify FSRS review deck lives under dedicated Ôn tập dock and renders without errors while AI consent is off
-    await student
-      .locator('nav.nav-dock')
-      .getByRole('link', { name: 'Ôn tập', exact: true })
-      .click();
+    // Verify FSRS review deck lives under dedicated Ôn tập tab and renders without errors while AI consent is off
+    const folderNav = student.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
+    await folderNav.getByRole('link', { name: 'Ôn tập', exact: true }).click();
     await expect(
       student.getByRole('region', { name: 'Bộ thẻ ôn tập FSRS', exact: true }),
     ).toBeVisible();
 
     // Return to Tự luyện AI, toggle AI consent back ON -> session creation re-enables and Teacher AI succeeds
-    await student
-      .locator('nav.nav-dock')
-      .getByRole('link', { name: 'Tự luyện AI', exact: true })
-      .click();
+    await folderNav.getByRole('link', { name: 'Tự luyện AI', exact: true }).click();
     await student.getByTestId('ai-practice-settings-btn').click();
     await student.getByTestId('ai-consent-toggle-btn').click();
     await expect(student.getByTestId('ai-consent-card')).toContainText(

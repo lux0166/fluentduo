@@ -207,7 +207,11 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
   const enrollmentId = searchParams.get('ho-so');
   const link = (path: string) => appendEnrollmentQuery(path, enrollmentId);
 
-  if (pathname.startsWith('/student/de-thi') || pathname.startsWith('/student/on-tap')) {
+  if (
+    pathname.startsWith('/student/tu-luyen') ||
+    pathname.startsWith('/student/de-thi') ||
+    pathname.startsWith('/student/on-tap')
+  ) {
     return [
       {
         label: 'Tự luyện AI',
@@ -224,21 +228,6 @@ function buildFolderTabs(pathname: string, searchParams: URLSearchParams): Folde
         to: link('/student/de-thi'),
         active: pathname.startsWith('/student/de-thi'),
       },
-    ];
-  }
-
-  if (pathname.startsWith('/student/tu-luyen')) {
-    const rawSkill = searchParams.get('ky-nang');
-    const skill =
-      rawSkill === 'writing' || rawSkill === 'listening' || rawSkill === 'speaking'
-        ? rawSkill
-        : 'reading';
-    const base = '/student/tu-luyen';
-    return [
-      { label: 'Nghe', to: link(`${base}?ky-nang=listening`), active: skill === 'listening' },
-      { label: 'Nói', to: link(`${base}?ky-nang=speaking`), active: skill === 'speaking' },
-      { label: 'Đọc', to: link(`${base}?ky-nang=reading`), active: skill === 'reading' },
-      { label: 'Viết', to: link(`${base}?ky-nang=writing`), active: skill === 'writing' },
     ];
   }
 

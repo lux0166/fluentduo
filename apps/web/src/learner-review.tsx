@@ -73,7 +73,9 @@ export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment 
 
   return (
     <div className="flex flex-col gap-5 practice-shell">
-      <h1 className="sr-only">Ôn tập FSRS</h1>
+      <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+        Ôn tập FSRS
+      </h1>
       <PracticeReviewDeck
         enrollmentId={enrollment.id}
         initialSkill={initialSkill}

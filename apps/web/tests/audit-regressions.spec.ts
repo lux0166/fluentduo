@@ -1907,13 +1907,13 @@ test('BUG-24, BUG-27 & BUG-10: exam duration typing clamps on blur, ?cat=1 clear
   await durationInput.blur();
   await expect(durationInput).toHaveValue('120');
 
-  // BUG-10: Tailwind @custom-variant dark activates dark:text-amber-300 under [data-learner-theme='dark'] and [data-admin-theme='dark']
+  // BUG-10: Tailwind @custom-variant dark activates dark:text-emerald-400 under [data-learner-theme='dark'] and [data-admin-theme='dark']
   const darkProbeColors = await page.evaluate(() => {
     const testSelector = (attr: string) => {
       const host = document.createElement('div');
       host.setAttribute(attr, 'dark');
       const el = document.createElement('span');
-      el.className = 'text-amber-700 dark:text-amber-300';
+      el.className = 'text-emerald-700 dark:text-emerald-400';
       host.appendChild(el);
       document.body.appendChild(host);
       const color = getComputedStyle(el).color;
@@ -1922,7 +1922,7 @@ test('BUG-24, BUG-27 & BUG-10: exam duration typing clamps on blur, ?cat=1 clear
     };
     const lightHost = document.createElement('div');
     const lightEl = document.createElement('span');
-    lightEl.className = 'text-amber-700 dark:text-amber-300';
+    lightEl.className = 'text-emerald-700 dark:text-emerald-400';
     lightHost.appendChild(lightEl);
     document.body.appendChild(lightHost);
     const lightColor = getComputedStyle(lightEl).color;
@@ -1937,4 +1937,166 @@ test('BUG-24, BUG-27 & BUG-10: exam duration typing clamps on blur, ?cat=1 clear
   expect(darkProbeColors.learnerDark).not.toBe(darkProbeColors.light);
   expect(darkProbeColors.adminDark).toBe(darkProbeColors.learnerDark);
   expect(darkProbeColors.teacherDark).toBe(darkProbeColors.learnerDark);
+});
+
+test('Wave 3: mobile 390px skill switching on /student/tu-luyen, humanized FSRS /student/on-tap, and consolidated /student/de-thi', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
+    if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
+    if (path.endsWith('/notifications'))
+      return route.fulfill({ json: { ...empty, unread_count: 0 } });
+    if (path.endsWith('/enrollments'))
+      return route.fulfill({ json: { ...empty, items: [enrollment] } });
+    if (path.endsWith('/enrollments/' + enrollment.id)) return route.fulfill({ json: enrollment });
+    if (path.endsWith('/learning-plans')) return route.fulfill({ json: empty });
+    if (path.endsWith('/ai-consent'))
+      return route.fulfill({ json: { allowed: true, can_update: true, version: 1 } });
+    if (path.endsWith('/ai-practice/recommendations')) {
+      return route.fulfill({
+        json: {
+          audio_mode: 'browser_only',
+          ai_enabled: true,
+          ai_consent_allowed: true,
+          ai_consent_version: 1,
+          practice_access: 'full',
+          execution_mode: 'live',
+          resolved_rubric: rubric,
+          daily_limit: 10,
+          daily_used: 1,
+          due_review_count: 1,
+          recommendations: [],
+          weakest_skills: [],
+        },
+      });
+    }
+    if (path.endsWith('/ai-practice/study-summary')) return route.fulfill({ json: {} });
+    if (path.endsWith('/ai-practice/sessions')) return route.fulfill({ json: empty });
+    if (path.endsWith('/ai-practice/review-cards')) {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: id(301),
+              enrollment_id: enrollment.id,
+              skill: 'reading',
+              category: 'vocabulary',
+              source_type: 'learner_saved',
+              prompt_front: 'What does "mitigate" mean?',
+              answer_back: 'Giảm nhẹ tác động tiêu cực',
+              example_sentence: 'Policies help mitigate climate risks.',
+              leitner_box: 2,
+              due_at: '2026-12-11T00:00:00Z',
+              status: 'active',
+              is_due: false,
+              fsrs_state: 'review',
+              fsrs_stability: 3.2,
+              fsrs_retrievability: 0.94,
+              version: 1,
+            },
+          ],
+          next_cursor: null,
+          summary: {
+            due_count: 0,
+            mastered_count: 0,
+            box_counts: { box_1: 0, box_2: 1, box_3: 0, box_4: 0, box_5: 0 },
+          },
+        },
+      });
+    }
+    if (path.endsWith('/exams/student-hub')) {
+      return route.fulfill({
+        json: {
+          assigned_exams: [],
+          ai_exams: [],
+          practice_bank: [],
+          recent_attempts: [],
+          summary: {
+            pending_assigned: 0,
+            avg_percent: null,
+            completed_count: 0,
+            wrong_questions_total: 0,
+          },
+          kg_focus_topics: ['Ngữ pháp thì quá khứ'],
+        },
+      });
+    }
+    return route.fulfill({ json: empty });
+  });
+
+  // 1. Desktop /student/tu-luyen folder tabs switch Tự luyện AI / Ôn tập / Thi & Luyện đề
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Tự luyện AI', exact: true }),
+  ).toBeVisible();
+  const folderNav = page.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
+  await expect(folderNav.getByRole('link')).toHaveText(['Tự luyện AI', 'Ôn tập', 'Thi & Luyện đề']);
+
+  // 2. Mobile 390px: top TabsList + 4-skill selector switch all 4 skills with >= 44px hit areas and zero overflow
+  await page.setViewportSize({ width: 390, height: 844 });
+  const skillSelector = page.getByTestId('practice-skill-selector');
+  await expect(skillSelector).toBeVisible();
+  for (const [label, expectedHeading, expectedParam] of [
+    ['Nghe', 'Luyện Nghe', 'listening'],
+    ['Nói', 'Luyện Nói', 'speaking'],
+    ['Viết', 'Luyện Viết', 'writing'],
+    ['Đọc', 'Luyện Đọc', 'reading'],
+  ] as const) {
+    const btn = skillSelector.getByRole('button', { name: label, exact: true });
+    await btn.click();
+    await expect(btn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', { name: expectedHeading, exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('ky-nang')).toBe(expectedParam);
+  }
+  const mobileMetrics = await page.evaluate(() => {
+    const tabsBox = document
+      .querySelector('[aria-label="Chế độ Tự luyện AI"]')
+      ?.getBoundingClientRect();
+    const creatorBox = document
+      .querySelector('[aria-label="Tự chọn cấu hình phiên luyện tập"]')
+      ?.getBoundingClientRect();
+    const yellowButtons = document.querySelectorAll('.learner-btn-yellow').length;
+    const sub44 = Array.from(
+      document.querySelectorAll(
+        '[data-workspace-shell] main button, [data-workspace-shell] main a[href]',
+      ),
+    )
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5);
+      })
+      .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim());
+    return {
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      tabsAboveCreator: Boolean(tabsBox && creatorBox && tabsBox.top < creatorBox.top),
+      yellowButtons,
+      sub44,
+    };
+  });
+  expect(mobileMetrics.overflow).toBe(false);
+  expect(mobileMetrics.tabsAboveCreator).toBe(true);
+  expect(mobileMetrics.yellowButtons).toBe(0);
+  expect(mobileMetrics.sub44).toEqual([]);
+
+  // 3. /student/on-tap: visible <h1> and humanized Vietnamese FSRS recall label
+  await page.goto('/student/on-tap?ho-so=' + enrollment.id);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Ôn tập FSRS', exact: true }),
+  ).toBeVisible();
+  const focusCard = page.getByTestId('fsrs-focus-card');
+  await expect(focusCard).toContainText('Độ nhớ 94% · Ôn lại sau 3 ngày');
+  await expect(focusCard).not.toContainText('S 3,2ng');
+
+  // 4. /student/de-thi: 2 consolidated creation CTAs (no 'Tạo nhanh'), clean focus label (no 'Knowledge Graph')
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student/de-thi?ho-so=' + enrollment.id);
+  await expect(page.getByRole('link', { name: 'Tạo đề thi', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kiểm tra thích ứng', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tạo nhanh', exact: true })).toHaveCount(0);
+  await page.getByRole('tab', { name: /AI ra đề/ }).click();
+  await expect(page.getByText('Trọng tâm cần cải thiện:')).toBeVisible();
+  await expect(page.getByText(/Knowledge Graph/)).toHaveCount(0);
 });

@@ -608,8 +608,9 @@ test('student exam runner binds shared audio_attachment_id per question, renders
   await page.getByRole('button', { name: 'Nộp bài' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Nộp bài ngay' }).click();
 
-  // Finished view: provenance badge + 4-axis summary + revealed transcript + revealed rubric sample answer!
-  await expect(page.getByText('Kho R2 chuẩn hóa')).toBeVisible();
+  // Finished view: visible <h1> + provenance badge + 4-axis summary + revealed transcript + revealed rubric sample answer!
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByText('Kho đề chuẩn hóa')).toBeVisible();
   await expect(page.getByText('Đạt kiểm định 4 trục')).toBeVisible();
   await expect(
     page.getByText('Speaker: Good morning, our briefing begins at 9:00 AM sharp.'),
