@@ -16,6 +16,10 @@ import {
   getConversationGuidance,
 } from './first-conversation.policy';
 import {
+  deriveStudentProfileSyncFromOnboarding,
+  syncStudentProfileFromOnboarding,
+} from './profile-sync.policy';
+import {
   aiProfileSummarySchema,
   conversationCapacity,
   PCE_STAGE1_TRIGGER,
@@ -396,6 +400,10 @@ export class FirstConversationService {
             next.ai_profile_summary ? JSON.stringify(next.ai_profile_summary) : null,
           ],
         );
+        const profileSync = deriveStudentProfileSyncFromOnboarding({
+          answers: next.answers,
+        });
+        await syncStudentProfileFromOnboarding(tx, actor.id, profileSync);
         if (
           input.action === 'confirm' ||
           input.action === 'refresh_proposal' ||

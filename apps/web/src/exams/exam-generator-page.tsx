@@ -32,6 +32,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
 import {
+  resolveDefaultExamLevelId,
   STUDIO_DEFAULT_GOAL,
   STUDIO_DEFAULT_LEVEL,
   STUDIO_GOAL_PRESETS,
@@ -39,6 +40,7 @@ import {
   STUDIO_PROGRESS_STAGES,
   STUDIO_SKILL_BAR_CLASSES,
 } from './exam-studio-shared';
+import { loadStudentPceRoadmap } from '../pce/pce-data';
 import {
   clampExamDurationInput,
   computeExamSkillBlueprint,
@@ -73,9 +75,20 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
       { signal },
     ),
   );
+  const roadmapLoad = useLoad(`exam-generator-roadmap:${enrollment.id}`, (signal) =>
+    loadStudentPceRoadmap(signal, enrollment.id).catch(() => null),
+  );
 
   const [goalId, setGoalId] = useState<string>('entry_assessment');
   const [levelId, setLevelId] = useState<string>('A2_B1');
+  const levelTouchedRef = useRef(false);
+
+  const roadmapFramework =
+    roadmapLoad.result.state === 'ready' ? (roadmapLoad.result.data?.framework ?? null) : null;
+  useEffect(() => {
+    if (levelTouchedRef.current || !roadmapFramework) return;
+    setLevelId(resolveDefaultExamLevelId(roadmapFramework.entry_cefr, roadmapFramework.target_cefr));
+  }, [roadmapFramework]);
   const [selectedSkills, setSelectedSkills] = useState<ExamSkill[]>([
     'listening',
     'speaking',
@@ -338,7 +351,10 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                 id="exam-gen-level"
                 value={levelId}
                 disabled={action.busy}
-                onChange={(e) => setLevelId(e.target.value)}
+                onChange={(e) => {
+                  levelTouchedRef.current = true;
+                  setLevelId(e.target.value);
+                }}
               >
                 {LEVEL_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>

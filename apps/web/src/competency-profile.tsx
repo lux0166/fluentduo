@@ -28,6 +28,7 @@ import {
 } from './components/ui/table';
 import { Empty, Field, Heading, LoadState, Notice } from './ui';
 import { LearningLinks } from './learning-links';
+import { loadStudentPceRoadmap } from './pce/pce-data';
 import { ReassessmentCheckpoints } from './reassessment';
 
 const scoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
@@ -326,7 +327,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
       ? reviewCardsState.result.data.items
       : [];
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
-    const [rows, profile, plans] = await Promise.all([
+    const [rows, profile, plans, pceRoadmap] = await Promise.all([
       loadAssessments(enrollment.id, signal),
       readStudentProfile(enrollment.student_id, signal),
       collectPages<Plan>(
@@ -334,6 +335,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
         { status: 'published' },
         signal,
       ).catch(() => []),
+      loadStudentPceRoadmap(signal, enrollment.id).catch(() => null),
     ]);
     const publishedRows = rows.filter((row) => row.status === 'published');
     const latestPublished = latestAssessment(publishedRows);
@@ -342,6 +344,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
       profile,
       activePlan: plans[0],
       planRubricVersion: latestPublished?.rubric_version ?? 'internal-v1',
+      pceRoadmap,
     };
   });
   const selected = params.get('danh-gia');
@@ -376,10 +379,38 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : !result.data.rows.length ? (
-        <Empty>
-          <p>Bạn chưa có kết quả đánh giá được công bố.</p>
-          <p>Kết quả sẽ xuất hiện tại đây sau khi giáo viên công bố.</p>
-        </Empty>
+        result.data.pceRoadmap?.framework ? (
+          <Empty
+            action={
+              <Button variant="outline" size="sm" asChild>
+                <Link to={'/student/lo-trinh?ho-so=' + encodeURIComponent(enrollment.id)}>
+                  Xem lộ trình đề xuất
+                </Link>
+              </Button>
+            }
+          >
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info">
+                  Đầu vào sơ bộ: {result.data.pceRoadmap.framework.entry_cefr} → Mục tiêu:{' '}
+                  {result.data.pceRoadmap.framework.target_cefr}
+                </Badge>
+              </div>
+              <p className="m-0 font-medium text-foreground">
+                Đang chờ giáo viên xác nhận sau buổi 1.
+              </p>
+              <p className="m-0">
+                Điểm năng lực chi tiết theo 4 kỹ năng sẽ xuất hiện tại đây ngay sau khi giáo viên
+                công bố kết quả đánh giá chính thức.
+              </p>
+            </div>
+          </Empty>
+        ) : (
+          <Empty>
+            <p>Bạn chưa có kết quả đánh giá được công bố.</p>
+            <p>Kết quả sẽ xuất hiện tại đây sau khi giáo viên công bố.</p>
+          </Empty>
+        )
       ) : current ? (
         <Suspense fallback={<LoadState />}>
           <LearnerCompetencyView

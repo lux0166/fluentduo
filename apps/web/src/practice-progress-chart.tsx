@@ -101,7 +101,7 @@ export function PracticeProgressChart({ skills }: { skills: readonly SkillProgre
                     Đầu vào:{' '}
                     {item.baseline_score !== null
                       ? `${item.baseline_score}${baselineMatchesScale ? '/' + item.scale_max : ''}`
-                      : 'Chưa có'}
+                      : 'Chờ GV xác nhận buổi 1'}
                   </span>
                   <span>
                     Gần nhất:{' '}

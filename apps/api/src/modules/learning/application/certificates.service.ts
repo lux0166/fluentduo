@@ -147,11 +147,20 @@ export class CertificatesService {
           student_name: string;
           course_title: string;
           student_cefr_target: CefrLevel | null;
+          pce_target_cefr: CefrLevel | null;
           course_cefr_to: CefrLevel | null;
         }>(
           `SELECT u.display_name AS student_name,
                   e.course_title_snapshot AS course_title,
                   sp.cefr_target AS student_cefr_target,
+                  (
+                    SELECT cf.target_cefr
+                    FROM curriculum_frameworks cf
+                    WHERE (cf.enrollment_id = e.id OR cf.student_id = e.student_id)
+                      AND cf.status <> 'superseded'
+                    ORDER BY (cf.enrollment_id = e.id) DESC, cf.created_at DESC, cf.id DESC
+                    LIMIT 1
+                  ) AS pce_target_cefr,
                   c.cefr_to AS course_cefr_to
            FROM enrollments e
            JOIN users u ON u.id = e.student_id
@@ -238,7 +247,8 @@ export class CertificatesService {
       }
     }
 
-    const targetCefr = info.student_cefr_target ?? info.course_cefr_to ?? null;
+    const targetCefr =
+      info.student_cefr_target ?? info.pce_target_cefr ?? info.course_cefr_to ?? null;
     const reasons: string[] = [];
     if (stagesTotal === 0 || stagesCompleted < stagesTotal) {
       reasons.push('CERTIFICATE_STAGES_INCOMPLETE');

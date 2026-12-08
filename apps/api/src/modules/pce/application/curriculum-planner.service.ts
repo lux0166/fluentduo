@@ -10,6 +10,10 @@ import type {
   AiProfileSummary,
   Stage1FrameworkTrigger,
 } from '../../first-conversation/first-conversation.schemas';
+import {
+  deriveStudentProfileSyncFromOnboarding,
+  syncStudentProfileFromOnboarding,
+} from '../../first-conversation/profile-sync.policy';
 import { KanbanService } from '../../learning/application/kanban.service';
 import type { Stage4RemedialTrigger } from '../../learning/application/lesson-notes.service';
 import { SKILLS, type Skill } from '../../learning/learning.public';
@@ -277,6 +281,13 @@ export class CurriculumPlannerService
         provenance: generated.provenance,
       });
       await this.repo.updateSessionAiProfileSummary(tx, studentId, generated.profileSummary);
+      const profileSync = deriveStudentProfileSyncFromOnboarding({
+        answers: bundle.answers,
+        targetCefr: profile.target_cefr,
+        focusSkills: profile.goal_synthesis.focus_skills,
+        sessionsPerWeek: generated.roadmap.weekly_cadence.sessions_per_week,
+      });
+      await syncStudentProfileFromOnboarding(tx, studentId, profileSync);
       return persisted;
     });
 

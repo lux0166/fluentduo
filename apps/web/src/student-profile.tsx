@@ -5,6 +5,12 @@ import { cacheStudentProfile, request, timeoutSignal, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorMessage } from './copy';
 import { listSupportedTimezones, setUserTimezone, timezoneDisplayLabel } from './dates';
+import {
+  extractFrameworkProfile,
+  extractFrameworkRoadmap,
+  loadStudentPceRoadmap,
+  type PceRoadmapResponse,
+} from './pce/pce-data';
 import { focusField, serverFields } from './setup-forms';
 import { RecordComparison, useRecordEdit } from './record-edit';
 import { Button } from './components/ui/button';
@@ -44,6 +50,52 @@ type SkillValue = (typeof SKILL_OPTIONS)[number]['id'];
 
 function skillLabel(skill: string): string {
   return SKILL_OPTIONS.find((item) => item.id === skill)?.label ?? skill;
+}
+
+const VALID_CEFR_SET = new Set<string>(CEFR_OPTIONS);
+const VALID_SKILL_SET = new Set<string>(SKILL_OPTIONS.map((item) => item.id));
+
+export function mergeStudentProfileWithRoadmap(
+  profile: StudentProfileRecord,
+  roadmap: PceRoadmapResponse | null | undefined,
+): StudentProfileRecord {
+  const framework = roadmap?.framework;
+  if (!framework) return profile;
+  const plan = extractFrameworkRoadmap(framework);
+  const gapProfile = extractFrameworkProfile(framework);
+
+  const fallbackTarget = plan?.title?.trim() || plan?.summary?.trim() || '';
+  const targetDescription = profile.target_description.trim()
+    ? profile.target_description
+    : fallbackTarget;
+
+  const cefrTarget =
+    profile.cefr_target ??
+    (VALID_CEFR_SET.has(framework.target_cefr) ? (framework.target_cefr as CefrValue) : null);
+
+  const rawFocusSkills = gapProfile?.goal_synthesis?.focus_skills ?? [];
+  const fallbackSkills = rawFocusSkills.filter((sk): sk is SkillValue => VALID_SKILL_SET.has(sk));
+  const preferredSkills =
+    (profile.preferred_skills?.length ?? 0) > 0 ? profile.preferred_skills : fallbackSkills;
+
+  const roadmapDays =
+    gapProfile?.goal_synthesis?.weekly_days ?? plan?.weekly_cadence?.sessions_per_week;
+  const weeklyGoalDays =
+    profile.version === 1 &&
+    typeof roadmapDays === 'number' &&
+    Number.isInteger(roadmapDays) &&
+    roadmapDays >= 1 &&
+    roadmapDays <= 7
+      ? roadmapDays
+      : profile.weekly_study_goal_days;
+
+  return {
+    ...profile,
+    target_description: targetDescription,
+    cefr_target: cefrTarget,
+    preferred_skills: preferredSkills,
+    weekly_study_goal_days: weeklyGoalDays,
+  };
 }
 
 export function StudentProfileDetails({
@@ -109,10 +161,13 @@ export function StudentProfile({
   hidePasswordAction?: boolean;
 }) {
   const { result, reload } = useLoad(studentId, async (signal) => {
-    const row = await request<StudentProfileRecord>('/students/' + studentId, { signal });
+    const [row, roadmap] = await Promise.all([
+      request<StudentProfileRecord>('/students/' + studentId, { signal }),
+      loadStudentPceRoadmap(signal).catch(() => null),
+    ]);
     cacheStudentProfile(row);
     setUserTimezone(row.timezone);
-    return row;
+    return { row, roadmap };
   });
   const [saved, setSaved] = useState<StudentProfileRecord>();
   const [editing, setEditing] = useState(false);
@@ -126,8 +181,10 @@ export function StudentProfile({
       returnFocus.current = false;
     }
   }, [result.state]);
-  const profile =
-    saved?.user_id === studentId ? saved : result.state === 'ready' ? result.data : undefined;
+  const rawProfile =
+    saved?.user_id === studentId ? saved : result.state === 'ready' ? result.data.row : undefined;
+  const pceRoadmap = result.state === 'ready' ? result.data.roadmap : null;
+  const profile = rawProfile ? mergeStudentProfileWithRoadmap(rawProfile, pceRoadmap) : undefined;
 
   return (
     <section className="student-profile mt-5" aria-labelledby="student-profile-title">

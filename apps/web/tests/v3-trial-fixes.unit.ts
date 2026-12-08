@@ -14,6 +14,8 @@ import { getClassroomWindowState } from '../src/classroom-window';
 import { resolveDistinctDailyTip } from '../src/student-daily-plan';
 import { sanitizeDisplayDashes } from '../src/pce/student-roadmap-view';
 import { resolveJourneyRoadmapSubtitle, resolvePceDashboardFallback } from '../src/trial-offer';
+import { mergeStudentProfileWithRoadmap } from '../src/student-profile';
+import { resolveDefaultExamLevelId, STUDIO_LEVEL_OPTIONS } from '../src/exams/exam-studio-shared';
 import type { PceRoadmapResponse } from '../src/pce/pce-data';
 
 test('V3-01: isFreeTrialBillingEnrollment detects 0 VND trial enrollments and ignores paid enrollments', () => {
@@ -232,4 +234,84 @@ test('V3-09 & V3-10: trial roadmap subtitle, KPI subtitle, and roadmap disclaime
   const fallback = resolvePceDashboardFallback(roadmap);
   assert.ok(fallback);
   assert.equal(fallback.kpiSubtitle, 'Đề xuất B1 → B2 · Chờ duyệt');
+});
+
+test('V3-06: mergeStudentProfileWithRoadmap fills unset profile fields from PCE roadmap without overriding manual edits', () => {
+  const roadmap = {
+    framework: {
+      id: 'fw-1',
+      student_id: 'stu-1',
+      enrollment_id: 'enr-1',
+      entry_cefr: 'B1',
+      target_cefr: 'B2',
+      status: 'draft_preview',
+      learner_profile: {
+        goal_synthesis: {
+          focus_skills: ['speaking', 'listening'],
+          primary_goal: 'work',
+          weekly_days: 5,
+        },
+      },
+      roadmap: {
+        title: 'Tiếng Anh công việc B1 → B2',
+        summary: 'Phỏng vấn và giao tiếp công việc',
+        entry_cefr: 'B1',
+        target_cefr: 'B2',
+        total_weeks: 12,
+        weekly_cadence: { sessions_per_week: 5, minutes_per_session: 30 },
+        module_outlines: [],
+      },
+      version: 1,
+      created_at: '2026-12-08T00:00:00Z',
+    },
+    modules: [],
+    packages: [],
+    notice: null,
+  } as unknown as PceRoadmapResponse;
+
+  const blankProfile = {
+    user_id: 'stu-1',
+    display_name: 'Minh',
+    contact: '',
+    target_description: '',
+    timezone: 'Asia/Ho_Chi_Minh',
+    weekly_study_goal_days: 4,
+    cefr_target: null,
+    target_deadline: null,
+    preferred_skills: [],
+    version: 1,
+  };
+  const merged = mergeStudentProfileWithRoadmap(blankProfile, roadmap);
+  assert.equal(merged.cefr_target, 'B2');
+  assert.equal(merged.weekly_study_goal_days, 5);
+  assert.deepEqual(merged.preferred_skills, ['speaking', 'listening']);
+  assert.equal(merged.target_description, 'Tiếng Anh công việc B1 → B2');
+
+  // Manual user edit (version > 1) must preserve weekly_study_goal_days and edited fields
+  const editedProfile = {
+    ...blankProfile,
+    target_description: 'Mục tiêu tự nhập',
+    weekly_study_goal_days: 3,
+    cefr_target: 'C1' as const,
+    preferred_skills: ['writing'] as const,
+    version: 2,
+  };
+  const preserved = mergeStudentProfileWithRoadmap(
+    { ...editedProfile, preferred_skills: [...editedProfile.preferred_skills] },
+    roadmap,
+  );
+  assert.equal(preserved.target_description, 'Mục tiêu tự nhập');
+  assert.equal(preserved.weekly_study_goal_days, 3);
+  assert.equal(preserved.cefr_target, 'C1');
+  assert.deepEqual(preserved.preferred_skills, ['writing']);
+});
+
+test('V3-06: STUDIO_LEVEL_OPTIONS includes B1_B2 and resolveDefaultExamLevelId aligns with roadmap CEFR', () => {
+  assert.ok(STUDIO_LEVEL_OPTIONS.some((opt) => opt.id === 'B1_B2' && opt.cefr === 'B2'));
+  assert.equal(resolveDefaultExamLevelId('B1', 'B2'), 'B1_B2');
+  assert.equal(resolveDefaultExamLevelId('A2', 'B1'), 'A2_B1');
+  assert.equal(resolveDefaultExamLevelId('A1', 'A2'), 'A2');
+  assert.equal(resolveDefaultExamLevelId('B2', 'C1'), 'C1');
+  assert.equal(resolveDefaultExamLevelId('B1', null), 'B1');
+  assert.equal(resolveDefaultExamLevelId(null, null), 'A2_B1');
 });

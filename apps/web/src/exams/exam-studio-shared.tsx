@@ -73,10 +73,29 @@ export const STUDIO_LEVEL_OPTIONS: readonly StudioLevelOption[] = [
   { id: 'A2', label: 'A2 (Sơ trung cấp)', badge: 'A2', cefr: 'A2' },
   STUDIO_DEFAULT_LEVEL,
   { id: 'B1', label: 'B1 (Trung cấp)', badge: 'B1', cefr: 'B1' },
+  {
+    id: 'B1_B2',
+    label: 'B1 – B2 (Trung cấp → Trung cao cấp)',
+    badge: 'B1 – B2',
+    cefr: 'B2',
+  },
   { id: 'B2', label: 'B2 (Trung cao cấp)', badge: 'B2', cefr: 'B2' },
   { id: 'C1', label: 'C1 (Cao cấp)', badge: 'C1', cefr: 'C1' },
   { id: 'C2', label: 'C2 (Thành thạo)', badge: 'C2', cefr: 'C2' },
 ];
+
+export function resolveDefaultExamLevelId(
+  entryCefr: string | null | undefined,
+  targetCefr: string | null | undefined,
+): string {
+  const entry = entryCefr?.trim().toUpperCase() ?? '';
+  const target = targetCefr?.trim().toUpperCase() ?? '';
+  if (entry === 'B1' && target === 'B2') return 'B1_B2';
+  if (entry === 'A2' && target === 'B1') return 'A2_B1';
+  if (target && STUDIO_LEVEL_OPTIONS.some((opt) => opt.id === target)) return target;
+  if (entry && STUDIO_LEVEL_OPTIONS.some((opt) => opt.id === entry)) return entry;
+  return STUDIO_DEFAULT_LEVEL.id;
+}
 
 export const STUDIO_SKILL_BAR_CLASSES: Record<ExamSkill, string> = {
   listening: 'bg-primary',

@@ -16,7 +16,9 @@ import {
 import type { CheckpointWithRubric, ProgressWithRubric, RubricMetadata } from './rubric-catalog';
 import { loadStageReport } from './stage-progress';
 import { Empty, Field, Heading, keepFocusedControlVisible, LoadState, Notice } from './ui';
+import { isFreeTrialBillingEnrollment } from './billing-types';
 import { EnrollmentCertificateCard } from './enrollment-certificate-card';
+import { loadStudentPceRoadmap, type PceRoadmapResponse } from './pce/pce-data';
 import { Card, CardContent } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/native-select';
 import './learning-progress.css';
@@ -60,26 +62,30 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
   const { result, reload } = useLoad(
     enrollment.id + ':progress:' + (selectedRubric ?? 'auto'),
     async (signal) => {
-      const [profile, rubrics, assessments, publishedPlans, checkpointsPage] = await Promise.all([
-        readStudentProfile(enrollment.student_id, signal),
-        loadRubrics(signal, true).catch(() => []),
-        loadAssessments(enrollment.id, signal).catch(() => []),
-        role === 'student'
-          ? collectPages<Plan>(
-              '/enrollments/' + encodeURIComponent(enrollment.id) + '/learning-plans',
-              { status: 'published' },
-              signal,
-            ).catch(() => [])
-          : Promise.resolve([] as Plan[]),
-        role === 'student'
-          ? request<{ items: CheckpointWithRubric[] }>(
-              '/enrollments/' +
-                encodeURIComponent(enrollment.id) +
-                '/reassessment-checkpoints?limit=10',
-              { signal },
-            ).catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      const [profile, rubrics, assessments, publishedPlans, checkpointsPage, pceRoadmap] =
+        await Promise.all([
+          readStudentProfile(enrollment.student_id, signal),
+          loadRubrics(signal, true).catch(() => []),
+          loadAssessments(enrollment.id, signal).catch(() => []),
+          role === 'student'
+            ? collectPages<Plan>(
+                '/enrollments/' + encodeURIComponent(enrollment.id) + '/learning-plans',
+                { status: 'published' },
+                signal,
+              ).catch(() => [])
+            : Promise.resolve([] as Plan[]),
+          role === 'student'
+            ? request<{ items: CheckpointWithRubric[] }>(
+                '/enrollments/' +
+                  encodeURIComponent(enrollment.id) +
+                  '/reassessment-checkpoints?limit=10',
+                { signal },
+              ).catch(() => null)
+            : Promise.resolve(null),
+          role === 'student'
+            ? loadStudentPceRoadmap(signal, enrollment.id).catch(() => null)
+            : Promise.resolve<PceRoadmapResponse | null>(null),
+        ]);
       const published = assessments.filter((row) => row.status === 'published');
       const latestPublished = latestAssessment(published);
       const effectiveVersion = selectedRubric ?? latestPublished?.rubric_version ?? 'internal-v1';
@@ -112,6 +118,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
         planRubricVersion,
         stageReport,
         checkpoints: checkpointsPage?.items ?? [],
+        pceRoadmap,
       };
     },
   );
@@ -171,6 +178,7 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
             planRubricVersion={result.data.planRubricVersion}
             stageReport={result.data.stageReport}
             checkpoints={result.data.checkpoints}
+            pceRoadmap={result.data.pceRoadmap}
             onSelectRubric={(version) => setSelectedRubric(version)}
           />
         </Suspense>
@@ -308,7 +316,29 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
           </Card>
         </div>
       )}
-      <EnrollmentCertificateCard enrollmentId={enrollment.id} role={role} />
+      {isFreeTrialBillingEnrollment(enrollment) ? (
+        <Card className="mt-5" data-testid="trial-certificate-note">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                Chứng chỉ hoàn thành khóa học
+              </h2>
+              <p className="m-0 text-sm text-muted-foreground">
+                Chứng chỉ CEFR được cấp khi bạn đăng ký khóa học chính thức và hoàn thành các mốc
+                đánh giá cùng giáo viên.
+              </p>
+            </div>
+            <Link
+              to="/student/khoa-hoc"
+              className="inline-flex min-h-11 items-center rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Xem khóa học chính thức
+            </Link>
+          </CardContent>
+        </Card>
+      ) : (
+        <EnrollmentCertificateCard enrollmentId={enrollment.id} role={role} />
+      )}
     </>
   );
 }

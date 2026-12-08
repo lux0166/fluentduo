@@ -32,6 +32,7 @@ import {
   type RubricMetadata,
 } from './rubric-catalog';
 import type { StageReport } from './stage-data';
+import type { PceRoadmapResponse } from './pce/pce-data';
 import { Empty, Notice } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -90,6 +91,7 @@ export function LearnerProgressView({
   planRubricVersion,
   stageReport,
   checkpoints = [],
+  pceRoadmap,
   onSelectRubric,
 }: {
   enrollment: Enrollment;
@@ -101,6 +103,7 @@ export function LearnerProgressView({
   planRubricVersion?: string | undefined;
   stageReport?: StageReport | null | undefined;
   checkpoints?: readonly CheckpointWithRubric[] | undefined;
+  pceRoadmap?: PceRoadmapResponse | null | undefined;
   onSelectRubric: (version: string) => void;
 }) {
   const metrics = computeEfficacyMetrics(progress, rubric, stageReport);
@@ -177,7 +180,27 @@ export function LearnerProgressView({
           )}
 
           {!progress.baseline ? (
-            <Empty>Chưa có kết quả đánh giá được công bố.</Empty>
+            pceRoadmap?.framework ? (
+              <Empty>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="info">
+                      Đầu vào sơ bộ: {pceRoadmap.framework.entry_cefr} → Mục tiêu:{' '}
+                      {pceRoadmap.framework.target_cefr}
+                    </Badge>
+                  </div>
+                  <p className="m-0 font-medium text-foreground">
+                    Đang chờ giáo viên xác nhận sau buổi 1.
+                  </p>
+                  <p className="m-0 text-xs text-muted-foreground">
+                    Biểu đồ so sánh điểm 4 kỹ năng sẽ tự động cập nhật sau khi giáo viên công bố kết
+                    quả đánh giá chính thức.
+                  </p>
+                </div>
+              </Empty>
+            ) : (
+              <Empty>Chưa có kết quả đánh giá được công bố.</Empty>
+            )
           ) : (
             <>
               {!progress.comparison_available && (
