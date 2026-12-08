@@ -232,7 +232,6 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
         <div className="w-56">
           <NativeSelect
             id="ticket-status-filter"
-            aria-label="Lọc trạng thái yêu cầu hỗ trợ"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
           >
@@ -340,7 +339,8 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
                     </div>
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
                       <IconClock size={14} stroke={1.75} aria-hidden="true" />
-                      SLA: {calendarDate(detail.sla_due_at)} · {timeLabel(detail.sla_due_at)}
+                      Thời hạn phản hồi: {calendarDate(detail.sla_due_at)} ·{' '}
+                      {timeLabel(detail.sla_due_at)}
                     </span>
                   </div>
                   <CardTitle className="text-lg">{detail.subject}</CardTitle>
@@ -361,7 +361,7 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
                             'rounded-xl border px-4 py-3 text-sm',
                             isMine
                               ? 'border-border bg-card'
-                              : 'border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-500/30 dark:bg-emerald-500/10',
+                              : 'border-status-success-border bg-status-success-bg/60',
                           )}
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">

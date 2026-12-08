@@ -1,17 +1,13 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import {
-  IconCalendarEvent,
   IconCash,
   IconChevronDown,
-  IconCircleCheck,
   IconCopy,
   IconFileTypePdf,
   IconGift,
   IconQrcode,
-  IconReceiptRefund,
   IconShieldCheck,
   IconTicket,
-  IconWallet,
 } from '@tabler/icons-react';
 import {
   ApiError,
@@ -50,6 +46,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -592,7 +589,7 @@ export function LearnerBillingConsole({
           {Array.from({ length: 4 }, (_, index) => (
             <Card key={index} className="rounded-2xl p-4 shadow-none">
               <div className="flex flex-col gap-3">
-                <Skeleton className="size-9 rounded-full" />
+                <Skeleton className="h-4 w-24" />
                 <Skeleton className="h-8 w-16" />
                 <Skeleton className="h-2 w-full" />
               </div>
@@ -606,10 +603,15 @@ export function LearnerBillingConsole({
             aria-label="Số buổi học"
             className="balance justify-between gap-3 rounded-2xl p-4 shadow-none"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-learner-accent-soft text-primary">
-                <IconWallet size={18} stroke={1.75} aria-hidden="true" />
-              </span>
+            <div className="flex items-start justify-between gap-2">
+              <dl className="m-0">
+                <div className="balance-main flex flex-col gap-1">
+                  <dt className="text-xs font-medium text-muted-foreground">Buổi còn lại</dt>
+                  <dd className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                    {available}
+                  </dd>
+                </div>
+              </dl>
               {totalPackage > 0 && (
                 <span className="text-xs font-semibold text-primary tabular-nums">
                   {availablePct}%
@@ -617,14 +619,6 @@ export function LearnerBillingConsole({
               )}
             </div>
             <div className="flex flex-col gap-2">
-              <dl className="m-0">
-                <div className="balance-main flex flex-col-reverse gap-0.5">
-                  <dt className="text-xs font-medium text-muted-foreground">Buổi còn lại</dt>
-                  <dd className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
-                    {available}
-                  </dd>
-                </div>
-              </dl>
               <Progress value={availablePct} aria-hidden="true" className="h-1.5" />
               <p className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
                 {totalPackage > 0 ? `Trên tổng ${totalPackage} buổi` : 'Chưa có gói buổi'}
@@ -637,22 +631,19 @@ export function LearnerBillingConsole({
             aria-label="Giữ chỗ học"
             className="justify-between gap-3 rounded-2xl p-4 shadow-none"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-learner-teal-soft text-learner-teal">
-                <IconCalendarEvent size={18} stroke={1.75} aria-hidden="true" />
-              </span>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-muted-foreground">Giữ cho buổi học</span>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                    {lessonReserved}
+                  </span>
+                  <span className="text-xs font-medium text-muted-foreground">buổi</span>
+                </div>
+              </div>
               {refundHeld > 0 && <Badge variant="warning">+{refundHeld} chờ hoàn</Badge>}
             </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">Giữ cho buổi học</span>
-              <div className="flex items-baseline gap-1">
-                <span className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
-                  {lessonReserved}
-                </span>
-                <span className="text-xs font-medium text-muted-foreground">buổi</span>
-              </div>
-              <p className="truncate text-[0.6875rem] text-muted-foreground">Lịch 1–1 đã đặt</p>
-            </div>
+            <p className="truncate text-[0.6875rem] text-muted-foreground">Lịch 1–1 đã đặt</p>
           </Card>
 
           {/* KPI 3: Đã học */}
@@ -660,10 +651,13 @@ export function LearnerBillingConsole({
             aria-label="Buổi đã sử dụng"
             className="justify-between gap-3 rounded-2xl p-4 shadow-none"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-status-success-bg text-status-success-fg">
-                <IconCircleCheck size={18} stroke={1.75} aria-hidden="true" />
-              </span>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-muted-foreground">Buổi đã sử dụng</span>
+                <span className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                  {consumed}
+                </span>
+              </div>
               {totalPackage > 0 && (
                 <span className="text-xs font-semibold text-status-success-fg tabular-nums">
                   {consumedPct}%
@@ -671,12 +665,6 @@ export function LearnerBillingConsole({
               )}
             </div>
             <div className="flex flex-col gap-2">
-              <div className="flex flex-col-reverse gap-0.5">
-                <span className="text-xs font-medium text-muted-foreground">Buổi đã sử dụng</span>
-                <span className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
-                  {consumed}
-                </span>
-              </div>
               <Progress value={consumedPct} aria-hidden="true" className="h-1.5" />
               <p className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
                 {totalPackage > 0 ? `${consumed}/${totalPackage} buổi gói` : 'Chưa học buổi nào'}
@@ -689,12 +677,7 @@ export function LearnerBillingConsole({
             aria-label="Buổi đã hoàn tiền"
             className="justify-between gap-3 rounded-2xl p-4 shadow-none"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-learner-coral-soft text-learner-coral">
-                <IconReceiptRefund size={18} stroke={1.75} aria-hidden="true" />
-              </span>
-            </div>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               <span className="text-xs font-medium text-muted-foreground">Đã hoàn tiền</span>
               <div className="flex items-baseline gap-1">
                 <span className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
@@ -702,14 +685,14 @@ export function LearnerBillingConsole({
                 </span>
                 <span className="text-xs font-medium text-muted-foreground">buổi</span>
               </div>
-              <p className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
-                {refundHeld > 0
-                  ? `${refundHeld} buổi chờ duyệt`
-                  : maxRefundable > 0
-                    ? `Hoàn tối đa ${maxRefundable} buổi`
-                    : 'Chưa có hoàn buổi'}
-              </p>
             </div>
+            <p className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
+              {refundHeld > 0
+                ? `${refundHeld} buổi chờ duyệt`
+                : maxRefundable > 0
+                  ? `Hoàn tối đa ${maxRefundable} buổi`
+                  : 'Chưa có hoàn buổi'}
+            </p>
           </Card>
         </div>
       )}
@@ -721,7 +704,7 @@ export function LearnerBillingConsole({
           {/* Card 1: Học phí & VietQR */}
           <Card
             aria-label="Học phí và mã VietQR"
-            className="rounded-3xl border border-border bg-card shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)]"
+            className="rounded-3xl border border-border bg-card shadow-xs"
           >
             <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -841,9 +824,8 @@ export function LearnerBillingConsole({
                     </Field>
 
                     <Field id={`gateway-select-${enrollment.id}`} label="Cổng thanh toán">
-                      <select
+                      <NativeSelect
                         id={`gateway-select-${enrollment.id}`}
-                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                         value={gatewayProvider}
                         onChange={(event) =>
                           setGatewayProvider(event.target.value as 'default' | GatewayProvider)
@@ -853,7 +835,7 @@ export function LearnerBillingConsole({
                         <option value="vnpay">VNPay</option>
                         <option value="momo">Ví MoMo</option>
                         <option value="stripe">Thẻ quốc tế (Stripe)</option>
-                      </select>
+                      </NativeSelect>
                     </Field>
                   </div>
 
@@ -948,7 +930,7 @@ export function LearnerBillingConsole({
                       setSelectedInlineId(res.order.id);
                       if (res.scenario === 'approved') {
                         setOrderNotice(
-                          `Thanh toán thẻ demo thành công cho lệnh ${res.order.order_code} — đã tự động cộng ${res.order.credit_units} buổi học.`,
+                          `Thanh toán thẻ demo thành công cho lệnh ${res.order.order_code}, đã tự động cộng ${res.order.credit_units} buổi học.`,
                         );
                         ordersLoad.reload();
                         onBillingChanged();
@@ -976,7 +958,7 @@ export function LearnerBillingConsole({
           {/* Card 2: Unified History Console */}
           <Card
             aria-label="Lịch sử thanh toán và biến động"
-            className="rounded-3xl border border-border bg-card shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)]"
+            className="rounded-3xl border border-border bg-card shadow-xs"
           >
             <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
               <Tabs
@@ -1311,7 +1293,7 @@ export function LearnerBillingConsole({
           {/* Card 3: Gói buổi đang dùng */}
           <Card
             aria-label="Gói buổi đang dùng"
-            className="rounded-3xl border border-border bg-card shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)]"
+            className="rounded-3xl border border-border bg-card shadow-xs"
           >
             <CardContent className="flex flex-col gap-4 p-5">
               <div className="flex items-center justify-between gap-2">
@@ -1332,17 +1314,14 @@ export function LearnerBillingConsole({
               ) : refundsLoad.result.data.lotsData.lots.length === 0 ? (
                 <Empty>Chưa có gói thanh toán đã xác nhận.</Empty>
               ) : (
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col divide-y divide-border/70 border-t border-border/70">
                   {refundsLoad.result.data.lotsData.lots.map((lot) => {
                     const pct =
                       lot.total_units > 0
                         ? Math.round((lot.remaining_units / lot.total_units) * 100)
                         : 0;
                     return (
-                      <div
-                        key={lot.id}
-                        className="flex flex-col gap-2.5 rounded-2xl border border-border bg-muted/35 p-3.5"
-                      >
+                      <div key={lot.id} className="flex flex-col gap-2 py-3.5 first:pt-3 last:pb-0">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-mono text-xs font-semibold text-foreground">
                             {lot.payment_reference}
@@ -1405,7 +1384,7 @@ export function LearnerBillingConsole({
           <Card
             role="region"
             aria-label="Hoàn tiền theo thứ tự FIFO"
-            className="rounded-3xl border border-border bg-card shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)]"
+            className="rounded-3xl border border-border bg-card shadow-xs"
           >
             <CardContent className="flex flex-col gap-4 p-5">
               <div className="flex items-center gap-1.5">
@@ -1430,16 +1409,16 @@ export function LearnerBillingConsole({
               ) : (
                 <div className="flex flex-col gap-4">
                   <dl
-                    className="grid grid-cols-2 gap-2.5"
+                    className="grid grid-cols-2 divide-x divide-border/70 border-y border-border/70 py-2.5"
                     aria-label="Số dư khả dụng cho hoàn buổi"
                   >
-                    <div className="balance-chip rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+                    <div className="balance-chip pr-3">
                       <dt className="text-xs font-medium text-muted-foreground">Buổi còn lại</dt>
                       <dd className="mt-1 text-lg font-bold tabular-nums text-foreground">
                         {refundsLoad.result.data.lotsData.balance.available}
                       </dd>
                     </div>
-                    <div className="balance-chip rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+                    <div className="balance-chip pl-3">
                       <dt className="text-xs font-medium text-muted-foreground">
                         Đang giữ chờ hoàn
                       </dt>
@@ -1629,11 +1608,11 @@ export function LearnerBillingConsole({
                       <span className="text-xs font-semibold text-muted-foreground">
                         Yêu cầu đang chờ duyệt
                       </span>
-                      <div className="flex flex-col gap-2">
+                      <div className="flex flex-col divide-y divide-border/70">
                         {pendingRefunds.map((refund) => (
                           <div
                             key={refund.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 p-3"
+                            className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-0"
                           >
                             <div className="min-w-0 flex-1">
                               <strong className="block text-xs font-semibold tabular-nums text-foreground">
@@ -1677,7 +1656,7 @@ export function LearnerBillingConsole({
               return (
                 <Card
                   aria-label="Giới thiệu bạn bè"
-                  className="rounded-3xl border border-border bg-card shadow-[0_6px_20px_-6px_rgb(28_25_23_/_0.08),0_2px_6px_-1px_rgb(28_25_23_/_0.04)]"
+                  className="rounded-3xl border border-border bg-card shadow-xs"
                 >
                   <CardContent className="flex flex-col gap-3.5 p-5">
                     <div className="flex items-center gap-2">

@@ -130,7 +130,7 @@ export function LearnerCompetencyView({
       className="assessment-result overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
       aria-label="Kết quả đánh giá"
     >
-      <section className="border-b border-border/70 bg-gradient-to-br from-card via-card to-status-info-bg/30 p-5 sm:p-6">
+      <section className="border-b border-border/70 bg-card p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -208,13 +208,11 @@ export function LearnerCompetencyView({
           <div className="flex min-w-0 flex-col justify-between gap-3.5">
             {overallScore !== null && cefrLevel && (
               <div
-                className="assessment-overall-summary flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-panel-bg)] p-4 shadow-none"
+                className="assessment-overall-summary flex flex-col gap-3 border-b border-border/70 pb-4"
                 data-testid="assessment-overall-summary"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Tổng hợp năng lực
-                  </span>
+                  <span className="text-sm font-semibold text-foreground">Tổng hợp năng lực</span>
                   <Badge variant="success" className="pill positive">
                     CEFR {cefrLevel}
                   </Badge>
@@ -261,11 +259,11 @@ export function LearnerCompetencyView({
 
             {showSkillInsights && strongestSkill && prioritySkill && (
               <div
-                className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                className="grid grid-cols-1 divide-y divide-border/70 border-b border-border/70 pb-3.5 sm:grid-cols-2 sm:divide-x sm:divide-y-0"
                 role="group"
                 aria-label="Phân tích nhanh kỹ năng"
               >
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-status-success-border/75 bg-learner-teal-soft/55 px-3.5 py-2.5">
+                <div className="flex items-center justify-between gap-2 py-2 sm:py-0 sm:pr-4">
                   <div className="min-w-0">
                     <span className="block text-[11px] font-medium text-muted-foreground">
                       Điểm mạnh nhất
@@ -282,7 +280,7 @@ export function LearnerCompetencyView({
                   </strong>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card/85 px-3.5 py-2.5">
+                <div className="flex items-center justify-between gap-2 py-2 sm:py-0 sm:pl-4">
                   <div className="min-w-0">
                     <span className="block text-[11px] font-medium text-muted-foreground">
                       Ưu tiên cải thiện
@@ -318,7 +316,11 @@ export function LearnerCompetencyView({
       </section>
 
       <div className="flex flex-col gap-5 p-5 sm:p-6">
-        <div className="flex flex-col gap-2.5" role="group" aria-label="Điểm theo 4 kỹ năng">
+        <div
+          className="flex flex-col divide-y divide-border/70"
+          role="group"
+          aria-label="Điểm theo 4 kỹ năng"
+        >
           {assessmentSkills.map((skill) => {
             const value = current.scores.find((score) => score.skill === skill);
             const meta = LEARNER_SKILL_META[skill];
@@ -336,8 +338,9 @@ export function LearnerCompetencyView({
                 key={skill}
                 aria-label={skillNames[skill]}
                 className={cn(
-                  'fleet-row-wrap flex flex-col gap-2.5 transition-colors',
-                  isHighlighted && 'border-[color:var(--learner-teal)]',
+                  'flex flex-col gap-2.5 py-4 transition-colors first:pt-1 last:pb-1',
+                  isHighlighted &&
+                    'rounded-xl bg-learner-accent-soft/60 px-3 ring-1 ring-inset ring-primary/30',
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -437,16 +440,13 @@ export function LearnerCompetencyView({
                 đã chọn.
               </InfoTip>
             </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               {criterionSkills.map((skill) => {
                 const items = criterionScores.filter((item) => item.skill === skill);
                 const taskCode = items[0]?.task_code;
                 const meta = LEARNER_SKILL_META[skill];
                 return (
-                  <div
-                    className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-panel-bg)] p-4"
-                    key={skill}
-                  >
+                  <div className="flex flex-col gap-3 border-t border-border/70 pt-3.5" key={skill}>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
                       <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
                         <span className={meta.textClass}>{renderSkillIcon(skill, 15)}</span>

@@ -37,8 +37,6 @@ import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import {
   ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
@@ -149,11 +147,9 @@ export function SkillRadarChart({
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+    <div className="flex min-w-0 flex-col gap-3 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          Biểu đồ năng lực 4 kỹ năng
-        </span>
+        <span className="text-sm font-semibold text-foreground">Năng lực 4 kỹ năng</span>
         {(hasBaseline || hasTarget) && (
           <div className="flex flex-wrap items-center gap-1.5">
             {hasBaseline && (
@@ -400,7 +396,7 @@ export function CefrScaleGauge({
 
   return (
     <div
-      className="flex flex-col gap-2 rounded-2xl border border-border/80 bg-card/85 p-3.5"
+      className="flex flex-col gap-2 pt-1"
       aria-label={`Thang trình độ CEFR hiện tại ${currentLevel}`}
     >
       <div className="flex items-center justify-between gap-2 text-xs">
@@ -483,7 +479,7 @@ export function SkillDumbbellChart({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2.5">
+      <div className="flex flex-col divide-y divide-border/70">
         {assessmentSkills.map((skill) => {
           const row = skills.find((item) => item.skill === skill);
           const meta = LEARNER_SKILL_META[skill];
@@ -503,20 +499,13 @@ export function SkillDumbbellChart({
 
           return (
             <section
-              className="learning-skill flex flex-col gap-2 rounded-2xl border border-border/80 bg-muted/20 p-3.5"
+              className="learning-skill flex flex-col gap-2 py-3 first:pt-1 last:pb-1"
               key={skill}
               aria-label={'Kỹ năng ' + skillNames[skill]}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={cn(
-                      'inline-flex size-7 shrink-0 items-center justify-center rounded-lg border',
-                      meta.chipClass,
-                    )}
-                  >
-                    {renderSkillIcon(skill, 15)}
-                  </span>
+                  <span className={meta.textClass}>{renderSkillIcon(skill, 15)}</span>
                   <h4 className="text-sm font-semibold text-foreground">{skillNames[skill]}</h4>
                   {targetScore !== undefined && (
                     <span className="rounded-md border border-status-success-border/70 bg-learner-teal-soft/75 px-1.5 py-0.5 text-[11px] font-medium text-learner-teal tabular-nums">
@@ -693,7 +682,7 @@ export function ScoreTrendChart({
     .join(', ')}`;
 
   return (
-    <div className="flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-card/90 p-4 shadow-2xs">
+    <div className="flex min-w-0 flex-col justify-between gap-3 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold tracking-tight text-foreground">
           Xu hướng qua các lần đánh giá
@@ -718,7 +707,7 @@ export function ScoreTrendChart({
       </div>
 
       {activePoint && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <strong className="font-semibold text-foreground tabular-nums">
               {activePoint.label}
@@ -738,21 +727,38 @@ export function ScoreTrendChart({
               </Badge>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2 font-semibold text-foreground tabular-nums">
-            {activePoint.overall !== null && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-foreground tabular-nums">
+            {activePoint.overall !== null && mode === 'overall' && (
               <span className="text-primary">
                 Tổng {formatScoreWithUnit(activePoint.overall, rubric)}
               </span>
             )}
-            <span className="text-muted-foreground">
-              {assessmentSkills
-                .map((skill) => {
-                  const val = activePoint.scores[skill];
-                  return val !== undefined ? `${skillNames[skill]} ${formatNumberVi(val)}` : null;
-                })
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+            {assessmentSkills.map((skill) => {
+              const val = activePoint.scores[skill];
+              if (val === undefined) return null;
+              return (
+                <span
+                  key={skill}
+                  className={cn(
+                    'inline-flex items-center gap-1.5',
+                    mode === 'skills' ? 'text-foreground' : 'text-muted-foreground',
+                  )}
+                >
+                  {mode === 'skills' && (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'inline-block h-0.5 w-3 rounded-full',
+                        LEARNER_SKILL_META[skill].barClass,
+                      )}
+                    />
+                  )}
+                  <span>
+                    {skillNames[skill]} {formatNumberVi(val)}
+                  </span>
+                </span>
+              );
+            })}
           </div>
         </div>
       )}
@@ -853,7 +859,6 @@ export function ScoreTrendChart({
                 />
               }
             />
-            <ChartLegend content={<ChartLegendContent />} />
             {assessmentSkills.map((skill) => (
               <Line
                 key={skill}
@@ -928,7 +933,7 @@ function SegmentedEffortRow({
 }) {
   const total = segments.reduce((sum, seg) => sum + Math.max(0, seg.count), 0);
   return (
-    <div className="flex flex-col gap-2.5 rounded-2xl border border-border/80 bg-muted/20 p-4">
+    <div className="flex flex-col gap-3 lg:pr-6">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         <span className="text-xs font-semibold text-muted-foreground tabular-nums">
@@ -953,11 +958,11 @@ function SegmentedEffortRow({
           )}
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
         {segments.map((seg) => (
           <div
             key={seg.label}
-            className="flex items-center justify-between gap-2 rounded-xl border border-border/65 bg-card/85 px-2.5 py-2 text-xs"
+            className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 text-xs"
           >
             <dt className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
               <span
@@ -1043,10 +1048,10 @@ export function EffortBreakdownChart({
   const totalAssignments = assignments.assigned;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-6 lg:grid-cols-2 lg:divide-x lg:divide-border/70">
       <SegmentedEffortRow title="Buổi học 1–1" segments={lessonBarSegments} />
 
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-border/80 bg-muted/20 p-4">
+      <div className="flex flex-col gap-3 border-t border-border/70 pt-5 lg:border-t-0 lg:pt-0 lg:pl-6">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-foreground">Bài tập thực hành</h3>
           <span className="text-xs font-semibold text-muted-foreground tabular-nums">
@@ -1071,8 +1076,8 @@ export function EffortBreakdownChart({
             )}
         </div>
 
-        <dl className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border/65 bg-card/85 px-2.5 py-2 text-xs">
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-2 min-[420px]:grid-cols-3">
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 text-xs">
             <dt className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
               <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-border" />
               <span className="truncate">Bài tập đã giao</span>
@@ -1081,7 +1086,7 @@ export function EffortBreakdownChart({
               {assignments.assigned}
             </dd>
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border/65 bg-card/85 px-2.5 py-2 text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 text-xs">
             <dt className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
               <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-primary" />
               <span className="truncate">Bài tập đã nộp</span>
@@ -1090,7 +1095,7 @@ export function EffortBreakdownChart({
               {assignments.submitted}
             </dd>
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border/65 bg-card/85 px-2.5 py-2 text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 text-xs">
             <dt className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
               <span
                 aria-hidden="true"

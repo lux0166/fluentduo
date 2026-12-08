@@ -765,6 +765,13 @@ test('responsive 6 viewports [1440, 1280, 1024, 768, 390, 320], 6 dock items, to
     const addBox = await addBtn.boundingBox();
     expect(addBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
+    if (width >= 768) {
+      const cardTitleBox = await page
+        .getByRole('button', { name: 'Luyện Nói Part 2 đạt 6.5', exact: true })
+        .boundingBox();
+      expect(cardTitleBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+
     if (width < 768) {
       await expect(page.getByRole('tablist', { name: 'Cột bảng học' })).toBeVisible();
       if (width === 390) {

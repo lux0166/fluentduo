@@ -218,7 +218,7 @@ export function Notifications({
                                 <h2
                                   id={'notification-title-' + row.id}
                                   tabIndex={-1}
-                                  className="text-[14px] leading-[16px] font-medium text-foreground"
+                                  className="text-sm font-medium leading-relaxed text-foreground"
                                 >
                                   {row.title}
                                 </h2>
@@ -246,18 +246,20 @@ export function Notifications({
                                     className={cn(
                                       'pill',
                                       unread &&
-                                        'notification-unread bg-[var(--fd-color-sky)] text-[var(--fd-color-ink)] border-border/70',
+                                        (role === 'student'
+                                          ? 'notification-unread border-primary/25 bg-learner-accent-soft text-foreground'
+                                          : 'notification-unread border-border/70 bg-status-info-bg text-foreground'),
                                     )}
                                   >
                                     {unread ? 'Chưa đọc' : 'Đã đọc'}
                                   </Badge>
                                 </div>
                               </div>
-                              <p className="whitespace-pre-wrap text-[13px] leading-[16px] font-medium text-foreground">
+                              <p className="whitespace-pre-wrap text-[13px] font-medium leading-relaxed text-foreground">
                                 {row.body}
                               </p>
                               {classification?.hint && (
-                                <p className="flex items-center gap-1.5 rounded-[10px] bg-muted/45 px-3 py-2 text-[13px] leading-[16px] font-medium text-muted-foreground">
+                                <p className="flex items-center gap-1.5 rounded-[10px] bg-muted/45 px-3 py-2 text-[13px] font-medium leading-relaxed text-muted-foreground">
                                   <IconClock
                                     size={14}
                                     stroke={1.75}
@@ -267,7 +269,7 @@ export function Notifications({
                                   <span>{classification.hint}</span>
                                 </p>
                               )}
-                              <dl className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
+                              <dl className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] font-medium leading-relaxed text-muted-foreground tabular-nums">
                                 <div className="inline-flex items-center gap-1">
                                   <dt className="sr-only">Dự kiến gửi</dt>
                                   <dd className="inline-flex items-center gap-1">

@@ -301,7 +301,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
                       onClick={() => selectThread(thread)}
                       aria-current={active ? 'true' : undefined}
                       className={cn(
-                        'flex w-full cursor-pointer flex-col gap-1 px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        'flex min-h-11 w-full cursor-pointer flex-col gap-1 px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
                         active && 'bg-muted/80',
                       )}
                     >
@@ -357,7 +357,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
                     </p>
                   </div>
                   <Badge variant="outline" className="shrink-0 text-xs">
-                    {sseConnected ? 'Trực tuyến (SSE)' : 'Cập nhật mỗi 10s'}
+                    {sseConnected ? 'Đang kết nối' : 'Cập nhật mỗi 10s'}
                   </Badge>
                 </CardHeader>
 
@@ -424,7 +424,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
                                 {calendarDate(msg.created_at)} · {timeLabel(msg.created_at)}
                               </span>
                               {mine && msg.read_at && (
-                                <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+                                <span className="inline-flex items-center gap-0.5 text-status-success-fg">
                                   <IconCheck size={12} stroke={2} aria-hidden="true" />
                                   Đã xem
                                 </span>

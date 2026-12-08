@@ -2425,8 +2425,36 @@ test('student views 2D/3D Knowledge Graph, filters skills, inspects weak node, a
   await page.waitForTimeout(950);
   await page.screenshot({ path: resolve(folder, 'knowledge-graph-3d-1440.png'), fullPage: true });
 
-  // Filter search highlights weak node and clicking it opens Inspector with 1-click CTA
+  // Normal wheel allows page scroll; Ctrl+wheel zooms graph
+  const graphSvg = graph.locator('svg[aria-roledescription="bản đồ tri thức"]');
+  const wheelResults = await graphSvg.evaluate((svg) => {
+    const plain = new WheelEvent('wheel', { deltaY: -120, cancelable: true, bubbles: true });
+    svg.dispatchEvent(plain);
+    const ctrl = new WheelEvent('wheel', {
+      deltaY: -120,
+      ctrlKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    svg.dispatchEvent(ctrl);
+    return { plainPrevented: plain.defaultPrevented, ctrlPrevented: ctrl.defaultPrevented };
+  });
+  expect(wheelResults).toEqual({ plainPrevented: false, ctrlPrevented: true });
+
+  // Filter search highlights weak node and sub-44px controls stay >= 44px; clicking opens Inspector
   await graph.getByPlaceholder('Tìm chủ điểm…').fill('Word Stress');
+  const clearBtnBox = await graph
+    .getByRole('button', { name: 'Xóa từ khóa tìm kiếm', exact: true })
+    .boundingBox();
+  expect(clearBtnBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(clearBtnBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  const masteryBtnBox = await graph
+    .locator('[data-testid="knowledge-graph-filters"] fieldset')
+    .nth(1)
+    .getByRole('button')
+    .first()
+    .boundingBox();
+  expect(masteryBtnBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   await graph.locator('[data-node-id="criterion:c1"]').click();
 
   const inspector = page.getByTestId('knowledge-graph-inspector');

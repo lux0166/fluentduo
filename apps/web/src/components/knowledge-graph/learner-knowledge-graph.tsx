@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent, WheelEvent } from 'react';
+import type { KeyboardEvent, PointerEvent } from 'react';
 import { Link } from 'react-router';
 import {
   IconArrowLeft,
@@ -15,6 +15,7 @@ import {
 import { assessmentSkills, skillNames } from '@/assessment-data';
 import type { Skill } from '@/assessment-data';
 import { LEARNER_SKILL_META, renderSkillIcon } from '@/learner-skill-meta';
+import { useMotion } from '@/motion';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -59,6 +60,7 @@ export function LearnerKnowledgeGraph({
   role: 'student' | 'teacher';
   compact?: boolean;
 }) {
+  const { reduced } = useMotion();
   const [view, setView] = useState<'2d' | '3d'>('2d');
   const [morphT, setMorphT] = useState(0);
   const morphNowRef = useRef(0);
@@ -74,6 +76,7 @@ export function LearnerKnowledgeGraph({
   const [narrow, setNarrow] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const dragRef = useRef<{
     moved: boolean;
@@ -104,10 +107,7 @@ export function LearnerKnowledgeGraph({
       morphNowRef.current = val;
       setMorphT(val);
     };
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (reduced) {
       apply(target);
       return;
     }
@@ -126,7 +126,7 @@ export function LearnerKnowledgeGraph({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [view]);
+  }, [view, reduced]);
 
   const nodeById = useMemo(() => {
     const map = new Map<string, KnowledgeGraphNode>();
@@ -261,11 +261,20 @@ export function LearnerKnowledgeGraph({
     }
   }
 
-  function handleWheel(event: WheelEvent<SVGSVGElement>) {
-    if (!event.ctrlKey && Math.abs(event.deltaY) < 4) return;
-    event.preventDefault();
-    zoomBy(event.deltaY < 0 ? 1.08 : 0.92);
-  }
+  useEffect(() => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return;
+    const onWheel = (event: globalThis.WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      setCamera((c) => ({
+        ...c,
+        zoom: clampNumber(c.zoom * (event.deltaY < 0 ? 1.08 : 0.92), 0.55, 2.8),
+      }));
+    };
+    svgEl.addEventListener('wheel', onWheel, { passive: false });
+    return () => svgEl.removeEventListener('wheel', onWheel);
+  }, []);
 
   function handleNodeKeyDown(event: KeyboardEvent<SVGGElement>, nodeId: string) {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -409,14 +418,14 @@ export function LearnerKnowledgeGraph({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Tìm chủ điểm…"
-              className="pl-9 pr-9"
+              className="pl-9 pr-11"
             />
             {query && (
               <button
                 type="button"
                 aria-label="Xóa từ khóa tìm kiếm"
                 onClick={() => setQuery('')}
-                className="absolute top-1/2 right-1 inline-flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <IconX size={15} stroke={1.75} aria-hidden="true" />
               </button>
@@ -425,26 +434,26 @@ export function LearnerKnowledgeGraph({
         </div>
 
         <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1.5 flex w-full items-center justify-between text-xs font-semibold text-muted-foreground">
+          <legend className="mb-1 flex w-full items-center justify-between text-xs font-semibold text-muted-foreground">
             <span>Kỹ năng</span>
             {hiddenSkills.size > 0 && (
               <button
                 type="button"
                 onClick={() => setHiddenSkills(new Set())}
-                className="cursor-pointer text-xs font-medium text-primary hover:underline"
+                className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-md px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Hiện tất cả
               </button>
             )}
           </legend>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-1">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-1">
             {assessmentSkills.map((sk) => {
               const checked = !hiddenSkills.has(sk);
               const count = summary.counts_by_skill[sk] ?? 0;
               return (
                 <label
                   key={sk}
-                  className="flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium"
+                  className="flex min-h-11 min-w-11 cursor-pointer items-center gap-2 text-xs font-medium"
                 >
                   <Checkbox
                     checked={checked}
@@ -493,7 +502,7 @@ export function LearnerKnowledgeGraph({
                   })
                 }
                 className={cn(
-                  'flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex min-h-11 min-w-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
                   !on && 'text-muted-foreground',
                 )}
               >
@@ -571,6 +580,7 @@ export function LearnerKnowledgeGraph({
           className="relative min-w-0 flex-1 overflow-hidden rounded-2xl border border-border/80 bg-background/60"
         >
           <svg
+            ref={svgRef}
             viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`}
             role="region"
             aria-roledescription="bản đồ tri thức"
@@ -580,7 +590,6 @@ export function LearnerKnowledgeGraph({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
           >
             <g>
               {edges.map((edge) => {

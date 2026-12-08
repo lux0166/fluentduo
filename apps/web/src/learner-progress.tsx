@@ -55,22 +55,13 @@ function ProgressMeasurementCard({
   return (
     <section
       className={cn(
-        'flex flex-col justify-between gap-2 rounded-2xl border p-3.5 sm:flex-row sm:items-center',
-        highlight ? 'border-border bg-card shadow-2xs' : 'border-border/80 bg-muted/25',
+        'flex flex-col justify-between gap-2 py-2.5 sm:flex-row sm:items-center sm:py-1',
+        highlight ? 'sm:pl-5' : 'sm:pr-5',
       )}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
-        <div className="flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className={cn(
-              'size-2.5 shrink-0 rounded-full',
-              highlight ? 'bg-primary' : 'border-2 border-muted-foreground bg-card',
-            )}
-          />
-          <h3 className="text-sm font-semibold text-foreground">{label}</h3>
-        </div>
-        <p className="text-xs text-muted-foreground">
+        <h3 className="text-sm font-semibold text-foreground">{label}</h3>
+        <p className="text-xs text-muted-foreground tabular-nums">
           {value
             ? `${fullDay(value.assessed_at)} · ${timeLabel(value.assessed_at)}`
             : 'Chưa có đánh giá phù hợp.'}
@@ -196,11 +187,11 @@ export function LearnerProgressView({
               )}
 
               <div
-                className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/70 sm:grid-cols-2 lg:grid-cols-4"
                 role="group"
                 aria-label="Chỉ số hiệu quả lộ trình"
               >
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                <div className="flex flex-col justify-between gap-2 bg-card p-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
                       Tăng trưởng thực
@@ -226,7 +217,7 @@ export function LearnerProgressView({
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-muted/20 p-4">
+                <div className="flex flex-col justify-between gap-2 bg-card p-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
                       Kỹ năng bứt phá
@@ -245,13 +236,8 @@ export function LearnerProgressView({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       {metrics.strongestGain && (
-                        <span
-                          className={cn(
-                            'inline-flex size-6 items-center justify-center rounded-md border',
-                            LEARNER_SKILL_META[metrics.strongestGain.skill].chipClass,
-                          )}
-                        >
-                          {renderSkillIcon(metrics.strongestGain.skill, 13)}
+                        <span className={LEARNER_SKILL_META[metrics.strongestGain.skill].textClass}>
+                          {renderSkillIcon(metrics.strongestGain.skill, 15)}
                         </span>
                       )}
                       <strong className="text-base font-bold tracking-tight text-foreground">
@@ -274,7 +260,7 @@ export function LearnerProgressView({
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-muted/20 p-4">
+                <div className="flex flex-col justify-between gap-2 bg-card p-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
                       Chuyên cần & Bài tập
@@ -302,7 +288,7 @@ export function LearnerProgressView({
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-muted/20 p-4">
+                <div className="flex flex-col justify-between gap-2 bg-card p-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
                       Mục tiêu lộ trình
@@ -337,7 +323,7 @@ export function LearnerProgressView({
                 </div>
               </div>
 
-              <div className="learning-measurements grid gap-3 sm:grid-cols-2">
+              <div className="learning-measurements grid divide-y divide-border/70 border-b border-border/70 pb-4 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
                 <ProgressMeasurementCard
                   label="Lần đầu"
                   value={progress.baseline}

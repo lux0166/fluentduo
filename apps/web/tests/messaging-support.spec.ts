@@ -172,6 +172,7 @@ test('student and teacher 1-1 chat split-pane marks unread messages read and sen
   // Student opens /student/tin-nhan
   await page.goto('/student/tin-nhan');
   await expect(page.getByRole('heading', { name: 'Tin nhắn 1-1' })).toBeVisible();
+  await expect(page.getByText('Trực tuyến (SSE)')).toHaveCount(0);
   await expect(page.getByText('Trần Thu Lan').first()).toBeVisible();
   await expect(
     page.getByText('Chào em, hôm nay mình ôn Speaking Part 2 nhé.').last(),
@@ -332,6 +333,8 @@ test('student creates support ticket and admin manages queue with separated inte
   await page.getByLabel('Mô tả chi tiết').fill('Em đã chuyển khoản 3.200.000đ cách đây 15 phút.');
   await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
   await expect(page.getByText('TKT-AB12CD34').first()).toBeVisible();
+  await expect(page.getByText(/Thời hạn phản hồi:/)).toBeVisible();
+  await expect(page.getByText(/\bSLA:/)).toHaveCount(0);
 
   // Admin navigates to /admin/ho-tro and posts an internal note + public reply
   activeRole = 'admin';

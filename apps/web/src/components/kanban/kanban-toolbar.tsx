@@ -93,7 +93,7 @@ export function KanbanToolbar({
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-[0_2px_10px_-2px_rgb(28_25_23_/_0.06),0_1px_3px_rgb(28_25_23_/_0.04)]"
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-xs"
       role="region"
       aria-label="Bộ lọc và thao tác bảng học"
     >

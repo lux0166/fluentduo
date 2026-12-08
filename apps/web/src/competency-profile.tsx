@@ -423,11 +423,11 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
             </h2>
             <Badge variant="outline">{errorCards.length} mục đang theo dõi</Badge>
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col divide-y divide-border/70">
             {errorCards.map((card) => (
               <div
                 key={card.id}
-                className="fleet-row-wrap flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-2 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -452,17 +452,18 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
                     </span>
                   </div>
                 </div>
-                <Link
-                  to={
-                    '/student/tu-luyen?ho-so=' +
-                    encodeURIComponent(enrollment.id) +
-                    '&ky-nang=' +
-                    encodeURIComponent(card.skill)
-                  }
-                  className="fleet-pill-btn shrink-0"
-                >
-                  Sửa lỗi
-                </Link>
+                <Button variant="outline" size="sm" className="shrink-0 rounded-full" asChild>
+                  <Link
+                    to={
+                      '/student/tu-luyen?ho-so=' +
+                      encodeURIComponent(enrollment.id) +
+                      '&ky-nang=' +
+                      encodeURIComponent(card.skill)
+                    }
+                  >
+                    Sửa lỗi
+                  </Link>
+                </Button>
               </div>
             ))}
           </div>

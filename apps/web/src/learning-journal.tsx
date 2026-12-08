@@ -72,11 +72,11 @@ function JournalLessonCard({
     (lesson.status === 'cancelled' && Boolean(lesson.cancellation_reason));
 
   return (
-    <article className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-3.5 transition-colors hover:bg-muted/20 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+    <article className="flex flex-col gap-3 py-3.5 transition-colors first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <div
           aria-hidden="true"
-          className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl border border-border/80 bg-muted/45 text-foreground"
+          className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl bg-muted/60 text-foreground"
         >
           <strong className="text-sm font-bold leading-none tabular-nums">{dayKey.slice(8)}</strong>
           <span className="mt-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
@@ -241,9 +241,7 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
         <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Khoảng thời gian
-              </span>
+              <span className="text-sm font-semibold text-foreground">Khoảng thời gian</span>
               <ToggleGroup
                 type="single"
                 value={activePreset ? String(activePreset) : ''}
@@ -275,8 +273,8 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
 
           {!range.error && result.state === 'ready' && allLessons.length > 0 && (
             <div className="flex flex-col gap-3" role="group" aria-label="Tổng hợp buổi học">
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs">
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/70 lg:grid-cols-4">
+                <div className="flex flex-col justify-between gap-2 bg-card p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">Đã hoàn thành</span>
                     <IconCircleCheck
@@ -298,7 +296,7 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs">
+                <div className="flex flex-col justify-between gap-2 bg-card p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
                       Thời lượng học
@@ -313,7 +311,7 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs">
+                <div className="flex flex-col justify-between gap-2 bg-card p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
                       Nhận xét giáo viên
@@ -335,7 +333,7 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs">
+                <div className="flex flex-col justify-between gap-2 bg-card p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">Hủy / Vắng</span>
                     <IconCalendarOff
@@ -470,11 +468,11 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
               {monthGroups.map((group) => (
                 <section key={group.key} aria-label={group.label} className="flex flex-col gap-2.5">
                   {monthGroups.length > 1 && (
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <h3 className="text-sm font-semibold text-foreground">
                       {group.label} · {group.items.length} buổi
                     </h3>
                   )}
-                  <ol className="flex flex-col gap-2.5">
+                  <ol className="flex flex-col divide-y divide-border/70">
                     {group.items.map((lesson) => (
                       <li key={lesson.id}>
                         <JournalLessonCard

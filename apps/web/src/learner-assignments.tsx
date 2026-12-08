@@ -57,59 +57,51 @@ function AssignmentRowCard({
   return (
     <div
       className={cn(
-        'fleet-row-wrap flex flex-col gap-2.5 transition-colors',
-        bucket === 'overdue' && 'border-status-danger-border/85',
-        bucket === 'revision' && 'border-status-warning-border/90',
+        'flex flex-col gap-2.5 py-3.5 transition-colors first:pt-1 last:pb-1',
+        bucket === 'overdue' && 'border-l-2 border-l-destructive pl-3',
+        bucket === 'revision' && 'border-l-2 border-l-status-warning-fg pl-3',
       )}
     >
       <div className="fleet-tracker-row">
-        <div className="fleet-route-cell min-w-0">
-          <span className="fleet-route-dots" aria-hidden="true">
-            <span className={cn('fleet-dot-solid', isUrgent && 'warn')} />
-            <span className="fleet-dot-stem" />
-            <span className="fleet-dot-hollow" />
-          </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <Link
+            to={detailHref}
+            className="task-link inline-flex min-h-11 max-w-full items-center text-sm font-medium leading-relaxed text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span className="truncate">{assignment.title}</span>
+          </Link>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <Link
-              to={detailHref}
-              className="task-link inline-flex min-h-11 max-w-full items-center text-[14px] leading-[16px] font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <span className="truncate">{assignment.title}</span>
-            </Link>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {skill && (
-                <Badge variant="outline" className="text-[11px]">
-                  {skillNames[skill]}
-                </Badge>
-              )}
-              {(isUrgent || bucket === 'todo') && (
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                    dueCue.tone === 'danger'
-                      ? 'border-status-danger-border bg-status-danger-bg text-status-danger-fg'
-                      : dueCue.tone === 'warning'
-                        ? 'border-status-warning-border bg-status-warning-bg text-status-warning-fg'
-                        : 'border-border/80 bg-muted/45 text-muted-foreground',
-                  )}
-                >
-                  {dueCue.text}
-                </span>
-              )}
-            </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {skill && (
+              <Badge variant="outline" className="text-[11px]">
+                {skillNames[skill]}
+              </Badge>
+            )}
+            {(isUrgent || bucket === 'todo') && (
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                  dueCue.tone === 'danger'
+                    ? 'border-status-danger-border bg-status-danger-bg text-status-danger-fg'
+                    : dueCue.tone === 'warning'
+                      ? 'border-status-warning-border bg-status-warning-bg text-status-warning-fg'
+                      : 'border-border/80 bg-muted/45 text-muted-foreground',
+                )}
+              >
+                {dueCue.text}
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-2 text-[13px] leading-[16px] font-medium">
-          <div className="text-[14px] leading-[16px] font-medium text-foreground">
+        <div className="flex min-w-0 flex-col gap-1 text-[13px] font-medium leading-relaxed">
+          <div className="text-sm font-medium leading-relaxed text-foreground">
             {skill ? skillNames[skill] : 'Tổng hợp'}
           </div>
           <div className="truncate text-muted-foreground">{enrollment.course_title_snapshot}</div>
         </div>
 
-        <div className="text-[13px] leading-[16px] font-medium text-muted-foreground tabular-nums">
+        <div className="text-[13px] font-medium leading-relaxed text-muted-foreground tabular-nums">
           {assignmentDeadline(assignment)}
         </div>
 
@@ -149,12 +141,14 @@ function AssignmentRowCard({
               'Mở trang chi tiết để nộp bài và xem hướng dẫn đầy đủ.'}
           </p>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Link to={detailHref} className="fleet-pill-btn">
-              Xem chi tiết
-            </Link>
-            <Link to={practiceHref} className="fleet-pill-btn learner-btn-yellow">
-              {skill ? `Mở Learning Canvas ${skillNames[skill]}` : 'Mở Tự luyện AI'}
-            </Link>
+            <Button variant="outline" size="sm" className="rounded-full" asChild>
+              <Link to={detailHref}>Xem chi tiết</Link>
+            </Button>
+            <Button size="sm" className="rounded-full" asChild>
+              <Link to={practiceHref}>
+                {skill ? `Luyện ${skillNames[skill]} với AI` : 'Tự luyện AI'}
+              </Link>
+            </Button>
           </div>
         </div>
       )}
@@ -386,7 +380,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                   </Button>
                 </div>
               ) : (
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col divide-y divide-border/70">
                   {filtered.map((assignment) => (
                     <AssignmentRowCard
                       key={assignment.id}

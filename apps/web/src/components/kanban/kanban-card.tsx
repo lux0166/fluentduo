@@ -111,10 +111,10 @@ export function KanbanCardItem({
     <article
       data-card-id={card.id}
       className={cn(
-        'flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground shadow-[0_2px_10px_-2px_rgb(28_25_23_/_0.06),0_1px_3px_rgb(28_25_23_/_0.04)] transition-[color,background-color,border-color,box-shadow] hover:shadow-[0_6px_16px_-4px_rgb(28_25_23_/_0.09),0_2px_4px_-1px_rgb(28_25_23_/_0.05)]',
+        'flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground shadow-xs transition-colors hover:border-foreground/20',
         isDragging && 'opacity-40',
-        isOverlay && 'border-foreground/25 shadow-xl',
-        isSelected && 'border-foreground/30 shadow-md',
+        isOverlay && 'border-foreground/25 shadow-md',
+        isSelected && 'border-primary/40 ring-1 ring-primary/20',
       )}
     >
       <div className="flex items-start justify-between gap-2">
@@ -247,7 +247,7 @@ export function KanbanCardItem({
       <button
         type="button"
         onClick={() => actions.onOpenDetail(card)}
-        className="cursor-pointer rounded-md text-left text-sm font-semibold leading-snug text-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex min-h-11 w-full cursor-pointer items-center rounded-md py-1 text-left text-sm font-semibold leading-snug text-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
       >
         {card.title}
       </button>

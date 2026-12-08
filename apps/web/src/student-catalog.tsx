@@ -512,12 +512,12 @@ export function StudentCatalogPage({
           <div className="flex flex-wrap gap-2">
             {course.already_enrolled && course.active_enrollment_id ? (
               <>
-                <Button variant="outline" size="xs" className="rounded-xl font-medium" asChild>
+                <Button variant="outline" size="sm" className="rounded-xl font-medium" asChild>
                   <Link to={'/student?ho-so=' + encodeURIComponent(course.active_enrollment_id)}>
                     Mở hồ sơ học
                   </Link>
                 </Button>
-                <Button variant="ghost" size="xs" className="rounded-xl font-medium" asChild>
+                <Button variant="ghost" size="sm" className="rounded-xl font-medium" asChild>
                   <Link
                     to={'/student/hoc-phi?ho-so=' + encodeURIComponent(course.active_enrollment_id)}
                   >
@@ -526,13 +526,13 @@ export function StudentCatalogPage({
                 </Button>
               </>
             ) : trialBlocked ? (
-              <Button type="button" size="xs" className="rounded-xl font-medium" disabled>
+              <Button type="button" size="sm" className="rounded-xl font-medium" disabled>
                 Đã dùng lượt học thử
               </Button>
             ) : canOfferTrial && isFreeTrialOnly ? (
               <Button
                 type="button"
-                size="xs"
+                size="sm"
                 className="rounded-xl font-medium"
                 onClick={() => setModalTarget({ course, initialRequestKind: 'trial' })}
               >
@@ -542,7 +542,7 @@ export function StudentCatalogPage({
               <>
                 <Button
                   type="button"
-                  size="xs"
+                  size="sm"
                   className="rounded-xl font-medium"
                   onClick={() => setModalTarget({ course, initialRequestKind: 'trial' })}
                 >
@@ -551,7 +551,7 @@ export function StudentCatalogPage({
                 <Button
                   type="button"
                   variant="outline"
-                  size="xs"
+                  size="sm"
                   className="rounded-xl font-medium"
                   onClick={() => setModalTarget({ course, initialRequestKind: paidRequestKind })}
                 >
@@ -561,7 +561,7 @@ export function StudentCatalogPage({
             ) : (
               <Button
                 type="button"
-                size="xs"
+                size="sm"
                 className="rounded-xl font-medium"
                 disabled={course.already_enrolled}
                 onClick={() => setModalTarget({ course, initialRequestKind: paidRequestKind })}
@@ -582,7 +582,7 @@ export function StudentCatalogPage({
         description="Chọn trình độ và mục tiêu để hệ thống gợi ý đúng gói học phù hợp và đặt 1 buổi học thử 1-1 miễn phí (0 ₫)."
         aside={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="xs" className="rounded-xl font-medium" asChild>
+            <Button variant="outline" size="sm" className="rounded-xl font-medium" asChild>
               <Link to={backTo}>
                 {backLabel ?? (hasExistingEnrollment ? 'Về Hôm nay' : 'Về tổng quan')}
               </Link>

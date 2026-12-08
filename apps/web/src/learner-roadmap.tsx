@@ -441,9 +441,7 @@ function JourneyPathMap({
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            Bản đồ hành trình
-          </h3>
+          <h3 className="text-sm font-semibold text-foreground">Bản đồ hành trình</h3>
           <InfoTip label="Cách đọc bản đồ hành trình">
             Mỗi nút biểu thị một chặng mục tiêu kèm vòng tròn tiến độ bằng chứng. Bấm vào một chặng
             để đi thẳng tới chi tiết bên dưới.
@@ -597,7 +595,7 @@ function JourneyPathMap({
                 latestCheckpoint?.status === 'completed'
                   ? 'bg-learner-teal text-white'
                   : latestCheckpoint?.status === 'due'
-                    ? 'bg-learner-highlight text-learner-highlight-foreground'
+                    ? 'border border-status-warning-border bg-status-warning-bg text-status-warning-fg'
                     : 'bg-secondary text-foreground',
               )}
             >
@@ -741,7 +739,7 @@ export function LearnerRoadmap({
       >
         <section
           aria-label="Tiến độ lộ trình"
-          className="border-b border-border/70 bg-gradient-to-br from-card via-card to-status-info-bg/35 p-5 sm:p-6"
+          className="border-b border-border/70 bg-card p-5 sm:p-6"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
@@ -850,34 +848,20 @@ export function LearnerRoadmap({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-status-info-border bg-status-info-bg px-2.5 py-1 font-medium text-status-info-fg tabular-nums">
-                        <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                      <span className="inline-flex items-center rounded-full border border-status-info-border bg-status-info-bg px-2.5 py-1 font-medium text-status-info-fg tabular-nums">
                         Đang học {progress.summary.in_progress}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 font-medium text-muted-foreground tabular-nums">
-                        <span
-                          className="size-1.5 rounded-full bg-muted-foreground/60"
-                          aria-hidden="true"
-                        />
+                      <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-1 font-medium text-muted-foreground tabular-nums">
                         Chưa bắt đầu {progress.summary.not_started}
                       </span>
                       <span
                         className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium tabular-nums',
+                          'inline-flex items-center rounded-full border px-2.5 py-1 font-medium tabular-nums',
                           progress.summary.overdue > 0
                             ? 'border-status-danger-border bg-status-danger-bg text-status-danger-fg'
                             : 'border-border bg-card text-muted-foreground',
                         )}
                       >
-                        <span
-                          className={cn(
-                            'size-1.5 rounded-full',
-                            progress.summary.overdue > 0
-                              ? 'bg-destructive'
-                              : 'bg-muted-foreground/60',
-                          )}
-                          aria-hidden="true"
-                        />
                         Quá hạn {progress.summary.overdue}
                       </span>
                     </div>
@@ -912,11 +896,9 @@ export function LearnerRoadmap({
             </div>
 
             {skillSummaries.length > 0 && (
-              <div className="flex flex-col justify-start gap-3 rounded-2xl border border-border bg-[color:var(--learner-panel-bg)] p-4 shadow-none">
+              <div className="flex flex-col justify-start gap-3 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Đích kỹ năng
-                  </span>
+                  <span className="text-sm font-semibold text-foreground">Đích kỹ năng</span>
                   {progress &&
                     progress.summary.total > 0 &&
                     progress.summary.completed === progress.summary.total && (
@@ -1063,7 +1045,7 @@ export function LearnerRoadmap({
               </Empty>
             </div>
           ) : (
-            <ol className="plan-list relative m-0 mt-4 flex list-none flex-col gap-3 p-0">
+            <ol className="plan-list relative m-0 mt-4 flex list-none flex-col divide-y divide-border/70 p-0">
               {visibleItems.map((item) => {
                 const state = progress?.items.find((row) => row.item_id === item.id) as
                   StageItemWithRequirement | undefined;
@@ -1104,8 +1086,9 @@ export function LearnerRoadmap({
                     id={'roadmap-item-' + item.id}
                     aria-label={'Mục tiêu ' + item.sequence_no}
                     className={cn(
-                      'fleet-row-wrap flex flex-col gap-2.5 transition-colors',
-                      isSelected && 'border-[color:var(--learner-teal)]',
+                      'flex flex-col gap-2.5 py-4 first:pt-1 last:pb-1 transition-colors',
+                      isSelected &&
+                        'rounded-xl bg-learner-accent-soft/60 px-3 ring-1 ring-inset ring-primary/30',
                     )}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1278,14 +1261,30 @@ export function LearnerRoadmap({
 
                       {isPublished && (
                         <>
-                          <Link
-                            aria-label={'Tự luyện AI · ' + item.objective}
-                            to={buildPracticeHref(enrollment, item)}
-                            className={cn('fleet-pill-btn', isSpotlight && 'learner-btn-yellow')}
-                          >
-                            <IconMessageChatbot size={14} stroke={1.75} aria-hidden="true" />
-                            <span>Tự luyện AI</span>
-                          </Link>
+                          {isSpotlight ? (
+                            <Button size="sm" className="rounded-full" asChild>
+                              <Link
+                                aria-label={'Tự luyện AI · ' + item.objective}
+                                to={buildPracticeHref(enrollment, item)}
+                              >
+                                <IconMessageChatbot
+                                  data-icon="inline-start"
+                                  stroke={1.75}
+                                  aria-hidden="true"
+                                />
+                                <span>Tự luyện AI</span>
+                              </Link>
+                            </Button>
+                          ) : (
+                            <Link
+                              aria-label={'Tự luyện AI · ' + item.objective}
+                              to={buildPracticeHref(enrollment, item)}
+                              className="fleet-pill-btn"
+                            >
+                              <IconMessageChatbot size={14} stroke={1.75} aria-hidden="true" />
+                              <span>Tự luyện AI</span>
+                            </Link>
+                          )}
                           <Link
                             aria-label={'Sổ từ mục tiêu · ' + item.objective}
                             to={buildVocabHref(enrollment, item)}
