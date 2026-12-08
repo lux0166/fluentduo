@@ -1030,7 +1030,7 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
           <StudentPceProgressionSection enrollmentId={enrollment.id} />
         </Suspense>
       </div>
-      {(plans.length > 0 || hasPceFramework === false) &&
+      {hasPceFramework === false &&
         (result.state !== 'ready' ? (
           <LoadState
             {...(result.state === 'error' && { message: result.message, retry: reload })}

@@ -691,7 +691,10 @@ export function LearnerRoadmap({
     );
   }
 
-  const progress = result.state === 'ready' && result.data ? result.data : undefined;
+  const progress =
+    result.state === 'ready' && result.data?.summary && Array.isArray(result.data.items)
+      ? result.data
+      : undefined;
   const completionPercent = progress
     ? (progress.summary.completion_percent ??
       (progress.summary.total > 0

@@ -809,7 +809,7 @@ test('Flow B: student /student/lo-trinh shows Stage 1 minimal 2x2 preview, appro
   await captureViewportScreenshot(page, 'pce-v2-student-roadmap-mobile-390x844.png');
 });
 
-test('Flow B2: /student/lo-trinh coexists with teacher-published LearnerRoadmap, exposes desktop analytics links, and survives cached enrollment switches without blanking', async ({
+test('Flow B2: /student/lo-trinh avoids duplicating legacy LearnerRoadmap under PCE, renders teacher LearnerRoadmap when no PCE exists, exposes desktop analytics links, and survives cached switches without blanking', async ({
   page,
 }) => {
   const secondEnrollmentId = '00000000-0000-4000-8000-000000000955';
@@ -837,7 +837,7 @@ test('Flow B2: /student/lo-trinh coexists with teacher-published LearnerRoadmap,
   };
   const publishedTeacherPlan = {
     id: teacherPlanId,
-    enrollment_id: enrollmentId,
+    enrollment_id: secondEnrollmentId,
     revision: 1,
     status: 'published',
     goal: 'Hoàn thiện thuyết trình dự án bằng tiếng Anh',
@@ -871,7 +871,7 @@ test('Flow B2: /student/lo-trinh coexists with teacher-published LearnerRoadmap,
     if (path === `/api/v1/enrollments/${enrollmentId}`) return route.fulfill({ json: enrollmentA });
     if (path === `/api/v1/enrollments/${secondEnrollmentId}`)
       return route.fulfill({ json: enrollmentB });
-    if (path === `/api/v1/enrollments/${enrollmentId}/learning-plans`) {
+    if (path === `/api/v1/enrollments/${secondEnrollmentId}/learning-plans`) {
       const status = url.searchParams.get('status');
       return route.fulfill({
         json: { items: status === 'published' ? [publishedTeacherPlan] : [], next_cursor: null },
@@ -962,14 +962,9 @@ test('Flow B2: /student/lo-trinh coexists with teacher-published LearnerRoadmap,
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/student/lo-trinh?ho-so=${enrollmentId}`);
 
-  // 1. Both PCE roadmap and teacher-published LearnerRoadmap render cleanly, with no redundant summary card
+  // 1. Enrollment A with PCE roadmap renders cleanly with no redundant summary card or duplicate legacy roadmap
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
-  await expect(
-    page.getByRole('heading', {
-      name: 'Hoàn thiện thuyết trình dự án bằng tiếng Anh',
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tiến độ lộ trình', exact: true })).toHaveCount(0);
   await expect(page.getByText(/Buổi tiếp theo: Bài/)).toHaveCount(0);
 
   // 2. Desktop 1-click links to analytics views are visible
@@ -986,17 +981,27 @@ test('Flow B2: /student/lo-trinh coexists with teacher-published LearnerRoadmap,
     linksNav.getByRole('link', { name: 'Lịch sử buổi học', exact: true }),
   ).toHaveAttribute('href', `/student/lich-su-hoc?ho-so=${enrollmentId}`);
 
-  // 3. Switch to enrollment B (no PCE framework, no teacher plan) -> empty state renders (never blank)
+  // 3. Switch to enrollment B (no PCE framework, teacher-published LearnerRoadmap) -> renders cleanly
   const enrollmentSelect = page.getByLabel('Hồ sơ học', { exact: true });
   await enrollmentSelect.selectOption(secondEnrollmentId);
   await expect(page.getByTestId('pce-student-roadmap')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Nội dung lộ trình', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', {
+      name: 'Hoàn thiện thuyết trình dự án bằng tiếng Anh',
+      exact: true,
+    }),
+  ).toBeVisible();
 
-  // 4. Switch back to A and back to B (cached PCE roadmap) -> still renders cleanly, never blanks
+  // 4. Switch back to A and back to B (cached PCE roadmap) -> still renders teacher roadmap, never blanks
   await enrollmentSelect.selectOption(enrollmentId);
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
   await enrollmentSelect.selectOption(secondEnrollmentId);
-  await expect(page.getByRole('region', { name: 'Nội dung lộ trình', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', {
+      name: 'Hoàn thiện thuyết trình dự án bằng tiếng Anh',
+      exact: true,
+    }),
+  ).toBeVisible();
 });
 
 test('Flow C: teacher reviews pending Module 1 on /teacher/kiem-duyet-noi-dung with compact 4-pill strip, edits cleanly, approves, and stays overflow-free', async ({
