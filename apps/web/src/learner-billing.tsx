@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
+import { Link } from 'react-router';
 import {
+  IconArrowRight,
   IconCash,
   IconChevronDown,
   IconCopy,
@@ -23,7 +25,14 @@ import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay } from './dates';
 import { Empty, Field, LoadState, Modal, Notice, PageControls } from './ui';
 import { useRealtimeStream } from './realtime';
-import { billingErrorMessage, formatVnd, gatewayProviderLabel } from './billing-types';
+import {
+  billingErrorMessage,
+  computeLotDisplayAllocations,
+  formatPaymentReferenceLabel,
+  formatVnd,
+  gatewayProviderLabel,
+  isFreeTrialBillingEnrollment,
+} from './billing-types';
 import type {
   CreditLotsResponse,
   GatewayProvider,
@@ -152,14 +161,18 @@ export function LearnerBillingConsole({
     collectPages<PaymentOrder>('/payment-orders', { enrollment_id: enrollment.id }, signal),
   );
 
+  const isFreeTrial = isFreeTrialBillingEnrollment(enrollment);
   const quotePath = '/enrollments/' + enrollment.id + '/payment-order-quote';
-  const defaults = useLoad(`${quotePath}:${enrollment.version}:${revision}`, (signal) =>
-    request<OrderQuote>(quotePath, { signal }),
+  const defaults = useLoad(
+    `${quotePath}:${enrollment.version}:${isFreeTrial ? 'trial' : 'paid'}:${revision}`,
+    (signal) => (isFreeTrial ? Promise.resolve(null) : request<OrderQuote>(quotePath, { signal })),
   );
 
-  const initialQuote = defaults.result.state === 'ready' ? defaults.result.data : undefined;
+  const initialQuote =
+    defaults.result.state === 'ready' ? (defaults.result.data ?? undefined) : undefined;
   const quantity = units === undefined ? initialQuote?.credit_units : Number(units);
   const customQuantity =
+    !isFreeTrial &&
     initialQuote &&
     quantity !== undefined &&
     Number.isInteger(quantity) &&
@@ -172,7 +185,7 @@ export function LearnerBillingConsole({
   const customQuote = useLoad(
     `${quotePath}:${enrollment.version}:${customQuantity}:${revision}`,
     (signal) =>
-      customQuantity === undefined
+      isFreeTrial || customQuantity === undefined
         ? Promise.resolve(null)
         : request<OrderQuote>(`${quotePath}?credit_units=${customQuantity}`, { signal }),
   );
@@ -733,14 +746,36 @@ export function LearnerBillingConsole({
                 </p>
               )}
 
-              {defaults.result.state !== 'ready' ? (
+              {isFreeTrial ? (
+                <div
+                  data-testid="trial-billing-upgrade-card"
+                  className="flex flex-col gap-3 rounded-2xl border border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="info">Học thử 1-1 miễn phí (0 ₫)</Badge>
+                    </div>
+                    <p className="text-sm leading-relaxed text-foreground">
+                      Hồ sơ hiện tại là gói học thử miễn phí nên chưa cần chuyển khoản. Sau buổi học
+                      thử, bạn có thể chọn khóa học chính thức để đăng ký gói buổi và thanh toán
+                      VietQR.
+                    </p>
+                  </div>
+                  <Button asChild className="shrink-0 rounded-full">
+                    <Link to="/student/khoa-hoc">
+                      <span>Chọn khóa học chính thức</span>
+                      <IconArrowRight data-icon="inline-end" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+              ) : defaults.result.state !== 'ready' ? (
                 <LoadState
                   {...(defaults.result.state === 'error' && {
                     message: defaults.result.message,
                     retry: defaults.reload,
                   })}
                 />
-              ) : defaults.result.data.can_choose_credit_units ? (
+              ) : defaults.result.data?.can_choose_credit_units ? (
                 <form className="flex flex-col gap-4" onSubmit={handleCreateOrder}>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     {presets.length > 0 && (
@@ -874,7 +909,7 @@ export function LearnerBillingConsole({
                           </>
                         ) : (
                           <strong className="text-xl font-bold text-foreground tabular-nums">
-                            {quote?.amount_vnd != null ? formatVnd(quote.amount_vnd) : '—'}
+                            {quote?.amount_vnd != null ? formatVnd(quote.amount_vnd) : 'Đang tính…'}
                           </strong>
                         )}
                         {quote?.credit_units != null && (
@@ -908,7 +943,7 @@ export function LearnerBillingConsole({
               ) : (
                 <Notice error>
                   {billingErrorMessage(
-                    new ApiError(defaults.result.data.blocked_code ?? 'REQUEST_FAILED', 409),
+                    new ApiError(defaults.result.data?.blocked_code ?? 'REQUEST_FAILED', 409),
                     errorMessage,
                   )}
                 </Notice>
@@ -1089,8 +1124,13 @@ export function LearnerBillingConsole({
                                     : 'Chuyển khoản'}{' '}
                                 · {calendarDate(record.created_at)}
                               </span>
-                              <span className="block truncate font-mono text-xs text-muted-foreground">
-                                {record.reference}
+                              <span
+                                className={cn(
+                                  'block truncate text-xs text-muted-foreground',
+                                  !/^TRIAL-/i.test(record.reference) && 'font-mono',
+                                )}
+                              >
+                                {formatPaymentReferenceLabel(record.reference)}
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -1314,68 +1354,89 @@ export function LearnerBillingConsole({
               ) : refundsLoad.result.data.lotsData.lots.length === 0 ? (
                 <Empty>Chưa có gói thanh toán đã xác nhận.</Empty>
               ) : (
-                <div className="flex flex-col divide-y divide-border/70 border-t border-border/70">
-                  {refundsLoad.result.data.lotsData.lots.map((lot) => {
-                    const pct =
-                      lot.total_units > 0
-                        ? Math.round((lot.remaining_units / lot.total_units) * 100)
-                        : 0;
-                    return (
-                      <div key={lot.id} className="flex flex-col gap-2 py-3.5 first:pt-3 last:pb-0">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-semibold text-foreground">
-                            {lot.payment_reference}
-                          </span>
-                          <Badge
-                            variant={lot.lot_source === 'confirmed_payment' ? 'success' : 'warning'}
-                            className={cn(
-                              'pill',
-                              lot.lot_source === 'confirmed_payment' ? 'positive' : 'pending',
-                            )}
+                (() => {
+                  const { lots, balance } = refundsLoad.result.data.lotsData;
+                  const lotAllocations = computeLotDisplayAllocations(lots, balance);
+                  return (
+                    <div className="flex flex-col divide-y divide-border/70 border-t border-border/70">
+                      {lots.map((lot) => {
+                        const alloc = lotAllocations.get(lot.id) ?? {
+                          available: lot.remaining_units,
+                          reserved: 0,
+                          consumed: 0,
+                          held: lot.held_units,
+                        };
+                        const pct =
+                          lot.total_units > 0
+                            ? Math.round((alloc.available / lot.total_units) * 100)
+                            : 0;
+                        const lotRefLabel = formatPaymentReferenceLabel(lot.payment_reference);
+                        const detailParts = [
+                          alloc.reserved > 0 ? `Đang giữ lịch: ${alloc.reserved}` : '',
+                          alloc.consumed > 0 ? `Đã học: ${alloc.consumed}` : '',
+                          lot.held_units > 0 ? `Giữ hoàn: ${lot.held_units}` : '',
+                          lot.refunded_units > 0 ? `Đã hoàn: ${lot.refunded_units}` : '',
+                          lot.expired_units > 0 ? `Hết hạn: ${lot.expired_units}` : '',
+                          lot.transferred_units > 0 ? `Đã chuyển: ${lot.transferred_units}` : '',
+                        ].filter(Boolean);
+                        return (
+                          <div
+                            key={lot.id}
+                            className="flex flex-col gap-2 py-3.5 first:pt-3 last:pb-0"
                           >
-                            {lot.lot_source === 'confirmed_payment' ? (
-                              <IconShieldCheck size={13} aria-hidden="true" />
-                            ) : null}
-                            <span>
-                              {lot.lot_source === 'confirmed_payment'
-                                ? 'Đã xác thực'
-                                : 'Chờ xác nhận'}
-                            </span>
-                          </Badge>
-                        </div>
-                        <Progress value={pct} aria-hidden="true" className="h-1.5" />
-                        <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                          <strong className="font-semibold text-foreground">
-                            Còn {lot.remaining_units}/{lot.total_units} buổi
-                          </strong>
-                          <span className="text-muted-foreground">{formatVnd(lot.amount_vnd)}</span>
-                        </div>
-                        {lot.expires_at && (
-                          <p className="text-[0.6875rem] text-muted-foreground tabular-nums">
-                            Hạn sử dụng: {fullDay(lot.expires_at)}
-                          </p>
-                        )}
-                        {(lot.held_units > 0 ||
-                          lot.refunded_units > 0 ||
-                          lot.expired_units > 0 ||
-                          lot.transferred_units > 0) && (
-                          <p className="text-[0.6875rem] text-muted-foreground tabular-nums">
-                            {[
-                              lot.held_units > 0 ? `Giữ hoàn: ${lot.held_units}` : '',
-                              lot.refunded_units > 0 ? `Đã hoàn: ${lot.refunded_units}` : '',
-                              lot.expired_units > 0 ? `Hết hạn: ${lot.expired_units}` : '',
-                              lot.transferred_units > 0
-                                ? `Đã chuyển: ${lot.transferred_units}`
-                                : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                className={cn(
+                                  'text-xs font-semibold text-foreground',
+                                  !/^TRIAL-/i.test(lot.payment_reference) && 'font-mono',
+                                )}
+                              >
+                                {lotRefLabel}
+                              </span>
+                              <Badge
+                                variant={
+                                  lot.lot_source === 'confirmed_payment' ? 'success' : 'warning'
+                                }
+                                className={cn(
+                                  'pill',
+                                  lot.lot_source === 'confirmed_payment' ? 'positive' : 'pending',
+                                )}
+                              >
+                                {lot.lot_source === 'confirmed_payment' ? (
+                                  <IconShieldCheck size={13} aria-hidden="true" />
+                                ) : null}
+                                <span>
+                                  {lot.lot_source === 'confirmed_payment'
+                                    ? 'Đã xác thực'
+                                    : 'Chờ xác nhận'}
+                                </span>
+                              </Badge>
+                            </div>
+                            <Progress value={pct} aria-hidden="true" className="h-1.5" />
+                            <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                              <strong className="font-semibold text-foreground">
+                                Còn {alloc.available}/{lot.total_units} buổi
+                              </strong>
+                              <span className="text-muted-foreground">
+                                {formatVnd(lot.amount_vnd)}
+                              </span>
+                            </div>
+                            {lot.expires_at && (
+                              <p className="text-[0.6875rem] text-muted-foreground tabular-nums">
+                                Hạn sử dụng: {fullDay(lot.expires_at)}
+                              </p>
+                            )}
+                            {detailParts.length > 0 && (
+                              <p className="text-[0.6875rem] text-muted-foreground tabular-nums">
+                                {detailParts.join(' · ')}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()
               )}
             </CardContent>
           </Card>

@@ -669,3 +669,55 @@ export function generateQrMatrix(payload: string): boolean[][] {
 
   return bestMatrix ?? baseModules;
 }
+
+export function isFreeTrialBillingEnrollment(enrollment: {
+  agreed_price_vnd?: number | null;
+}): boolean {
+  return enrollment.agreed_price_vnd === 0;
+}
+
+export function formatPaymentReferenceLabel(reference: string | null | undefined): string {
+  const trimmed = reference?.trim() ?? '';
+  if (!trimmed) return 'Không có mã tham chiếu';
+  if (/^TRIAL-/i.test(trimmed)) return 'Gói học thử 1-1 miễn phí';
+  return trimmed;
+}
+
+export interface LotDisplayAllocation {
+  available: number;
+  reserved: number;
+  consumed: number;
+  held: number;
+}
+
+/**
+ * Mirrors backend FIFO allocation (`computeFifoRefundPlan`):
+ * `lot.remaining_units` already excludes held/refunded/expired/transferred units,
+ * while `balance.consumed` and `balance.lesson_reserved` are allocated oldest-to-newest.
+ */
+export function computeLotDisplayAllocations(
+  lots: ReadonlyArray<Pick<CreditLot, 'id' | 'remaining_units' | 'held_units'>>,
+  balance: Pick<DetailedCreditBalance, 'consumed' | 'lesson_reserved'>,
+): Map<string, LotDisplayAllocation> {
+  let remainingConsumed = Math.max(0, balance.consumed);
+  let remainingReserved = Math.max(0, balance.lesson_reserved);
+  const allocations = new Map<string, LotDisplayAllocation>();
+
+  for (const lot of lots) {
+    const lotUnits = Math.max(0, lot.remaining_units);
+    const consumedInLot = Math.min(lotUnits, remainingConsumed);
+    remainingConsumed -= consumedInLot;
+    const reservedInLot = Math.min(lotUnits - consumedInLot, remainingReserved);
+    remainingReserved -= reservedInLot;
+    const availableInLot = Math.max(0, lotUnits - consumedInLot - reservedInLot);
+
+    allocations.set(lot.id, {
+      available: availableInLot,
+      reserved: reservedInLot,
+      consumed: consumedInLot,
+      held: Math.max(0, lot.held_units),
+    });
+  }
+
+  return allocations;
+}
