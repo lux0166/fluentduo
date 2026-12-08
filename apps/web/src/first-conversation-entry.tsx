@@ -29,14 +29,14 @@ export function FirstConversationEntryContent({
         data-testid="first-conversation-header-actions"
       >
         {canAssess && (
-          <Button asChild size="xs" variant="outline" className="rounded-xl font-medium">
+          <Button asChild size="sm" variant="outline" className="rounded-xl font-medium">
             <Link to={firstConversationAssessmentPath}>
               {session.assessment_revision > 0 ? 'Xem kết quả đánh giá' : 'Đánh giá đầu vào'}
             </Link>
           </Button>
         )}
         {showInterviewLink && (
-          <Button asChild size="xs" variant="outline" className="rounded-xl font-medium">
+          <Button asChild size="sm" variant="outline" className="rounded-xl font-medium">
             <Link to={firstConversationPath}>
               {session.step === 'proposal'
                 ? 'Xem đề xuất'

@@ -612,7 +612,7 @@ function Results({
               {isFallback && onRegenerateRoadmap && (
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[color:var(--aw-border-strong)] bg-[color:var(--aw-surface)] px-2.5 py-1 text-xs font-semibold text-[color:var(--aw-text)] transition-colors hover:bg-[color:var(--aw-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--aw-coral)] disabled:opacity-60"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[color:var(--aw-border-strong)] bg-[color:var(--aw-surface)] px-3 py-2 text-xs font-semibold text-[color:var(--aw-text)] transition-colors hover:bg-[color:var(--aw-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--aw-coral)] disabled:opacity-60"
                   disabled={regeneratingRoadmap}
                   onClick={onRegenerateRoadmap}
                 >

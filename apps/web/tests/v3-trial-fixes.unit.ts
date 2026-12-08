@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Checkbox } from '../src/components/ui/checkbox';
 import {
   computeLotDisplayAllocations,
   formatPaymentReferenceLabel,
@@ -336,4 +341,23 @@ test('V3-12: student catalog omits free-trial promise when trialUsed and hides H
     shouldShowCatalogBillingLink({ already_enrolled: false, price_vnd: 2_400_000 }),
     false,
   );
+});
+
+test('V3-11: touch targets meet 44px on Checkbox, assessment replay chip, typewriter skip, and heatmap uses WAI-ARIA grid', () => {
+  const checkboxHtml = renderToStaticMarkup(createElement(Checkbox, { 'aria-label': 'Chọn kỹ năng' }));
+  assert.ok(checkboxHtml.includes('size-11'), 'Checkbox button should provide 44px hit area');
+  assert.ok(checkboxHtml.includes('aria-label="Chọn kỹ năng"'));
+
+  const srcRoot = path.resolve(import.meta.dirname, '..', 'src');
+  const awCss = readFileSync(path.join(srcRoot, 'assessment-workspace.css'), 'utf8');
+  assert.match(awCss, /\.aw-replay-chip\s*\{[\s\S]*?min-block-size:\s*2\.75rem;/);
+
+  const motionCss = readFileSync(path.join(srcRoot, 'motion.css'), 'utf8');
+  assert.match(motionCss, /\.fd-typewriter-skip\s*\{[\s\S]*?min-block-size:\s*2\.75rem;/);
+
+  const dashboardTsx = readFileSync(path.join(srcRoot, 'learner-dashboard.tsx'), 'utf8');
+  assert.ok(dashboardTsx.includes('role="grid"'));
+  assert.ok(dashboardTsx.includes('role="row"'));
+  assert.ok(dashboardTsx.includes('role="gridcell"'));
+  assert.equal(dashboardTsx.includes('HTMLButtonElement'), false);
 });

@@ -450,12 +450,16 @@ export function LearnerKnowledgeGraph({
             {assessmentSkills.map((sk) => {
               const checked = !hiddenSkills.has(sk);
               const count = summary.counts_by_skill[sk] ?? 0;
+              const checkboxId = `kg-skill-filter-${sk}`;
               return (
                 <label
                   key={sk}
+                  htmlFor={checkboxId}
                   className="flex min-h-11 min-w-11 cursor-pointer items-center gap-2 text-xs font-medium"
                 >
                   <Checkbox
+                    id={checkboxId}
+                    aria-label={`Hiển thị kỹ năng ${skillNames[sk]}`}
                     checked={checked}
                     onCheckedChange={(isChecked) =>
                       setHiddenSkills((prev) => {

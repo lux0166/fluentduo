@@ -377,9 +377,11 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                         : skill === 'reading'
                           ? 'Đọc'
                           : 'Viết';
+                  const checkboxId = `exam-gen-skill-${skill}`;
                   return (
                     <label
                       key={skill}
+                      htmlFor={checkboxId}
                       className={cn(
                         'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors',
                         checked
@@ -388,6 +390,8 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                       )}
                     >
                       <Checkbox
+                        id={checkboxId}
+                        aria-label={`Chọn kỹ năng ${shortLabel}`}
                         checked={checked}
                         disabled={action.busy}
                         onCheckedChange={() => toggleSkill(skill)}
@@ -592,8 +596,13 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                     />
                   </div>
 
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-foreground">
+                  <label
+                    htmlFor="exam-gen-auto-start"
+                    className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-foreground"
+                  >
                     <Checkbox
+                      id="exam-gen-auto-start"
+                      aria-label="Vào phòng thi ngay sau khi tạo xong"
                       checked={autoStartExam}
                       disabled={action.busy}
                       onCheckedChange={(v) => setAutoStartExam(Boolean(v))}

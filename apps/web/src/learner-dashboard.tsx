@@ -153,7 +153,7 @@ function StudyActivityHeatmap({
   onSelectDate: (date: string) => void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const cellButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const cellRefs = useRef(new Map<string, HTMLDivElement>());
   const wasScrollableRef = useRef(false);
   const pinnedToEndRef = useRef(true);
   const lastSnappedScrollLeftRef = useRef(0);
@@ -232,10 +232,10 @@ function StudyActivityHeatmap({
     const target = grid.weeks[clampedWeek]?.days[clampedDay];
     if (!target) return;
     setFocusedDate(target.date);
-    const btn = cellButtonRefs.current.get(target.date);
-    if (btn) {
-      btn.focus();
-      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const cellEl = cellRefs.current.get(target.date);
+    if (cellEl) {
+      cellEl.focus();
+      cellEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   };
 
@@ -280,9 +280,9 @@ function StudyActivityHeatmap({
               ))}
             </div>
 
-            {/* 7 rows x 36 columns with roving tabIndex (single Tab stop + arrow-key navigation) */}
+            {/* 7 rows x 36 columns with WAI-ARIA grid + roving tabIndex (single Tab stop + arrow-key navigation) */}
             <div
-              role="group"
+              role="grid"
               aria-label="Bản đồ nhiệt hoạt động học tập 36 tuần gần nhất"
               className="grid gap-1 lg:gap-0.5 xl:gap-1"
               style={{
@@ -290,7 +290,11 @@ function StudyActivityHeatmap({
               }}
             >
               {grid.weeks.map((week) => (
-                <div key={week.startDate} className="flex flex-col gap-1 lg:gap-0.5 xl:gap-1">
+                <div
+                  key={week.startDate}
+                  role="row"
+                  className="flex flex-col gap-1 lg:gap-0.5 xl:gap-1"
+                >
                   {week.days.map((cell) => {
                     const isSelected = selectedDate === cell.date;
                     const isTabbable = cell.date === activeFocusDate;
@@ -300,18 +304,18 @@ function StudyActivityHeatmap({
                         ? `${cell.labelVi}: ${cell.count} hoạt động`
                         : `${cell.labelVi}: Chưa có hoạt động`;
                     return (
-                      <button
+                      <div
                         key={cell.date}
                         ref={(node) => {
-                          if (node) cellButtonRefs.current.set(cell.date, node);
-                          else cellButtonRefs.current.delete(cell.date);
+                          if (node) cellRefs.current.set(cell.date, node);
+                          else cellRefs.current.delete(cell.date);
                         }}
-                        type="button"
+                        role="gridcell"
                         tabIndex={isTabbable ? 0 : -1}
                         data-heatmap-date={cell.date}
                         data-heatmap-level={cell.level}
                         aria-label={ariaText}
-                        aria-pressed={isSelected}
+                        aria-selected={isSelected}
                         title={ariaText}
                         onFocus={() => setFocusedDate(cell.date)}
                         onClick={() => {
@@ -319,7 +323,11 @@ function StudyActivityHeatmap({
                           onSelectDate(cell.date);
                         }}
                         onKeyDown={(event) => {
-                          if (event.key === 'ArrowRight') {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setFocusedDate(cell.date);
+                            onSelectDate(cell.date);
+                          } else if (event.key === 'ArrowRight') {
                             event.preventDefault();
                             moveFocusTo(cell.weekIndex + 1, cell.weekdayIndex);
                           } else if (event.key === 'ArrowLeft') {

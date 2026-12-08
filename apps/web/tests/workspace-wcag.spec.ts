@@ -1059,26 +1059,31 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await expect(creditsRegion.locator('.balance-main dd')).toHaveText('8');
   await expect(creditsRegion.locator('.balance-pair dd').last()).toHaveText('6');
 
-  // Activity Heatmap cell click updates aria-pressed and aria-live readout, and toggles back to skill priority
+  // Activity Heatmap cell click updates aria-selected and aria-live readout, and toggles back to skill priority
   const perfRegion = page.getByRole('region', { name: 'Hiệu suất học tập', exact: true });
   const heatmap = perfRegion.getByTestId('learner-activity-heatmap');
   await expect(heatmap).toBeVisible();
-  const todayCell = heatmap.locator('button[data-heatmap-date="2026-10-24"]');
-  await expect(todayCell).toHaveAttribute('aria-pressed', 'false');
+  await expect(heatmap.locator('button')).toHaveCount(0);
+  const todayCell = heatmap.locator('[role="gridcell"][data-heatmap-date="2026-10-24"]');
+  await expect(todayCell).toHaveAttribute('aria-selected', 'false');
   await todayCell.click();
-  await expect(todayCell).toHaveAttribute('aria-pressed', 'true');
+  await expect(todayCell).toHaveAttribute('aria-selected', 'true');
   await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Thứ 7, 24/10/2026');
   await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('1 hoạt động');
   await todayCell.click();
-  await expect(todayCell).toHaveAttribute('aria-pressed', 'false');
+  await expect(todayCell).toHaveAttribute('aria-selected', 'false');
   await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Viết: 71/100');
 
-  // Heatmap uses roving tabIndex (single Tab stop) + arrow-key grid navigation
-  await expect(heatmap.locator('button[data-heatmap-date][tabindex="0"]')).toHaveCount(1);
+  // Heatmap uses WAI-ARIA grid + roving tabIndex (single Tab stop) + Enter/Space + arrow-key navigation
+  await expect(heatmap.locator('[role="gridcell"][data-heatmap-date][tabindex="0"]')).toHaveCount(1);
   await todayCell.focus();
+  await page.keyboard.press('Enter');
+  await expect(todayCell).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Space');
+  await expect(todayCell).toHaveAttribute('aria-selected', 'false');
   await page.keyboard.press('ArrowLeft');
-  await expect(heatmap.locator('button[data-heatmap-date="2026-10-17"]')).toBeFocused();
-  await expect(heatmap.locator('button[data-heatmap-date][tabindex="0"]')).toHaveCount(1);
+  await expect(heatmap.locator('[role="gridcell"][data-heatmap-date="2026-10-17"]')).toBeFocused();
+  await expect(heatmap.locator('[role="gridcell"][data-heatmap-date][tabindex="0"]')).toHaveCount(1);
 
   // At 1024x768 (both default overlay scrollbar and +15px classic Windows scrollbar reservation),
   // all 36 weeks, 12 date ticks, square cells, T2..CN labels, and focus-ring edges fit without clipping
@@ -1112,7 +1117,9 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
         /^(T[2-7]|CN)$/.test(s.textContent?.trim() ?? ''),
       );
       const firstColCells = Array.from(
-        scroller.querySelectorAll<HTMLElement>('[role="group"] > div:first-child button'),
+        scroller.querySelectorAll<HTMLElement>(
+          '[role="grid"] > [role="row"]:first-child [role="gridcell"]',
+        ),
       );
       const maxAlignDeltaY = Math.max(
         ...weekdayLabels.map((label, idx) => {

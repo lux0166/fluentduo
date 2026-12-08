@@ -131,7 +131,10 @@
 }
 
 .fd-typewriter-skip {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  padding: 0 0.25rem;
   border: 0;
   background: transparent;
   font-size: 0.75rem;

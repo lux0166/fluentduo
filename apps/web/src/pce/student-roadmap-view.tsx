@@ -235,7 +235,7 @@ export function StudentRoadmapContent({
             <Button
               type="button"
               variant="outline"
-              size="xs"
+              size="sm"
               className="font-medium"
               disabled={refreshingRoadmap}
               onClick={onRefreshRoadmap}
@@ -394,7 +394,7 @@ export function StudentRoadmapContent({
                 )}
                 <Link
                   to={assessmentHref}
-                  className="inline-flex items-center gap-1.5 self-start rounded-sm py-0.5 text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-sm py-2 text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span>Xem lại hồ sơ năng lực &amp; các chặng học</span>
                   <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
