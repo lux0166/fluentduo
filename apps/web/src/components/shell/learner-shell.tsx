@@ -31,6 +31,12 @@ import {
   useLearnerAside,
 } from './learner-fleet-aside';
 import { NotificationBellLink } from './notification-bell-link';
+import {
+  appendEnrollmentQuery,
+  buildLearnerFolderTabs,
+  buildMobilePracticeSubNav,
+  isLearnerNavItemGroupedActive,
+} from './learner-shell-nav';
 import { getUserInitials } from './user-initials';
 
 const LEARNER_AURORA_STOPS = ['#e0f5f2', '#f2f4f0', '#fef3c7'] as const;
@@ -192,138 +198,6 @@ function useMediaMatch(query: string) {
   return matches;
 }
 
-interface FolderTabItem {
-  label: string;
-  to: string;
-  active: boolean;
-}
-
-function appendEnrollmentQuery(target: string, enrollmentId: string | null): string {
-  if (!enrollmentId) return target;
-  return target + (target.includes('?') ? '&' : '?') + 'ho-so=' + encodeURIComponent(enrollmentId);
-}
-
-function buildFolderTabs(pathname: string, searchParams: URLSearchParams): FolderTabItem[] {
-  const enrollmentId = searchParams.get('ho-so');
-  const link = (path: string) => appendEnrollmentQuery(path, enrollmentId);
-
-  if (
-    pathname.startsWith('/student/tu-luyen') ||
-    pathname.startsWith('/student/de-thi') ||
-    pathname.startsWith('/student/on-tap')
-  ) {
-    return [
-      {
-        label: 'Tự luyện AI',
-        to: link('/student/tu-luyen'),
-        active: pathname.startsWith('/student/tu-luyen'),
-      },
-      {
-        label: 'Ôn tập',
-        to: link('/student/on-tap'),
-        active: pathname.startsWith('/student/on-tap'),
-      },
-      {
-        label: 'Thi & Luyện đề',
-        to: link('/student/de-thi'),
-        active: pathname.startsWith('/student/de-thi'),
-      },
-    ];
-  }
-
-  if (
-    pathname.startsWith('/student/nang-luc') ||
-    pathname.startsWith('/student/tien-bo') ||
-    pathname.startsWith('/student/lich-su-hoc')
-  ) {
-    return [
-      {
-        label: 'Năng lực',
-        to: link('/student/nang-luc'),
-        active: pathname === '/student/nang-luc',
-      },
-      { label: 'Tiến bộ', to: link('/student/tien-bo'), active: pathname === '/student/tien-bo' },
-      {
-        label: 'Lịch sử',
-        to: link('/student/lich-su-hoc'),
-        active: pathname === '/student/lich-su-hoc',
-      },
-      {
-        label: 'Bảng học',
-        to: link('/student/bang-hoc'),
-        active: pathname === '/student/bang-hoc',
-      },
-    ];
-  }
-
-  if (
-    pathname.startsWith('/student/lich-hoc') ||
-    pathname.startsWith('/student/hoc-phi') ||
-    pathname.startsWith('/student/khoa-hoc')
-  ) {
-    return [
-      {
-        label: 'Lịch học',
-        to: link('/student/lich-hoc'),
-        active: pathname.startsWith('/student/lich-hoc'),
-      },
-      {
-        label: 'Học phí',
-        to: link('/student/hoc-phi'),
-        active: pathname.startsWith('/student/hoc-phi'),
-      },
-      {
-        label: 'Khóa học',
-        to: '/student/khoa-hoc',
-        active: pathname.startsWith('/student/khoa-hoc'),
-      },
-      {
-        label: 'Bảng học',
-        to: link('/student/bang-hoc'),
-        active: pathname === '/student/bang-hoc',
-      },
-    ];
-  }
-
-  if (
-    pathname.startsWith('/student/ho-so') ||
-    pathname.startsWith('/student/thong-bao') ||
-    pathname.startsWith('/student/tin-nhan') ||
-    pathname.startsWith('/student/ho-tro')
-  ) {
-    return [
-      { label: 'Tổng quan', to: link('/student'), active: pathname === '/student' },
-      {
-        label: 'Tin nhắn',
-        to: '/student/tin-nhan',
-        active: pathname.startsWith('/student/tin-nhan'),
-      },
-      {
-        label: 'Hỗ trợ',
-        to: '/student/ho-tro',
-        active: pathname.startsWith('/student/ho-tro'),
-      },
-      {
-        label: 'Thông báo',
-        to: '/student/thong-bao',
-        active: pathname.startsWith('/student/thong-bao'),
-      },
-      { label: 'Hồ sơ', to: '/student/ho-so', active: pathname.startsWith('/student/ho-so') },
-    ];
-  }
-
-  return [
-    { label: 'Tổng quan', to: link('/student'), active: pathname === '/student' },
-    { label: 'Lộ trình', to: link('/student/lo-trinh'), active: pathname === '/student/lo-trinh' },
-    { label: 'Bảng học', to: link('/student/bang-hoc'), active: pathname === '/student/bang-hoc' },
-    {
-      label: 'Bài tập',
-      to: link('/student/bai-tap'),
-      active: pathname.startsWith('/student/bai-tap'),
-    },
-  ];
-}
-
 function LearnerShellInner({
   name,
   userId,
@@ -369,6 +243,7 @@ function LearnerShellInner({
   const mainRef = useRef<HTMLElement>(null);
   const aiPopupRef = useRef<HTMLDivElement>(null);
   const aiFabRef = useRef<HTMLButtonElement>(null);
+  const aiHeaderToggleRef = useRef<HTMLButtonElement>(null);
   const prevAiVisibleRef = useRef(isAiVisible);
   const prevAiPathnameRef = useRef(pathname);
   const shouldRestoreAiFocusRef = useRef(false);
@@ -391,7 +266,7 @@ function LearnerShellInner({
         (active instanceof Node && aiPopupRef.current?.contains(active))
       ) {
         shouldRestoreAiFocusRef.current = false;
-        aiFabRef.current?.focus();
+        (aiFabRef.current ?? aiHeaderToggleRef.current)?.focus();
       }
     } else if (isAiVisible) {
       shouldRestoreAiFocusRef.current = false;
@@ -451,7 +326,8 @@ function LearnerShellInner({
   const themeTip = theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối';
   const ThemeIcon = theme === 'dark' ? IconSun : IconMoon;
   const enrollmentId = searchParams.get('ho-so');
-  const folderTabs = buildFolderTabs(pathname, searchParams);
+  const folderTabs = buildLearnerFolderTabs(pathname, searchParams);
+  const mobilePracticeSubNav = !isDesktop ? buildMobilePracticeSubNav(pathname, searchParams) : null;
   const setAsideHost = asideCtx?.setAsideHost;
   const hasCustomAside = asideCtx?.hasCustomAside ?? false;
 
@@ -525,15 +401,7 @@ function LearnerShellInner({
               aria-label="Điều hướng chính"
             >
               {learnerDesktopNavigation.map(([to, title, Icon]) => {
-                const grouped =
-                  (to === '/student/tu-luyen' &&
-                    (pathname.startsWith('/student/on-tap') ||
-                      pathname.startsWith('/student/de-thi'))) ||
-                  (to === '/student/lo-trinh' &&
-                    (pathname.startsWith('/student/nang-luc') ||
-                      pathname.startsWith('/student/bang-hoc') ||
-                      pathname.startsWith('/student/tien-bo') ||
-                      pathname.startsWith('/student/lich-su-hoc')));
+                const grouped = isLearnerNavItemGroupedActive(to, pathname);
                 const content = (
                   <>
                     <Icon size={19} stroke={1.75} aria-hidden="true" />
@@ -724,6 +592,7 @@ function LearnerShellInner({
                     <ThemeIcon size={18} stroke={1.75} aria-hidden="true" />
                   </button>
                   <button
+                    ref={!isDesktop ? aiHeaderToggleRef : undefined}
                     type="button"
                     data-testid="learner-ai-toggle"
                     aria-label={isAiVisible ? 'Ẩn Alex · Gia sư AI' : 'Mở Alex · Gia sư AI'}
@@ -752,12 +621,35 @@ function LearnerShellInner({
                   />
                 </div>
               </div>
+              {mobilePracticeSubNav && (
+                <nav
+                  data-testid="mobile-practice-subnav"
+                  aria-label="Phân khu luyện tập"
+                  className="mx-auto grid w-full max-w-[1400px] grid-cols-3 gap-1 border-t border-border/70 px-2.5 py-1.5 sm:px-6"
+                >
+                  {mobilePracticeSubNav.map((tab) => (
+                    <Link
+                      key={tab.to + tab.label}
+                      to={tab.to}
+                      aria-current={tab.active ? 'page' : undefined}
+                      className={cn(
+                        'inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-full px-2 py-1.5 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        tab.active
+                          ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      )}
+                    >
+                      {tab.label}
+                    </Link>
+                  ))}
+                </nav>
+              )}
             </header>
           )}
 
           <main
             ref={mainRef}
-            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:scroll-pb-20 md:px-5 md:pt-3 md:pb-20 lg:px-6 lg:pt-3.5 lg:pb-20 focus:outline-none"
+            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:scroll-pb-28 md:px-5 md:pt-3 md:pb-28 lg:px-6 lg:pt-3.5 lg:pb-28 focus:outline-none"
             id="main"
             tabIndex={-1}
           >
@@ -774,7 +666,7 @@ function LearnerShellInner({
           aria-hidden={!isAiVisible || undefined}
           data-testid="learner-ai-popup"
           className={cn(
-            'learner-fleet-aside-panel fixed right-4 bottom-36 z-40 h-[min(520px,calc(100dvh-13rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-20 md:h-[min(560px,calc(100dvh-10rem))]',
+            'learner-fleet-aside-panel fixed right-4 bottom-20 z-40 h-[min(520px,calc(100dvh-10rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-20 md:h-[min(560px,calc(100dvh-10rem))]',
             isAiVisible ? 'flex' : 'hidden',
           )}
         >
@@ -786,37 +678,38 @@ function LearnerShellInner({
         </div>
       )}
 
-      {isAiVisible ? (
-        <Button
-          ref={aiFabRef}
-          type="button"
-          variant="outline"
-          size="icon"
-          data-testid="learner-ai-fab"
-          aria-label="Ẩn Alex · Gia sư AI"
-          aria-expanded={true}
-          title="Ẩn Alex · Gia sư AI"
-          onClick={onToggleAi}
-          className="fixed right-4 bottom-20 z-40 size-11 min-h-11 min-w-11 rounded-full bg-card shadow-md md:right-5 md:bottom-5"
-        >
-          <IconX aria-hidden="true" />
-        </Button>
-      ) : (
-        <Button
-          ref={aiFabRef}
-          type="button"
-          variant="default"
-          data-testid="learner-ai-fab"
-          aria-label="Mở Alex · Gia sư AI"
-          aria-expanded={false}
-          title="Mở Alex · Gia sư AI"
-          onClick={onToggleAi}
-          className="fixed right-4 bottom-20 z-40 min-h-11 rounded-full px-4 text-xs font-semibold shadow-md md:right-5 md:bottom-5"
-        >
-          <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
-          <span>Alex · Gia sư AI</span>
-        </Button>
-      )}
+      {isDesktop &&
+        (isAiVisible ? (
+          <Button
+            ref={aiFabRef}
+            type="button"
+            variant="outline"
+            size="icon"
+            data-testid="learner-ai-fab"
+            aria-label="Ẩn Alex · Gia sư AI"
+            aria-expanded={true}
+            title="Ẩn Alex · Gia sư AI"
+            onClick={onToggleAi}
+            className="fixed right-5 bottom-5 z-40 size-11 min-h-11 min-w-11 rounded-full bg-card shadow-md"
+          >
+            <IconX aria-hidden="true" />
+          </Button>
+        ) : (
+          <Button
+            ref={aiFabRef}
+            type="button"
+            variant="default"
+            data-testid="learner-ai-fab"
+            aria-label="Mở Alex · Gia sư AI"
+            aria-expanded={false}
+            title="Mở Alex · Gia sư AI"
+            onClick={onToggleAi}
+            className="fixed right-5 bottom-5 z-40 min-h-11 rounded-full px-4 text-xs font-semibold shadow-md"
+          >
+            <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
+            <span>Alex · Gia sư AI</span>
+          </Button>
+        ))}
 
       {!isDesktop && (
         <nav
@@ -826,15 +719,7 @@ function LearnerShellInner({
           aria-label="Điều hướng chính"
         >
           {learnerMobileNavigation.map(([to, title, Icon]) => {
-            const grouped =
-              (to === '/student/tu-luyen' &&
-                (pathname.startsWith('/student/on-tap') ||
-                  pathname.startsWith('/student/de-thi'))) ||
-              (to === '/student/lo-trinh' &&
-                (pathname.startsWith('/student/nang-luc') ||
-                  pathname.startsWith('/student/bang-hoc') ||
-                  pathname.startsWith('/student/tien-bo') ||
-                  pathname.startsWith('/student/lich-su-hoc')));
+            const grouped = isLearnerNavItemGroupedActive(to, pathname);
             const baseClass =
               'flex min-h-12 min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 text-[0.6875rem] font-semibold leading-tight text-center transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
             const activeClass = 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]';

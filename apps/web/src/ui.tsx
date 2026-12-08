@@ -22,9 +22,11 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconClipboardText,
+  IconClock,
   IconEye,
   IconEyeOff,
   IconHome,
+  IconInfoCircle,
   IconLayoutList,
   IconMap2,
   IconSparkles,
@@ -210,15 +212,44 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
   );
 }
 
-export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
+export function Notice({
+  error,
+  tone,
+  children,
+}: {
+  error?: boolean;
+  tone?: 'success' | 'error' | 'warning' | 'info';
+  children: ReactNode;
+}) {
+  const resolved = tone ?? (error ? 'error' : 'success');
+  const variant =
+    resolved === 'error'
+      ? 'destructive'
+      : resolved === 'warning'
+        ? 'warning'
+        : resolved === 'info'
+          ? 'info'
+          : 'success';
+  const toneClass =
+    resolved === 'error'
+      ? 'notice-error'
+      : resolved === 'warning'
+        ? 'notice-warning'
+        : resolved === 'info'
+          ? 'notice-info'
+          : 'notice-success';
   return (
     <Alert
-      variant={error ? 'destructive' : 'success'}
-      role={error ? 'alert' : 'status'}
-      className={cn('my-3', error ? 'notice-error' : 'notice-success')}
+      variant={variant}
+      role={resolved === 'error' ? 'alert' : 'status'}
+      className={cn('my-3', toneClass)}
     >
-      {error ? (
+      {resolved === 'error' ? (
         <IconAlertCircle size={18} stroke={1.75} aria-hidden="true" />
+      ) : resolved === 'warning' ? (
+        <IconClock size={18} stroke={1.75} aria-hidden="true" />
+      ) : resolved === 'info' ? (
+        <IconInfoCircle size={18} stroke={1.75} aria-hidden="true" />
       ) : (
         <IconCheck size={18} stroke={1.75} aria-hidden="true" />
       )}
@@ -491,6 +522,7 @@ export function Modal({
             type="button"
             variant="ghost"
             size="icon"
+            className="shrink-0"
             onClick={close}
             disabled={busy}
             aria-label="Đóng"

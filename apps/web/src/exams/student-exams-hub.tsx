@@ -343,11 +343,19 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
       </div>
 
       <Tabs value={activeTab} onValueChange={setTab} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-fit">
-          <TabsTrigger value="assigned">Giảng viên giao ({data.assigned_exams.length})</TabsTrigger>
-          <TabsTrigger value="ai">AI ra đề ({data.ai_exams.length})</TabsTrigger>
-          <TabsTrigger value="bank">Kho luyện đề ({data.practice_bank.length})</TabsTrigger>
-          <TabsTrigger value="history">Lịch sử ({data.recent_attempts.length})</TabsTrigger>
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-2xl p-1 sm:inline-flex sm:w-fit sm:rounded-full">
+          <TabsTrigger value="assigned" className="w-full px-2.5 sm:w-auto sm:px-3.5">
+            Giảng viên giao ({data.assigned_exams.length})
+          </TabsTrigger>
+          <TabsTrigger value="ai" className="w-full px-2.5 sm:w-auto sm:px-3.5">
+            AI ra đề ({data.ai_exams.length})
+          </TabsTrigger>
+          <TabsTrigger value="bank" className="w-full px-2.5 sm:w-auto sm:px-3.5">
+            Kho luyện đề ({data.practice_bank.length})
+          </TabsTrigger>
+          <TabsTrigger value="history" className="w-full px-2.5 sm:w-auto sm:px-3.5">
+            Lịch sử ({data.recent_attempts.length})
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="assigned">

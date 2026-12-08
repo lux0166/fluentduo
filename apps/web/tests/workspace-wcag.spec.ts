@@ -643,7 +643,13 @@ async function waitForWorkspaceReady(
     await expect(
       page.getByRole('region', { name: 'Hiệu suất học tập', exact: true }),
     ).toBeVisible();
-    await expect(page.getByTestId('learner-ai-fab')).toBeVisible();
+    const viewportWidth = page.viewportSize()?.width ?? 1440;
+    if (viewportWidth >= 768) {
+      await expect(page.getByTestId('learner-ai-fab')).toBeVisible();
+    } else {
+      await expect(page.getByTestId('learner-ai-fab')).toHaveCount(0);
+      await expect(page.getByTestId('learner-ai-toggle')).toBeVisible();
+    }
     await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
   } else if (role === 'teacher') {
     await expect(page.getByRole('link', { name: 'Xem buổi học', exact: true })).toBeVisible();
@@ -705,10 +711,18 @@ for (const [role, routePath, heading] of [
           expect(tabBox && tabBox.height >= 44).toBe(true);
           expect(await contrastRatio(tab)).toBeGreaterThanOrEqual(4.5);
         }
-        const aiFab = page.getByTestId('learner-ai-fab');
-        const aiFabBox = await aiFab.boundingBox();
-        expect(aiFabBox && aiFabBox.width >= 44 && aiFabBox.height >= 44).toBe(true);
-        expect(await contrastRatio(aiFab)).toBeGreaterThanOrEqual(4.5);
+        if (width >= 768) {
+          const aiFab = page.getByTestId('learner-ai-fab');
+          const aiFabBox = await aiFab.boundingBox();
+          expect(aiFabBox && aiFabBox.width >= 44 && aiFabBox.height >= 44).toBe(true);
+          expect(await contrastRatio(aiFab)).toBeGreaterThanOrEqual(4.5);
+        } else {
+          await expect(page.getByTestId('learner-ai-fab')).toHaveCount(0);
+          const aiToggle = page.getByTestId('learner-ai-toggle');
+          const aiToggleBox = await aiToggle.boundingBox();
+          expect(aiToggleBox && aiToggleBox.width >= 44 && aiToggleBox.height >= 44).toBe(true);
+          expect(await contrastRatio(aiToggle)).toBeGreaterThanOrEqual(4.5);
+        }
       } else if (role === 'teacher') {
         if (width >= 801) {
           const links = page.locator('aside nav[aria-label="Điều hướng chính"] a');

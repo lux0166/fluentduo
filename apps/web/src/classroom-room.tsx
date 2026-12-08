@@ -14,6 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Lesson, Output, User } from './api';
+import { formatWaitDurationVi, getClassroomWindowState } from './classroom-window';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { LessonAgendaPanel } from './lesson-agenda';
@@ -164,13 +165,46 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const mountedRef = useRef(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const lessonLoad = useLoad(`classroom-lesson:${lessonId}`, (signal) =>
     request<Lesson>(`/lessons/${encodeURIComponent(lessonId)}`, { signal }),
   );
+  const loadedLesson = lessonLoad.result.state === 'ready' ? lessonLoad.result.data : null;
+  const windowState = loadedLesson ? getClassroomWindowState(loadedLesson, nowMs) : null;
+
+  useEffect(() => {
+    if (windowState?.state !== 'too_early') return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [windowState?.state]);
 
   const tokenLoad = useLoad(
-    `classroom-token:${lessonId}`,
+    `classroom-token:${lessonId}:${windowState?.state ?? 'pending'}`,
     async (signal) => {
+      if (!loadedLesson || !windowState) {
+        return { state: 'pending' as const };
+      }
+      if (windowState.state === 'too_early') {
+        return {
+          state: 'waiting' as const,
+          opensAtIso: windowState.opensAtIso,
+          minutesUntilOpen: windowState.minutesUntilOpen,
+        };
+      }
+      if (windowState.state === 'closed') {
+        return {
+          state: 'unavailable' as const,
+          code: 'CLASSROOM_CLOSED',
+          message: 'Phòng học đã đóng sau khi buổi học kết thúc 30 phút.',
+        };
+      }
+      if (windowState.state === 'cancelled') {
+        return {
+          state: 'unavailable' as const,
+          code: 'INVALID_STATE',
+          message: 'Buổi học đã bị hủy nên không thể mở phòng học.',
+        };
+      }
       try {
         const data = await request<TokenResponse>(
           `/lessons/${encodeURIComponent(lessonId)}/classroom/token`,
@@ -379,6 +413,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
             variant="outline"
             size="sm"
             onClick={() => {
+              setNowMs(Date.now());
               tokenLoad.reload();
               attendanceLoad.reload();
             }}
@@ -394,16 +429,46 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         description={`${fullDay(lesson.starts_at)} · ${timeRange(lesson.starts_at, lesson.ends_at)} (${lesson.duration_minutes} phút)`}
       />
 
-      {tokenLoad.result.state === 'loading' ? (
+      {tokenLoad.result.state === 'loading' || tokenResult?.state === 'pending' ? (
         <LoadState />
+      ) : tokenResult?.state === 'waiting' ? (
+        <Card data-testid="classroom-waiting-card">
+          <CardContent className="flex flex-col gap-4 p-6">
+            <Notice tone="warning">
+              Phòng học mở lúc {timeLabel(tokenResult.opensAtIso)} ngày{' '}
+              {fullDay(tokenResult.opensAtIso)} (trước giờ học 15 phút, còn khoảng{' '}
+              {formatWaitDurationVi(tokenResult.minutesUntilOpen)}).
+            </Notice>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  setNowMs(Date.now());
+                  tokenLoad.reload();
+                }}
+              >
+                Kiểm tra lại phòng học
+              </Button>
+              <Button variant="outline" asChild>
+                <Link to={backHref}>Về chi tiết buổi học</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : tokenResult?.state === 'unavailable' ? (
         <Card>
           <CardContent className="flex flex-col gap-4 p-6">
-            <Notice error={tokenResult.code !== 'CLASSROOM_NOT_OPEN_YET'}>
+            <Notice tone={tokenResult.code === 'CLASSROOM_NOT_OPEN_YET' ? 'warning' : 'error'}>
               {tokenResult.message}
             </Notice>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={tokenLoad.reload}>
+              <Button
+                type="button"
+                onClick={() => {
+                  setNowMs(Date.now());
+                  tokenLoad.reload();
+                }}
+              >
                 Thử vào lại phòng học
               </Button>
               <Button variant="outline" asChild>
