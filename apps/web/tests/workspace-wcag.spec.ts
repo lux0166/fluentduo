@@ -5317,11 +5317,19 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
   await expect(consentCard).toContainText('Quyền đồng thuận AI: Đang bật');
   await page.keyboard.press('Escape');
 
-  // 2. Folder-tab single-skill mode + progressive "Tùy chỉnh" drawer (no duplicate 4-skill selector)
+  // 2. Unified practice folder tabs + in-page 4-skill selector outside creatorRegion + progressive "Tùy chỉnh" drawer
   const folderNav = page.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
-  const writingTab = folderNav.getByRole('link', { name: 'Viết', exact: true });
-  await writingTab.click();
-  await expect(writingTab).toHaveAttribute('aria-current', 'page');
+  await expect(folderNav.getByRole('link', { name: 'Tự luyện AI', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(folderNav.getByRole('link', { name: 'Ôn tập', exact: true })).toBeVisible();
+  await expect(folderNav.getByRole('link', { name: 'Thi & Luyện đề', exact: true })).toBeVisible();
+  const writingBtn = page
+    .getByTestId('practice-skill-selector')
+    .getByRole('button', { name: 'Viết', exact: true });
+  await writingBtn.click();
+  await expect(writingBtn).toHaveAttribute('aria-pressed', 'true');
 
   const creatorRegion = page.getByRole('region', {
     name: 'Tự chọn cấu hình phiên luyện tập',

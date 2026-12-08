@@ -749,24 +749,6 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
     }
   }
 
-  .learner-btn-yellow {
-    background-color: var(--learner-highlight);
-    border-color: var(--learner-highlight);
-    color: var(--learner-highlight-foreground);
-    border-radius: 9999px;
-    font-weight: 700;
-  }
-
-  .learner-btn-yellow:hover:not(:disabled) {
-    filter: brightness(0.95);
-    background-color: var(--learner-highlight);
-    color: var(--learner-highlight-foreground);
-  }
-
-  .learner-btn-yellow:disabled {
-    opacity: 0.5;
-  }
-
   .learner-folio {
     font-family: var(--learner-editorial-font, Georgia, 'Times New Roman', serif);
     font-size: 1.0625rem;
