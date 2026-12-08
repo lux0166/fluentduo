@@ -413,8 +413,14 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
             variant="outline"
             size="sm"
             onClick={() => {
-              setNowMs(Date.now());
-              tokenLoad.reload();
+              const nextNow = Date.now();
+              setNowMs(nextNow);
+              if (
+                windowState?.state === 'open' &&
+                getClassroomWindowState(lesson, nextNow).state === 'open'
+              ) {
+                tokenLoad.reload();
+              }
               attendanceLoad.reload();
             }}
           >
@@ -429,22 +435,19 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         description={`${fullDay(lesson.starts_at)} · ${timeRange(lesson.starts_at, lesson.ends_at)} (${lesson.duration_minutes} phút)`}
       />
 
-      {tokenLoad.result.state === 'loading' || tokenResult?.state === 'pending' ? (
-        <LoadState />
-      ) : tokenResult?.state === 'waiting' ? (
+      {windowState?.state === 'too_early' ? (
         <Card data-testid="classroom-waiting-card">
           <CardContent className="flex flex-col gap-4 p-6">
             <Notice tone="warning">
-              Phòng học mở lúc {timeLabel(tokenResult.opensAtIso)} ngày{' '}
-              {fullDay(tokenResult.opensAtIso)} (trước giờ học 15 phút, còn khoảng{' '}
-              {formatWaitDurationVi(tokenResult.minutesUntilOpen)}).
+              Phòng học mở lúc {timeLabel(windowState.opensAtIso)} ngày{' '}
+              {fullDay(windowState.opensAtIso)} (trước giờ học 15 phút, còn khoảng{' '}
+              {formatWaitDurationVi(windowState.minutesUntilOpen)}).
             </Notice>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 onClick={() => {
                   setNowMs(Date.now());
-                  tokenLoad.reload();
                 }}
               >
                 Kiểm tra lại phòng học
@@ -455,6 +458,8 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
             </div>
           </CardContent>
         </Card>
+      ) : tokenLoad.result.state === 'loading' || tokenResult?.state === 'pending' ? (
+        <LoadState />
       ) : tokenResult?.state === 'unavailable' ? (
         <Card>
           <CardContent className="flex flex-col gap-4 p-6">
@@ -465,8 +470,14 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
               <Button
                 type="button"
                 onClick={() => {
-                  setNowMs(Date.now());
-                  tokenLoad.reload();
+                  const nextNow = Date.now();
+                  setNowMs(nextNow);
+                  if (
+                    windowState?.state === 'open' &&
+                    getClassroomWindowState(lesson, nextNow).state === 'open'
+                  ) {
+                    tokenLoad.reload();
+                  }
                 }}
               >
                 Thử vào lại phòng học

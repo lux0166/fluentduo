@@ -83,11 +83,18 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
   const [levelId, setLevelId] = useState<string>('A2_B1');
   const levelTouchedRef = useRef(false);
 
+  useEffect(() => {
+    levelTouchedRef.current = false;
+    setLevelId('A2_B1');
+  }, [enrollment.id]);
+
   const roadmapFramework =
     roadmapLoad.result.state === 'ready' ? (roadmapLoad.result.data?.framework ?? null) : null;
   useEffect(() => {
     if (levelTouchedRef.current || !roadmapFramework) return;
-    setLevelId(resolveDefaultExamLevelId(roadmapFramework.entry_cefr, roadmapFramework.target_cefr));
+    setLevelId(
+      resolveDefaultExamLevelId(roadmapFramework.entry_cefr, roadmapFramework.target_cefr),
+    );
   }, [roadmapFramework]);
   const [selectedSkills, setSelectedSkills] = useState<ExamSkill[]>([
     'listening',
@@ -285,7 +292,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
             : 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <Button asChild variant="ghost" size="icon" className="mt-0.5 shrink-0 rounded-full">
@@ -318,14 +325,14 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
 
       {action.error && <Notice error>{action.error}</Notice>}
 
-      <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* Left column: Cấu hình đề thi */}
         <Card className="h-fit border-border bg-card shadow-xs">
-          <CardHeader className="pb-2.5">
+          <CardHeader className="px-4 pt-3.5 pb-1.5">
             <CardTitle className="text-base">Cấu hình đề thi</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3.5">
-            <div className="flex flex-col gap-1.5">
+          <CardContent className="flex flex-col gap-2.5 px-4 pb-4">
+            <div className="flex flex-col gap-1">
               <label htmlFor="exam-gen-goal" className="text-xs font-semibold text-foreground">
                 Mục tiêu
               </label>
@@ -343,7 +350,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               </NativeSelect>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               <label htmlFor="exam-gen-level" className="text-xs font-semibold text-foreground">
                 Cấp độ
               </label>
@@ -364,9 +371,9 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               </NativeSelect>
             </div>
 
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold text-foreground">Kỹ năng</span>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-2">
                 {SKILL_SECTION_ORDER.map((skill) => {
                   const checked = selectedSkills.includes(skill);
                   const shortLabel =
@@ -403,7 +410,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold text-foreground">Số lượng câu hỏi</span>
               <div className="flex items-center justify-between gap-3">
                 <div className="inline-flex items-center rounded-lg border border-input bg-background">
@@ -457,7 +464,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold text-foreground">Bối cảnh / Chủ đề</span>
               <div className="flex flex-wrap gap-1.5">
                 {topics.map((topic) => (
@@ -467,7 +474,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                     disabled={action.busy}
                     aria-label={`Xóa chủ đề ${topic}`}
                     onClick={() => removeTopic(topic)}
-                    className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <span>{topic}</span>
                     <IconX size={13} className="text-muted-foreground" aria-hidden="true" />
@@ -613,18 +620,16 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
               )}
             </div>
 
-            <div className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-1 border-t border-border/70 bg-card/95 px-6 py-3 backdrop-blur-xs">
-              <Button
-                type="button"
-                size="lg"
-                disabled={action.busy}
-                onClick={handleGenerate}
-                className="w-full"
-              >
-                <IconSparkles data-icon="inline-start" aria-hidden="true" />
-                {action.busy ? 'Đang tạo đề thi…' : 'Tạo đề thi'}
-              </Button>
-            </div>
+            <Button
+              type="button"
+              size="lg"
+              disabled={action.busy}
+              onClick={handleGenerate}
+              className="mt-1 w-full"
+            >
+              <IconSparkles data-icon="inline-start" aria-hidden="true" />
+              {action.busy ? 'Đang tạo đề thi…' : 'Tạo đề thi'}
+            </Button>
           </CardContent>
         </Card>
 

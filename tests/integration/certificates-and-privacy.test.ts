@@ -415,3 +415,54 @@ test('F16: student self-edit display_name enforces monthly cap, PDPD export stor
   );
   assert.equal(adminPayments.status, 200);
 });
+
+test('V3-06: certificate target_cefr prefers enrollment-linked PCE framework over NULL-enrollment framework and course.cefr_to', async () => {
+  const admin = await ctx.actor('admin');
+  const teacher = await ctx.actor('teacher');
+  const student = await ctx.actor('student');
+  const a = await ctx.client(admin);
+  const s = await ctx.client(student);
+
+  const courseRes = await a.request('POST', '/api/v1/courses', {
+    code: `PCE-CERT-${randomUUID().slice(0, 8)}`,
+    title: 'Wide Range Trial C1',
+    package_units: 10,
+    price_vnd: 2_000_000,
+    lesson_duration_minutes: 60,
+    cefr_from: 'A1',
+    cefr_to: 'C1',
+  });
+  assert.equal(courseRes.status, 201);
+  const courseId = valueId(courseRes.body);
+
+  const enrRes = await a.request(
+    'POST',
+    '/api/v1/enrollments',
+    {
+      student_id: student.id,
+      mentor_id: teacher.id,
+      course_id: courseId,
+    },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(enrRes.status, 201);
+  const enrollmentId = valueId(enrRes.body);
+
+  // Insert an enrollment-linked framework (target_cefr = B2) created earlier AND a newer NULL-enrollment framework (target_cefr = A2).
+  // PostgreSQL ORDER BY (enrollment_id = e.id) DESC without NULLS LAST / CASE would wrongly sort NULL first!
+  await ctx.fixtures.query(
+    `INSERT INTO curriculum_frameworks (
+       student_id, enrollment_id, assessment_mode, status, entry_cefr, target_cefr,
+       learner_profile_json, roadmap_json, validation_report_json, provenance, created_at
+     ) VALUES
+     ($1, $2, 'quick', 'draft_preview', 'B1', 'B2', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, 'deterministic_fallback', NOW() - INTERVAL '2 minutes'),
+     ($1, NULL, 'quick', 'draft_preview', 'A1', 'A2', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, 'deterministic_fallback', NOW())`,
+    [student.id, enrollmentId],
+  );
+
+  const certRes = await s.request('GET', `/api/v1/enrollments/${enrollmentId}/certificates`);
+  assert.equal(certRes.status, 200);
+  const body = objectBody(certRes.body);
+  const eligibility = objectBody(body.eligibility);
+  assert.equal(eligibility.target_cefr, 'B2');
+});

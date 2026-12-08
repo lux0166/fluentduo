@@ -1075,7 +1075,9 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await expect(perfRegion.locator('[aria-live="polite"]')).toContainText('Viết: 71/100');
 
   // Heatmap uses WAI-ARIA grid + roving tabIndex (single Tab stop) + Enter/Space + arrow-key navigation
-  await expect(heatmap.locator('[role="gridcell"][data-heatmap-date][tabindex="0"]')).toHaveCount(1);
+  await expect(heatmap.locator('[role="gridcell"][data-heatmap-date][tabindex="0"]')).toHaveCount(
+    1,
+  );
   await todayCell.focus();
   await page.keyboard.press('Enter');
   await expect(todayCell).toHaveAttribute('aria-selected', 'true');
@@ -1083,7 +1085,9 @@ test('LearnerDashboard interactive tabs, Dot-Matrix, keyboard nav, skip-link, co
   await expect(todayCell).toHaveAttribute('aria-selected', 'false');
   await page.keyboard.press('ArrowLeft');
   await expect(heatmap.locator('[role="gridcell"][data-heatmap-date="2026-10-17"]')).toBeFocused();
-  await expect(heatmap.locator('[role="gridcell"][data-heatmap-date][tabindex="0"]')).toHaveCount(1);
+  await expect(heatmap.locator('[role="gridcell"][data-heatmap-date][tabindex="0"]')).toHaveCount(
+    1,
+  );
 
   // At 1024x768 (both default overlay scrollbar and +15px classic Windows scrollbar reservation),
   // all 36 weeks, 12 date ticks, square cells, T2..CN labels, and focus-ring edges fit without clipping

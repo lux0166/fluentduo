@@ -1618,13 +1618,20 @@ test('V3 trial user regressions: free trial billing, early classroom wait, unifi
   await expect(page.locator('.notice-success')).toHaveCount(0);
   expect(classroomTokenCalls).toBe(0);
   await expect(
-    page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Lịch học 1-1' }),
+    page
+      .getByRole('navigation', { name: 'Điều hướng chính' })
+      .getByRole('link', { name: 'Lịch học 1-1' }),
   ).toHaveAttribute('aria-current', 'page');
 
   // 3. V3-05 & V3-06: /student/nang-luc & /student/tien-bo use unified Learning tabs + pending copy + trial cert note
   await page.goto(`/student/nang-luc?ho-so=${trialEnrollmentId}`);
   const folderNav = page.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
-  await expect(folderNav.getByRole('link')).toHaveText(['Tổng quan', 'Lộ trình', 'Bảng học', 'Bài tập']);
+  await expect(folderNav.getByRole('link')).toHaveText([
+    'Tổng quan',
+    'Lộ trình',
+    'Bảng học',
+    'Bài tập',
+  ]);
   await expect(page.locator('main')).toContainText('Đang chờ giáo viên xác nhận sau buổi 1.');
 
   await page.goto(`/student/tien-bo?ho-so=${trialEnrollmentId}`);

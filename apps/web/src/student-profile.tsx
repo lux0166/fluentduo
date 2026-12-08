@@ -60,7 +60,7 @@ export function mergeStudentProfileWithRoadmap(
   roadmap: PceRoadmapResponse | null | undefined,
 ): StudentProfileRecord {
   const framework = roadmap?.framework;
-  if (!framework) return profile;
+  if (!framework || profile.version !== 1) return profile;
   const plan = extractFrameworkRoadmap(framework);
   const gapProfile = extractFrameworkProfile(framework);
 
@@ -83,7 +83,6 @@ export function mergeStudentProfileWithRoadmap(
   const roadmapDays =
     gapProfile?.goal_synthesis?.weekly_days ?? plan?.weekly_cadence?.sessions_per_week;
   const weeklyGoalDays =
-    profile.version === 1 &&
     typeof roadmapDays === 'number' &&
     Number.isInteger(roadmapDays) &&
     roadmapDays >= 1 &&
@@ -245,9 +244,10 @@ export function StudentProfile({
             />
           )}
         </CardContent>
-        {editing && profile && (
+        {editing && profile && rawProfile && (
           <ProfileEdit
-            profile={profile}
+            profile={rawProfile}
+            initialProfile={profile}
             current={setSaved}
             close={() => setEditing(false)}
             saved={(row) => {
@@ -264,25 +264,28 @@ export function StudentProfile({
 
 function ProfileEdit({
   profile,
+  initialProfile,
   current,
   close,
   saved,
 }: {
   profile: StudentProfileRecord;
+  initialProfile?: StudentProfileRecord;
   current: (row: StudentProfileRecord) => void;
   close: () => void;
   saved: (row: StudentProfileRecord) => void;
 }) {
+  const prefill = initialProfile ?? profile;
   const [baseline, setBaseline] = useState(profile);
   const [values, setValues] = useState({
-    display_name: profile.display_name,
-    contact: profile.contact ?? '',
-    target_description: profile.target_description,
-    weekly_study_goal_days: profile.weekly_study_goal_days ?? 4,
-    cefr_target: (profile.cefr_target ?? '') as CefrValue | '',
-    target_deadline: profile.target_deadline ?? '',
-    preferred_skills: (profile.preferred_skills ?? []) as SkillValue[],
-    timezone: profile.timezone,
+    display_name: prefill.display_name,
+    contact: prefill.contact ?? '',
+    target_description: prefill.target_description,
+    weekly_study_goal_days: prefill.weekly_study_goal_days ?? 4,
+    cefr_target: (prefill.cefr_target ?? '') as CefrValue | '',
+    target_deadline: prefill.target_deadline ?? '',
+    preferred_skills: (prefill.preferred_skills ?? []) as SkillValue[],
+    timezone: prefill.timezone,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState('');

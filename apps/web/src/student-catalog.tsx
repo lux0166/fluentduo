@@ -534,7 +534,9 @@ export function StudentCatalogPage({
                 {shouldShowCatalogBillingLink(course) && (
                   <Button variant="ghost" size="sm" className="rounded-xl font-medium" asChild>
                     <Link
-                      to={'/student/hoc-phi?ho-so=' + encodeURIComponent(course.active_enrollment_id)}
+                      to={
+                        '/student/hoc-phi?ho-so=' + encodeURIComponent(course.active_enrollment_id)
+                      }
                     >
                       Học phí
                     </Link>

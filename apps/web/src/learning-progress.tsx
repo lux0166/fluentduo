@@ -324,16 +324,19 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
                 Chứng chỉ hoàn thành khóa học
               </h2>
               <p className="m-0 text-sm text-muted-foreground">
-                Chứng chỉ CEFR được cấp khi bạn đăng ký khóa học chính thức và hoàn thành các mốc
-                đánh giá cùng giáo viên.
+                {role === 'student'
+                  ? 'Chứng chỉ CEFR được cấp khi bạn đăng ký khóa học chính thức và hoàn thành các mốc đánh giá cùng giáo viên.'
+                  : 'Hồ sơ học thử miễn phí không cấp chứng chỉ hoàn thành khóa học.'}
               </p>
             </div>
-            <Link
-              to="/student/khoa-hoc"
-              className="inline-flex min-h-11 items-center rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Xem khóa học chính thức
-            </Link>
+            {role === 'student' && (
+              <Link
+                to="/student/khoa-hoc"
+                className="inline-flex min-h-11 items-center rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Xem khóa học chính thức
+              </Link>
+            )}
           </CardContent>
         </Card>
       ) : (

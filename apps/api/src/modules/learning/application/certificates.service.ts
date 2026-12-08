@@ -158,7 +158,13 @@ export class CertificatesService {
                     FROM curriculum_frameworks cf
                     WHERE (cf.enrollment_id = e.id OR cf.student_id = e.student_id)
                       AND cf.status <> 'superseded'
-                    ORDER BY (cf.enrollment_id = e.id) DESC, cf.created_at DESC, cf.id DESC
+                    ORDER BY CASE
+                               WHEN cf.enrollment_id = e.id THEN 0
+                               WHEN cf.enrollment_id IS NULL THEN 1
+                               ELSE 2
+                             END,
+                             cf.created_at DESC,
+                             cf.id DESC
                     LIMIT 1
                   ) AS pce_target_cefr,
                   c.cefr_to AS course_cefr_to

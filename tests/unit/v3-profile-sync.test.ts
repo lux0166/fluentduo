@@ -75,10 +75,10 @@ test('V3-06: syncStudentProfileFromOnboarding guards manual edits (version = 1) 
   const [insertQuery, updateQuery] = queries;
   assert.ok(insertQuery && updateQuery);
   assert.match(insertQuery.text, /INSERT INTO student_profiles/i);
-  assert.match(updateQuery.text, /version = 1/i);
-  assert.match(updateQuery.text, /BTRIM\(target_description\) = ''/i);
-  assert.match(updateQuery.text, /cefr_target IS NULL/i);
-  assert.match(updateQuery.text, /CARDINALITY\(preferred_skills\) = 0/i);
+  assert.match(updateQuery.text, /\(version = 1 OR BTRIM\(target_description\) = ''\)/i);
+  assert.match(updateQuery.text, /\(version = 1 OR cefr_target IS NULL\)/i);
+  assert.match(updateQuery.text, /WHEN version = 1 AND \$4::int IS NOT NULL/i);
+  assert.match(updateQuery.text, /\(version = 1 OR CARDINALITY\(preferred_skills\) = 0\)/i);
   assert.deepEqual(updateQuery.params, [
     'student-1',
     'Tiếng Anh công việc: Phỏng vấn công việc',

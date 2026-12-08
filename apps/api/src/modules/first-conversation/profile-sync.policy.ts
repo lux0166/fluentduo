@@ -2,12 +2,7 @@ import type { SqlClient } from '../../shared/database/database';
 import type { CefrLevel } from '../learning/learning.public';
 import type { ConversationAnswers } from './first-conversation.schemas';
 
-export type StudentPreferredSkill =
-  | 'speaking'
-  | 'listening'
-  | 'reading'
-  | 'writing'
-  | 'vocabulary';
+export type StudentPreferredSkill = 'speaking' | 'listening' | 'reading' | 'writing' | 'vocabulary';
 
 const ALLOWED_CEFR = new Set<string>(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
 const ALLOWED_SKILLS = new Set<string>([
@@ -164,10 +159,7 @@ export function deriveStudentProfileSyncFromOnboarding(
   const explicitSkills: StudentPreferredSkill[] = [];
   if (Array.isArray(input.focusSkills)) {
     for (const raw of input.focusSkills) {
-      if (
-        ALLOWED_SKILLS.has(raw) &&
-        !explicitSkills.includes(raw as StudentPreferredSkill)
-      ) {
+      if (ALLOWED_SKILLS.has(raw) && !explicitSkills.includes(raw as StudentPreferredSkill)) {
         explicitSkills.push(raw as StudentPreferredSkill);
       }
     }
@@ -185,8 +177,9 @@ export function deriveStudentProfileSyncFromOnboarding(
 
 /**
  * Backfills student_profiles from onboarding / PCE without clobbering manual user edits.
- * `weekly_study_goal_days` is only updated while `version = 1` (never manually edited);
- * `target_description`, `cefr_target`, and `preferred_skills` are only filled when empty/null.
+ * While `version = 1` (never manually edited via PATCH /students/:id), progressive onboarding
+ * steps (Q1 -> Q5) and Stage 1 PCE generation may refine all 4 onboarding-derived fields.
+ * Once `version > 1`, only empty/null target_description, cefr_target, or preferred_skills are filled.
  */
 export async function syncStudentProfileFromOnboarding(
   sql: Pick<SqlClient, 'query'>,
@@ -207,11 +200,11 @@ export async function syncStudentProfileFromOnboarding(
   await sql.query(
     `UPDATE student_profiles
      SET target_description = CASE
-           WHEN BTRIM(target_description) = '' AND $2::text IS NOT NULL THEN $2
+           WHEN (version = 1 OR BTRIM(target_description) = '') AND $2::text IS NOT NULL THEN $2
            ELSE target_description
          END,
          cefr_target = CASE
-           WHEN cefr_target IS NULL AND $3::text IS NOT NULL THEN $3
+           WHEN (version = 1 OR cefr_target IS NULL) AND $3::text IS NOT NULL THEN $3
            ELSE cefr_target
          END,
          weekly_study_goal_days = CASE
@@ -219,7 +212,7 @@ export async function syncStudentProfileFromOnboarding(
            ELSE weekly_study_goal_days
          END,
          preferred_skills = CASE
-           WHEN CARDINALITY(preferred_skills) = 0 AND CARDINALITY($5::text[]) > 0 THEN $5::text[]
+           WHEN (version = 1 OR CARDINALITY(preferred_skills) = 0) AND CARDINALITY($5::text[]) > 0 THEN $5::text[]
            ELSE preferred_skills
          END
      WHERE user_id = $1`,

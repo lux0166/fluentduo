@@ -686,7 +686,12 @@ export function StudentJourneyCards({
               </div>
               <CardDescription>{roadmapSubtitle}</CardDescription>
             </div>
-            <Button variant="outline" size="sm" className="min-h-11 shrink-0 self-start sm:self-center" asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-11 shrink-0 self-start sm:self-center"
+              asChild
+            >
               <Link to={'/student/lo-trinh?ho-so=' + encodeURIComponent(enrollment.id)}>
                 <span>Xem lộ trình</span>
                 <IconArrowRight data-icon="inline-end" stroke={1.75} aria-hidden="true" />

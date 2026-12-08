@@ -79,8 +79,14 @@ test('V3-01: computeLotDisplayAllocations subtracts consumed and lesson_reserved
 });
 
 test('V3-04 & V3-05: learner shell maps /student/lop-hoc to Lịch học and consolidates analytics folder tabs', () => {
-  assert.equal(isLearnerNavItemGroupedActive('/student/lich-hoc', '/student/lop-hoc/abc-123'), true);
-  assert.equal(isLearnerNavItemGroupedActive('/student/lo-trinh', '/student/lop-hoc/abc-123'), false);
+  assert.equal(
+    isLearnerNavItemGroupedActive('/student/lich-hoc', '/student/lop-hoc/abc-123'),
+    true,
+  );
+  assert.equal(
+    isLearnerNavItemGroupedActive('/student/lo-trinh', '/student/lop-hoc/abc-123'),
+    false,
+  );
   assert.equal(isLearnerNavItemGroupedActive('/student/lo-trinh', '/student/nang-luc'), true);
   assert.equal(isLearnerNavItemGroupedActive('/student/tu-luyen', '/student/de-thi/tao-de'), true);
 
@@ -196,7 +202,10 @@ test('V3-09: resolveDistinctDailyTip suppresses tips duplicating daily plan step
   );
   assert.equal(resolveDistinctDailyTip('Chuẩn bị trước buổi học 1-1', steps), null);
   assert.equal(
-    resolveDistinctDailyTip('Bạn có 3 thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại nhé.', steps),
+    resolveDistinctDailyTip(
+      'Bạn có 3 thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại nhé.',
+      steps,
+    ),
     'Bạn có 3 thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại nhé.',
   );
   assert.equal(resolveDistinctDailyTip('   ', steps), null);
@@ -313,6 +322,21 @@ test('V3-06: mergeStudentProfileWithRoadmap fills unset profile fields from PCE 
   assert.equal(preserved.weekly_study_goal_days, 3);
   assert.equal(preserved.cefr_target, 'C1');
   assert.deepEqual(preserved.preferred_skills, ['writing']);
+
+  // Manual user clear (version > 1 with intentionally blank fields) must NOT be overwritten by roadmap
+  const clearedProfile = {
+    ...blankProfile,
+    target_description: '',
+    weekly_study_goal_days: 4,
+    cefr_target: null,
+    preferred_skills: [],
+    version: 2,
+  };
+  const clearedPreserved = mergeStudentProfileWithRoadmap(clearedProfile, roadmap);
+  assert.equal(clearedPreserved.target_description, '');
+  assert.equal(clearedPreserved.weekly_study_goal_days, 4);
+  assert.equal(clearedPreserved.cefr_target, null);
+  assert.deepEqual(clearedPreserved.preferred_skills, []);
 });
 
 test('V3-06: STUDIO_LEVEL_OPTIONS includes B1_B2 and resolveDefaultExamLevelId aligns with roadmap CEFR', () => {
@@ -344,7 +368,9 @@ test('V3-12: student catalog omits free-trial promise when trialUsed and hides H
 });
 
 test('V3-11: touch targets meet 44px on Checkbox, assessment replay chip, typewriter skip, and heatmap uses WAI-ARIA grid', () => {
-  const checkboxHtml = renderToStaticMarkup(createElement(Checkbox, { 'aria-label': 'Chọn kỹ năng' }));
+  const checkboxHtml = renderToStaticMarkup(
+    createElement(Checkbox, { 'aria-label': 'Chọn kỹ năng' }),
+  );
   assert.ok(checkboxHtml.includes('size-11'), 'Checkbox button should provide 44px hit area');
   assert.ok(checkboxHtml.includes('aria-label="Chọn kỹ năng"'));
 

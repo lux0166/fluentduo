@@ -197,3 +197,105 @@ test('admissions invite eligible owners and the first conversation resumes and c
     0,
   );
 });
+
+test('V3-06: multi-step onboarding progressively refines student_profiles while version=1 and preserves manual edits once version>1', async (t) => {
+  const ctx = await testApp();
+  t.after(() => ctx.close());
+  ctx.config.env.FIRST_CONVERSATION_ENABLED = true;
+  const student = await ctx.actor('student');
+  const client = await ctx.client(student);
+
+  // Start onboarding session
+  const startRes = await client.request('GET', endpoint);
+  assert.equal(startRes.status, 200);
+
+  // Q1: goal = work -> sets initial target_description & inferred skills
+  const q1 = await client.request(
+    'PATCH',
+    endpoint,
+    { action: 'answer', version: 1, answer: { step: 'goal', goal: 'work' } },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(q1.status, 204);
+
+  // Q2: scenario_choice = work_email -> MUST refine target_description AND preferred_skills while version = 1
+  const q2 = await client.request(
+    'PATCH',
+    endpoint,
+    {
+      action: 'answer',
+      version: 2,
+      answer: { step: 'scenario', scenario_choice: 'work_email', scenario: '' },
+    },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(q2.status, 204);
+
+  // Q3: capacity = 3 days/week
+  const q3 = await client.request(
+    'PATCH',
+    endpoint,
+    {
+      action: 'answer',
+      version: 3,
+      answer: { step: 'time', capacity: { mode: 'known', days: 3, minutes: 30 } },
+    },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(q3.status, 204);
+
+  const synced = (
+    await ctx.fixtures.query<{
+      target_description: string;
+      weekly_study_goal_days: number;
+      preferred_skills: string[];
+      version: number;
+    }>(
+      'SELECT target_description, weekly_study_goal_days, preferred_skills, version FROM student_profiles WHERE user_id = $1',
+      [student.id],
+    )
+  ).rows[0];
+  assert.ok(synced);
+  assert.equal(synced.target_description, 'Tiếng Anh công việc: Viết email công việc');
+  assert.equal(synced.weekly_study_goal_days, 3);
+  assert.deepEqual(synced.preferred_skills, ['writing']);
+  assert.equal(synced.version, 1);
+
+  // Manual student profile edit bumps version = 2 -> subsequent onboarding updates must NOT overwrite it
+  const manualPatch = await client.request('PATCH', `/api/v1/students/${student.id}`, {
+    target_description: 'Mục tiêu tự viết',
+    weekly_study_goal_days: 6,
+    preferred_skills: ['speaking'],
+    version: 1,
+  });
+  assert.equal(manualPatch.status, 200);
+
+  const q4 = await client.request(
+    'PATCH',
+    endpoint,
+    {
+      action: 'update_portrait',
+      version: 4,
+      answer: { step: 'goal', goal: 'travel' },
+    },
+    { 'idempotency-key': randomUUID() },
+  );
+  assert.equal(q4.status, 204);
+
+  const afterManual = (
+    await ctx.fixtures.query<{
+      target_description: string;
+      weekly_study_goal_days: number;
+      preferred_skills: string[];
+      version: number;
+    }>(
+      'SELECT target_description, weekly_study_goal_days, preferred_skills, version FROM student_profiles WHERE user_id = $1',
+      [student.id],
+    )
+  ).rows[0];
+  assert.ok(afterManual);
+  assert.equal(afterManual.version, 2);
+  assert.equal(afterManual.target_description, 'Mục tiêu tự viết');
+  assert.equal(afterManual.weekly_study_goal_days, 6);
+  assert.deepEqual(afterManual.preferred_skills, ['speaking']);
+});

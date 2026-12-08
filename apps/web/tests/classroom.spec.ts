@@ -543,16 +543,19 @@ test('classroom mic toggle mutates live audio tracks, acquires audio when camera
   // Leave room -> unmount stops BOTH video and dynamically added audio tracks cleanly
   await page.getByRole('link', { name: 'Rời phòng', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/student/lich-hoc/${lessonId}`));
-  const trackStatesAfterLeave = await page.evaluate(() => {
-    const state = (
-      window as unknown as {
-        __classroomMedia: { tracks: MediaStreamTrack[] };
-      }
-    ).__classroomMedia;
-    return state.tracks.map((t) => ({ kind: t.kind, readyState: t.readyState }));
-  });
-  expect(trackStatesAfterLeave).toEqual([
-    { kind: 'video', readyState: 'ended' },
-    { kind: 'audio', readyState: 'ended' },
-  ]);
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const state = (
+          window as unknown as {
+            __classroomMedia: { tracks: MediaStreamTrack[] };
+          }
+        ).__classroomMedia;
+        return state.tracks.map((t) => ({ kind: t.kind, readyState: t.readyState }));
+      }),
+    )
+    .toEqual([
+      { kind: 'video', readyState: 'ended' },
+      { kind: 'audio', readyState: 'ended' },
+    ]);
 });
