@@ -1340,7 +1340,7 @@ test('PceCompetencyVisualizer avoids inline hex fills, renders honest unmeasured
   }
 });
 
-test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-stage strip, and /student/lo-trinh link', () => {
+test('StudentRoadmapContent variant="bento" renders pure 1-screen pricing frame without radar/stages, while variant="assessment" renders radar and planned stages', () => {
   const html = renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -1348,7 +1348,7 @@ test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-s
       createElement(StudentRoadmapContent, {
         roadmap: SAMPLE_ROADMAP,
         variant: 'bento',
-        detailHref: '/student/lo-trinh',
+        detailHref: '/student/bat-dau/danh-gia',
         leadSlot: createElement('div', { 'data-testid': 'bento-lead-slot' }, 'Pricing Stack'),
       }),
     ),
@@ -1357,28 +1357,36 @@ test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-s
   assert.ok(html.includes('data-variant="bento"'));
   assert.ok(html.includes('data-testid="pce-student-roadmap"'));
   assert.ok(html.includes('data-testid="bento-lead-slot"'));
-  assert.ok(html.includes('data-testid="pce-competency-radar"'));
-  assert.ok(html.includes('polygon points='));
-  assert.ok(html.includes('pce-radar-actual'));
-  assert.ok(html.includes('pce-module-grid'));
-  assert.ok(html.includes('data-count="'));
-  assert.ok(html.includes('pce-module-code'));
-  assert.ok(html.includes('href="/student/lo-trinh"'));
-  assert.ok(html.includes('Xem lộ trình chi tiết'));
+  assert.ok(html.includes('pce-hairline-frame'));
+  assert.ok(html.includes('pce-hairline-hero'));
+  assert.equal(html.includes('data-testid="pce-competency-radar"'), false);
+  assert.equal(html.includes('pce-module-grid'), false);
+  assert.ok(html.includes('href="/student/bat-dau/danh-gia"'));
+  assert.ok(html.includes('Xem lại hồ sơ năng lực &amp; các chặng học'));
   assert.ok(html.includes('Đề xuất AI sơ bộ · Chưa ghi danh'));
 
-  const standaloneBentoHtml = renderToStaticMarkup(
+  // Post-test assessment variant hosts Competency Radar + 3–4 planned stages
+  const assessmentHtml = renderToStaticMarkup(
     createElement(
       MemoryRouter,
       null,
       createElement(StudentRoadmapContent, {
         roadmap: SAMPLE_ROADMAP,
-        variant: 'bento',
-        detailHref: '/student/de-xuat/lo-trinh',
+        variant: 'assessment',
       }),
     ),
   );
-  assert.ok(standaloneBentoHtml.includes('href="/student/de-xuat/lo-trinh"'));
+  assert.ok(assessmentHtml.includes('data-variant="assessment"'));
+  assert.ok(assessmentHtml.includes('data-testid="pce-student-roadmap"'));
+  assert.ok(assessmentHtml.includes('pce-assessment-sheet'));
+  assert.ok(assessmentHtml.includes('data-testid="pce-competency-radar"'));
+  assert.ok(assessmentHtml.includes('polygon points='));
+  assert.ok(assessmentHtml.includes('pce-radar-actual'));
+  assert.ok(assessmentHtml.includes('pce-module-grid'));
+  assert.ok(assessmentHtml.includes('data-count="'));
+  assert.ok(assessmentHtml.includes('pce-module-code'));
+  assert.ok(assessmentHtml.includes('Hồ sơ năng lực'));
+  assert.ok(assessmentHtml.includes('Lộ trình dự kiến theo chặng'));
 
   const pceCss = readFileSync(
     path.join(
@@ -1390,7 +1398,9 @@ test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-s
     ),
     'utf8',
   );
-  assert.ok(pceCss.includes(".pce-roadmap[data-variant='bento'] .pce-module-grid[data-count='3']"));
+  assert.ok(
+    pceCss.includes(".pce-roadmap[data-variant='assessment'] .pce-module-grid[data-count='3']"),
+  );
   assert.ok(pceCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr));'));
   assert.ok(
     pceCss.includes(".pce-roadmap[data-variant='workspace'] .pce-module-grid[data-count='3']"),
@@ -1409,7 +1419,7 @@ test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-s
   );
   assert.ok(workspaceHtml.includes('class="pce-module-grid" data-count="'));
 
-  // Quick 1-measured-skill radar avoids misleading filled polygon over 3 unmeasured axes
+  // Quick 1-measured-skill radar on post-test assessment variant avoids misleading filled polygon over 3 unmeasured axes
   const baseFramework = SAMPLE_ROADMAP.framework;
   assert.ok(baseFramework);
   const quickRoadmap = {
@@ -1434,7 +1444,7 @@ test('StudentRoadmapContent variant="bento" renders leadSlot, compact radar, 4-s
       null,
       createElement(StudentRoadmapContent, {
         roadmap: quickRoadmap,
-        variant: 'bento',
+        variant: 'assessment',
       }),
     ),
   );
@@ -1574,8 +1584,21 @@ test('StudentRoadmapContent renders real ai_live evaluation card on bento, opt-i
   assert.ok(bentoHtml.includes('Phân tích AI cá nhân hóa'));
   assert.ok(bentoHtml.includes(liveSummary.assessment_commentary));
   assert.ok(bentoHtml.includes(liveSummary.recommended_focus));
-  assert.ok(bentoHtml.includes('Nắm trọn 3 ý chính trong họp 15 phút'));
-  assert.equal(bentoHtml.includes('>Ước lượng<'), false);
+  assert.equal(bentoHtml.includes('data-testid="pce-competency-radar"'), false);
+
+  const assessmentLiveHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, {
+        roadmap: liveRoadmap,
+        variant: 'assessment',
+      }),
+    ),
+  );
+  assert.ok(assessmentLiveHtml.includes('data-testid="pce-competency-radar"'));
+  assert.ok(assessmentLiveHtml.includes('Nắm trọn 3 ý chính trong họp 15 phút'));
+  assert.equal(assessmentLiveHtml.includes('>Ước lượng<'), false);
 
   const fallbackBentoHtml = renderToStaticMarkup(
     createElement(

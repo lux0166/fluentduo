@@ -36,6 +36,26 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   --lp-navy-mist: var(--aw-surface-subtle);
   --editorial-rule: var(--aw-border);
 
+  --background: var(--aw-canvas);
+  --foreground: var(--aw-text);
+  --card: var(--aw-surface);
+  --card-foreground: var(--aw-text);
+  --secondary: var(--aw-surface-subtle);
+  --secondary-foreground: var(--aw-text);
+  --muted: var(--aw-surface-subtle);
+  --muted-foreground: var(--aw-muted);
+  --accent: var(--aw-surface-subtle);
+  --accent-foreground: var(--aw-text);
+  --border: var(--aw-border);
+  --input: var(--aw-border);
+  --ring: var(--aw-coral);
+  --primary: var(--aw-coral);
+  --primary-foreground: #ffffff;
+  --status-danger-fg: #b91c1c;
+  --learner-surface-card: var(--aw-surface);
+  --learner-dot-gold: #b45309;
+  --pce-hairline: var(--aw-border);
+
   min-block-size: 100dvh;
   background: var(--aw-canvas);
   color: var(--aw-text);
@@ -68,6 +88,26 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   --lp-border-subtle: var(--aw-border);
   --lp-navy-mist: var(--aw-surface-subtle);
   --editorial-rule: var(--aw-border);
+
+  --background: var(--aw-canvas);
+  --foreground: var(--aw-text);
+  --card: var(--aw-surface);
+  --card-foreground: var(--aw-text);
+  --secondary: var(--aw-surface-subtle);
+  --secondary-foreground: var(--aw-text);
+  --muted: var(--aw-surface-subtle);
+  --muted-foreground: var(--aw-muted);
+  --accent: var(--aw-surface-subtle);
+  --accent-foreground: var(--aw-text);
+  --border: var(--aw-border);
+  --input: var(--aw-border);
+  --ring: var(--aw-coral);
+  --primary: var(--aw-coral);
+  --primary-foreground: #141210;
+  --status-danger-fg: #fda4af;
+  --learner-surface-card: var(--aw-surface);
+  --learner-dot-gold: #facc15;
+  --pce-hairline: var(--aw-border);
 }
 
 .aw-header {
@@ -153,9 +193,12 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   padding: clamp(1.25rem, 4vw, 2.75rem) clamp(1rem, 3vw, 2rem) clamp(2.5rem, 6vw, 4rem);
 }
 
-.aw-main[data-phase='gateway'],
-.aw-main[data-phase='results'] {
+.aw-main[data-phase='gateway'] {
   max-inline-size: 48rem;
+}
+
+.aw-main[data-phase='results'] {
+  max-inline-size: 62rem;
 }
 
 .aw-main:focus {

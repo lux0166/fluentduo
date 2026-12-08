@@ -7114,14 +7114,14 @@ test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contras
   expect(themeBtnBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   const headerNavLinks = page.getByTestId('pre-enrollment-nav').locator('a');
-  await expect(headerNavLinks).toHaveCount(3);
-  for (let i = 0; i < 3; i += 1) {
+  await expect(headerNavLinks).toHaveCount(2);
+  for (let i = 0; i < 2; i += 1) {
     const box = await headerNavLinks.nth(i).boundingBox();
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
 
-  // Light mode contrast >= 4.5 on primary headings, gold card, and paid card
+  // Light mode contrast >= 4.5 on primary headings, trial card, and paid card (pure 1-screen pricing without radar)
   expect(
     await contrastRatio(page.getByTestId('trial-offer-card').locator('h2')),
   ).toBeGreaterThanOrEqual(4.5);
@@ -7131,9 +7131,9 @@ test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contras
   expect(
     await contrastRatio(page.getByTestId('pce-student-roadmap').locator('h1')),
   ).toBeGreaterThanOrEqual(4.5);
-  await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
+  await expect(page.getByTestId('pce-competency-radar')).toHaveCount(0);
 
-  // Dark mode contrast >= 4.5 and zero inline hex SVG fills
+  // Dark mode contrast >= 4.5
   await page.getByTestId('learner-theme-toggle').click();
   await expect(page.getByTestId('student-pre-enrollment-shell')).toHaveAttribute(
     'data-learner-theme',
@@ -7149,7 +7149,6 @@ test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contras
   expect(
     await contrastRatio(page.getByTestId('pce-student-roadmap').locator('h1')),
   ).toBeGreaterThanOrEqual(4.5);
-  await expect(page.locator('svg.pce-radar-svg circle[fill^="#"]')).toHaveCount(0);
 
   // Mobile 390px and 320px: zero horizontal overflow and >= 44px standalone header targets
   for (const width of [390, 320]) {
@@ -7157,7 +7156,7 @@ test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contras
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 2; i += 1) {
       const box = await headerNavLinks.nth(i).boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     }

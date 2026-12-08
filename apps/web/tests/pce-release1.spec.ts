@@ -438,40 +438,54 @@ test('Flow A: student completes interview, selects from 2-mode assessment (no po
     .toMatchObject({ action: 'select_assessment_mode', mode: 'quick' });
   await expect(page).toHaveURL(/\/student\/bat-dau\/danh-gia$/);
   await expect(page.locator('.aw-shell')).toBeVisible();
+
+  // Post-test results screen hosts Competency Radar (1 measured spoke) + 4-stage planned roadmap with ZERO Navy
+  const postTestRoadmap = page.getByTestId('pce-student-roadmap');
+  await expect(postTestRoadmap).toBeVisible();
+  await expect(postTestRoadmap.getByTestId('pce-competency-radar')).toBeVisible();
+  await expect(
+    postTestRoadmap.locator('svg.pce-radar-svg line.pce-radar-measured-spoke'),
+  ).toHaveCount(1);
+  await expect(postTestRoadmap.locator('svg.pce-radar-svg circle.pce-radar-node')).toHaveCount(1);
+  await expect(postTestRoadmap.locator('svg.pce-radar-svg circle.pce-radar-node')).toBeVisible();
+  await expect(postTestRoadmap.locator('svg.pce-radar-svg polygon.pce-radar-actual')).toHaveCount(
+    0,
+  );
+  await expect(postTestRoadmap.getByText('B1 → B2', { exact: true }).first()).toBeVisible();
+  await expect(postTestRoadmap.getByText('Dự kiến 8 tuần', { exact: true })).toBeVisible();
+  await expect(postTestRoadmap.getByText(/2 buổi\/tuần/)).toBeVisible();
+  await expect(postTestRoadmap.getByText('Điểm mạnh', { exact: true })).toBeVisible();
+  await expect(postTestRoadmap.getByText('Ưu tiên', { exact: true })).toBeVisible();
+
+  const moduleGrid = postTestRoadmap.getByRole('list', { name: 'Các chặng của lộ trình' });
+  await expect(moduleGrid.locator('.pce-module-card')).toHaveCount(4);
+  await expect(moduleGrid.getByText('Chặng 1', { exact: true })).toBeVisible();
+  await expect(moduleGrid.getByText('Mở đầu thuyết trình', { exact: true })).toBeVisible();
+  await expect(moduleGrid).not.toContainText('Module 1 ·');
+  await expect(postTestRoadmap.getByText(EXACT_STAGE1_DISCLAIMER, { exact: true })).toBeVisible();
   expect(await countNavyElements(page, '.aw-shell, .aw-shell *')).toBe(0);
 
-  // Finish assessment -> directly completes onboarding and lands on standalone /student/de-xuat without redirect loop or LearnerShell
+  // Finish assessment -> directly completes onboarding and lands on pure 1-screen pricing /student/de-xuat without radar/stages or LearnerShell
   await page.getByRole('button', { name: /Xem lộ trình & nhận học thử/ }).click();
   await expect(page).toHaveURL(/\/student\/de-xuat$/);
   await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
   await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
 
-  const roadmapSection = page.getByTestId('pce-student-roadmap');
-  await expect(roadmapSection).toBeVisible();
-  await expect(roadmapSection.getByTestId('pce-competency-radar')).toBeVisible();
+  const pricingHero = page.getByTestId('pce-student-roadmap');
+  await expect(pricingHero).toBeVisible();
+  await expect(pricingHero.getByTestId('pce-ai-evaluation-card')).toBeVisible();
+  await expect(pricingHero.getByTestId('pce-competency-radar')).toHaveCount(0);
+  await expect(pricingHero.locator('.pce-module-card')).toHaveCount(0);
+  await expect(pricingHero.getByText('B1 → B2', { exact: true }).first()).toBeVisible();
+  await expect(pricingHero.getByText('Dự kiến 8 tuần', { exact: true })).toBeVisible();
+  await expect(pricingHero.getByText(/2 buổi\/tuần/)).toBeVisible();
   await expect(
-    roadmapSection.locator('svg.pce-radar-svg line.pce-radar-measured-spoke'),
-  ).toHaveCount(1);
-  await expect(roadmapSection.locator('svg.pce-radar-svg circle.pce-radar-node')).toHaveCount(1);
-  await expect(roadmapSection.locator('svg.pce-radar-svg circle.pce-radar-node')).toBeVisible();
-  await expect(roadmapSection.locator('svg.pce-radar-svg polygon.pce-radar-actual')).toHaveCount(0);
-  await expect(roadmapSection.getByText('B1 → B2', { exact: true }).first()).toBeVisible();
-  await expect(roadmapSection.getByText('Dự kiến 8 tuần', { exact: true })).toBeVisible();
-  await expect(roadmapSection.getByText(/2 buổi\/tuần/)).toBeVisible();
-  await expect(
-    roadmapSection.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
+    pricingHero.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
   ).toBeVisible();
-  await expect(roadmapSection.getByText('Điểm mạnh', { exact: true })).toBeVisible();
-  await expect(roadmapSection.getByText('Ưu tiên', { exact: true })).toBeVisible();
+  await expect(
+    pricingHero.getByRole('link', { name: 'Xem lại hồ sơ năng lực & các chặng học' }),
+  ).toHaveAttribute('href', '/student/bat-dau/danh-gia');
   await expect(page.getByRole('list', { name: 'Hoạt động được đề xuất' })).toHaveCount(0);
-
-  // Verify 4-stage module grid & defensive stripping of duplicate "Module 1 ·" prefix
-  const moduleGrid = roadmapSection.getByRole('list', { name: 'Các chặng của lộ trình' });
-  await expect(moduleGrid.locator('.pce-module-card')).toHaveCount(4);
-  await expect(moduleGrid.getByText('Chặng 1', { exact: true })).toBeVisible();
-  await expect(moduleGrid.getByText('Mở đầu thuyết trình', { exact: true })).toBeVisible();
-  await expect(moduleGrid).not.toContainText('Module 1 ·');
-  await expect(roadmapSection.getByText(EXACT_STAGE1_DISCLAIMER, { exact: true })).toBeVisible();
 
   await expectZeroHorizontalOverflow(page);
   await captureViewportScreenshot(page, 'pce-v2-stage1-roadmap-bento-1440x900.png');

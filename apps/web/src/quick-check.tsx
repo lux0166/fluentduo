@@ -42,9 +42,9 @@ import {
   invalidateStudentPceRoadmapCache,
   loadStudentPceRoadmap,
   normalizeStudentRoadmapResponse,
-  stripModulePrefix,
   type PceRoadmapResponse,
 } from './pce/pce-data';
+import { StudentRoadmapContent } from './pce/student-roadmap-view';
 import { PublicStatus } from './public-page';
 import { QuickCheckRecording } from './quick-check-recording';
 import { studentPreEnrollmentPath, useStudentEnrollmentGate } from './student-enrollment-gate';
@@ -52,6 +52,7 @@ import './public-foundation.css';
 import './public-page.css';
 import './first-conversation.css';
 import './assessment-workspace.css';
+import './pce/pce.css';
 
 type Session = NonNullable<QuickCheckView['session']>;
 type LegacyListeningView = NonNullable<QuickCheckView['listening']>;
@@ -346,8 +347,6 @@ function Results({
     hasSpeakingScore: Boolean(grade),
   });
   const quickSummaryText = liveAiText ?? fallbackSummary;
-  const previewOutlines = (plan?.module_outlines ?? []).slice(0, 3);
-  const milestoneByIndex = new Map((plan?.milestones ?? []).map((m) => [m.module_index, m]));
 
   const speakingBadgeState = grade ? 'done' : pending ? 'pending' : 'idle';
   const speakingBadgeText = grade
@@ -629,31 +628,6 @@ function Results({
               storageKey={`quick-summary:${listeningTotal}:${grade ? 'spk' : 'nospk'}:${framework?.id ?? 'local'}:${framework?.provenance ?? 'fallback'}`}
               className="text-xs leading-relaxed text-[color:var(--aw-text)] sm:text-sm"
             />
-            {previewOutlines.length > 0 && (
-              <ol className="m-0 flex list-none flex-col gap-1 border-t border-[color:var(--aw-border)] pt-2 p-0">
-                {previewOutlines.map((outline) => {
-                  const outcome = milestoneByIndex.get(outline.module_index)?.key_outcome?.trim();
-                  return (
-                    <li
-                      key={outline.module_index}
-                      className="flex flex-col gap-0.5 text-xs text-[color:var(--aw-text)]"
-                    >
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="font-semibold">
-                          Chặng {outline.module_index}: {stripModulePrefix(outline.title)}
-                        </span>
-                        <span className="text-[11px] font-semibold text-[color:var(--aw-muted)] tabular-nums">
-                          {outline.target_cefr}
-                        </span>
-                      </div>
-                      {outcome && (
-                        <span className="text-[11px] text-[color:var(--aw-muted)]">{outcome}</span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
             {regenerateError && (
               <p className="m-0 text-xs font-semibold text-[color:var(--aw-coral)]" role="alert">
                 {regenerateError}
@@ -662,6 +636,8 @@ function Results({
           </>
         )}
       </section>
+
+      {roadmap?.framework && <StudentRoadmapContent roadmap={roadmap} variant="assessment" />}
 
       <div className="aw-result-cta-bar">
         <button

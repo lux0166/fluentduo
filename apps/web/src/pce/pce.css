@@ -69,6 +69,39 @@
   color: var(--foreground, #1c1917);
 }
 
+.pce-roadmap[data-variant='assessment'] {
+  gap: 1.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--aw-text, var(--foreground, #1c1917));
+}
+
+.pce-assessment-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-inline-size: 0;
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  border: 1px solid var(--aw-border, var(--border, rgba(28, 25, 23, 0.14)));
+  border-radius: 0.375rem;
+  background: var(--aw-surface, var(--card, #ffffff));
+}
+
+.pce-roadmap[data-variant='assessment'] .pce-module-card {
+  border: 1px solid var(--aw-border, var(--border, rgba(28, 25, 23, 0.14)));
+  border-radius: 0.375rem;
+  background: var(--aw-canvas, var(--background, #faf8f5));
+  box-shadow: none;
+}
+
+@media (min-width: 56rem) {
+  .pce-roadmap[data-variant='assessment'] .pce-module-grid[data-count='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 /* @efferd/pricing-2 Architectural Hairline Frame & Hero Grid */
 .pce-hairline-frame {
   display: flex;
@@ -2312,6 +2345,11 @@
 [data-learner-theme='dark'] .pce-roadmap[data-variant='workspace'] .pce-module-card {
   background: var(--learner-panel-bg, var(--card, #141514));
   border-color: var(--border, rgb(255 255 255 / 0.1));
+}
+
+[data-learner-theme='dark'] .pce-roadmap[data-variant='assessment'] .pce-module-card {
+  border-color: var(--aw-border, rgba(245, 241, 234, 0.14));
+  background: var(--aw-canvas, #141210);
 }
 
 [data-theme='dark'] [data-workspace-shell='pre-enrollment'] .pce-roadmap[data-variant='workspace'],

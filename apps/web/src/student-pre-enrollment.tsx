@@ -3,17 +3,15 @@ import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from
 import { IconMoon, IconSun } from '@tabler/icons-react';
 import { useAction, type User } from './api';
 import { AccountDropdown } from './components/shell/account-dropdown';
-import { Button } from './components/ui/button';
 import { roles } from './copy';
 import { applyLearnerThemeToDocument, useLearnerTheme } from './learner-theme';
 import { cn } from './lib/utils';
 import {
   studentPreEnrollmentCatalogPath,
   studentPreEnrollmentPath,
-  studentPreEnrollmentRoadmapPath,
 } from './student-enrollment-gate';
 import { StudentStartPanel } from './trial-offer-cta';
-import { Brand, Heading, LoadState, Notice } from './ui';
+import { Brand, LoadState, Notice } from './ui';
 
 const StudentCatalogPage = lazy(() =>
   import('./student-catalog').then((module) => ({ default: module.StudentCatalogPage })),
@@ -21,7 +19,6 @@ const StudentCatalogPage = lazy(() =>
 
 const preEnrollmentNavItems = [
   [studentPreEnrollmentPath, 'Đề xuất'],
-  [studentPreEnrollmentRoadmapPath, 'Lộ trình'],
   [studentPreEnrollmentCatalogPath, 'Khóa học & Học thử'],
 ] as const;
 
@@ -185,7 +182,7 @@ export function StudentPreEnrollmentPage({
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto w-full min-w-0 max-w-[1280px] px-3 py-5 sm:px-6 sm:py-6 focus:outline-none"
+        className="mx-auto w-full min-w-0 max-w-[1280px] px-3 py-5 sm:px-6 sm:py-8 lg:py-10 focus:outline-none"
       >
         {passwordChanged && <Notice>Đã đổi mật khẩu.</Notice>}
         <Suspense fallback={<LoadState />}>
@@ -197,30 +194,7 @@ export function StudentPreEnrollmentPage({
                   mode="bento"
                   userId={user.id}
                   catalogPath={studentPreEnrollmentCatalogPath}
-                  roadmapPath={studentPreEnrollmentRoadmapPath}
                 />
-              }
-            />
-            <Route
-              path={studentPreEnrollmentRoadmapPath}
-              element={
-                <div className="flex flex-col gap-4">
-                  <Heading
-                    title="Lộ trình đề xuất"
-                    description="Xem chi tiết các chặng học đề xuất theo kết quả đánh giá đầu vào."
-                    aside={
-                      <Button variant="outline" size="xs" className="font-medium" asChild>
-                        <Link to={studentPreEnrollmentPath}>Về trang đề xuất</Link>
-                      </Button>
-                    }
-                  />
-                  <StudentStartPanel
-                    mode="roadmap"
-                    userId={user.id}
-                    catalogPath={studentPreEnrollmentCatalogPath}
-                    roadmapPath={studentPreEnrollmentRoadmapPath}
-                  />
-                </div>
               }
             />
             <Route

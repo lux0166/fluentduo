@@ -352,13 +352,11 @@ export function StudentStartPanel({
   showRoadmap,
   userId,
   catalogPath = '/student/khoa-hoc',
-  roadmapPath = '/student/lo-trinh',
 }: {
   mode?: 'bento' | 'roadmap' | 'compact' | undefined;
   showRoadmap?: boolean | undefined;
   userId?: string | undefined;
   catalogPath?: string | undefined;
-  roadmapPath?: string | undefined;
 }) {
   const effectiveMode: 'bento' | 'roadmap' | 'compact' =
     mode ?? (showRoadmap ? 'roadmap' : 'compact');
@@ -409,9 +407,6 @@ export function StudentStartPanel({
               <Skeleton className="h-60 w-full" />
             </div>
           </div>
-          <div className="bg-card p-6">
-            <Skeleton className="h-64 w-full" />
-          </div>
         </div>
       );
     }
@@ -437,7 +432,7 @@ export function StudentStartPanel({
             roadmap={roadmap}
             aiProfileSummary={roadmap.ai_profile_summary}
             variant="bento"
-            detailHref={roadmapPath}
+            detailHref="/student/bat-dau/danh-gia"
             headerActions={headerActions}
             leadSlot={pricingStack}
             pricingColumns={nextPaidCourse ? 2 : 1}

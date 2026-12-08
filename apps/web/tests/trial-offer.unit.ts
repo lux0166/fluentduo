@@ -635,7 +635,7 @@ test('student-enrollment-gate path helpers resolve pre-enrollment and enrolled r
     resolvePreEnrollmentRedirect('/student/de-xuat', '?goi=paid-1'),
     '/student/de-xuat/khoa-hoc?goi=paid-1',
   );
-  assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/lo-trinh'), null);
+  assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/lo-trinh'), studentPreEnrollmentPath);
   assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/khoa-hoc', '?hoc-thu=trial-1'), null);
   assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/foo'), studentPreEnrollmentPath);
   assert.equal(resolvePreEnrollmentRedirect('/student/khoa-hoc'), studentPreEnrollmentCatalogPath);
@@ -655,10 +655,10 @@ test('student-enrollment-gate path helpers resolve pre-enrollment and enrolled r
     resolvePreEnrollmentRedirect('/student/mua-buoi-dau', '?goi=paid-1'),
     '/student/de-xuat/khoa-hoc?goi=paid-1',
   );
-  assert.equal(resolvePreEnrollmentRedirect('/student/lo-trinh'), studentPreEnrollmentRoadmapPath);
+  assert.equal(resolvePreEnrollmentRedirect('/student/lo-trinh'), studentPreEnrollmentPath);
   assert.equal(
     resolvePreEnrollmentRedirect('/student/lo-trinh', '?tab=tong-quan'),
-    '/student/de-xuat/lo-trinh?tab=tong-quan',
+    studentPreEnrollmentPath,
   );
   assert.equal(resolvePreEnrollmentRedirect('/student/lich-hoc'), studentPreEnrollmentPath);
   assert.equal(resolvePreEnrollmentRedirect('/student/bai-tap'), studentPreEnrollmentPath);

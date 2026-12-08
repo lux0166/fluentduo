@@ -35,14 +35,11 @@ export function resolvePreEnrollmentRedirect(pathname: string, search = ''): str
   if (clean === studentPreEnrollmentPath) {
     return hasCatalogOfferParams(qs) ? studentPreEnrollmentCatalogPath + qs : null;
   }
-  if (clean === studentPreEnrollmentRoadmapPath || clean === studentPreEnrollmentCatalogPath) {
+  if (clean === studentPreEnrollmentCatalogPath) {
     return null;
   }
   if (clean === '/student/khoa-hoc' || clean === '/student/mua-buoi-dau') {
     return studentPreEnrollmentCatalogPath + qs;
-  }
-  if (clean === '/student/lo-trinh') {
-    return studentPreEnrollmentRoadmapPath + qs;
   }
   if (clean === '/student') {
     return hasCatalogOfferParams(qs)

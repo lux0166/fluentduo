@@ -130,7 +130,7 @@ export function StudentRoadmapContent({
 }: {
   roadmap: PceRoadmapResponse;
   aiProfileSummary?: AiProfileSummary | null | undefined;
-  variant?: 'proposal' | 'workspace' | 'bento' | undefined;
+  variant?: 'proposal' | 'workspace' | 'bento' | 'assessment' | undefined;
   detailHref?: string | undefined;
   leadSlot?: ReactNode | undefined;
   pricingColumns?: 1 | 2 | undefined;
@@ -329,8 +329,8 @@ export function StudentRoadmapContent({
   }
 
   if (variant === 'bento') {
-    const visibleOutlines = outlinedModules.slice(0, 4);
     const resolvedPricingCols = leadSlot ? String(pricingColumns ?? 1) : '0';
+    const assessmentHref = detailHref ?? '/student/bat-dau/danh-gia';
     return (
       <section
         className="pce-roadmap"
@@ -380,61 +380,102 @@ export function StudentRoadmapContent({
                 </div>
               </div>
 
-              {showEvaluationCard && (
-                <div className="flex flex-col gap-4">
-                  <Separator />
-                  {renderEditorialAiEvaluation()}
-                </div>
-              )}
+              <div className="flex flex-col gap-4">
+                {showEvaluationCard && (
+                  <>
+                    <Separator />
+                    {renderEditorialAiEvaluation()}
+                  </>
+                )}
+                <Link
+                  to={assessmentHref}
+                  className="inline-flex items-center gap-1.5 self-start rounded-sm py-0.5 text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>Xem lại hồ sơ năng lực &amp; các chặng học</span>
+                  <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
+                </Link>
+              </div>
             </div>
 
             {leadSlot}
           </div>
+        </div>
+      </section>
+    );
+  }
 
-          <div className="flex flex-col gap-4 bg-card p-5 sm:p-7">
-            <div className="pce-sheet-head">
+  if (variant === 'assessment') {
+    return (
+      <section
+        className="pce-roadmap"
+        data-variant="assessment"
+        data-testid="pce-student-roadmap"
+        aria-label="Hồ sơ năng lực và lộ trình dự kiến"
+      >
+        <div className="pce-assessment-sheet">
+          <div className="pce-sheet-head">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="pce-sheet-title">Hồ sơ năng lực</h2>
-              <span className="pce-sheet-note">
-                Đầu vào {framework.entry_cefr} → Mục tiêu {framework.target_cefr}
+              <span className="pce-cefr-badge">
+                {framework.entry_cefr} → {framework.target_cefr}
               </span>
             </div>
-
-            <PceCompetencyVisualizer
-              profile={profile}
-              entryCefr={framework.entry_cefr}
-              targetCefr={framework.target_cefr}
-              hideFootnote
-              compact
-            />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[color:var(--aw-muted)] tabular-nums">
+              {plan?.total_weeks ? <span>Dự kiến {plan.total_weeks} tuần</span> : null}
+              {plan?.weekly_cadence?.sessions_per_week ? (
+                <span>· {plan.weekly_cadence.sessions_per_week} buổi/tuần</span>
+              ) : null}
+            </div>
           </div>
 
-          {visibleOutlines.length > 0 && (
-            <div className="flex flex-col bg-card">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--pce-hairline)] px-5 py-4 sm:px-7">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                  <h2 className="pce-sheet-title">Lộ trình dự kiến theo chặng</h2>
-                  {footerNotice && (
-                    <span className="pce-sheet-note hidden lg:inline">{footerNotice}</span>
-                  )}
-                </div>
-                <Button variant="ghost" size="xs" className="font-medium text-primary" asChild>
-                  <Link to={detailHref ?? '/student/lo-trinh'}>
-                    <span>Xem lộ trình chi tiết</span>
-                    <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
-                  </Link>
-                </Button>
-              </div>
+          <PceCompetencyVisualizer
+            profile={profile}
+            entryCefr={framework.entry_cefr}
+            targetCefr={framework.target_cefr}
+            hideFootnote
+          />
 
-              <ol
-                className="pce-module-grid"
-                data-count={visibleOutlines.length}
-                aria-label="Các chặng của lộ trình"
-              >
-                {visibleOutlines.map((outline) => renderOutlineCard(outline))}
-              </ol>
+          {(hasEstimatedSkills || hasLevelSpread) && (
+            <div className="pce-diagnostic-notes">
+              {hasEstimatedSkills && (
+                <p className="pce-note-item">
+                  Kỹ năng chưa đo trực tiếp trong bài đánh giá đầu vào sẽ được giáo viên xác nhận ở
+                  buổi học thử 1–1.
+                </p>
+              )}
+              {hasLevelSpread && (
+                <p className="pce-note-item">
+                  Trình độ chung {framework.entry_cefr} tính trên toàn bài; từng kỹ năng có thể cao
+                  hoặc thấp hơn.
+                </p>
+              )}
             </div>
           )}
         </div>
+
+        {outlinedModules.length > 0 && (
+          <div className="pce-assessment-sheet">
+            <div className="pce-sheet-head">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h2 className="pce-sheet-title">Lộ trình dự kiến theo chặng</h2>
+                {plan?.title && <span className="pce-sheet-note">{plan.title}</span>}
+              </div>
+              {footerNotice && <span className="pce-sheet-note">{footerNotice}</span>}
+            </div>
+
+            <ol
+              className="pce-module-grid"
+              data-count={outlinedModules.length}
+              aria-label="Các chặng của lộ trình"
+            >
+              {outlinedModules.map((outline) => renderOutlineCard(outline))}
+            </ol>
+          </div>
+        )}
+
+        {outlinedModules.length === 0 && footerNotice && (
+          <p className="pce-disclaimer">{footerNotice}</p>
+        )}
       </section>
     );
   }

@@ -389,8 +389,9 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
   await expect(page.getByTestId('student-pre-enrollment-shell')).toBeVisible();
   await expect(page.locator('[data-workspace-shell="learner"]')).toHaveCount(0);
   const preNav = page.getByTestId('pre-enrollment-nav');
+  await expect(preNav.getByRole('link')).toHaveCount(2);
   await expect(preNav.getByRole('link', { name: 'Đề xuất', exact: true })).toBeVisible();
-  await expect(preNav.getByRole('link', { name: 'Lộ trình', exact: true })).toBeVisible();
+  await expect(preNav.getByRole('link', { name: 'Lộ trình', exact: true })).toHaveCount(0);
   await expect(preNav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toHaveCount(0);
   await expect(page.getByTestId('personalized-curriculum-card')).toHaveCount(0);
@@ -1884,8 +1885,12 @@ test('deep assessment results surface real ai_live commentary and upgrade determ
   await expect(deepSummary).toContainText(
     'AI nhận thấy bạn mạnh ở Part 1–2 (80%+) nhưng hụt tốc độ đọc hiểu Part 7 (50%).',
   );
-  await expect(deepSummary).toContainText('Xử lý nhanh email kép công sở dưới 3 phút');
   await expect(deepSummary.getByRole('button', { name: 'Phân tích lại bằng AI' })).toHaveCount(0);
+
+  const postTestRoadmap = page.getByTestId('pce-student-roadmap');
+  await expect(postTestRoadmap).toBeVisible();
+  await expect(postTestRoadmap.getByTestId('pce-competency-radar')).toBeVisible();
+  await expect(postTestRoadmap).toContainText('Xử lý nhanh email kép công sở dưới 3 phút');
 
   const navyCount = await page.evaluate(() => {
     const nodes = Array.from(document.querySelectorAll('.aw-shell, .aw-shell *'));
