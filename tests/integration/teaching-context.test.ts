@@ -109,14 +109,14 @@ test('current mentor and scheduled teacher receive a bounded educational context
   const body = objectBody(response.body);
   assert.equal(body.enrollment_id, f.enrollment.id);
   assert.equal(body.target_description, 'Private learning target');
-  const historicalIdentity = objectBody(
+  const activeSubIdentity = objectBody(
     (await f.t.request('GET', `/api/v1/students/${f.student.id}`)).body,
   );
-  assert.equal(historicalIdentity.contact, null);
+  assert.equal(activeSubIdentity.contact, null);
   assert.equal(
-    historicalIdentity.target_description,
-    '',
-    'Raw identity route cannot bypass scoped educational access',
+    activeSubIdentity.target_description,
+    'Private learning target',
+    'Active scheduled substitute teacher preserves learning target while contact PII remains stripped (M-P0-05)',
   );
   assert.equal(
     objectBody((await f.m.request('GET', `/api/v1/students/${f.student.id}`)).body)

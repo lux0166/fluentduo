@@ -898,6 +898,8 @@ test('SAVEPOINT protects KnowledgeGraphRepository.loadSignals and ExamsService.r
     'SAVEPOINT kg_exam_summary',
     'ROLLBACK TO SAVEPOINT kg_exam_summary',
     'RELEASE SAVEPOINT kg_exam_summary',
+    'SAVEPOINT kg_homework_signals',
+    'RELEASE SAVEPOINT kg_homework_signals',
   ]);
 
   // 2. ExamsService.submitAttempt (runPostSubmitSyncLoop) recovers from curriculum_frameworks failure

@@ -2051,6 +2051,26 @@ export class AiPracticeRepository {
            FROM ai_practice_review_logs rl
            WHERE rl.enrollment_id=$1
              AND rl.student_id=$2
+           UNION ALL
+           SELECT COALESCE(ea.submitted_at, ea.started_at) AS ts
+           FROM exam_attempts ea
+           WHERE ea.enrollment_id=$1
+             AND ea.student_id=$2
+             AND ea.status IN ('submitted', 'graded')
+             AND COALESCE(ea.submitted_at, ea.started_at) IS NOT NULL
+           UNION ALL
+           SELECT COALESCE(ac.completed_at, ac.created_at) AS ts
+           FROM ai_practice_conversations ac
+           WHERE ac.enrollment_id=$1
+             AND ac.student_id=$2
+             AND (ac.status='completed' OR ac.turn_count >= 2)
+           UNION ALL
+           SELECT COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) AS ts
+           FROM pce_module_evaluations pe
+           WHERE pe.enrollment_id=$1
+             AND pe.student_id=$2
+             AND pe.status IN ('submitted', 'graded')
+             AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) IS NOT NULL
          ) t
          ORDER BY date_key ASC`,
         [enrollmentId, studentId],
@@ -2067,14 +2087,28 @@ export class AiPracticeRepository {
   ): Promise<
     Array<{
       occurred_at: string;
-      kind: 'lesson' | 'assignment' | 'ai_practice' | 'review_log';
+      kind:
+        | 'lesson'
+        | 'assignment'
+        | 'ai_practice'
+        | 'review_log'
+        | 'exam'
+        | 'ai_conversation'
+        | 'pce_evaluation';
       skill: PracticeSkill | null;
     }>
   > {
     return (
       await sql.query<{
         occurred_at: string;
-        kind: 'lesson' | 'assignment' | 'ai_practice' | 'review_log';
+        kind:
+          | 'lesson'
+          | 'assignment'
+          | 'ai_practice'
+          | 'review_log'
+          | 'exam'
+          | 'ai_conversation'
+          | 'pce_evaluation';
         skill: PracticeSkill | null;
       }>(
         `SELECT to_char(t.ts AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
@@ -2108,6 +2142,27 @@ export class AiPracticeRepository {
            WHERE rl.enrollment_id=$1
              AND rl.student_id=$2
              AND rl.reviewed_at>=$3::timestamptz
+           UNION ALL
+           SELECT COALESCE(ea.submitted_at, ea.started_at) AS ts, 'exam'::text AS kind, NULL::text AS skill
+           FROM exam_attempts ea
+           WHERE ea.enrollment_id=$1
+             AND ea.student_id=$2
+             AND ea.status IN ('submitted', 'graded')
+             AND COALESCE(ea.submitted_at, ea.started_at)>=$3::timestamptz
+           UNION ALL
+           SELECT COALESCE(ac.completed_at, ac.created_at) AS ts, 'ai_conversation'::text AS kind, 'speaking'::text AS skill
+           FROM ai_practice_conversations ac
+           WHERE ac.enrollment_id=$1
+             AND ac.student_id=$2
+             AND (ac.status='completed' OR ac.turn_count >= 2)
+             AND COALESCE(ac.completed_at, ac.created_at)>=$3::timestamptz
+           UNION ALL
+           SELECT COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) AS ts, 'pce_evaluation'::text AS kind, NULL::text AS skill
+           FROM pce_module_evaluations pe
+           WHERE pe.enrollment_id=$1
+             AND pe.student_id=$2
+             AND pe.status IN ('submitted', 'graded')
+             AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at)>=$3::timestamptz
          ) t
          ORDER BY t.ts DESC`,
         [enrollmentId, studentId, sinceIso],
@@ -2158,12 +2213,59 @@ export class AiPracticeRepository {
              AND rl.student_id=$2
              AND rl.reviewed_at>=$3::timestamptz
              AND rl.reviewed_at<$4::timestamptz
+           UNION ALL
+           SELECT COALESCE(ea.submitted_at, ea.started_at) AS ts
+           FROM exam_attempts ea
+           WHERE ea.enrollment_id=$1
+             AND ea.student_id=$2
+             AND ea.status IN ('submitted', 'graded')
+             AND COALESCE(ea.submitted_at, ea.started_at)>=$3::timestamptz
+             AND COALESCE(ea.submitted_at, ea.started_at)<$4::timestamptz
+           UNION ALL
+           SELECT COALESCE(ac.completed_at, ac.created_at) AS ts
+           FROM ai_practice_conversations ac
+           WHERE ac.enrollment_id=$1
+             AND ac.student_id=$2
+             AND (ac.status='completed' OR ac.turn_count >= 2)
+             AND COALESCE(ac.completed_at, ac.created_at)>=$3::timestamptz
+             AND COALESCE(ac.completed_at, ac.created_at)<$4::timestamptz
+           UNION ALL
+           SELECT COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) AS ts
+           FROM pce_module_evaluations pe
+           WHERE pe.enrollment_id=$1
+             AND pe.student_id=$2
+             AND pe.status IN ('submitted', 'graded')
+             AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at)>=$3::timestamptz
+             AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at)<$4::timestamptz
          ) t
          GROUP BY 1
          ORDER BY 1 ASC`,
         [enrollmentId, studentId, sinceIso, untilExclusiveIso],
       )
     ).rows;
+  }
+
+  async getAllTimeStudyTotals(
+    sql: SqlClient,
+    enrollmentId: string,
+  ): Promise<{ total_study_minutes: number; total_lessons_completed: number }> {
+    const row = (
+      await sql.query<{ total_study_minutes: number; total_lessons_completed: number }>(
+        `SELECT
+           COALESCE(
+             ROUND(SUM(EXTRACT(EPOCH FROM (l.ends_at - l.starts_at)) / 60.0) FILTER (WHERE l.status='completed')),
+             0
+           )::int AS total_study_minutes,
+           COUNT(*) FILTER (WHERE l.status='completed')::int AS total_lessons_completed
+         FROM lesson_details l
+         WHERE l.enrollment_id=$1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    return {
+      total_study_minutes: row?.total_study_minutes ?? 0,
+      total_lessons_completed: row?.total_lessons_completed ?? 0,
+    };
   }
 
   async findPublishedPlanWithStages(

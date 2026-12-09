@@ -42,6 +42,11 @@ const rosterItemSchema = z
     overdue_assignments_count: z.number().int().nonnegative(),
     pending_grading_count: z.number().int().nonnegative(),
     reassessment_due: z.boolean(),
+    cefr_level: z.string().nullable(),
+    placement_score: z.number().nullable(),
+    streak_days: z.number().int().nonnegative(),
+    total_study_hours: z.number().nonnegative(),
+    last_activity_at: z.iso.datetime({ offset: true }).nullable(),
     risk_flags: z.array(
       z.enum(['low_credits', 'unbooked_over_7d', 'overdue_assignments', 'reassessment_due']),
     ),

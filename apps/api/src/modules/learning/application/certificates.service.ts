@@ -15,9 +15,16 @@ import { appendAudit } from '../../audit/audit.public';
 import { deliverNotification } from '../../notifications/notifications.public';
 import { CEFR_LEVELS, computeAssessmentOverallSummary } from '../domain/rubrics';
 import type { CefrLevel } from '../domain/rubrics';
-import type { SkillScore } from '../domain/learning-policy';
+import { SKILLS, type SkillScore, type Skill } from '../domain/learning-policy';
 import { AssessmentsRepository } from '../infrastructure/assessments.repository';
 import { RubricsRepository } from '../infrastructure/rubrics.repository';
+import {
+  buildCertificatePdfBuffer,
+  extractCertificatePdfActualText,
+  type CertificatePdfData,
+} from './certificates-pdf';
+
+export { buildCertificatePdfBuffer, extractCertificatePdfActualText, type CertificatePdfData };
 
 export interface CourseCertificateRow {
   id: string;
@@ -53,69 +60,84 @@ export interface PublicCertificateVerification {
   valid: boolean;
 }
 
-function toAsciiPdfText(value: string): string {
-  const normalized = value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .replace(/[^\x20-\x7E]/g, ' ');
-  return normalized.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+export interface CertificateEligibilityInput {
+  legacyStagesTotal: number;
+  legacyStagesCompleted: number;
+  hasLegacyReassessment: boolean;
+  pceHasCompletedFramework: boolean;
+  pceModulesCompleted: number;
+  pceModulesTotal: number;
+  pceHasGradedStage5: boolean;
+  pceHasFinalStage6Report: boolean;
+  achievedCefr: CefrLevel | null;
+  targetCefr: CefrLevel | null;
 }
 
-/** Pure TypeScript PDF-1.4 course completion certificate generator with exact xref byte offsets and zero external dependencies. */
-export function buildCertificatePdfBuffer(data: {
-  certificateCode: string;
-  studentName: string;
-  courseTitle: string;
-  cefrAchieved: string | null;
-  issuedAt: string;
-}): Buffer {
-  const lines: Array<{ size: number; y: number; text: string }> = [
-    { size: 22, y: 740, text: 'FLUENTDUO CERTIFICATE OF COMPLETION' },
-    { size: 11, y: 705, text: `Certificate Code: ${data.certificateCode}` },
-    { size: 12, y: 655, text: 'This certifies that' },
-    { size: 20, y: 622, text: data.studentName },
-    { size: 12, y: 584, text: 'has successfully completed the 1-on-1 course' },
-    { size: 16, y: 552, text: data.courseTitle },
-  ];
-  if (data.cefrAchieved) {
-    lines.push({ size: 13, y: 514, text: `CEFR Level Achieved: ${data.cefrAchieved}` });
-  }
-  lines.push({ size: 11, y: 472, text: `Issued At: ${data.issuedAt}` });
-  lines.push({
-    size: 9,
-    y: 120,
-    text: 'Verify authenticity online using the certificate code above.',
-  });
+/**
+ * Pure certificate eligibility evaluator recognizing BOTH legacy course completion
+ * (`learning_stage_progress` + `reassessment_checkpoint_outcomes`) AND PCE Stage 5/6 completion.
+ */
+export function resolveCertificateEligibilityOutcome(
+  input: CertificateEligibilityInput,
+): CertificateEligibility & { completion_path: 'legacy' | 'pce' | 'hybrid' } {
+  const legacyStagesComplete =
+    input.legacyStagesTotal > 0 && input.legacyStagesCompleted >= input.legacyStagesTotal;
+  const pceStagesComplete =
+    input.pceHasCompletedFramework ||
+    input.pceHasFinalStage6Report ||
+    (input.pceModulesTotal > 0 && input.pceModulesCompleted >= input.pceModulesTotal);
 
-  const streamBody = lines
-    .map((line) => `BT /F1 ${line.size} Tf 60 ${line.y} Td (${toAsciiPdfText(line.text)}) Tj ET`)
-    .join('\n');
-  const streamBytes = Buffer.byteLength(streamBody, 'latin1');
+  const stagesComplete = legacyStagesComplete || pceStagesComplete;
+  const hasCompletedReassessment =
+    input.hasLegacyReassessment || input.pceHasGradedStage5 || input.pceHasFinalStage6Report;
 
-  const objects: string[] = [
-    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
-    `4 0 obj\n<< /Length ${streamBytes} >>\nstream\n${streamBody}\nendstream\nendobj\n`,
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-  ];
+  const reasons: string[] = [];
+  if (!stagesComplete) {
+    reasons.push('CERTIFICATE_STAGES_INCOMPLETE');
+  }
+  if (!hasCompletedReassessment) {
+    reasons.push('CERTIFICATE_REASSESSMENT_REQUIRED');
+  }
+  if (
+    input.targetCefr &&
+    (!input.achievedCefr ||
+      CEFR_LEVELS.indexOf(input.achievedCefr) < CEFR_LEVELS.indexOf(input.targetCefr))
+  ) {
+    reasons.push('CERTIFICATE_TARGET_NOT_MET');
+  }
 
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [0];
-  for (const obj of objects) {
-    offsets.push(Buffer.byteLength(pdf, 'latin1'));
-    pdf += obj;
-  }
-  const xrefStart = Buffer.byteLength(pdf, 'latin1');
-  pdf += `xref\n0 ${objects.length + 1}\n`;
-  pdf += '0000000000 65535 f \n';
-  for (let i = 1; i < offsets.length; i++) {
-    pdf += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-  return Buffer.from(pdf, 'latin1');
+  const usePceCounts = pceStagesComplete && !legacyStagesComplete;
+  const stagesCompleted = usePceCounts
+    ? Math.max(input.pceModulesCompleted, input.pceHasFinalStage6Report ? 1 : 0)
+    : input.legacyStagesTotal > 0
+      ? input.legacyStagesCompleted
+      : input.pceModulesCompleted;
+  const stagesTotal = usePceCounts
+    ? Math.max(input.pceModulesTotal, input.pceHasFinalStage6Report ? 1 : 0)
+    : input.legacyStagesTotal > 0
+      ? input.legacyStagesTotal
+      : input.pceModulesTotal;
+
+  const completionPath: 'legacy' | 'pce' | 'hybrid' =
+    legacyStagesComplete && pceStagesComplete ? 'hybrid' : pceStagesComplete ? 'pce' : 'legacy';
+
+  return {
+    eligible: reasons.length === 0,
+    stages_completed: stagesCompleted,
+    stages_total: stagesTotal,
+    has_completed_reassessment: hasCompletedReassessment,
+    achieved_cefr: input.achievedCefr,
+    target_cefr: input.targetCefr,
+    reasons,
+    completion_path: completionPath,
+  };
+}
+
+const VALID_CEFR_SET = new Set<string>(CEFR_LEVELS);
+function parseCefrLevel(raw: unknown): CefrLevel | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return VALID_CEFR_SET.has(trimmed) ? (trimmed as CefrLevel) : null;
 }
 
 const TS = (column: string, alias: string) =>
@@ -140,6 +162,9 @@ export class CertificatesService {
     eligibility: CertificateEligibility;
     studentName: string;
     courseTitle: string;
+    skillScores: Partial<Record<Skill, number>>;
+    totalStudyHours: number;
+    completionPath: 'legacy' | 'pce' | 'hybrid';
   }> {
     const info = required(
       (
@@ -226,61 +251,195 @@ export class CertificatesService {
     let achievedCefr: CefrLevel | null = null;
     const latestAssessment = reassessmentRow?.latest_assessment_id
       ? (
-          await sql.query<{ id: string; rubric_version: string }>(
-            `SELECT id, rubric_version FROM assessments WHERE id = $1`,
-            [reassessmentRow.latest_assessment_id],
-          )
+          await sql.query<{
+            id: string;
+            rubric_version: string;
+            source_kind: string | null;
+            assessed_at: Date | string | null;
+          }>(`SELECT id, rubric_version, source_kind, assessed_at FROM assessments WHERE id = $1`, [
+            reassessmentRow.latest_assessment_id,
+          ])
         ).rows[0]
       : (
-          await sql.query<{ id: string; rubric_version: string }>(
-            `SELECT a.id, a.rubric_version
+          await sql.query<{
+            id: string;
+            rubric_version: string;
+            source_kind: string | null;
+            assessed_at: Date | string | null;
+          }>(
+            `SELECT a.id, a.rubric_version, a.source_kind, a.assessed_at
              FROM assessments a
              WHERE a.enrollment_id = $1
                AND a.status = 'published'
                AND NOT EXISTS (SELECT 1 FROM assessment_corrections c WHERE c.supersedes_id = a.id)
-             ORDER BY a.assessed_at DESC, a.id DESC
+             ORDER BY (a.source_kind = 'placement_auto') ASC, a.assessed_at DESC, a.id DESC
              LIMIT 1`,
             [enrollmentId],
           )
         ).rows[0];
 
+    const skillScores: Partial<Record<Skill, number>> = {};
     if (latestAssessment) {
       const rubric = await this.rubrics.find(sql, latestAssessment.rubric_version);
       const scoresMap = await this.assessments.scoresFor(sql, [latestAssessment.id]);
       const scores: SkillScore[] = scoresMap.get(latestAssessment.id) ?? [];
       if (rubric && scores.length > 0) {
         achievedCefr = computeAssessmentOverallSummary(rubric, scores)?.cefr_level ?? null;
+        for (const s of scores) {
+          skillScores[s.skill] = s.score;
+        }
+      }
+    }
+    const latestAssessmentMs = latestAssessment?.assessed_at
+      ? new Date(latestAssessment.assessed_at).getTime()
+      : Number.NEGATIVE_INFINITY;
+    const latestIsPlacementAuto = latestAssessment?.source_kind === 'placement_auto';
+
+    // Evaluate PCE Stage 5/6 framework completion & competency alongside legacy stages.
+    const pceFramework = (
+      await sql.query<{
+        id: string;
+        status: string;
+        final_report_package_id: string | null;
+      }>(
+        `SELECT cf.id, cf.status, cf.final_report_package_id
+         FROM curriculum_frameworks cf
+         WHERE cf.enrollment_id = $1 AND cf.status <> 'superseded'
+         ORDER BY cf.created_at DESC, cf.id DESC
+         LIMIT 1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+
+    let pceModulesTotal = 0;
+    let pceModulesCompleted = 0;
+    let pceHasGradedStage5 = false;
+    let pceHasFinalStage6Report = false;
+
+    if (pceFramework) {
+      const modCounts = (
+        await sql.query<{ total: number; completed: number }>(
+          `SELECT COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE status = 'completed')::int AS completed
+           FROM curriculum_modules
+           WHERE framework_id = $1`,
+          [pceFramework.id],
+        )
+      ).rows[0];
+      pceModulesTotal = modCounts?.total ?? 0;
+      pceModulesCompleted = modCounts?.completed ?? 0;
+
+      const latestPceEval = (
+        await sql.query<{
+          achieved_cefr: string | null;
+          skill_scores_json: Record<string, unknown> | null;
+          graded_at: Date | string | null;
+        }>(
+          `SELECT achieved_cefr, skill_scores_json, graded_at
+           FROM pce_module_evaluations
+           WHERE enrollment_id = $1 AND status = 'graded'
+           ORDER BY graded_at DESC NULLS LAST, created_at DESC
+           LIMIT 1`,
+          [enrollmentId],
+        )
+      ).rows[0];
+
+      if (latestPceEval) {
+        pceHasGradedStage5 = true;
+        const pceEvalMs = latestPceEval.graded_at
+          ? new Date(latestPceEval.graded_at).getTime()
+          : Number.POSITIVE_INFINITY;
+        const pceSupersedesAssessment =
+          !achievedCefr || latestIsPlacementAuto || pceEvalMs >= latestAssessmentMs;
+        const parsedEvalCefr = parseCefrLevel(latestPceEval.achieved_cefr);
+        if (parsedEvalCefr && pceSupersedesAssessment) {
+          achievedCefr = parsedEvalCefr;
+        }
+        if (
+          (Object.keys(skillScores).length === 0 || pceSupersedesAssessment) &&
+          latestPceEval.skill_scores_json &&
+          typeof latestPceEval.skill_scores_json === 'object'
+        ) {
+          for (const skill of SKILLS) {
+            const val = latestPceEval.skill_scores_json[skill];
+            if (typeof val === 'number' && Number.isFinite(val)) {
+              skillScores[skill] = Math.round(val * 10) / 10;
+            }
+          }
+        }
+      }
+
+      if (pceFramework.final_report_package_id) {
+        const finalPkg = (
+          await sql.query<{ review_status: string; content_json: Record<string, unknown> | null }>(
+            `SELECT review_status, content_json
+             FROM learning_packages
+             WHERE id = $1`,
+            [pceFramework.final_report_package_id],
+          )
+        ).rows[0];
+        if (
+          finalPkg &&
+          (finalPkg.review_status === 'approved' || finalPkg.review_status === 'auto_released')
+        ) {
+          pceHasFinalStage6Report = true;
+          const stage6Cefr =
+            parseCefrLevel(finalPkg.content_json?.['exit_cefr']) ??
+            parseCefrLevel(finalPkg.content_json?.['achieved_cefr']);
+          if (
+            stage6Cefr &&
+            (!achievedCefr || latestIsPlacementAuto || !reassessmentRow?.latest_assessment_id)
+          ) {
+            achievedCefr = stage6Cefr;
+          }
+        }
       }
     }
 
+    const studyHoursRow = (
+      await sql.query<{ total_study_hours: number }>(
+        `SELECT ROUND(
+           COALESCE(
+             SUM(EXTRACT(EPOCH FROM (l.ends_at - l.starts_at)) / 3600.0) FILTER (WHERE l.status = 'completed'),
+             0
+           )::numeric,
+           1
+         )::float8 AS total_study_hours
+         FROM lesson_details l
+         WHERE l.enrollment_id = $1`,
+        [enrollmentId],
+      )
+    ).rows[0];
+    const totalStudyHours = Number(studyHoursRow?.total_study_hours ?? 0);
+
     const targetCefr =
       info.student_cefr_target ?? info.pce_target_cefr ?? info.course_cefr_to ?? null;
-    const reasons: string[] = [];
-    if (stagesTotal === 0 || stagesCompleted < stagesTotal) {
-      reasons.push('CERTIFICATE_STAGES_INCOMPLETE');
-    }
-    if (!hasCompletedReassessment) {
-      reasons.push('CERTIFICATE_REASSESSMENT_REQUIRED');
-    }
-    if (
-      targetCefr &&
-      (!achievedCefr || CEFR_LEVELS.indexOf(achievedCefr) < CEFR_LEVELS.indexOf(targetCefr))
-    ) {
-      reasons.push('CERTIFICATE_TARGET_NOT_MET');
-    }
+
+    const resolved = resolveCertificateEligibilityOutcome({
+      legacyStagesTotal: stagesTotal,
+      legacyStagesCompleted: stagesCompleted,
+      hasLegacyReassessment: hasCompletedReassessment,
+      pceHasCompletedFramework:
+        Boolean(pceFramework) &&
+        (pceHasFinalStage6Report ||
+          (pceModulesTotal > 0 && pceModulesCompleted >= pceModulesTotal)),
+      pceModulesCompleted,
+      pceModulesTotal,
+      pceHasGradedStage5,
+      pceHasFinalStage6Report,
+      achievedCefr,
+      targetCefr,
+    });
+
+    const { completion_path: completionPath, ...eligibility } = resolved;
 
     return {
-      eligibility: {
-        eligible: reasons.length === 0,
-        stages_completed: stagesCompleted,
-        stages_total: stagesTotal,
-        has_completed_reassessment: hasCompletedReassessment,
-        achieved_cefr: achievedCefr,
-        target_cefr: targetCefr,
-        reasons,
-      },
+      eligibility,
       studentName: info.student_name,
       courseTitle: info.course_title,
+      skillScores,
+      totalStudyHours,
+      completionPath,
     };
   }
 
@@ -332,13 +491,23 @@ export class CertificatesService {
         )
       ).rows[0];
       if (existing && !existing.revoked_at) {
-        return { created: false, certificate: existing };
+        return {
+          created: false,
+          certificate: existing,
+          skillScores: {} as Partial<Record<Skill, number>>,
+          totalStudyHours: 0,
+          completionPath: 'legacy' as const,
+        };
       }
 
-      const { eligibility, studentName, courseTitle } = await this.evaluateEligibility(
-        tx,
-        enrollmentId,
-      );
+      const {
+        eligibility,
+        studentName,
+        courseTitle,
+        skillScores,
+        totalStudyHours,
+        completionPath,
+      } = await this.evaluateEligibility(tx, enrollmentId);
       const firstReason = eligibility.reasons[0];
       if (!isAdmin && firstReason) {
         throw new AppError(409, firstReason);
@@ -351,6 +520,11 @@ export class CertificatesService {
         input.cefr_achieved !== undefined
           ? input.cefr_achieved
           : (eligibility.achieved_cefr ?? eligibility.target_cefr);
+      const metadataSnapshot = {
+        skill_scores: skillScores,
+        total_study_hours: totalStudyHours,
+        completion_path: completionPath,
+      };
 
       let row: CourseCertificateRow;
       if (existing) {
@@ -365,7 +539,8 @@ export class CertificatesService {
                    issued_at = $6,
                    issued_by = $7,
                    revoked_at = NULL,
-                   r2_pdf_key = NULL
+                   r2_pdf_key = NULL,
+                   metadata_json = $8::jsonb
                WHERE id = $1
                RETURNING ${CERT_SELECT}`,
               [
@@ -376,6 +551,7 @@ export class CertificatesService {
                 cefrAchieved ?? null,
                 now,
                 actor.id,
+                JSON.stringify(metadataSnapshot),
               ],
             )
           ).rows[0],
@@ -387,8 +563,8 @@ export class CertificatesService {
               `INSERT INTO course_certificates (
                  id, certificate_code, enrollment_id, student_id,
                  student_name_snapshot, course_title_snapshot, cefr_achieved,
-                 issued_at, issued_by
-               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 issued_at, issued_by, metadata_json
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
                RETURNING ${CERT_SELECT}`,
               [
                 certId,
@@ -400,6 +576,7 @@ export class CertificatesService {
                 cefrAchieved ?? null,
                 now,
                 actor.id,
+                JSON.stringify(metadataSnapshot),
               ],
             )
           ).rows[0],
@@ -419,7 +596,7 @@ export class CertificatesService {
         now,
       });
 
-      return { created: true, certificate: row };
+      return { created: true, certificate: row, skillScores, totalStudyHours, completionPath };
     });
 
     if (issued.created && this.storage?.isEnabled() && !issued.certificate.r2_pdf_key) {
@@ -429,6 +606,9 @@ export class CertificatesService {
         courseTitle: issued.certificate.course_title_snapshot,
         cefrAchieved: issued.certificate.cefr_achieved,
         issuedAt: issued.certificate.issued_at,
+        skillScores: issued.skillScores,
+        totalStudyHours: issued.totalStudyHours,
+        completionPath: issued.completionPath,
       });
       const stored = await this.storage.putObject({
         relativeKey: `certificates/${issued.certificate.id}/${issued.certificate.certificate_code}.pdf`,
@@ -442,7 +622,7 @@ export class CertificatesService {
       issued.certificate = { ...issued.certificate, r2_pdf_key: stored.key };
     }
 
-    return issued;
+    return { created: issued.created, certificate: issued.certificate };
   }
 
   async verifyPublicByCode(code: string): Promise<PublicCertificateVerification> {
@@ -476,10 +656,16 @@ export class CertificatesService {
   ): Promise<{ filename: string; pdfBuffer: Buffer }> {
     const row = required(
       (
-        await this.db.query<CourseCertificateRow & { mentor_id: string }>(
+        await this.db.query<
+          CourseCertificateRow & {
+            mentor_id: string;
+            metadata_json?: Record<string, unknown> | null;
+          }
+        >(
           `SELECT c.id, c.certificate_code, c.enrollment_id, c.student_id,
                   c.student_name_snapshot, c.course_title_snapshot, c.cefr_achieved,
                   ${TS('c.issued_at', 'issued_at')}, c.r2_pdf_key,
+                  c.metadata_json,
                   CASE WHEN c.revoked_at IS NULL THEN NULL ELSE ${TS('c.revoked_at', 'revoked_at').replace(' AS revoked_at', '')} END AS revoked_at,
                   e.mentor_id
            FROM course_certificates c
@@ -511,12 +697,39 @@ export class CertificatesService {
       }
     }
     if (!pdfBuffer) {
+      const meta = row.metadata_json ?? {};
+      let skillScores =
+        meta['skill_scores'] && typeof meta['skill_scores'] === 'object'
+          ? (meta['skill_scores'] as Partial<Record<Skill, number>>)
+          : null;
+      let totalStudyHours =
+        typeof meta['total_study_hours'] === 'number' && Number.isFinite(meta['total_study_hours'])
+          ? meta['total_study_hours']
+          : null;
+      const completionPath =
+        meta['completion_path'] === 'pce' ||
+        meta['completion_path'] === 'hybrid' ||
+        meta['completion_path'] === 'legacy'
+          ? meta['completion_path']
+          : null;
+
+      if (!skillScores || totalStudyHours === null) {
+        const live = await this.evaluateEligibility(this.db, row.enrollment_id).catch(() => null);
+        if (live) {
+          skillScores = skillScores ?? live.skillScores;
+          totalStudyHours = totalStudyHours ?? live.totalStudyHours;
+        }
+      }
+
       pdfBuffer = buildCertificatePdfBuffer({
         certificateCode: row.certificate_code,
         studentName: row.student_name_snapshot,
         courseTitle: row.course_title_snapshot,
         cefrAchieved: row.cefr_achieved,
         issuedAt: row.issued_at,
+        skillScores,
+        totalStudyHours,
+        completionPath,
       });
     }
 

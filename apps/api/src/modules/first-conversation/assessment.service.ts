@@ -13,6 +13,7 @@ import { AppConfig, isOpenRouterUrl } from '../../shared/config/app-config';
 import { Database, type SqlClient } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { resolveEnrollmentViewerAccess } from '../academics/academics.public';
 import { AiProviderRegistry } from '../ai/infrastructure/ai-provider';
 import { inspectAudioBuffer } from '../ai/domain/audio-inspector';
 import {
@@ -363,10 +364,43 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     };
   }
 
-  async get(actor: Actor): Promise<AssessmentOutput> {
-    const onboarding = await this.authorized(actor);
+  async get(actor: Actor, enrollmentId?: string): Promise<AssessmentOutput> {
+    let targetStudentId = actor.id;
+    let onboarding: Onboarding;
+    if (enrollmentId) {
+      if (!this.enabled()) throw new AppError(404, 'NOT_FOUND');
+      const access = await resolveEnrollmentViewerAccess(this.db, actor, enrollmentId);
+      targetStudentId = access.studentId;
+      const sessionRow = (
+        await this.db.query<Onboarding>(
+          "SELECT step,version,assessment_mode,answers FROM first_conversation_sessions WHERE student_id=$1 AND step IN ('portrait','proposal','completed')",
+          [targetStudentId],
+        )
+      ).rows[0];
+      if (sessionRow) {
+        onboarding = sessionRow;
+      } else {
+        const existingAssessment = await this.find(this.db, targetStudentId);
+        if (!existingAssessment) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+        onboarding = {
+          step: 'completed',
+          version: 1,
+          assessment_mode: isAiPlacementBlueprint(existingAssessment.blueprint)
+            ? 'ai_unique'
+            : existingAssessment.blueprint === DEEP_BLUEPRINT_ID
+              ? 'full'
+              : 'quick',
+          answers: {},
+        };
+      }
+    } else {
+      onboarding = await this.authorized(actor);
+    }
+
     const [row, capability] = await Promise.all([
-      this.find(this.db, actor.id),
+      this.find(this.db, targetStudentId),
       this.speakingCapability(),
     ]);
 
@@ -412,13 +446,13 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
         isDeep || isAi
           ? null
           : row
-            ? presentQuickCheckListening(getQuickCheckForm(row.blueprint).id, actor.id)
+            ? presentQuickCheckListening(getQuickCheckForm(row.blueprint).id, targetStudentId)
             : speakingForm.listening,
       deep_exam:
         isDeep && row?.exam_snapshot
           ? presentDeepExamForLearner(
               row.exam_snapshot,
-              actor.id,
+              targetStudentId,
               revealDeepReview,
               row.responses ?? {},
             )
@@ -427,7 +461,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
         isAi && row?.ai_exam_snapshot
           ? presentAiExamForLearner(
               row.ai_exam_snapshot,
-              actor.id,
+              targetStudentId,
               revealAiReview,
               row.responses ?? {},
             )

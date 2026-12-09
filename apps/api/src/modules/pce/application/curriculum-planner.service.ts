@@ -20,7 +20,9 @@ import { SKILLS, type Skill } from '../../learning/learning.public';
 import { deliverNotification } from '../../notifications/notifications.public';
 import type { Stage3PreLessonTrigger } from '../../scheduling/booking.service';
 import {
+  applyContentFitToEnvelope,
   calibrateTargetDifficulty,
+  type ContentFitCalibrationState,
   type ModuleAdaptationResult,
 } from '../domain/difficulty-calibration.policy';
 import {
@@ -145,6 +147,46 @@ export class CurriculumPlannerService
     @Optional() @Inject(KanbanService) private readonly kanban?: KanbanService,
     @Optional() @Inject(AiSettingsService) private readonly aiSettings?: AiSettingsService,
   ) {}
+
+  private async loadContentFitCalibration(
+    frameworkId: string | null,
+  ): Promise<ContentFitCalibrationState | null> {
+    if (!frameworkId || typeof this.db?.query !== 'function') return null;
+    try {
+      const row = (
+        await this.db.query<{ difficulty_calibration_json: Record<string, unknown> | null }>(
+          'SELECT difficulty_calibration_json FROM curriculum_frameworks WHERE id = $1 LIMIT 1',
+          [frameworkId],
+        )
+      ).rows[0];
+      const raw = row?.difficulty_calibration_json;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      const sampleCount = Number(raw['sample_count'] ?? 0);
+      const adj = Number(raw['cefr_adjustment'] ?? 0);
+      const bias = raw['scaffolding_bias'];
+      const pace = raw['pace_signal'];
+      if (
+        !Number.isFinite(sampleCount) ||
+        sampleCount <= 0 ||
+        (adj !== -1 && adj !== 0 && adj !== 1) ||
+        (bias !== 'high' && bias !== 'moderate' && bias !== 'light') ||
+        (pace !== 'ease_off' && pace !== 'balanced' && pace !== 'ready_to_stretch')
+      ) {
+        return null;
+      }
+      const rollingRaw = raw['rolling_content_fit'];
+      return {
+        rolling_content_fit:
+          typeof rollingRaw === 'number' && Number.isFinite(rollingRaw) ? rollingRaw : null,
+        sample_count: Math.trunc(sampleCount),
+        cefr_adjustment: adj,
+        scaffolding_bias: bias,
+        pace_signal: pace,
+      };
+    } catch {
+      return null;
+    }
+  }
 
   private async isAiConsentAllowed(
     studentId: string,
@@ -462,7 +504,11 @@ export class CurriculumPlannerService
 
     const bundle = await this.repo.loadLearnerEvidence(this.db, studentId, enrollmentId);
     const profile = analyzeLearnerGaps(bundle.evidenceInput);
-    const baseEnvelope = calibrateTargetDifficulty(profile, targetModuleIndex);
+    const contentFitCalibration = await this.loadContentFitCalibration(activeFramework.id);
+    const baseEnvelope = applyContentFitToEnvelope(
+      calibrateTargetDifficulty(profile, targetModuleIndex),
+      contentFitCalibration,
+    );
     const envelope: DifficultyEnvelope = effectiveTargetCefrOverride
       ? { ...baseEnvelope, target_cefr: effectiveTargetCefrOverride }
       : baseEnvelope;
@@ -613,7 +659,11 @@ export class CurriculumPlannerService
       ctx.lesson.enrollment_id,
     );
     const profile = analyzeLearnerGaps(bundle.evidenceInput);
-    const envelope = calibrateTargetDifficulty(profile, ctx.module?.module_index ?? 1);
+    const contentFitCalibration = await this.loadContentFitCalibration(frameworkId);
+    const envelope = applyContentFitToEnvelope(
+      calibrateTargetDifficulty(profile, ctx.module?.module_index ?? 1),
+      contentFitCalibration,
+    );
 
     const planJson = ctx.curriculum_lesson?.plan_json ?? null;
     const planSkills = Array.isArray(planJson?.['focus_skills'])

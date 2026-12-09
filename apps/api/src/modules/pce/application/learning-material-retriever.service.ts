@@ -313,7 +313,7 @@ export class LearningMaterialRetrieverService {
     const requestedTotal: number = query.slot_counts
       ? Object.values(query.slot_counts).reduce<number>((sum, n) => sum + (n ?? 0), 0)
       : (query.max_items ?? Math.max(targetSkills.length, 4));
-    const fetchLimit = Math.max(40, Math.min(200, requestedTotal * 12));
+    const fetchLimit = Math.max(80, Math.min(250, requestedTotal * 20));
 
     const { rows } = await sql.query<LearningContentIndexRow>(
       `SELECT id, source_kind, source_id, r2_key, mime_type, title,
@@ -325,8 +325,13 @@ export class LearningMaterialRetrieverService {
        WHERE review_status = 'verified'
          AND cefr_level = ANY($1::text[])
          AND skills && $2::text[]
+       ORDER BY
+         CASE WHEN cefr_level = $4 THEN 0 ELSE 1 END ASC,
+         CASE WHEN r2_key IS NOT NULL THEN 0 ELSE 1 END ASC,
+         updated_at DESC,
+         id ASC
        LIMIT $3`,
-      [allowedBands, targetSkills, fetchLimit],
+      [allowedBands, targetSkills, fetchLimit, query.target_cefr],
     );
 
     const candidates: LearningContentIndexEntry[] = [];

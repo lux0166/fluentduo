@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import { isAdminWithAnyPermission, requireRole } from '../../../shared/authorization/actor';
 import {
   MemoryThrottleStore,
   Throttle,
@@ -353,16 +353,49 @@ export class AiConversationService {
     actor: Actor,
     query: ListConversationsQuery,
   ): Promise<ConversationListView> {
-    requireRole(actor, 'student');
+    const isAdmin = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
+    const isTeacher = actor.roles.includes('teacher');
+    const isStudent = actor.roles.includes('student');
+    if (!isAdmin && !isTeacher && !isStudent) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await this.practiceRepo.findEnrollment(tx, query.enrollment_id);
-      if (!enrollment || enrollment.student_id !== actor.id) {
+      if (!enrollment) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const isStudentOwner = isStudent && enrollment.student_id === actor.id;
+      const isMentorOwner =
+        isTeacher && enrollment.mentor_id === actor.id && enrollment.student_id !== actor.id;
+      let isLessonTeacher = false;
+      if (
+        !isAdmin &&
+        !isStudentOwner &&
+        !isMentorOwner &&
+        isTeacher &&
+        enrollment.student_id !== actor.id
+      ) {
+        const lessonMatch = (
+          await tx.query<{ has_lesson: boolean }>(
+            `SELECT EXISTS(
+               SELECT 1 FROM lesson_details l
+               WHERE l.enrollment_id = $1 AND l.teacher_id = $2 AND l.status <> 'cancelled'
+             ) AS has_lesson`,
+            [query.enrollment_id, actor.id],
+          )
+        ).rows[0];
+        isLessonTeacher = Boolean(lessonMatch?.has_lesson);
+      }
+      if (!isAdmin && !isStudentOwner && !isMentorOwner && !isLessonTeacher) {
+        if (isTeacher && !isStudent) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         throw new AppError(404, 'NOT_FOUND');
       }
       const cursor = this.pagination.read(query.cursor, `ai_conversations:${query.enrollment_id}`);
       const rows = await this.repo.listForStudent(tx, {
-        studentId: actor.id,
+        studentId: enrollment.student_id,
         enrollmentId: query.enrollment_id,
         status: query.status,
         cursor,
@@ -385,12 +418,45 @@ export class AiConversationService {
   }
 
   async getConversation(actor: Actor, conversationId: string): Promise<ConversationView> {
-    requireRole(actor, 'student');
+    const isAdmin = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
+    const isTeacher = actor.roles.includes('teacher');
+    const isStudent = actor.roles.includes('student');
+    if (!isAdmin && !isTeacher && !isStudent) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const row = await this.repo.findById(tx, conversationId);
-      if (!row || row.student_id !== actor.id) {
+      if (!row) {
         throw new AppError(404, 'NOT_FOUND');
+      }
+      const isStudentOwner = isStudent && row.student_id === actor.id;
+      if (!isAdmin && !isStudentOwner) {
+        const enrollment = await this.practiceRepo.findEnrollment(tx, row.enrollment_id);
+        const isMentorOwner =
+          enrollment !== null &&
+          isTeacher &&
+          enrollment.mentor_id === actor.id &&
+          row.student_id !== actor.id;
+        let isLessonTeacher = false;
+        if (!isMentorOwner && isTeacher && row.student_id !== actor.id) {
+          const lessonMatch = (
+            await tx.query<{ has_lesson: boolean }>(
+              `SELECT EXISTS(
+                 SELECT 1 FROM lesson_details l
+                 WHERE l.enrollment_id = $1 AND l.teacher_id = $2 AND l.status <> 'cancelled'
+               ) AS has_lesson`,
+              [row.enrollment_id, actor.id],
+            )
+          ).rows[0];
+          isLessonTeacher = Boolean(lessonMatch?.has_lesson);
+        }
+        if (!isMentorOwner && !isLessonTeacher) {
+          if (isTeacher && !isStudent) {
+            throw new AppError(403, 'FORBIDDEN');
+          }
+          throw new AppError(404, 'NOT_FOUND');
+        }
       }
       const turnsMap = await this.repo.listTurns(tx, [row.id]);
       return mapConversationRow(row, turnsMap.get(row.id) ?? []);

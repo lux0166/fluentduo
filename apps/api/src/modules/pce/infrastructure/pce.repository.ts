@@ -3527,12 +3527,30 @@ export class PceRepository {
         id: string;
         student_id: string;
         mentor_id: string;
-      }>(`SELECT id, student_id, mentor_id FROM enrollments WHERE id = $1`, [options.enrollmentId]);
+        has_teacher_lesson: boolean;
+      }>(
+        `SELECT e.id,
+                e.student_id,
+                e.mentor_id,
+                CASE
+                  WHEN $3::boolean THEN EXISTS(
+                    SELECT 1 FROM lesson_details l
+                    WHERE l.enrollment_id = e.id AND l.teacher_id = $2 AND l.status <> 'cancelled'
+                  )
+                  ELSE FALSE
+                END AS has_teacher_lesson
+         FROM enrollments e
+         WHERE e.id = $1`,
+        [options.enrollmentId, actor.id, isTeacher],
+      );
       const enr = enrRes.rows[0];
       if (!enr) {
         throw new AppError(404, 'NOT_FOUND');
       }
-      const isTeacherOwner = isTeacher && enr.mentor_id === actor.id && enr.student_id !== actor.id;
+      const isTeacherOwner =
+        isTeacher &&
+        enr.student_id !== actor.id &&
+        (enr.mentor_id === actor.id || Boolean(enr.has_teacher_lesson));
       const isStudentOwner = isStudent && enr.student_id === actor.id;
       if (!isAdmin && !isTeacherOwner && !isStudentOwner) {
         throw new AppError(403, 'FORBIDDEN');

@@ -5,6 +5,7 @@ import {
   paymentOrderOutput,
   webhookReceiptOutput,
 } from '../../apps/api/src/modules/billing/billing.dto';
+import { PceAsyncTriggerService } from '../../apps/api/src/modules/pce/application/pce-async-trigger.service';
 import { objectBody, testApp } from '../helpers/test-app';
 
 const requestPath = '/api/v1/student/enrollment-request';
@@ -103,6 +104,8 @@ test('trial-to-paid PCE transfer waits for payment settlement, migrates framewor
   assert.equal(trialRes.status, 201, JSON.stringify(trialRes.body));
   const trialEnrollmentId = String(objectBody(trialRes.body).enrollment_id);
   assert.ok(trialEnrollmentId);
+  // M-P2-03: Stage 2 runs asynchronously so enrollment creation returns immediately; drain before asserting generated modules.
+  await ctx.app.get(PceAsyncTriggerService).drain();
 
   const trialLedger = await studentClient.request(
     'GET',
@@ -705,6 +708,7 @@ test('manual admin payment confirmation triggers atomic trial-to-paid PCE transf
   );
   assert.equal(trialRes.status, 201, JSON.stringify(trialRes.body));
   const trialEnrollmentId = String(objectBody(trialRes.body).enrollment_id);
+  await ctx.app.get(PceAsyncTriggerService).drain();
 
   // 2. Student creates TWO unpaid checkouts while trial is active: Course 1 ('upgrade') + Course 2 ('standard')
   const paid1Res = await studentClient.request(
@@ -787,6 +791,7 @@ test('manual admin payment confirmation triggers atomic trial-to-paid PCE transf
     write(),
   );
   assert.equal(p2Confirm.status, 200, JSON.stringify(p2Confirm.body));
+  await ctx.app.get(PceAsyncTriggerService).drain();
 
   const paid2Roadmap = objectBody(
     (

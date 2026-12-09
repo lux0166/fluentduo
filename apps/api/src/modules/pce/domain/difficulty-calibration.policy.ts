@@ -524,3 +524,96 @@ export function evaluateModuleAdaptation(
     prioritizedTopics,
   };
 }
+
+export type ContentFitPaceSignal = 'ease_off' | 'balanced' | 'ready_to_stretch';
+
+export interface ContentFitCalibrationState {
+  rolling_content_fit: number | null;
+  sample_count: number;
+  cefr_adjustment: -1 | 0 | 1;
+  scaffolding_bias: ScaffoldingLevel;
+  pace_signal: ContentFitPaceSignal;
+}
+
+/**
+ * Pure domain policy translating recent student `lesson_feedback.content_fit` (1..5)
+ * ratings into bounded PCE difficulty & scaffolding calibration signals.
+ */
+export function computeContentFitCalibration(
+  ratings: readonly number[],
+): ContentFitCalibrationState {
+  const valid = ratings
+    .filter((value) => typeof value === 'number' && Number.isFinite(value))
+    .map((value) => Math.max(1, Math.min(5, Math.round(value))))
+    .slice(0, 5);
+
+  if (valid.length === 0) {
+    return {
+      rolling_content_fit: null,
+      sample_count: 0,
+      cefr_adjustment: 0,
+      scaffolding_bias: 'moderate',
+      pace_signal: 'balanced',
+    };
+  }
+
+  const avg = Math.round((valid.reduce((sum, n) => sum + n, 0) / valid.length) * 100) / 100;
+  if (avg <= 2.3) {
+    return {
+      rolling_content_fit: avg,
+      sample_count: valid.length,
+      cefr_adjustment: -1,
+      scaffolding_bias: 'high',
+      pace_signal: 'ease_off',
+    };
+  }
+  if (avg >= 4.6 && valid.length >= 2) {
+    return {
+      rolling_content_fit: avg,
+      sample_count: valid.length,
+      cefr_adjustment: 1,
+      scaffolding_bias: 'light',
+      pace_signal: 'ready_to_stretch',
+    };
+  }
+  return {
+    rolling_content_fit: avg,
+    sample_count: valid.length,
+    cefr_adjustment: 0,
+    scaffolding_bias: 'moderate',
+    pace_signal: 'balanced',
+  };
+}
+
+/**
+ * Applies content-fit calibration adjustments to a PCE DifficultyEnvelope while
+ * preserving CEFR bounds (A1..C2).
+ */
+export function applyContentFitToEnvelope(
+  envelope: DifficultyEnvelope,
+  calibration: ContentFitCalibrationState | null | undefined,
+): DifficultyEnvelope {
+  if (!calibration || calibration.sample_count <= 0 || calibration.pace_signal === 'balanced') {
+    return envelope;
+  }
+
+  const baseRank = CEFR_BAND_RANK[envelope.target_cefr];
+  const adjustedRank = Math.max(1, Math.min(6, baseRank + calibration.cefr_adjustment));
+  const nextTargetCefr = cefrBandFromRank(adjustedRank);
+  const nextMinCefr = cefrBandFromRank(Math.max(1, adjustedRank - 1));
+  const nextMaxCefr = cefrBandFromRank(Math.min(6, adjustedRank + 1));
+
+  const noteVi =
+    calibration.pace_signal === 'ease_off'
+      ? ` Hiệu chỉnh theo phản hồi nội dung (${calibration.rolling_content_fit}/5): hạ nhịp sang ${nextTargetCefr}, tăng hỗ trợ.`
+      : ` Hiệu chỉnh theo phản hồi nội dung (${calibration.rolling_content_fit}/5): tăng thử thách sang ${nextTargetCefr}.`;
+
+  return {
+    ...envelope,
+    target_cefr: nextTargetCefr,
+    allowed_min_cefr: nextMinCefr,
+    allowed_max_cefr: nextMaxCefr,
+    scaffolding_level: calibration.scaffolding_bias,
+    rationale: `${envelope.rationale}${noteVi}`.slice(0, 600),
+  };
+}

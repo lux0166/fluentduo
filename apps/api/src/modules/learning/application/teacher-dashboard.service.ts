@@ -7,6 +7,8 @@ import type { SqlClient } from '../../../shared/database/database';
 import { AppError } from '../../../shared/errors/app-error';
 import { ONBOARDING_STATUS_SQL } from '../../academics/academics.public';
 import type { OnboardingPolicy, OnboardingStatus } from '../../academics/onboarding.policy';
+import { computeStudyStreak } from '../../ai/domain/study-loop-policy';
+import { CEFR_LEVELS, type CefrLevel } from '../domain/rubrics';
 import {
   adminPayrollSummaryOutput,
   computeEstimatedPayoutVnd,
@@ -59,12 +61,24 @@ interface RosterQueryRow {
   available_lesson_units: number;
   booked_lesson_units: number;
   completed_lessons_count: number;
+  total_study_hours: number;
   last_completed_lesson_at: string | null;
   next_scheduled_lesson_at: string | null;
   overdue_assignments_count: number;
   pending_grading_count: number;
   reassessment_due: boolean;
+  cefr_level: string | null;
+  placement_score: number | null;
+  active_date_keys: string[] | null;
+  last_activity_at: string | null;
   created_at: string;
+}
+
+const VALID_CEFR_SET = new Set<string>(CEFR_LEVELS);
+function normalizeRosterCefr(raw: string | null | undefined): CefrLevel | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return VALID_CEFR_SET.has(trimmed) ? (trimmed as CefrLevel) : null;
 }
 
 @Injectable()
@@ -426,6 +440,13 @@ export class TeacherDashboardService {
           lesson_stats AS MATERIALIZED (
             SELECT l.enrollment_id,
                    COUNT(*) FILTER (WHERE l.status='completed')::int AS completed_lessons_count,
+                   ROUND(
+                     COALESCE(
+                       SUM(EXTRACT(EPOCH FROM (l.ends_at - l.starts_at)) / 3600.0) FILTER (WHERE l.status='completed'),
+                       0
+                     )::numeric,
+                     1
+                   )::float8 AS total_study_hours,
                    to_char((MAX(l.starts_at) FILTER (WHERE l.status='completed')) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_completed_lesson_at,
                    to_char((MIN(l.starts_at) FILTER (WHERE l.status='scheduled' AND l.ends_at >= $2::timestamptz)) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS next_scheduled_lesson_at
             FROM lesson_details l
@@ -466,6 +487,95 @@ export class TeacherDashboardService {
                 (c.trigger_kind='date' AND to_char(c.due_date,'YYYY-MM-DD') <= $3)
                 OR (c.trigger_kind='completed_lessons' AND COALESCE(ls.completed_lessons_count,0) - c.baseline_completed_count >= c.completed_lessons)
               )
+          ),
+          activity_events AS MATERIALIZED (
+            SELECT l.enrollment_id, l.ended_at AS ts
+            FROM lessons l
+            JOIN mentored m ON m.enrollment_id=l.enrollment_id
+            WHERE l.status='completed' AND l.ended_at IS NOT NULL
+            UNION ALL
+            SELECT a.enrollment_id, sa.created_at AS ts
+            FROM submission_attempts sa
+            JOIN submissions s ON s.id=sa.submission_id
+            JOIN assignments a ON a.id=s.assignment_id
+            JOIN mentored m ON m.enrollment_id=a.enrollment_id
+            UNION ALL
+            SELECT ps.enrollment_id, COALESCE(pa.completed_at, pa.created_at) AS ts
+            FROM ai_practice_attempts pa
+            JOIN ai_practice_sessions ps ON ps.id=pa.session_id
+            JOIN mentored m ON m.enrollment_id=ps.enrollment_id AND m.student_id=ps.student_id
+            WHERE pa.status='succeeded'
+            UNION ALL
+            SELECT rl.enrollment_id, rl.reviewed_at AS ts
+            FROM ai_practice_review_logs rl
+            JOIN mentored m ON m.enrollment_id=rl.enrollment_id AND m.student_id=rl.student_id
+            UNION ALL
+            SELECT ea.enrollment_id, COALESCE(ea.submitted_at, ea.started_at) AS ts
+            FROM exam_attempts ea
+            JOIN mentored m ON m.enrollment_id=ea.enrollment_id AND m.student_id=ea.student_id
+            WHERE ea.status IN ('submitted', 'graded')
+              AND COALESCE(ea.submitted_at, ea.started_at) IS NOT NULL
+            UNION ALL
+            SELECT ac.enrollment_id, COALESCE(ac.completed_at, ac.created_at) AS ts
+            FROM ai_practice_conversations ac
+            JOIN mentored m ON m.enrollment_id=ac.enrollment_id AND m.student_id=ac.student_id
+            WHERE ac.status='completed' OR ac.turn_count >= 2
+            UNION ALL
+            SELECT pe.enrollment_id, COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) AS ts
+            FROM pce_module_evaluations pe
+            JOIN mentored m ON m.enrollment_id=pe.enrollment_id AND m.student_id=pe.student_id
+            WHERE pe.status IN ('submitted', 'graded')
+              AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) IS NOT NULL
+          ),
+          activity_stats AS MATERIALIZED (
+            SELECT enrollment_id,
+                   ARRAY_AGG(
+                     DISTINCT to_char(ts AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
+                     ORDER BY to_char(ts AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
+                   ) AS active_date_keys,
+                   to_char(MAX(ts) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_activity_at
+            FROM activity_events
+            GROUP BY enrollment_id
+          ),
+          learner_levels AS MATERIALIZED (
+            SELECT m.enrollment_id,
+                   COALESCE(
+                     (
+                       SELECT ev.achieved_cefr
+                       FROM pce_module_evaluations ev
+                       WHERE ev.enrollment_id=m.enrollment_id AND ev.status='graded' AND ev.achieved_cefr IS NOT NULL
+                       ORDER BY ev.graded_at DESC NULLS LAST, ev.created_at DESC
+                       LIMIT 1
+                     ),
+                     (
+                       SELECT cf.entry_cefr
+                       FROM curriculum_frameworks cf
+                       WHERE (cf.enrollment_id=m.enrollment_id OR cf.student_id=m.student_id)
+                         AND cf.status <> 'superseded'
+                       ORDER BY CASE WHEN cf.enrollment_id=m.enrollment_id THEN 0 ELSE 1 END, cf.created_at DESC
+                       LIMIT 1
+                     ),
+                     NULLIF(fca.ai_evaluation->>'overall_cefr', ''),
+                     NULLIF(fca.diagnostic_result->>'cefr_level', '')
+                   ) AS cefr_level,
+                   CASE
+                     WHEN fca.ai_evaluation ? 'overall_score'
+                       AND (fca.ai_evaluation->>'overall_score') ~ '^[0-9]+(\.[0-9]+)?$'
+                       THEN (fca.ai_evaluation->>'overall_score')::float8
+                     WHEN fca.diagnostic_result ? 'overall_percent'
+                       AND (fca.diagnostic_result->>'overall_percent') ~ '^[0-9]+(\.[0-9]+)?$'
+                       THEN (fca.diagnostic_result->>'overall_percent')::float8
+                     WHEN fca.listening_result IS NOT NULL
+                       THEN (
+                         (
+                           COALESCE(NULLIF(fca.listening_result->>'gist', '')::float8, 0) +
+                           COALESCE(NULLIF(fca.listening_result->>'details', '')::float8, 0)
+                         ) / 4.0
+                       ) * 100.0
+                     ELSE NULL
+                   END AS placement_score
+            FROM mentored m
+            LEFT JOIN first_conversation_assessments fca ON fca.student_id=m.student_id
           )
           SELECT m.enrollment_id, m.student_id, m.student_name, m.mentor_id, m.course_id,
                  m.course_title, m.package_units, m.onboarding_policy, m.onboarding_status,
@@ -473,16 +583,23 @@ export class TeacherDashboardService {
                  COALESCE(cs.available_lesson_units,0)::int AS available_lesson_units,
                  COALESCE(cs.booked_lesson_units,0)::int AS booked_lesson_units,
                  COALESCE(ls.completed_lessons_count,0)::int AS completed_lessons_count,
+                 COALESCE(ls.total_study_hours,0)::float8 AS total_study_hours,
                  ls.last_completed_lesson_at,
                  ls.next_scheduled_lesson_at,
                  COALESCE(ast.overdue_assignments_count,0)::int AS overdue_assignments_count,
                  COALESCE(ast.pending_grading_count,0)::int AS pending_grading_count,
-                 (dr.enrollment_id IS NOT NULL) AS reassessment_due
+                 (dr.enrollment_id IS NOT NULL) AS reassessment_due,
+                 ll.cefr_level,
+                 ll.placement_score,
+                 act.active_date_keys,
+                 act.last_activity_at
           FROM mentored m
           LEFT JOIN lesson_stats ls ON ls.enrollment_id=m.enrollment_id
           LEFT JOIN credit_stats cs ON cs.enrollment_id=m.enrollment_id
           LEFT JOIN assignment_stats ast ON ast.enrollment_id=m.enrollment_id
-          LEFT JOIN due_reassessments dr ON dr.enrollment_id=m.enrollment_id`,
+          LEFT JOIN due_reassessments dr ON dr.enrollment_id=m.enrollment_id
+          LEFT JOIN activity_stats act ON act.enrollment_id=m.enrollment_id
+          LEFT JOIN learner_levels ll ON ll.enrollment_id=m.enrollment_id`,
           [actor.id, now, window.today],
         )
       ).rows;
@@ -513,6 +630,16 @@ export class TeacherDashboardService {
           }
         }
 
+        const streakDays = computeStudyStreak(row.active_date_keys ?? [], now).current_streak_days;
+        const rawPlacementScore =
+          typeof row.placement_score === 'number' && Number.isFinite(row.placement_score)
+            ? Math.max(0, Math.min(100, Math.round(row.placement_score * 10) / 10))
+            : null;
+        const totalStudyHours =
+          typeof row.total_study_hours === 'number' && Number.isFinite(row.total_study_hours)
+            ? Math.max(0, Math.round(row.total_study_hours * 10) / 10)
+            : 0;
+
         return {
           enrollment_id: row.enrollment_id,
           student_id: row.student_id,
@@ -535,6 +662,11 @@ export class TeacherDashboardService {
           pending_grading_count: row.pending_grading_count,
           reassessment_due: row.reassessment_due,
           risk_flags: riskFlags,
+          cefr_level: normalizeRosterCefr(row.cefr_level),
+          placement_score: rawPlacementScore,
+          streak_days: streakDays,
+          total_study_hours: totalStudyHours,
+          last_activity_at: row.last_activity_at ?? null,
           created_at: row.created_at,
         };
       });

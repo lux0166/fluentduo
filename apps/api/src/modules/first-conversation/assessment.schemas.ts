@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { version } from '../../bootstrap/input';
+import { id, version } from '../../bootstrap/input';
 import {
   AI_PLACEMENT_V1_BLUEPRINT_ID,
   AI_PLACEMENT_V2_BLUEPRINT_ID,
@@ -105,6 +105,10 @@ export const assessmentInput = z.discriminatedUnion('action', [
 
 export const assessmentAudioQuery = z.strictObject({
   version: z.coerce.number().int().min(1).max(2147483647),
+});
+
+export const assessmentReadQuery = z.strictObject({
+  enrollment_id: id.optional(),
 });
 
 export const listeningResult = z.strictObject({

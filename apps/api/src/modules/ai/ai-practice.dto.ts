@@ -109,6 +109,7 @@ export const REVIEW_CARD_SOURCE_TYPES = [
   'learner_saved',
   'teacher_pushed',
   'exam_error',
+  'homework_error',
 ] as const;
 export type ReviewCardSourceType = (typeof REVIEW_CARD_SOURCE_TYPES)[number];
 
@@ -1072,6 +1073,9 @@ export const studySummaryOutput = z
     vocab_deck: studySummaryVocabDeckOutput,
     skill_progress: z.array(practiceSkillProgressItemOutput),
     activity_heatmap: z.array(activityHeatmapDayOutput).optional(),
+    total_study_minutes: z.number().int().nonnegative().optional(),
+    total_lessons_completed: z.number().int().nonnegative().optional(),
+    all_time_active_days: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type StudySummaryView = z.infer<typeof studySummaryOutput>;

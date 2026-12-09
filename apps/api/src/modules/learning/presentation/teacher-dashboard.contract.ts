@@ -6,6 +6,7 @@ import {
   ONBOARDING_STATUSES,
 } from '../../academics/onboarding.policy';
 import { AI_JOB_STATUSES, AI_TASK_KINDS } from '../../ai/ai.dto';
+import { CEFR_LEVELS } from '../domain/rubrics';
 import { SKILLS } from '../learning.public';
 
 const DAY_MS = 86_400_000;
@@ -219,6 +220,11 @@ export const teacherRosterItem = z
     pending_grading_count: count,
     reassessment_due: z.boolean(),
     risk_flags: z.array(rosterRiskFlag),
+    cefr_level: z.enum(CEFR_LEVELS).nullable().optional(),
+    placement_score: z.number().min(0).max(100).nullable().optional(),
+    streak_days: count.optional(),
+    total_study_hours: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    last_activity_at: instant.nullable().optional(),
     created_at: instant,
   })
   .strict();

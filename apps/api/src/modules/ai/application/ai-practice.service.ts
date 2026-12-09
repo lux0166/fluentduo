@@ -3,7 +3,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DatabaseError } from 'pg';
 import { z } from 'zod';
 import type { Actor } from '../../../shared/authorization/actor';
-import { requireRole } from '../../../shared/authorization/actor';
+import { isAdminWithAnyPermission, requireRole } from '../../../shared/authorization/actor';
 import {
   MemoryThrottleStore,
   Throttle,
@@ -335,7 +335,7 @@ export class AiPracticeService {
     const errorSignals = await this.repo.findLessonErrorSignals(sql, enrollment.id);
     const recentPracticeScores =
       practiceAccess === 'full'
-        ? await this.repo.findRecentPracticeSkillScores(sql, enrollment.id, actor.id)
+        ? await this.repo.findRecentPracticeSkillScores(sql, enrollment.id, enrollment.student_id)
         : [];
 
     const rubricVersion = resolveAnalyticRubricVersion({
@@ -380,7 +380,7 @@ export class AiPracticeService {
     const dueReviewCount = await this.repo.countDueReviewCards(
       sql,
       enrollment.id,
-      actor.id,
+      enrollment.student_id,
       now.toISOString(),
     );
     const aiEnabled = this.providers.isEnabled();
@@ -457,40 +457,78 @@ export class AiPracticeService {
   }
 
   async getStudySummary(actor: Actor, enrollmentId: string): Promise<StudySummaryView> {
-    requireRole(actor, 'student');
+    const isAdmin = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
+    const isTeacher = actor.roles.includes('teacher');
+    const isStudent = actor.roles.includes('student');
+    if (!isAdmin && !isTeacher && !isStudent) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
     await this.effectiveConfig();
     return this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const enrollment = await this.repo.findEnrollment(tx, enrollmentId);
-      if (!enrollment || enrollment.student_id !== actor.id) {
+      if (!enrollment) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const isStudentOwner = isStudent && enrollment.student_id === actor.id;
+      const isMentorOwner =
+        isTeacher && enrollment.mentor_id === actor.id && enrollment.student_id !== actor.id;
+      let isLessonTeacher = false;
+      if (
+        !isAdmin &&
+        !isStudentOwner &&
+        !isMentorOwner &&
+        isTeacher &&
+        enrollment.student_id !== actor.id
+      ) {
+        const lessonMatch = (
+          await tx.query<{ has_lesson: boolean }>(
+            `SELECT EXISTS(
+               SELECT 1 FROM lesson_details l
+               WHERE l.enrollment_id = $1 AND l.teacher_id = $2 AND l.status <> 'cancelled'
+             ) AS has_lesson`,
+            [enrollmentId, actor.id],
+          )
+        ).rows[0];
+        isLessonTeacher = Boolean(lessonMatch?.has_lesson);
+      }
+      if (!isAdmin && !isStudentOwner && !isMentorOwner && !isLessonTeacher) {
+        if (isTeacher && !isStudent) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         throw new AppError(404, 'NOT_FOUND');
       }
 
+      const targetStudentId = enrollment.student_id;
       const now = this.clock.now();
       const nowIso = now.toISOString();
       const todayKey = toVietnamDateKey(now);
       const recentSinceIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
       const heatmapWindow = computeActivityHeatmapWindow(now, 36);
 
-      const weeklyGoalDays = await this.repo.findStudentWeeklyGoalDays(tx, actor.id);
+      const weeklyGoalDays = await this.repo.findStudentWeeklyGoalDays(tx, targetStudentId);
       const activeDateKeys = await this.repo.listEnrollmentActiveDateKeys(
         tx,
         enrollmentId,
-        actor.id,
+        targetStudentId,
       );
       const activityRows = await this.repo.listEnrollmentActivityInstants(
         tx,
         enrollmentId,
-        actor.id,
+        targetStudentId,
         recentSinceIso,
       );
       const dailyActivityCounts = await this.repo.listEnrollmentDailyActivityCounts(
         tx,
         enrollmentId,
-        actor.id,
+        targetStudentId,
         heatmapWindow.sinceIso,
         heatmapWindow.untilExclusiveIso,
       );
+      const allTimeTotals =
+        typeof this.repo.getAllTimeStudyTotals === 'function'
+          ? await this.repo.getAllTimeStudyTotals(tx, enrollmentId)
+          : { total_study_minutes: 0, total_lessons_completed: 0 };
       const publishedPlan = await this.repo.findPublishedPlanWithStages(tx, enrollmentId);
       const openCheckpoint = await this.repo.findOpenReassessmentCheckpoint(tx, enrollmentId);
       const schedulingContext = await this.repo.findStudyPlanSchedulingContext(
@@ -498,10 +536,23 @@ export class AiPracticeService {
         enrollmentId,
         nowIso,
       );
-      const cardSummary = await this.repo.getReviewCardSummary(tx, enrollmentId, actor.id, nowIso);
-      const learnerSavedCount = await this.repo.countLearnerSavedCards(tx, enrollmentId, actor.id);
+      const cardSummary = await this.repo.getReviewCardSummary(
+        tx,
+        enrollmentId,
+        targetStudentId,
+        nowIso,
+      );
+      const learnerSavedCount = await this.repo.countLearnerSavedCards(
+        tx,
+        enrollmentId,
+        targetStudentId,
+      );
       const recCtx = await this.computeRecommendationContext(tx, actor, enrollment, now);
-      const scoreHistory = await this.repo.listPracticeScoreHistory(tx, enrollmentId, actor.id);
+      const scoreHistory = await this.repo.listPracticeScoreHistory(
+        tx,
+        enrollmentId,
+        targetStudentId,
+      );
 
       const streak = computeStudyStreak(activeDateKeys, now);
       const weeklyGoal = computeWeeklyStudyWindow(
@@ -587,6 +638,9 @@ export class AiPracticeService {
         },
         skill_progress: skillProgress,
         activity_heatmap: activityHeatmap,
+        total_study_minutes: allTimeTotals.total_study_minutes,
+        total_lessons_completed: allTimeTotals.total_lessons_completed,
+        all_time_active_days: activeDateKeys.length,
       };
     });
   }

@@ -16,7 +16,7 @@ import { Database } from '../../../shared/database/database';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { AiSettingsService } from '../../ai/application/ai-settings.service';
 import { appendAudit } from '../../audit/audit.public';
-import { enrollmentFor } from '../../academics/academics.public';
+import { resolveEnrollmentViewerAccess } from '../../academics/academics.public';
 import {
   buildDefaultRubricForQuestion,
   examQuestionRubricSchema,
@@ -90,6 +90,7 @@ import {
   type UpdateRemedialPolicyOutput,
 } from '../presentation/pce.dto';
 import { CurriculumPlannerService } from './curriculum-planner.service';
+import { PceAsyncTriggerService } from './pce-async-trigger.service';
 import { STAGE1_PREVIEW_DISCLAIMER } from './pce-content-generator.service';
 
 const APPROVED_NOTICE =
@@ -340,6 +341,9 @@ export class PceApprovalService {
     @Inject(ThrottleStore)
     throttleStore: ThrottleStore = new MemoryThrottleStore(),
     @Optional() @Inject(AiSettingsService) private readonly aiSettings?: AiSettingsService,
+    @Optional()
+    @Inject(PceAsyncTriggerService)
+    private readonly asyncTrigger?: PceAsyncTriggerService,
   ) {
     this.throttleStore = throttleStore;
     this.manualGenThrottle = new Throttle(
@@ -378,17 +382,21 @@ export class PceApprovalService {
     actor: Actor,
     query: StudentPceRoadmapQuery = {},
   ): Promise<StudentPceRoadmapOutput> {
-    requireRole(actor, 'student');
+    let targetStudentId = actor.id;
+    let canSeeDrafts = false;
     let framework: CurriculumFrameworkRow | null = null;
     if (query.enrollment_id) {
-      await enrollmentFor(this.db, actor, query.enrollment_id, 'academics_read');
+      const access = await resolveEnrollmentViewerAccess(this.db, actor, query.enrollment_id);
+      targetStudentId = access.studentId;
+      canSeeDrafts = access.canSeeDrafts;
       framework = await this.repo.findFrameworkByEnrollment(this.db, query.enrollment_id);
     } else {
+      requireRole(actor, 'student');
       framework = await this.repo.findLatestFrameworkForStudent(this.db, actor.id);
     }
     const aiProfileSummary =
       typeof this.repo.findSessionAiProfileSummary === 'function'
-        ? await this.repo.findSessionAiProfileSummary(this.db, actor.id).catch(() => null)
+        ? await this.repo.findSessionAiProfileSummary(this.db, targetStudentId).catch(() => null)
         : null;
     if (!framework) {
       return {
@@ -400,26 +408,41 @@ export class PceApprovalService {
       };
     }
 
-    // STRICT HITL GATE: Students NEVER see 'outlined', 'generating', or 'pending_review' modules/packages.
-    const [approvedModules, visiblePackages] = await Promise.all([
-      this.repo.listModulesByFramework(this.db, framework.id, ['approved', 'completed']),
-      this.repo.listPackagesByFramework(this.db, framework.id, { studentVisibleOnly: true }),
+    // STRICT HITL GATE for students: Students NEVER see 'outlined', 'generating', or 'pending_review' modules/packages.
+    // Assigned mentors, active lesson teachers, and admins may inspect the full roadmap including drafts.
+    const [modules, visiblePackages] = await Promise.all([
+      this.repo.listModulesByFramework(
+        this.db,
+        framework.id,
+        canSeeDrafts ? undefined : ['approved', 'completed'],
+      ),
+      this.repo.listPackagesByFramework(this.db, framework.id, {
+        studentVisibleOnly: !canSeeDrafts,
+      }),
     ]);
 
-    const approvedModuleIds = approvedModules.map((m) => m.id);
+    const moduleIds = modules.map((m) => m.id);
     const [lessonsByModule, itemsByPackage] = await Promise.all([
-      this.repo.listLessonsByModuleIds(this.db, approvedModuleIds, ['approved', 'delivered']),
+      this.repo.listLessonsByModuleIds(
+        this.db,
+        moduleIds,
+        canSeeDrafts ? undefined : ['approved', 'delivered'],
+      ),
       this.repo.listPackageItemsByPackageIds(
         this.db,
         visiblePackages.map((p) => p.id),
       ),
     ]);
 
+    const approvedModulesCount = modules.filter(
+      (m) => m.status === 'approved' || m.status === 'completed',
+    ).length;
+
     return {
       framework: toFrameworkView(framework),
-      modules: approvedModules.map((m) => toModuleView(m, lessonsByModule.get(m.id) ?? [])),
+      modules: modules.map((m) => toModuleView(m, lessonsByModule.get(m.id) ?? [])),
       packages: visiblePackages.map((p) => toPackageView(p, itemsByPackage.get(p.id) ?? [])),
-      notice: approvedModules.length > 0 ? APPROVED_NOTICE : STAGE1_PREVIEW_DISCLAIMER,
+      notice: approvedModulesCount > 0 ? APPROVED_NOTICE : STAGE1_PREVIEW_DISCLAIMER,
       ai_profile_summary: aiProfileSummary,
     };
   }
@@ -938,6 +961,7 @@ export class PceApprovalService {
   ): Promise<GenerateStage3PackageOutput> {
     await this.assertTeacherOwnsLesson(actor, lessonId);
     await this.enforceManualGenerationQuota(actor);
+    await this.asyncTrigger?.waitForTarget('stage_3_pre_lesson', lessonId);
     const generated = await this.planner.generateStage3PreLesson(lessonId, {
       teacherGuidance: input.teacher_guidance ?? null,
     });
@@ -959,6 +983,7 @@ export class PceApprovalService {
   ): Promise<GenerateStage4PackageOutput> {
     await this.assertTeacherOwnsLesson(actor, lessonId);
     await this.enforceManualGenerationQuota(actor);
+    await this.asyncTrigger?.waitForTarget('stage_4_remedial', lessonId);
     const generated = await this.planner.generateStage4Remedial(lessonId, {
       teacherGuidance: input.teacher_guidance ?? null,
     });

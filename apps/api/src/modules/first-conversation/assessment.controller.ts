@@ -5,6 +5,7 @@ import {
   Header,
   HttpCode,
   Inject,
+  Param,
   Patch,
   Post,
   Query,
@@ -13,30 +14,44 @@ import {
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { ApiInput, ApiOutput, ApiQueryInput, parse } from '../../bootstrap/input';
+import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom, type AuthRequest } from '../../shared/authorization/actor';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import { parseAudioAttemptRequest } from '../ai/infrastructure/audio-upload';
-import { assessmentAudioQuery, assessmentInput, assessmentOutput } from './assessment.schemas';
+import {
+  assessmentAudioQuery,
+  assessmentInput,
+  assessmentOutput,
+  assessmentReadQuery,
+} from './assessment.schemas';
 import { FirstConversationAssessmentService } from './assessment.service';
 
 @ApiTags('first-conversation')
 @ApiCookieAuth()
-@Controller('student/first-conversation/assessment')
+@Controller()
 export class FirstConversationAssessmentController {
   constructor(
     @Inject(FirstConversationAssessmentService)
     private readonly assessments: FirstConversationAssessmentService,
   ) {}
 
-  @Get()
+  @Get('student/first-conversation/assessment')
   @Header('Cache-Control', 'no-store')
+  @ApiQueryInput(assessmentReadQuery)
   @ApiOutput(assessmentOutput)
-  get(@Req() request: AuthRequest) {
-    return this.assessments.get(actorFrom(request));
+  get(@Req() request: AuthRequest, @Query() query: unknown) {
+    const parsed = parse(assessmentReadQuery, query ?? {});
+    return this.assessments.get(actorFrom(request), parsed.enrollment_id);
   }
 
-  @Patch()
+  @Get('enrollments/:id/placement-assessment')
+  @Header('Cache-Control', 'no-store')
+  @ApiOutput(assessmentOutput)
+  getForEnrollment(@Req() request: AuthRequest, @Param('id') enrollmentId: string) {
+    return this.assessments.get(actorFrom(request), parse(id, enrollmentId));
+  }
+
+  @Patch('student/first-conversation/assessment')
   @Header('Cache-Control', 'no-store')
   @HttpCode(204)
   @Idempotent()
@@ -50,7 +65,7 @@ export class FirstConversationAssessmentController {
     );
   }
 
-  @Post('speaking')
+  @Post('student/first-conversation/assessment/speaking')
   @Header('Cache-Control', 'no-store')
   @HttpCode(204)
   @Idempotent()

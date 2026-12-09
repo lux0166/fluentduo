@@ -547,6 +547,91 @@ export class KnowledgeGraphRepository {
       skillScores.splice(0, skillScores.length, ...scoreBySkill.values());
     }
 
+    // Merge recent reviewed homework mastery signals (`homework_progress_signals`) into Knowledge Graph.
+    const recentHomeworkSignalsRes = await runBestEffortWithSavepoint(
+      sql,
+      'kg_homework_signals',
+      async () =>
+        (
+          await sql.query<{
+            id: string;
+            skill: string | null;
+            score_pct: number;
+            error_tags_json: unknown;
+            synced_at: Date | string;
+          }>(
+            `SELECT id, skill, score_pct::float8 AS score_pct, error_tags_json, synced_at
+             FROM homework_progress_signals
+             WHERE enrollment_id = $1
+             ORDER BY synced_at DESC, id DESC
+             LIMIT 10`,
+            [enrollment.id],
+          )
+        ).rows,
+    );
+
+    if (recentHomeworkSignalsRes.ok && recentHomeworkSignalsRes.value.length > 0) {
+      const hwSkillSums = new Map<Skill, { sum: number; count: number }>();
+      const seenHwCriteria = new Set(
+        criterionScores.map((c) => `${c.skill}:${c.criterion_code.toLowerCase()}`),
+      );
+      for (const hw of recentHomeworkSignalsRes.value) {
+        const hwSkill: Skill =
+          hw.skill && SKILL_SET.has(hw.skill) ? (hw.skill as Skill) : 'writing';
+        if (typeof hw.score_pct === 'number' && Number.isFinite(hw.score_pct)) {
+          const prev = hwSkillSums.get(hwSkill) ?? { sum: 0, count: 0 };
+          hwSkillSums.set(hwSkill, { sum: prev.sum + hw.score_pct, count: prev.count + 1 });
+        }
+        const tags = Array.isArray(hw.error_tags_json)
+          ? (hw.error_tags_json as unknown[]).filter(
+              (t): t is string => typeof t === 'string' && t.trim().length > 0,
+            )
+          : [];
+        for (const [idx, tag] of tags.slice(0, 4).entries()) {
+          const cleanTag = tag.trim().slice(0, 180);
+          const dedupeKey = `${hwSkill}:hw_${cleanTag.toLowerCase()}`;
+          if (seenHwCriteria.has(dedupeKey)) continue;
+          seenHwCriteria.add(dedupeKey);
+          criterionScores.push({
+            criterion_id: `homework:${hw.id}:${idx + 1}`,
+            skill: hwSkill,
+            task_code: 'homework_review',
+            criterion_code: `hw_${cleanTag.toLowerCase().slice(0, 48)}`,
+            title: cleanTag,
+            score: scalePercentToRubric(Math.min(60, hw.score_pct), rubricRow),
+            rationale: 'Ghi nhận từ nhận xét chấm bài tập về nhà gần đây',
+          });
+        }
+      }
+      const scoreBySkill = new Map(skillScores.map((entry) => [entry.skill, entry]));
+      for (const [skill, agg] of hwSkillSums.entries()) {
+        if (agg.count <= 0) continue;
+        const avgPct = agg.sum / agg.count;
+        const existing = scoreBySkill.get(skill);
+        if (!existing) {
+          scoreBySkill.set(skill, {
+            skill,
+            score: scalePercentToRubric(avgPct, rubricRow),
+            rationale: `Tổng hợp từ ${agg.count} bài tập về nhà đã chấm`,
+          });
+        } else {
+          const existingPct =
+            rubricRow.scale_max > rubricRow.scale_min
+              ? ((existing.score - rubricRow.scale_min) /
+                  (rubricRow.scale_max - rubricRow.scale_min)) *
+                100
+              : avgPct;
+          const blendedPct = existingPct * 0.75 + avgPct * 0.25;
+          scoreBySkill.set(skill, {
+            skill,
+            score: scalePercentToRubric(blendedPct, rubricRow),
+            rationale: `${existing.rationale} · cập nhật sau BTVN`,
+          });
+        }
+      }
+      skillScores.splice(0, skillScores.length, ...scoreBySkill.values());
+    }
+
     const planItems = planRow
       ? (
           await sql.query<{

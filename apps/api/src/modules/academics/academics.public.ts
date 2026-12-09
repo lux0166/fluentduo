@@ -144,6 +144,110 @@ export async function enrollmentFor(
   return enrollment;
 }
 
+export interface EnrollmentViewerAccess {
+  enrollmentId: string;
+  studentId: string;
+  mentorId: string;
+  role: 'admin' | 'student' | 'mentor' | 'lesson_teacher';
+  canSeeDrafts: boolean;
+}
+
+/**
+ * Shared RBAC resolver for student-progress / visibility endpoints accessed by:
+ * - the student owner (`role='student'`, `canSeeDrafts=false`),
+ * - the enrollment's assigned mentor (`role='mentor'`, `canSeeDrafts=true`),
+ * - an assigned / substitute lesson teacher (`role='lesson_teacher'`, `canSeeDrafts=true`),
+ * - or an admin with `academics.view` / `academics.manage` (`role='admin'`, `canSeeDrafts=true`).
+ * Unrelated teachers are strictly rejected with 403 FORBIDDEN; unrelated students receive 404 NOT_FOUND.
+ */
+export async function resolveEnrollmentViewerAccess(
+  sql: SqlClient,
+  actor: Actor,
+  enrollmentId: string,
+  options: { allowLessonTeacher?: boolean; teacherForbiddenStatus?: 403 | 404 } = {},
+): Promise<EnrollmentViewerAccess> {
+  const isAdmin = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
+  const isTeacher = actor.roles.includes('teacher');
+  const isStudent = actor.roles.includes('student');
+  if (!isAdmin && !isTeacher && !isStudent) {
+    throw new AppError(403, 'FORBIDDEN');
+  }
+
+  const allowLessonTeacher = options.allowLessonTeacher !== false;
+  const row = (
+    await sql.query<{
+      id: string;
+      student_id: string;
+      mentor_id: string;
+      has_teacher_lesson?: boolean;
+    }>(
+      `SELECT e.id,
+              e.student_id,
+              e.mentor_id,
+              CASE
+                WHEN $3::boolean THEN EXISTS(
+                  SELECT 1
+                  FROM lesson_details l
+                  WHERE l.enrollment_id = e.id
+                    AND l.teacher_id = $2
+                    AND l.status <> 'cancelled'
+                )
+                ELSE FALSE
+              END AS has_teacher_lesson
+       FROM enrollments e
+       WHERE e.id = $1`,
+      [enrollmentId, actor.id, isTeacher && allowLessonTeacher],
+    )
+  ).rows[0];
+
+  if (!row) {
+    throw new AppError(404, 'NOT_FOUND');
+  }
+
+  if (isAdmin) {
+    return {
+      enrollmentId: row.id,
+      studentId: row.student_id,
+      mentorId: row.mentor_id,
+      role: 'admin',
+      canSeeDrafts: true,
+    };
+  }
+  if (isStudent && actor.id === row.student_id) {
+    return {
+      enrollmentId: row.id,
+      studentId: row.student_id,
+      mentorId: row.mentor_id,
+      role: 'student',
+      canSeeDrafts: false,
+    };
+  }
+  if (isTeacher && actor.id !== row.student_id) {
+    if (actor.id === row.mentor_id) {
+      return {
+        enrollmentId: row.id,
+        studentId: row.student_id,
+        mentorId: row.mentor_id,
+        role: 'mentor',
+        canSeeDrafts: true,
+      };
+    }
+    if (allowLessonTeacher && Boolean(row.has_teacher_lesson)) {
+      return {
+        enrollmentId: row.id,
+        studentId: row.student_id,
+        mentorId: row.mentor_id,
+        role: 'lesson_teacher',
+        canSeeDrafts: true,
+      };
+    }
+    const status = options.teacherForbiddenStatus ?? 403;
+    throw new AppError(status, status === 404 ? 'NOT_FOUND' : 'FORBIDDEN');
+  }
+
+  throw new AppError(404, 'NOT_FOUND');
+}
+
 export async function createRoleProfiles(
   tx: SqlClient,
   userId: string,
@@ -160,3 +264,15 @@ export async function createRoleProfiles(
       [userId],
     );
 }
+
+export {
+  applyContentFitCalibration,
+  onLessonCompletedProgressSync,
+  onSubmissionReviewedProgressSync,
+  type ContentFitCalibrationInput,
+  type ContentFitCalibrationResult,
+  type LessonCompletedProgressSyncInput,
+  type LessonCompletedProgressSyncResult,
+  type SubmissionReviewedProgressSyncInput,
+  type SubmissionReviewedProgressSyncResult,
+} from '../pce/pce.public';

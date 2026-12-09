@@ -723,13 +723,16 @@ test('getStudySummary is strictly read-only, computes VN streak/weekly goal, roa
     credits: 5,
   });
 
-  // Outsider rejected with 404
+  // Outsider student rejected with 404; assigned mentor can inspect study summary (M-P0-05) while unrelated teacher is rejected with 403
   await assert.rejects(
     harness.practiceService.getStudySummary(outsider, enrollmentId),
     errCode('NOT_FOUND'),
   );
+  const mentorSummary = await harness.practiceService.getStudySummary(mentor, enrollmentId);
+  assert.equal(mentorSummary.enrollment_id, enrollmentId);
+  const unrelatedTeacher = await harness.createActor('teacher', 'Unrelated Teacher');
   await assert.rejects(
-    harness.practiceService.getStudySummary(mentor, enrollmentId),
+    harness.practiceService.getStudySummary(unrelatedTeacher, enrollmentId),
     errCode('FORBIDDEN'),
   );
 
