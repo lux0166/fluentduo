@@ -4,6 +4,7 @@ import { safeHttpsUrl, useAction } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, timeLabel } from './dates';
+import { LessonAttendanceLogCard } from './lesson-attendance-log';
 import { preserveLessonFlags } from './lesson-flags';
 import {
   disputeReasonLabels,
@@ -138,6 +139,9 @@ export function LessonDisputeActions({
     <>
       {feedback && <Notice>{feedback}</Notice>}
       {lesson.dispute && <LessonDisputeStatusBox dispute={lesson.dispute} />}
+      {(lesson.dispute || lesson.status !== 'scheduled' || canReportNoShow) && (
+        <LessonAttendanceLogCard lessonId={lesson.id} compact />
+      )}
 
       {(canReportNoShow || canOpenDispute) && (
         <div className="flex flex-wrap items-center gap-2">
@@ -180,8 +184,9 @@ export function LessonDisputeActions({
       {modalKind === 'teacher_no_show' && (
         <Modal title="Báo giáo viên vắng mặt" busy={action.busy} close={() => setModalKind(null)}>
           <p className="text-sm text-muted-foreground">
-            Nếu giáo viên không tham gia sau 15 phút kể từ giờ bắt đầu, bạn có thể xác nhận để hệ
-            thống đánh dấu buổi học là Giáo viên vắng và hoàn lại 1 buổi học.
+            Nếu giáo viên không tham gia sau 15 phút kể từ giờ bắt đầu, báo cáo này sẽ mở một khiếu
+            nại tranh chấp để quản trị viên đối chiếu nhật ký phòng học và xử lý hoàn buổi khi xác
+            minh đúng.
           </p>
           <form
             className="grid gap-4"
@@ -216,15 +221,14 @@ export function LessonDisputeActions({
                           earliest_slot: new Date().toISOString(),
                           latest_slot: new Date().toISOString(),
                         }),
-                        cancellation: null,
-                        can_reschedule: false,
-                        can_edit_meeting: false,
                         can_report_teacher_no_show: false,
                         can_open_dispute: false,
                       },
                     }),
                   );
-                  setFeedback('Đã ghi nhận giáo viên vắng và hoàn lại 1 buổi học cho bạn.');
+                  setFeedback(
+                    'Đã mở khiếu nại báo giáo viên vắng mặt. Quản trị viên sẽ kiểm tra nhật ký phòng học và phản hồi sớm.',
+                  );
                   setModalKind(null);
                   onReload();
                 },
@@ -258,7 +262,7 @@ export function LessonDisputeActions({
                 Quay lại
               </Button>
               <Button type="submit" variant="destructive" disabled={action.busy}>
-                {action.busy ? 'Đang gửi…' : 'Xác nhận giáo viên vắng'}
+                {action.busy ? 'Đang gửi…' : 'Gửi báo cáo giáo viên vắng'}
               </Button>
             </div>
           </form>

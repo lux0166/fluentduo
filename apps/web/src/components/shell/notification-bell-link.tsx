@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { IconBell } from '@tabler/icons-react';
 import { NavLink } from 'react-router';
 import { request, useLoad } from '@/api';
@@ -27,13 +27,33 @@ export function useUnreadNotificationsCount(
     { retainOnReload: true },
   );
 
+  const [optimisticBump, setOptimisticBump] = useState(0);
+  const seenNotificationIds = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (notifications.result.state === 'ready') {
+      setOptimisticBump(0);
+      seenNotificationIds.current.clear();
+    }
+  }, [notifications.result]);
+
   const refreshUnread = useEffectEvent(() => {
     if (overrideCount === undefined && userId) notifications.reload();
   });
 
+  const handleNotificationCreated = useEffectEvent((payload: Record<string, unknown>) => {
+    if (overrideCount !== undefined || !userId) return;
+    const id = typeof payload.notification_id === 'string' ? payload.notification_id : '';
+    if (!id || !seenNotificationIds.current.has(id)) {
+      if (id) seenNotificationIds.current.add(id);
+      setOptimisticBump((count) => count + 1);
+    }
+    notifications.reload();
+  });
+
   const { connected: sseConnected } = useRealtimeStream(
     {
-      'notification.created': refreshUnread,
+      'notification.created': handleNotificationCreated,
       'chat.message': refreshUnread,
       'ticket.updated': refreshUnread,
       'payment_order.updated': refreshUnread,
@@ -62,10 +82,10 @@ export function useUnreadNotificationsCount(
     };
   }, [overrideCount, userId, sseConnected]);
 
-  return (
-    overrideCount ??
-    (notifications.result.state === 'ready' ? (notifications.result.data?.unread_count ?? 0) : 0)
-  );
+  const serverUnread =
+    notifications.result.state === 'ready' ? (notifications.result.data?.unread_count ?? 0) : 0;
+
+  return overrideCount ?? serverUnread + optimisticBump;
 }
 
 export function NotificationBellLink({

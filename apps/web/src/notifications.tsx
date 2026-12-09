@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   IconBellRinging,
@@ -18,9 +18,13 @@ import { cn } from './lib/utils';
 import {
   classifyNotificationSeverity,
   filterNotificationsByTab,
+  prependLiveNotification,
+  resolveNotificationDeepLink,
   type NotificationFilterTab,
+  type NotificationItemLike,
   type NotificationSeverity,
 } from './notifications-utils';
+import { useRealtimeStream } from './realtime';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
@@ -35,6 +39,11 @@ import {
 } from './ui';
 
 type NotificationPage = Output<'/api/v1/notifications'>;
+type NotificationRow = NotificationPage['items'][number] & {
+  action_url?: string | null | undefined;
+  entity_type?: string | null | undefined;
+  entity_id?: string | null | undefined;
+};
 
 export function Notifications({
   user,
@@ -55,12 +64,55 @@ export function Notifications({
   const [message, setMessage] = useState('');
   const [marking, setMarking] = useState('');
   const [filterTab, setFilterTab] = useState<NotificationFilterTab>('all');
+  const [liveItems, setLiveItems] = useState<NotificationRow[]>([]);
   const action = useAction();
   const focusTarget = useRef('');
   const { result, reload } = useLoad(user.id + ':notifications:' + cursor, (signal) =>
     request<NotificationPage>(listPath('/notifications', { ...(cursor && { cursor }) }), {
       signal,
     }),
+  );
+
+  const serverItems = useMemo(
+    () => (result.state === 'ready' ? (result.data.items as NotificationRow[]) : []),
+    [result],
+  );
+
+  useEffect(() => {
+    if (result.state === 'ready') {
+      setLiveItems((prev) =>
+        prev.filter((item) => !serverItems.some((serverItem) => serverItem.id === item.id)),
+      );
+    }
+  }, [result.state, serverItems]);
+
+  const onNotificationCreated = useEffectEvent((payload: Record<string, unknown>) => {
+    if (!cursor) {
+      setLiveItems(
+        (prev) =>
+          prependLiveNotification(prev as NotificationItemLike[], {
+            notification_id:
+              typeof payload.notification_id === 'string' ? payload.notification_id : undefined,
+            lesson_id: typeof payload.lesson_id === 'string' ? payload.lesson_id : null,
+            title: typeof payload.title === 'string' ? payload.title : undefined,
+            body: typeof payload.body === 'string' ? payload.body : undefined,
+            action_url: typeof payload.action_url === 'string' ? payload.action_url : null,
+            entity_type: typeof payload.entity_type === 'string' ? payload.entity_type : null,
+            entity_id: typeof payload.entity_id === 'string' ? payload.entity_id : null,
+            emitted_at: typeof payload.emitted_at === 'string' ? payload.emitted_at : undefined,
+          }) as NotificationRow[],
+      );
+    }
+    reload();
+    onChanged();
+    notifyUnreadNotificationsChanged();
+  });
+
+  useRealtimeStream(
+    {
+      'notification.created': onNotificationCreated,
+    },
+    { enabled: true, userId: user.id },
   );
 
   useEffect(() => {
@@ -153,7 +205,14 @@ export function Notifications({
           ) : (
             <>
               {(() => {
-                const allItems = result.data.items;
+                const allItems: NotificationRow[] = !cursor
+                  ? [
+                      ...liveItems.filter(
+                        (live) => !serverItems.some((existing) => existing.id === live.id),
+                      ),
+                      ...serverItems,
+                    ]
+                  : serverItems;
                 const unreadCount = allItems.filter((row) => row.status === 'delivered').length;
                 const readCount = allItems.length - unreadCount;
                 const displayItems =
@@ -301,17 +360,12 @@ export function Notifications({
                                 )}
                               </dl>
                               <div className="mt-3 flex flex-wrap items-center gap-2">
-                                {row.lesson_id && (
-                                  <TextLink
-                                    to={
-                                      role === 'student'
-                                        ? '/student/lich-hoc/' + row.lesson_id
-                                        : '/' + role + '/buoi-hoc/' + row.lesson_id
-                                    }
-                                  >
-                                    Xem buổi học
-                                  </TextLink>
-                                )}
+                                {(() => {
+                                  const deepLink = resolveNotificationDeepLink(row, role);
+                                  return deepLink ? (
+                                    <TextLink to={deepLink.to}>{deepLink.label}</TextLink>
+                                  ) : null;
+                                })()}
                                 {unread && (
                                   <Button
                                     type="button"
@@ -331,6 +385,7 @@ export function Notifications({
                                           focusTarget.current = 'notification-title-' + row.id;
                                           reload();
                                           onChanged();
+                                          notifyUnreadNotificationsChanged();
                                         },
                                         (caught) =>
                                           uncertainWrite(caught)

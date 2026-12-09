@@ -19,9 +19,11 @@ import { errorCode, errorMessage } from './copy';
 import { fullDay, getUserTimezone, timeLabel, timeRange, timezoneDisplayLabel } from './dates';
 import { AssignForm } from './learning';
 import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
+import { LessonAttendanceLogCard } from './lesson-attendance-log';
 import { TeacherDisputeAlert } from './lesson-dispute-modal';
 import { MeetingForm } from './lesson-meeting';
-import { CompletionForm } from './lesson-completion';
+import { CompletionForm, resolveCompletionEligibility } from './lesson-completion';
+import { EnrollmentHandoffNotesCard } from './enrollment-handoff-notes';
 import { LessonNotes, preserveLessonFlags } from './lesson-notes';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { LessonVocabPushPanel } from './lesson-vocab-push';
@@ -160,8 +162,14 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
     const startsMs = Date.parse(lesson.starts_at);
     const endsMs = Date.parse(lesson.ends_at);
     if (Number.isNaN(startsMs) || Number.isNaN(endsMs) || endsMs <= now) return;
+    const noShowUnlockMs = startsMs + 15 * 60_000;
     const nearOrLive = now >= startsMs - 90 * 60_000;
-    const nextBoundary = now < startsMs ? startsMs - now + 50 : endsMs - now + 50;
+    const nextBoundary =
+      now < startsMs
+        ? startsMs - now + 50
+        : now < noShowUnlockMs && noShowUnlockMs < endsMs
+          ? noShowUnlockMs - now + 50
+          : endsMs - now + 50;
     const delay = Math.min(nextBoundary, nearOrLive ? 30_000 : 60_000);
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(50, delay));
     return () => window.clearTimeout(timer);
@@ -369,6 +377,7 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
         )}
       </section>
       <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} />
+      <LessonAttendanceLogCard lessonId={lesson.id} />
       {lesson.dispute && <TeacherDisputeAlert dispute={lesson.dispute} />}
       {canTeach && latestSubstitute && (
         <section className="panel section-gap" aria-label="Trạng thái nhờ dạy thay">
@@ -435,35 +444,51 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
               onAgendaApplied={() => setAgendaRevision((v) => v + 1)}
             />
           )}
-          {canTeach && lesson.status === 'scheduled' && (
-            <section
-              className="panel section-gap lesson-completion-panel"
-              aria-labelledby="lesson-completion-title"
-            >
-              <div>
-                <h2 id="lesson-completion-title">Kết thúc buổi học</h2>
-                <p className="muted">Ghi nhận học viên đã học hoặc vắng mặt và lưu tổng kết.</p>
-                {now < Date.parse(lesson.ends_at) && (
-                  <p className="muted">
-                    Có thể xác nhận từ {fullDay(lesson.ends_at)} · {timeLabel(lesson.ends_at)} (giờ
-                    Việt Nam).
-                  </p>
-                )}
-                <PreCompletionGoalPrompt lessonId={lesson.id} revision={lesson.version} />
-              </div>
-              <button
-                id="lesson-complete"
-                className="button primary"
-                disabled={refresh.busy || now < Date.parse(lesson.ends_at)}
-                onClick={() => {
-                  setMessage('');
-                  setCompleting(true);
-                }}
-              >
-                Xác nhận kết thúc buổi học
-              </button>
-            </section>
-          )}
+          {canTeach &&
+            lesson.status === 'scheduled' &&
+            (() => {
+              const eligibility = resolveCompletionEligibility(lesson, now);
+              const noShowIso = new Date(eligibility.noShowAvailableAtMs).toISOString();
+              const tzLabel = timezoneDisplayLabel(getUserTimezone());
+              return (
+                <section
+                  className="panel section-gap lesson-completion-panel"
+                  aria-labelledby="lesson-completion-title"
+                >
+                  <div>
+                    <h2 id="lesson-completion-title">Kết thúc buổi học</h2>
+                    <p className="muted">Ghi nhận học viên đã học hoặc vắng mặt và lưu tổng kết.</p>
+                    {!eligibility.canComplete ? (
+                      <p className="muted">
+                        Báo học viên vắng mặt mở từ {fullDay(noShowIso)} · {timeLabel(noShowIso)};
+                        xác nhận Đã học mở từ {timeLabel(lesson.ends_at)} ({tzLabel}).
+                      </p>
+                    ) : !eligibility.canMarkAttended ? (
+                      <p className="muted">
+                        Đã đủ 15 phút chờ — có thể báo học viên vắng mặt ngay. Lựa chọn Đã học mở từ{' '}
+                        {timeLabel(lesson.ends_at)} ({tzLabel}).
+                      </p>
+                    ) : null}
+                    <PreCompletionGoalPrompt lessonId={lesson.id} revision={lesson.version} />
+                  </div>
+                  <button
+                    id="lesson-complete"
+                    className="button primary"
+                    disabled={refresh.busy || !eligibility.canComplete}
+                    onClick={() => {
+                      setMessage('');
+                      setCompleting(true);
+                    }}
+                  >
+                    {eligibility.canMarkAttended
+                      ? 'Xác nhận kết thúc buổi học'
+                      : eligibility.canMarkNoShow
+                        ? 'Báo vắng / Kết thúc sớm'
+                        : 'Xác nhận kết thúc buổi học'}
+                  </button>
+                </section>
+              );
+            })()}
           <LessonNotes
             key={id}
             lessonId={id}
@@ -566,6 +591,12 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             onChanged={refreshLesson}
           />
           <TeachingContext enrollmentId={lesson.enrollment_id} revision={lesson.version} />
+          <EnrollmentHandoffNotesCard
+            enrollmentId={lesson.enrollment_id}
+            canCreate={canTeach || isMentor || user.roles.includes('admin')}
+            defaultKind={activeSubstitute ? 'substitute' : 'general'}
+            fromTeacherId={canTeach ? user.id : null}
+          />
         </div>
       </div>
       {assigning && (

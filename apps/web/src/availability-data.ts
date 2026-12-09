@@ -1,6 +1,13 @@
 import { registerSessionCacheClearer, request } from './api';
 import type { Output } from './api';
-import { DAY_MS, HOUR_MS, fullDay, timeLabel, vietnamDateTime } from './dates';
+import {
+  DAY_MS,
+  VIETNAM_TIMEZONE,
+  fullDay,
+  getUserTimezone,
+  isValidTimezone,
+  timeLabel,
+} from './dates';
 export type Availability = Output<'/api/v1/teacher-availabilities/{id}'>;
 type ScheduleLimits = Output<'/api/v1/scheduling/limits'>;
 
@@ -90,13 +97,121 @@ export const availabilityFields = {
   starts_at: 'Chọn ngày và giờ bắt đầu hợp lệ.',
   ends_at: 'Chọn ngày và giờ kết thúc hợp lệ.',
 };
-export function localAvailabilityTime(value: string) {
-  const local = new Date(Date.parse(value) + 7 * HOUR_MS).toISOString().slice(0, 23);
-  return local.endsWith(':00.000')
-    ? local.slice(0, 16)
-    : local.endsWith('.000')
-      ? local.slice(0, 19)
-      : local;
+
+export function validateMaxLessonsPerDay(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^\d+$/.test(trimmed)) {
+    return 'Nhập số nguyên từ 1 đến 20, hoặc để trống nếu không giới hạn.';
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 20) {
+    return 'Số buổi tối đa mỗi ngày phải nằm trong khoảng từ 1 đến 20.';
+  }
+  return null;
+}
+const availabilityPartsFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getZonedDateTimeParts(date: Date, tz: string) {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  let fmt = availabilityPartsFormatters.get(safeTz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    availabilityPartsFormatters.set(safeTz, fmt);
+  }
+  const map = new Map(fmt.formatToParts(date).map((part) => [part.type, part.value]));
+  const rawHour = Number(map.get('hour') ?? '0');
+  return {
+    year: Number(map.get('year') ?? '1970'),
+    month: Number(map.get('month') ?? '1'),
+    day: Number(map.get('day') ?? '1'),
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: Number(map.get('minute') ?? '0'),
+    second: Number(map.get('second') ?? '0'),
+  };
+}
+
+export function localDateTimeToIsoInTimezone(
+  localDateTime: string,
+  tz: string = getUserTimezone(),
+): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(
+    localDateTime.trim(),
+  );
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+  const ms = match[7] ? Number(match[7].padEnd(3, '0')) : 0;
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  let candidateMs = targetAsUtc;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const obs = getZonedDateTimeParts(new Date(candidateMs), safeTz);
+    const observedAsUtc = Date.UTC(
+      obs.year,
+      obs.month - 1,
+      obs.day,
+      obs.hour,
+      obs.minute,
+      obs.second,
+      ms,
+    );
+    const diff = observedAsUtc - targetAsUtc;
+    if (diff === 0) break;
+    candidateMs -= diff;
+  }
+  return new Date(candidateMs).toISOString();
+}
+
+export function localAvailabilityTime(value: string, tz: string = getUserTimezone()) {
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return '';
+  const parts = getZonedDateTimeParts(new Date(ms), tz);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const msRem = ((ms % 1000) + 1000) % 1000;
+  const base = `${String(parts.year).padStart(4, '0')}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}`;
+  if (msRem > 0) {
+    return `${base}:${pad2(parts.second)}.${String(msRem).padStart(3, '0')}`;
+  }
+  if (parts.second > 0) {
+    return `${base}:${pad2(parts.second)}`;
+  }
+  return base;
 }
 export function availabilityTimeLabel(value: string) {
   return fullDay(value) + ' · ' + timeLabel(value);
@@ -105,10 +220,13 @@ export function availabilityInput(
   values: { starts_at: string; ends_at: string },
   limits: ScheduleLimits,
   initial?: Availability | undefined,
+  tz: string = getUserTimezone(),
 ) {
   const errors: Record<string, string> = {};
-  const start = vietnamDateTime(values.starts_at),
-    end = vietnamDateTime(values.ends_at);
+  const startIso = localDateTimeToIsoInTimezone(values.starts_at, tz);
+  const endIso = localDateTimeToIsoInTimezone(values.ends_at, tz);
+  const start = startIso ? Date.parse(startIso) : Number.NaN;
+  const end = endIso ? Date.parse(endIso) : Number.NaN;
   if (!Number.isFinite(start)) errors.starts_at = availabilityFields.starts_at;
   if (!Number.isFinite(end)) errors.ends_at = availabilityFields.ends_at;
   else if (Number.isFinite(start) && end <= start)
@@ -123,13 +241,13 @@ export function availabilityInput(
     ? undefined
     : {
         starts_at:
-          initial && values.starts_at === localAvailabilityTime(initial.starts_at)
+          initial && values.starts_at === localAvailabilityTime(initial.starts_at, tz)
             ? initial.starts_at
-            : new Date(start).toISOString(),
+            : (startIso ?? new Date(start).toISOString()),
         ends_at:
-          initial && values.ends_at === localAvailabilityTime(initial.ends_at)
+          initial && values.ends_at === localAvailabilityTime(initial.ends_at, tz)
             ? initial.ends_at
-            : new Date(end).toISOString(),
+            : (endIso ?? new Date(end).toISOString()),
       };
   return { errors, body };
 }

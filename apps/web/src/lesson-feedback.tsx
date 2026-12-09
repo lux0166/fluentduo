@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode } from './copy';
-import { fullDay, timeLabel } from './dates';
+import { fullDay, getUserTimezone, timeLabel, timezoneDisplayLabel } from './dates';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import {
   Empty,
@@ -14,11 +14,16 @@ import {
 } from './ui';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import './quality.css';
 
-type Feedback = Output<'/api/v1/lessons/{id}/feedback'>;
-type Body = Input<'/api/v1/lessons/{id}/feedback'>;
+type Feedback = Output<'/api/v1/lessons/{id}/feedback'> & {
+  is_public?: boolean | undefined;
+};
+type Body = Input<'/api/v1/lessons/{id}/feedback'> & {
+  is_public?: boolean | undefined;
+};
 const questions = {
   satisfaction: 'Bạn hài lòng với buổi học đến mức nào?',
   content_fit: 'Nội dung phù hợp với mục tiêu của bạn đến mức nào?',
@@ -65,8 +70,14 @@ function Content({ feedback }: { feedback: Feedback }) {
       </dl>
       <h3>Nhận xét</h3>
       <p className="prose">{feedback.comment || 'Không có nhận xét kèm theo.'}</p>
+      {feedback.is_public && (
+        <p className="muted">
+          Nhận xét này được phép hiển thị ẩn danh trên hồ sơ công khai của giáo viên.
+        </p>
+      )}
       <p className="muted">
-        Đã gửi {fullDay(feedback.created_at)} · {timeLabel(feedback.created_at)} (giờ Việt Nam)
+        Đã gửi {fullDay(feedback.created_at)} · {timeLabel(feedback.created_at)} (
+        {timezoneDisplayLabel(getUserTimezone())})
       </p>
     </div>
   );
@@ -130,7 +141,12 @@ export function LessonFeedback({ lesson, canSubmit }: { lesson: Lesson; canSubmi
   );
 }
 function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Feedback) => void }) {
-  const [values, setValues] = useState({ satisfaction: 0, content_fit: 0, comment: '' });
+  const [values, setValues] = useState({
+    satisfaction: 0,
+    content_fit: 0,
+    comment: '',
+    is_public: false,
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<Body>();
   const [knownSubmitted, setKnownSubmitted] = useState(false);
@@ -256,7 +272,8 @@ function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Fee
             hợp.
           </p>
           <p className="muted">
-            Hạn gửi: {fullDay(deadline)} · {timeLabel(deadline)} (giờ Việt Nam).
+            Hạn gửi: {fullDay(deadline)} · {timeLabel(deadline)} (
+            {timezoneDisplayLabel(getUserTimezone())}).
           </p>
           {(['satisfaction', 'content_fit'] as const).map((name) => (
             <fieldset
@@ -310,6 +327,29 @@ function FeedbackForm({ lesson, saved }: { lesson: Lesson; saved: (feedback: Fee
               }
             />
           </Field>
+          <label
+            htmlFor="feedback-is-public"
+            className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-muted/30 p-3 text-sm"
+          >
+            <Checkbox
+              id="feedback-is-public"
+              className="mt-0.5"
+              checked={values.is_public}
+              disabled={locked}
+              onCheckedChange={(checked) =>
+                setValues((prev) => ({ ...prev, is_public: checked === true }))
+              }
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium text-foreground">
+                Hiển thị nhận xét ẩn danh trên hồ sơ giáo viên
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Tên của bạn sẽ được viết tắt ẩn danh (ví dụ: Minh N.) khi hiển thị công khai giúp
+                học viên khác tham khảo.
+              </span>
+            </span>
+          </label>
         </>
       )}
       {notice && (

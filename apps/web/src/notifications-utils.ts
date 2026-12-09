@@ -88,3 +88,129 @@ export function filterNotificationsByTab<T extends { status: string }>(
   }
   return [...items];
 }
+
+export interface NotificationDeepLink {
+  to: string;
+  label: string;
+}
+
+function labelForNotificationPath(path: string, entityType?: string | null): string {
+  if (path.includes('/lop-hoc/')) return 'Vào phòng học';
+  if (path.includes('/tin-nhan') || entityType === 'chat_thread') return 'Xem tin nhắn';
+  if (path.includes('/bai-tap')) return 'Xem bài tập';
+  if (path.includes('/ho-tro') || entityType === 'support_ticket') return 'Xem yêu cầu hỗ trợ';
+  if (path.includes('/tranh-chap') || entityType === 'dispute') return 'Xem tranh chấp';
+  if (path.includes('/lich-hoc/') || path.includes('/buoi-hoc/') || entityType === 'lesson') {
+    return 'Xem buổi học';
+  }
+  return 'Mở chi tiết';
+}
+
+export function resolveNotificationDeepLink(
+  row: {
+    action_url?: string | null | undefined;
+    lesson_id?: string | null | undefined;
+    entity_type?: string | null | undefined;
+  },
+  role: 'student' | 'teacher' | 'admin',
+): NotificationDeepLink | null {
+  const raw = typeof row.action_url === 'string' ? row.action_url.trim() : '';
+  if (raw) {
+    if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) {
+      return null;
+    }
+    let normalized = raw;
+    if (
+      !raw.startsWith('/student/') &&
+      raw !== '/student' &&
+      !raw.startsWith('/teacher/') &&
+      raw !== '/teacher' &&
+      !raw.startsWith('/admin/') &&
+      raw !== '/admin'
+    ) {
+      if (raw.startsWith('/tin-nhan') || raw.startsWith('/lop-hoc') || raw.startsWith('/ho-tro')) {
+        normalized = `/${role}${raw}`;
+      } else if (raw.startsWith('/bai-tap')) {
+        normalized = role === 'admin' ? '/admin' : `/${role}${raw}`;
+      } else if (raw.startsWith('/lich-hoc')) {
+        normalized =
+          role === 'student' ? `/student${raw}` : raw.replace(/^\/lich-hoc/, `/${role}/buoi-hoc`);
+      } else if (raw.startsWith('/buoi-hoc')) {
+        normalized =
+          role === 'student' ? raw.replace(/^\/buoi-hoc/, '/student/lich-hoc') : `/${role}${raw}`;
+      }
+    }
+    return {
+      to: normalized,
+      label: labelForNotificationPath(normalized, row.entity_type),
+    };
+  }
+
+  if (row.lesson_id) {
+    return {
+      to:
+        role === 'student'
+          ? `/student/lich-hoc/${row.lesson_id}`
+          : `/${role}/buoi-hoc/${row.lesson_id}`,
+      label: 'Xem buổi học',
+    };
+  }
+
+  return null;
+}
+
+export interface LiveNotificationPayload {
+  notification_id?: string | undefined;
+  lesson_id?: string | null | undefined;
+  title?: string | undefined;
+  body?: string | undefined;
+  action_url?: string | null | undefined;
+  entity_type?: string | null | undefined;
+  entity_id?: string | null | undefined;
+  emitted_at?: string | undefined;
+}
+
+export interface NotificationItemLike {
+  id: string;
+  lesson_id: string | null;
+  title: string;
+  body: string;
+  due_at: string;
+  status: 'pending' | 'delivered' | 'read';
+  delivered_at: string | null;
+  read_at: string | null;
+  created_at: string;
+  action_url?: string | null | undefined;
+  entity_type?: string | null | undefined;
+  entity_id?: string | null | undefined;
+}
+
+export function prependLiveNotification<T extends NotificationItemLike>(
+  items: readonly T[],
+  payload: LiveNotificationPayload,
+): T[] {
+  const id = typeof payload.notification_id === 'string' ? payload.notification_id.trim() : '';
+  if (!id) return [...items];
+  if (items.some((item) => item.id === id)) return [...items];
+  const timestamp =
+    typeof payload.emitted_at === 'string' && payload.emitted_at
+      ? payload.emitted_at
+      : new Date().toISOString();
+  const nextItem: NotificationItemLike = {
+    id,
+    lesson_id: payload.lesson_id ?? null,
+    title:
+      typeof payload.title === 'string' && payload.title.trim() ? payload.title : 'Thông báo mới',
+    body:
+      typeof payload.body === 'string' ? payload.body : 'Mở để xem chi tiết thông báo mới nhất.',
+    due_at: timestamp,
+    status: 'delivered',
+    delivered_at: timestamp,
+    read_at: null,
+    created_at: timestamp,
+    action_url: payload.action_url ?? null,
+    entity_type: payload.entity_type ?? null,
+    entity_id: payload.entity_id ?? null,
+  };
+  return [nextItem as T, ...items];
+}

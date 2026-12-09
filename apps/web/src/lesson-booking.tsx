@@ -3,13 +3,12 @@ import { Link, useSearchParams } from 'react-router';
 import { IconCalendarRepeat, IconCalendarTime, IconCircleCheck } from '@tabler/icons-react';
 import { ApiError, request, timeoutSignal, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, Slot } from './api';
-import { WeekDayGrid } from './booking-calendar';
+import { buildWeekSlotQueryWindow, countWeekSlotsByDay, WeekDayGrid } from './booking-calendar';
 import { copy, errorCode, errorMessage } from './copy';
 import {
   dateKey,
   fullDay,
   getUserTimezone,
-  midnight,
   shiftDay,
   timeLabel,
   timeRange,
@@ -91,15 +90,25 @@ export function LessonBooking({
       { signal },
     ),
   );
+  const viewerTimezone = getUserTimezone();
   const slots = useLoad(
-    enrollment.id + ':slots:' + teacherId + ':' + start + ':' + (selectedTeacher ? '1' : '0'),
+    enrollment.id +
+      ':slots:' +
+      teacherId +
+      ':' +
+      start +
+      ':' +
+      viewerTimezone +
+      ':' +
+      (selectedTeacher ? '1' : '0'),
     (signal) => {
       if (!selectedTeacher) return Promise.resolve<Slot[]>([]);
+      const window = buildWeekSlotQueryWindow(start, viewerTimezone);
       const search = new URLSearchParams({
         teacher_id: teacherId,
         enrollment_id: enrollment.id,
-        from: midnight(start),
-        to: midnight(shiftDay(start, 7)),
+        from: window.from,
+        to: window.to,
       });
       return request<Slot[]>('/lesson-slots?' + search.toString(), { signal });
     },
@@ -111,7 +120,6 @@ export function LessonBooking({
   }
 
   const options = bookingOptions.result.state === 'ready' ? bookingOptions.result.data : undefined;
-  const viewerTimezone = getUserTimezone();
   const lessonDurationMinutes = options?.lesson_duration_minutes ?? 60;
   const mentorOnly = diagnostic || options?.first_paid_lesson_mentor_only === true;
   useEffect(() => {
@@ -141,13 +149,10 @@ export function LessonBooking({
   const hideModeToggle =
     diagnostic ||
     (role === 'student' && (!options || options.credits.available < (options.min_weeks ?? 2)));
-  const slotCounts = new Map<string, number>();
-  if (slots.result.state === 'ready') {
-    for (const slot of slots.result.data) {
-      const date = dateKey(slot.starts_at);
-      if (date >= today && date <= limit) slotCounts.set(date, (slotCounts.get(date) ?? 0) + 1);
-    }
-  }
+  const slotCounts =
+    slots.result.state === 'ready'
+      ? countWeekSlotsByDay(slots.result.data, start, today, limit, viewerTimezone)
+      : new Map<string, number>();
   const day =
     requestedDay && requestedDay >= today
       ? requestedDay
@@ -255,7 +260,16 @@ export function LessonBooking({
                 </Button>
               </div>
             ) : studentBlock === 'INSUFFICIENT_CREDITS' ? (
-              <TextLink to={billingPath + '?ho-so=' + enrollment.id}>Xem học phí</TextLink>
+              enrollment.agreed_price_vnd === 0 && options?.first_payment_confirmed !== false ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button asChild size="sm">
+                    <Link to="/student/khoa-hoc">Chọn gói học chính thức</Link>
+                  </Button>
+                  <TextLink to={billingPath + '?ho-so=' + enrollment.id}>Xem học phí</TextLink>
+                </div>
+              ) : (
+                <TextLink to={billingPath + '?ho-so=' + enrollment.id}>Xem học phí</TextLink>
+              )
             ) : undefined
           }
         >
@@ -264,7 +278,9 @@ export function LessonBooking({
             : studentBlock === 'INSUFFICIENT_CREDITS'
               ? options?.first_payment_confirmed === false
                 ? 'Bạn có thể đặt buổi đầu sau khi học phí được xác nhận.'
-                : 'Bạn đã hết số buổi có thể đặt.'
+                : enrollment.agreed_price_vnd === 0
+                  ? 'Bạn đã dùng hết quyền lợi buổi học thử miễn phí. Hãy chọn gói học chính thức để tiếp tục lộ trình 1-1.'
+                  : 'Bạn đã hết số buổi có thể đặt.'
               : studentBlock === 'INVALID_STATE'
                 ? 'Hồ sơ đang tạm dừng hoặc đã kết thúc. Liên hệ quản trị nếu bạn muốn đặt thêm buổi học.'
                 : 'Bạn đã có buổi đánh giá đầu vào. Chờ giáo viên hoàn tất đánh giá năng lực và công bố lộ trình học trước khi đặt thêm buổi mới.'}
@@ -628,7 +644,10 @@ export function LessonBooking({
                         'INSUFFICIENT_CREDITS',
                         'TEACHER_UNAVAILABLE',
                         'DIAGNOSTIC_REQUIRES_MENTOR',
+                        'FIRST_LESSON_REQUIRES_MENTOR',
+                        'DAILY_LESSON_LIMIT_REACHED',
                         'ONBOARDING_INCOMPLETE',
+                        'INVALID_STATE',
                         'NOT_FOUND',
                       ].includes(errorCode(caught))
                     ) {
@@ -800,6 +819,8 @@ export function LessonBooking({
                         'ONBOARDING_INCOMPLETE',
                         'INVALID_STATE',
                         'INVALID_BOOKING_TIME',
+                        'DAILY_LESSON_LIMIT_REACHED',
+                        'FIRST_LESSON_REQUIRES_MENTOR',
                         'TEACHER_UNAVAILABLE',
                       ].includes(code)
                     ) {

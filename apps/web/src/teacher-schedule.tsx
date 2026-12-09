@@ -26,18 +26,20 @@ import { AvailabilityForm } from './availability-form';
 import { downloadTeacherScheduleIcs } from './calendar-export';
 import { errorCode, errorMessage } from './copy';
 import {
-  VIETNAM_TIMEZONE,
   dateKey,
   fullDay,
   getUserTimezone,
+  isValidTimezone,
   midnight,
   shiftDay,
   shortDay,
   timeLabel,
   timeRange,
   timezoneDisplayLabel,
+  VIETNAM_TIMEZONE,
   weekStart,
 } from './dates';
+import { countActiveLessons } from './learner-schedule-utils';
 import { CompletionForm } from './lesson-completion';
 import { MeetingForm } from './lesson-meeting';
 import { RescheduleModal } from './lesson-reschedule';
@@ -69,10 +71,14 @@ import { useTeacherWorkspace } from './teacher-shell';
 import { Empty, Field, Heading, LessonRow, LoadState, Modal, Notice, TextLink } from './ui';
 
 const shortWeekdayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
-const fullWeekdayFormatter = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: VIETNAM_TIMEZONE,
-  weekday: 'short',
-});
+
+function formatShortWeekdayInTimezone(date: Date, tz: string): string {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: safeTz,
+    weekday: 'short',
+  }).format(date);
+}
 
 const HOUR_COLUMN_WIDTH_PX = 104;
 
@@ -509,17 +515,20 @@ export function TeachingSchedule({ user }: { user: User }) {
     [availabilities],
   );
 
+  const viewerTimezone = getUserTimezone();
+  const activeVisibleCount = countActiveLessons(visibleLessons);
+
   const subtitle =
     viewMode === 'week'
-      ? `Tuần ${shortDay(start)} – ${shortDay(shiftDay(start, 6))} · ${visibleLessons.length} buổi dạy · ${uniqueStudentsCount} học viên · ${formatHoursTotal(visibleLessons)}`
-      : `${fullDay(focusDay)} · ${visibleLessons.length} buổi dạy · ${uniqueStudentsCount} học viên`;
+      ? `Tuần ${shortDay(start)} – ${shortDay(shiftDay(start, 6))} · ${activeVisibleCount} buổi dạy · ${uniqueStudentsCount} học viên · ${formatHoursTotal(visibleLessons)}`
+      : `${fullDay(focusDay)} · ${activeVisibleCount} buổi dạy · ${uniqueStudentsCount} học viên`;
 
   const boardContextLabel =
     viewMode === 'week'
       ? `TUẦN ${shortDay(start)} – ${shortDay(shiftDay(start, 6))} · ${
           groupBy === 'day' ? 'THEO NGÀY' : 'THEO HỌC VIÊN'
         }`
-      : `${fullWeekdayFormatter.format(new Date(midnight(focusDay))).toUpperCase()}, ${shortDay(
+      : `${formatShortWeekdayInTimezone(new Date(midnight(focusDay)), viewerTimezone).toUpperCase()}, ${shortDay(
           focusDay,
         )} · ${groupBy === 'student' ? 'THEO HỌC VIÊN' : 'THEO NGÀY'}`;
 
@@ -1041,7 +1050,7 @@ export function TeachingSchedule({ user }: { user: User }) {
                           <div className="schedule-entity-copy">
                             <strong>{shortDay(day)}</strong>
                             <span>
-                              {dayLessons.length} buổi · {formatHoursTotal(dayLessons)}
+                              {countActiveLessons(dayLessons)} buổi · {formatHoursTotal(dayLessons)}
                             </span>
                           </div>
                         </div>
@@ -1132,9 +1141,9 @@ export function TeachingSchedule({ user }: { user: User }) {
         <div className="panel-heading">
           <div>
             <h2>{viewMode === 'week' ? 'Danh sách buổi dạy trong tuần' : 'Buổi dạy trong ngày'}</h2>
-            <p>Giờ Việt Nam</p>
+            <p>{timezoneDisplayLabel(viewerTimezone)}</p>
           </div>
-          <span className="pill">{visibleLessons.length} buổi</span>
+          <span className="pill">{activeVisibleCount} buổi</span>
         </div>
         {!isReady ? (
           <LoadState

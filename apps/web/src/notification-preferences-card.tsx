@@ -22,6 +22,28 @@ function isWebPushSupported(): boolean {
   );
 }
 
+export async function registerPushServiceWorker(
+  swContainer: ServiceWorkerContainer,
+  timeoutMs = 8_000,
+): Promise<ServiceWorkerRegistration> {
+  await swContainer.register('/sw.js', { scope: '/' });
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      swContainer.ready,
+      new Promise<ServiceWorkerRegistration>((_, reject) => {
+        timerId = setTimeout(() => {
+          reject(new Error('SW_READY_TIMEOUT'));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+    }
+  }
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replaceAll('-', '+').replaceAll('_', '/');
@@ -244,7 +266,8 @@ function WebPushOptInSection() {
     if (!supported) return;
     let cancelled = false;
     void navigator.serviceWorker
-      .getRegistration()
+      .getRegistration('/')
+      .then((reg) => reg ?? navigator.serviceWorker.getRegistration())
       .then((reg) => reg?.pushManager.getSubscription() ?? null)
       .then((sub) => {
         if (!cancelled) setBrowserEndpoint(sub?.endpoint ?? null);
@@ -271,7 +294,7 @@ function WebPushOptInSection() {
           setPushNotice('Bạn chưa cấp quyền hiển thị thông báo trên trình duyệt.');
           return;
         }
-        const registration = await navigator.serviceWorker.ready;
+        const registration = await registerPushServiceWorker(navigator.serviceWorker);
         const existing = await registration.pushManager.getSubscription();
         const subscription =
           existing ??
@@ -297,7 +320,15 @@ function WebPushOptInSection() {
         setPushNotice('Đã bật thông báo đẩy trên trình duyệt này.');
         pushLoad.reload();
       },
-      (error) => errorMessage(error),
+      (error) => {
+        if (error instanceof Error && error.message === 'SW_READY_TIMEOUT') {
+          return 'Service Worker phản hồi quá chậm. Hãy tải lại trang và thử bật lại thông báo đẩy.';
+        }
+        if (error instanceof Error && error.message === 'PUSH_KEY_UNAVAILABLE') {
+          return 'Trình duyệt không tạo được khóa mã hóa Web Push. Hãy thử trình duyệt khác.';
+        }
+        return errorMessage(error);
+      },
     );
   }
 
@@ -307,7 +338,9 @@ function WebPushOptInSection() {
     void pushAction.run(
       async () => {
         if (supported) {
-          const registration = await navigator.serviceWorker.getRegistration();
+          const registration =
+            (await navigator.serviceWorker.getRegistration('/')) ??
+            (await navigator.serviceWorker.getRegistration());
           const current = await registration?.pushManager.getSubscription();
           if (current && current.endpoint === activeSubscription.endpoint) {
             await current.unsubscribe().catch(() => false);

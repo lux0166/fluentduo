@@ -1,0 +1,352 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  ClassroomWebRtcController,
+  formatLessonTimer,
+  normalizeIceServers,
+  resolveClassroomConnectionMode,
+  resolveQuickChatThread,
+  shouldInitiateOffer,
+  type WebRtcPeerFactory,
+} from '../src/classroom-webrtc';
+import {
+  mergeScratchpadRemoteUpdate,
+  validateScratchpadVocabItem,
+  type ScratchpadState,
+} from '../src/classroom-scratchpad';
+import {
+  createEnrollmentHandoffNote,
+  getChatUnreadCount,
+  getClassroomScratchpad,
+  getLessonAttendanceLog,
+  getPublicTeacherAvailabilityPreview,
+  getPublicTeacherReviews,
+  getStudentCalendarFeedToken,
+  issueClassroomToken,
+  listEnrollmentHandoffNotes,
+  putClassroomScratchpad,
+  recordClassroomPresence,
+  rotateStudentCalendarFeedToken,
+  sendClassroomSignal,
+  uploadChatAttachment,
+} from '../src/classroom-booking-api';
+import { clearSessionToken } from '../src/api';
+
+test('WebRTC role initiation, ICE normalization, and connection mode handle webrtc_p2p null token/room_url', () => {
+  assert.equal(shouldInitiateOffer('teacher'), true);
+  assert.equal(shouldInitiateOffer('student'), false);
+
+  const normalized = normalizeIceServers([
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: ['turn:turn.example.com:3478'], username: 'u', credential: 'p' },
+  ]);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0]?.urls, 'stun:stun.l.google.com:19302');
+
+  assert.equal(
+    resolveClassroomConnectionMode(
+      {
+        mode: 'webrtc_p2p',
+        provider: 'webrtc_p2p',
+        room_url: null,
+        token: null,
+      },
+      true,
+    ),
+    'webrtc_p2p',
+  );
+  assert.equal(
+    resolveClassroomConnectionMode(
+      {
+        mode: 'webrtc_p2p',
+        provider: 'webrtc_p2p',
+        room_url: null,
+        token: null,
+      },
+      false,
+    ),
+    'fallback',
+  );
+  assert.equal(
+    resolveClassroomConnectionMode(
+      {
+        mode: 'livekit',
+        provider: 'livekit',
+        room_url: 'https://livekit.example.com/room',
+        token: 'jwt-token',
+      },
+      true,
+    ),
+    'external_provider',
+  );
+});
+
+test('formatLessonTimer displays pre-start countdown, live elapsed progress, and overtime accurately', () => {
+  const start = '2026-12-10T10:00:00.000Z';
+  const end = '2026-12-10T11:00:00.000Z';
+
+  const before = formatLessonTimer(start, end, Date.parse('2026-12-10T09:50:30.000Z'));
+  assert.equal(before.phase, 'upcoming');
+  assert.match(before.label, /09:30/);
+
+  const live = formatLessonTimer(start, end, Date.parse('2026-12-10T10:15:05.000Z'));
+  assert.equal(live.phase, 'live');
+  assert.match(live.label, /15:05/);
+  assert.match(live.label, /60 phút/);
+
+  const overtime = formatLessonTimer(start, end, Date.parse('2026-12-10T11:04:10.000Z'));
+  assert.equal(overtime.phase, 'overtime');
+  assert.match(overtime.label, /\+04:10/);
+});
+
+test('M-P1-17: resolveQuickChatThread matches exact (enrollment_id, teacher_id) including substitute and NEVER falls back to items[0]', () => {
+  const threads = [
+    { id: 't-other', enrollment_id: 'enr-other', teacher_id: 'tea-1' },
+    { id: 't-mentor', enrollment_id: 'enr-1', teacher_id: 'tea-mentor' },
+    { id: 't-sub', enrollment_id: 'enr-1', teacher_id: 'tea-sub' },
+  ];
+
+  assert.equal(resolveQuickChatThread(threads, 'enr-1', 'tea-sub')?.id, 't-sub');
+  assert.equal(resolveQuickChatThread(threads, 'enr-1', 'tea-mentor')?.id, 't-mentor');
+  // Never leak another enrollment or another teacher's thread via items[0]
+  assert.equal(resolveQuickChatThread(threads, 'enr-missing', 'tea-1'), undefined);
+  assert.equal(resolveQuickChatThread(threads, 'enr-1', 'tea-unmatched'), undefined);
+});
+
+test('ClassroomWebRtcController executes offer/answer signaling, ICE queueing, screen share track swap, and presence lifecycle', async () => {
+  const sentSignals: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+  const presenceActions: string[] = [];
+
+  class FakePeerConnection {
+    signalingState: RTCSignalingState = 'stable';
+    connectionState: RTCPeerConnectionState = 'new';
+    iceConnectionState: RTCIceConnectionState = 'new';
+    localDescription: RTCSessionDescriptionInit | null = null;
+    remoteDescription: RTCSessionDescriptionInit | null = null;
+    onicecandidate: ((event: { candidate: RTCIceCandidate | null }) => void) | null = null;
+    ontrack: ((event: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null;
+    onconnectionstatechange: (() => void) | null = null;
+    oniceconnectionstatechange: (() => void) | null = null;
+    onnegotiationneeded: (() => void) | null = null;
+    addedIce: RTCIceCandidateInit[] = [];
+    replacedTracks: Array<MediaStreamTrack | null> = [];
+    senders: Array<{
+      track: { kind: string; stop?: () => void } | null;
+      replaceTrack: (t: MediaStreamTrack | null) => Promise<void>;
+    }> = [];
+    closed = false;
+
+    addTrack(track: MediaStreamTrack) {
+      const sender: {
+        track: { kind: string; stop?: () => void } | null;
+        replaceTrack: (next: MediaStreamTrack | null) => Promise<void>;
+      } = {
+        track: track as unknown as { kind: string },
+        replaceTrack: async (next: MediaStreamTrack | null) => {
+          sender.track = next as unknown as { kind: string } | null;
+          this.replacedTracks.push(next);
+        },
+      };
+      this.senders.push(sender);
+      return sender as unknown as RTCRtpSender;
+    }
+    getSenders() {
+      return this.senders as unknown as RTCRtpSender[];
+    }
+    async createOffer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'offer', sdp: 'v=0\r\nfake-offer' };
+    }
+    async createAnswer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'answer', sdp: 'v=0\r\nfake-answer' };
+    }
+    async setLocalDescription(desc: RTCSessionDescriptionInit) {
+      this.localDescription = desc;
+      this.signalingState = desc.type === 'offer' ? 'have-local-offer' : 'stable';
+    }
+    async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+      this.remoteDescription = desc;
+      this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
+    }
+    async addIceCandidate(candidate: RTCIceCandidateInit) {
+      this.addedIce.push(candidate);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+
+  let fakePc: FakePeerConnection | null = null;
+  const peerFactory: WebRtcPeerFactory = () => {
+    fakePc = new FakePeerConnection();
+    return fakePc as unknown as RTCPeerConnection;
+  };
+
+  // Teacher side initiates offer when student joins
+  const teacherCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-1',
+    role: 'teacher',
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    sendSignal: async (kind, payload) => {
+      sentSignals.push({ kind, payload });
+    },
+    sendPresence: async (action) => {
+      presenceActions.push(action);
+    },
+    peerFactory,
+    heartbeatIntervalMs: 60_000,
+  });
+
+  await teacherCtrl.connect();
+  assert.deepEqual(presenceActions, ['join']);
+
+  await teacherCtrl.handlePeerEvent({ action: 'join', role: 'student' });
+  assert.equal(sentSignals[0]?.kind, 'offer');
+
+  // Student side queues ICE received before offer and flushes after setRemoteDescription
+  const studentSignals: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+  let studentPc: FakePeerConnection | null = null;
+  const studentCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-1',
+    role: 'student',
+    iceServers: [],
+    sendSignal: async (kind, payload) => {
+      studentSignals.push({ kind, payload });
+    },
+    sendPresence: async () => undefined,
+    peerFactory: () => {
+      studentPc = new FakePeerConnection();
+      return studentPc as unknown as RTCPeerConnection;
+    },
+    heartbeatIntervalMs: 60_000,
+  });
+
+  await studentCtrl.connect();
+  assert.ok(studentPc, 'Expected student RTCPeerConnection to be created');
+  const activeStudentPc: FakePeerConnection = studentPc;
+  await studentCtrl.handleSignalEvent({
+    kind: 'ice',
+    payload: { candidate: { candidate: 'candidate:1 1 udp 1 127.0.0.1 9 typ host' } },
+  });
+  assert.equal(activeStudentPc.addedIce.length, 0);
+
+  await studentCtrl.handleSignalEvent({
+    kind: 'offer',
+    payload: { sdp: { type: 'offer', sdp: 'v=0\r\nfake-offer' } },
+  });
+  assert.equal(activeStudentPc.addedIce.length, 1);
+  assert.equal(studentSignals[0]?.kind, 'answer');
+
+  // Screen share swap & revert on track ended
+  const camTrack = { kind: 'video', enabled: true, readyState: 'live', stop: () => undefined };
+  const screenTrack = {
+    kind: 'video',
+    enabled: true,
+    readyState: 'live',
+    onended: null as (() => void) | null,
+    stop: () => undefined,
+  };
+  assert.ok(fakePc, 'Expected teacher RTCPeerConnection to be created');
+  const activeTeacherPc: FakePeerConnection = fakePc;
+  activeTeacherPc.addTrack(camTrack as unknown as MediaStreamTrack);
+  await teacherCtrl.startScreenShare({
+    getVideoTracks: () => [screenTrack],
+    getTracks: () => [screenTrack],
+  } as unknown as MediaStream);
+  assert.equal(activeTeacherPc.replacedTracks.at(-1), screenTrack as unknown as MediaStreamTrack);
+
+  screenTrack.onended?.();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(activeTeacherPc.replacedTracks.at(-1), camTrack as unknown as MediaStreamTrack);
+
+  await teacherCtrl.disconnect();
+  assert.equal(presenceActions.at(-1), 'leave');
+  assert.equal(activeTeacherPc.closed, true);
+  await studentCtrl.disconnect();
+});
+
+test('Classroom scratchpad merge applies newer remote updates cleanly and flags conflict if local edits are dirty', () => {
+  const localClean: ScratchpadState = {
+    shared_notes: 'Old note',
+    vocab_items: [{ term: 'elaborate', meaning: 'giải thích rõ' }],
+    version: 2,
+    dirty: false,
+  };
+  const remoteNewer = {
+    shared_notes: 'Updated by teacher',
+    vocab_items: [
+      { term: 'elaborate', meaning: 'giải thích rõ' },
+      { term: 'concise', meaning: 'súc tích' },
+    ],
+    version: 3,
+  };
+
+  const mergedClean = mergeScratchpadRemoteUpdate(localClean, remoteNewer);
+  assert.equal(mergedClean.conflict, false);
+  assert.equal(mergedClean.state.version, 3);
+  assert.equal(mergedClean.state.shared_notes, 'Updated by teacher');
+  assert.equal(mergedClean.state.vocab_items.length, 2);
+
+  const localDirty: ScratchpadState = { ...localClean, shared_notes: 'Unsaved local', dirty: true };
+  const mergedDirty = mergeScratchpadRemoteUpdate(localDirty, remoteNewer);
+  assert.equal(mergedDirty.conflict, true);
+  assert.equal(mergedDirty.state.shared_notes, 'Unsaved local');
+
+  assert.equal(validateScratchpadVocabItem({ term: '   ' }), 'Nhập từ hoặc cụm từ cần ghi nhớ.');
+  assert.equal(validateScratchpadVocabItem({ term: 'idiom', meaning: 'thành ngữ' }), null);
+});
+
+test('classroom-booking-api helpers hit exact Wave 1 OpenAPI paths and methods', async (t) => {
+  clearSessionToken();
+  const calls: Array<{ url: string; method: string }> = [];
+
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    calls.push({ url: String(input), method });
+    if (String(input) === '/api/v1/auth/csrf') {
+      return new Response(JSON.stringify({ csrf_token: 'csrf-test' }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true, items: [], slots: [], events: [] }), {
+      status: 200,
+    });
+  });
+
+  try {
+    await issueClassroomToken('les-1');
+    await sendClassroomSignal('les-1', { kind: 'media_state', payload: { audio: true } });
+    await recordClassroomPresence('les-1', { action: 'join', media: { audio: true } });
+    await getClassroomScratchpad('les-1');
+    await putClassroomScratchpad('les-1', { shared_notes: 'Hi', vocab_items: [], version: 0 });
+    await getLessonAttendanceLog('les-1');
+    await getChatUnreadCount();
+    await uploadChatAttachment('thr-1', new File(['hello'], 'note.txt', { type: 'text/plain' }));
+    await getPublicTeacherAvailabilityPreview('tea-1', 7);
+    await getPublicTeacherReviews('tea-1');
+    await getStudentCalendarFeedToken();
+    await rotateStudentCalendarFeedToken();
+    await listEnrollmentHandoffNotes('enr-1');
+    await createEnrollmentHandoffNote('enr-1', {
+      handoff_kind: 'mentor_change',
+      summary: 'Chuyển giáo viên theo khung giờ tối',
+    });
+
+    const apiCalls = calls.filter((c) => c.url !== '/api/v1/auth/csrf');
+    assert.deepEqual(apiCalls, [
+      { url: '/api/v1/lessons/les-1/classroom/token', method: 'POST' },
+      { url: '/api/v1/lessons/les-1/classroom/signal', method: 'POST' },
+      { url: '/api/v1/lessons/les-1/classroom/presence', method: 'POST' },
+      { url: '/api/v1/lessons/les-1/classroom/scratchpad', method: 'GET' },
+      { url: '/api/v1/lessons/les-1/classroom/scratchpad', method: 'PUT' },
+      { url: '/api/v1/lessons/les-1/attendance-log', method: 'GET' },
+      { url: '/api/v1/chat/unread-count', method: 'GET' },
+      { url: '/api/v1/chat/threads/thr-1/attachments', method: 'POST' },
+      { url: '/api/v1/public/teachers/tea-1/availability-preview?days=7', method: 'GET' },
+      { url: '/api/v1/public/teachers/tea-1/reviews?limit=10', method: 'GET' },
+      { url: '/api/v1/student/calendar-feed-token', method: 'GET' },
+      { url: '/api/v1/student/calendar-feed-token/rotate', method: 'POST' },
+      { url: '/api/v1/enrollments/enr-1/handoff-notes?limit=20', method: 'GET' },
+      { url: '/api/v1/enrollments/enr-1/handoff-notes', method: 'POST' },
+    ]);
+  } finally {
+    clearSessionToken();
+  }
+});

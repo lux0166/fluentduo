@@ -1,5 +1,14 @@
 import type { Enrollment, Lesson } from './api';
-import { dateKey, shiftDay, shortDay, VIETNAM_TIMEZONE, weekStart } from './dates';
+import {
+  dateKey,
+  dateKeyInTimezone,
+  getUserTimezone,
+  isValidTimezone,
+  shiftDay,
+  shortDay,
+  VIETNAM_TIMEZONE,
+  weekStart,
+} from './dates';
 
 export type TimetablePeriodId = 'early' | 'morning' | 'afternoon' | 'evening';
 
@@ -28,11 +37,21 @@ const WEEKDAYS = [
   ['CN', 'Chủ nhật'],
 ] as const;
 
-const vietnamHourFormat = new Intl.DateTimeFormat('en-GB', {
-  timeZone: VIETNAM_TIMEZONE,
-  hour: '2-digit',
-  hourCycle: 'h23',
-});
+const hourFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getHourFormatter(tz: string): Intl.DateTimeFormat {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  let fmt = hourFormatters.get(safeTz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: safeTz,
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+    hourFormatters.set(safeTz, fmt);
+  }
+  return fmt;
+}
 
 export interface WeekDayColumn {
   key: string;
@@ -64,12 +83,59 @@ export interface TimetableModel {
   counts: TimetableCounts;
 }
 
-export function vietnamHour(iso: string): number {
+export function vietnamHour(iso: string, tz: string = getUserTimezone()): number {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return 0;
-  const raw = Number(vietnamHourFormat.format(new Date(ms)));
+  const raw = Number(getHourFormatter(tz).format(new Date(ms)));
   if (!Number.isFinite(raw)) return 0;
   return raw === 24 ? 0 : raw;
+}
+
+export function countActiveLessons(lessons: readonly Pick<Lesson, 'status'>[]): number {
+  return lessons.filter((lesson) => lesson.status !== 'cancelled').length;
+}
+
+export const STUDENT_NO_SHOW_UNLOCK_MS = 15 * 60_000;
+
+export interface CompletionEligibility {
+  canComplete: boolean;
+  canMarkNoShow: boolean;
+  canMarkAttended: boolean;
+  defaultAttendance: 'attended' | 'no_show';
+  noShowAvailableAtMs: number;
+  attendedAvailableAtMs: number;
+}
+
+export function resolveCompletionEligibility(
+  lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at'>,
+  nowMs: number = Date.now(),
+): CompletionEligibility {
+  const startsMs = Date.parse(lesson.starts_at);
+  const endsMs = Date.parse(lesson.ends_at);
+  const noShowAvailableAtMs = Number.isFinite(startsMs)
+    ? startsMs + STUDENT_NO_SHOW_UNLOCK_MS
+    : Number.POSITIVE_INFINITY;
+  const attendedAvailableAtMs = Number.isFinite(endsMs) ? endsMs : Number.POSITIVE_INFINITY;
+  if (lesson.status !== 'scheduled') {
+    return {
+      canComplete: false,
+      canMarkNoShow: false,
+      canMarkAttended: false,
+      defaultAttendance: 'attended',
+      noShowAvailableAtMs,
+      attendedAvailableAtMs,
+    };
+  }
+  const canMarkAttended = nowMs >= attendedAvailableAtMs;
+  const canMarkNoShow = nowMs >= noShowAvailableAtMs;
+  return {
+    canComplete: canMarkNoShow || canMarkAttended,
+    canMarkNoShow,
+    canMarkAttended,
+    defaultAttendance: canMarkAttended ? 'attended' : 'no_show',
+    noShowAvailableAtMs,
+    attendedAvailableAtMs,
+  };
 }
 
 export function parseScheduleWeek(raw: string | null | undefined, todayIso = dateKey()): string {
@@ -91,8 +157,8 @@ export function parseScheduleWeek(raw: string | null | undefined, todayIso = dat
   return weekStart(raw);
 }
 
-export function lessonPeriod(startsAt: string): TimetablePeriodId {
-  const hour = vietnamHour(startsAt);
+export function lessonPeriod(startsAt: string, tz: string = getUserTimezone()): TimetablePeriodId {
+  const hour = vietnamHour(startsAt, tz);
   if (hour < 6) return 'early';
   if (hour < 12) return 'morning';
   if (hour < 18) return 'afternoon';
@@ -173,6 +239,7 @@ export function buildTimetableModel(
   lessons: readonly Lesson[],
   weekStartIso: string,
   todayIso = dateKey(),
+  tz: string = getUserTimezone(),
 ): TimetableModel {
   const days = buildWeekDays(weekStartIso, todayIso);
   const validDayKeys = new Set(days.map((day) => day.key));
@@ -208,9 +275,9 @@ export function buildTimetableModel(
   for (const lesson of sorted) {
     const startMs = Date.parse(lesson.starts_at);
     if (!Number.isFinite(startMs)) continue;
-    const day = dateKey(lesson.starts_at);
+    const day = dateKeyInTimezone(lesson.starts_at, tz);
     if (!validDayKeys.has(day)) continue;
-    const period = lessonPeriod(lesson.starts_at);
+    const period = lessonPeriod(lesson.starts_at, tz);
     if (period === 'early') hasEarlyLessons = true;
 
     cellBuckets[period].get(day)?.push(lesson);
