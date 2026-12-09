@@ -239,6 +239,10 @@ test('auto-fills meeting_url from teacher default_meeting_url on single booking,
   const mentor = await ctx.actor('teacher');
   const teacherWithDefault = await ctx.actor('teacher');
   const teacherWithoutDefault = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = ANY($1::uuid[])',
+    [[teacherWithDefault.id, teacherWithoutDefault.id]],
+  );
 
   const a = await ctx.client(admin);
   const s = await ctx.client(student);
@@ -479,11 +483,13 @@ test('POST /api/v1/lessons/bulk-meeting-link updates eligible lessons idempotent
   const toComplete = await book(s1, enr1, '2026-10-25T08:00:00Z');
   // Lesson that will be past (ends_at < now) but still scheduled (excluded)
   const pastScheduled = await book(s2, enr2, '2026-10-25T10:00:00Z');
-  // Dual-role self-lesson (teacher_id === student_id === teacher.id, excluded)
-  const selfLessonId = randomUUID();
-  await ctx.fixtures.query(
-    `INSERT INTO lessons(id, enrollment_id, availability_id, starts_at, lesson_kind) VALUES($1, $2, $3, $4, 'regular')`,
-    [selfLessonId, selfEnr, availId, new Date('2026-10-26T14:00:00Z')],
+  // Dual-role self-lesson (teacher_id === student_id === teacher.id) is now rejected at DB trigger level
+  await assert.rejects(
+    ctx.fixtures.query(
+      `INSERT INTO lessons(id, enrollment_id, availability_id, starts_at, lesson_kind) VALUES($1, $2, $3, $4, 'regular')`,
+      [randomUUID(), selfEnr, availId, new Date('2026-10-26T14:00:00Z')],
+    ),
+    /Lesson student and teacher cannot match/,
   );
 
   // Advance clock to 2026-10-25T12:00:00Z so toComplete & pastScheduled have ended, while 2026-10-26 lessons remain future
@@ -555,7 +561,6 @@ test('POST /api/v1/lessons/bulk-meeting-link updates eligible lessons idempotent
   assert.deepEqual(await fetchLesson(cancelled.id), { meeting_url: null, version: 2 });
   assert.deepEqual(await fetchLesson(toComplete.id), { meeting_url: null, version: 2 });
   assert.deepEqual(await fetchLesson(pastScheduled.id), { meeting_url: null, version: 1 });
-  assert.deepEqual(await fetchLesson(selfLessonId), { meeting_url: null, version: 1 });
 
   // Verify notifications and audit events created
   assert.equal(await notifCountBefore(missing1.id, student1.id), 1);

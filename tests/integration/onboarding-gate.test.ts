@@ -24,6 +24,10 @@ before(async () => {
   admin = await ctx.actor('admin');
   mentor = await ctx.actor('teacher');
   otherTeacher = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [otherTeacher.id],
+  );
   student = await ctx.actor('student');
   availability = ctx.app.get(AvailabilityService);
   billing = ctx.app.get(BillingService);

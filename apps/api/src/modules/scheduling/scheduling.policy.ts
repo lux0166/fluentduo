@@ -2,7 +2,20 @@ import { AppError } from '../../shared/errors/app-error';
 export const HOUR_MS = 60 * 60 * 1000;
 export const LESSON_MS = HOUR_MS;
 export const VALID_LESSON_DURATIONS = [25, 30, 45, 50, 60, 90] as const;
+export const MIN_AVAILABILITY_MINUTES = 25;
+export const MIN_AVAILABILITY_MS = MIN_AVAILABILITY_MINUTES * 60 * 1000;
 export type LessonDurationMinutes = (typeof VALID_LESSON_DURATIONS)[number];
+
+export function gcdInt(a: number, b: number): number {
+  let x = Math.abs(Math.trunc(a));
+  let y = Math.abs(Math.trunc(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
 
 export function isValidLessonDuration(minutes: number): minutes is LessonDurationMinutes {
   return (VALID_LESSON_DURATIONS as readonly number[]).includes(minutes);
@@ -160,7 +173,9 @@ export const REFUND_NOTICE_MS = 12 * HOUR_MS;
 export const RESCHEDULE_NOTICE_MS = REFUND_NOTICE_MS;
 export const MAX_STUDENT_RESCHEDULES = 2;
 export const SERIES_MIN_WEEKS = 2;
-export const SERIES_MAX_WEEKS = 4;
+export const SERIES_DEFAULT_WEEKS = 4;
+export const SERIES_MAX_WEEKS = 12;
+export const SERIES_MAX_ITEMS = SERIES_MAX_WEEKS * 7;
 export const LESSON_REASON_MAX_LENGTH = 1000;
 export const WEEK_MS = 7 * 24 * HOUR_MS;
 export const MAX_BATCH_SLOTS = 60;
@@ -231,15 +246,25 @@ export function weeklyBookingOptions() {
   return {
     min_weeks: SERIES_MIN_WEEKS,
     max_weeks: SERIES_MAX_WEEKS,
-    default_weeks: SERIES_MAX_WEEKS,
+    default_weeks: SERIES_DEFAULT_WEEKS,
     week_options: Array.from(
       { length: SERIES_MAX_WEEKS - SERIES_MIN_WEEKS + 1 },
       (_, index) => SERIES_MIN_WEEKS + index,
     ),
   };
 }
-export function maxBookableSeriesItems(creditsAvailable: number, weeks: number) {
-  return Math.min(creditsAvailable, weeks);
+export function maxBookableSeriesItems(creditsAvailable: number, totalSlots: number) {
+  return Math.min(creditsAvailable, totalSlots);
+}
+export function seriesEffectiveMaxAdvanceMs(
+  weeks: number,
+  policyConfig?: SchedulingPolicyConfig,
+): number {
+  const { maxAdvanceMs } = resolveSchedulingPolicyMs(policyConfig);
+  if (weeks > SERIES_DEFAULT_WEEKS) {
+    return Math.max(maxAdvanceMs, weeks * WEEK_MS + DAY_MS);
+  }
+  return maxAdvanceMs;
 }
 export function checkBookingTime(
   start: Date,
@@ -256,13 +281,16 @@ export function checkAvailabilitySlot(
   windowStart: Date,
   windowEnd: Date,
   durationMinutes = 60,
+  bufferMinutes = 0,
 ): void {
   const durationMs = durationMinutes * MINUTE_MS;
+  const alignmentStepMs =
+    bufferMinutes > 0 ? gcdInt(durationMinutes, bufferMinutes) * MINUTE_MS : durationMs;
   if (
     end.getTime() - start.getTime() !== durationMs ||
     start < windowStart ||
     end > windowEnd ||
-    (start.getTime() - windowStart.getTime()) % durationMs !== 0
+    (start.getTime() - windowStart.getTime()) % alignmentStepMs !== 0
   )
     throw new AppError(422, 'OUTSIDE_AVAILABILITY');
 }
@@ -369,47 +397,95 @@ export function vietnamDateTimeParts(date: Date): { weekday: number; localTime: 
   return { weekday, localTime };
 }
 
+export function normalizeSeriesWeekdays(
+  anchorStart: Date,
+  ianaTz = 'Asia/Ho_Chi_Minh',
+  weekdays?: readonly number[],
+): number[] {
+  const tz = isValidIanaTimezone(ianaTz) ? ianaTz : 'Asia/Ho_Chi_Minh';
+  const { weekday: anchorWeekday } = dateTimePartsInTimezone(anchorStart, tz);
+  if (!weekdays || weekdays.length === 0) return [anchorWeekday];
+  const unique = [...new Set(weekdays)];
+  for (const wd of unique) {
+    if (!Number.isInteger(wd) || wd < 0 || wd > 6) {
+      throw new AppError(422, 'INVALID_SERIES_CADENCE');
+    }
+  }
+  if (!unique.includes(anchorWeekday)) {
+    throw new AppError(422, 'INVALID_SERIES_CADENCE');
+  }
+  return unique.sort((a, b) => ((a - anchorWeekday + 7) % 7) - ((b - anchorWeekday + 7) % 7));
+}
+
 export function buildWeeklySeriesDates(
   anchorStart: Date,
   weeks: number,
   durationMinutes = 60,
+  ianaTz = 'Asia/Ho_Chi_Minh',
+  weekdays?: readonly number[],
 ): { weekIndex: number; startsAt: Date; endsAt: Date }[] {
   if (!Number.isInteger(weeks) || weeks < SERIES_MIN_WEEKS || weeks > SERIES_MAX_WEEKS)
     throw new AppError(422, 'INVALID_SERIES_CADENCE');
+  const tz = isValidIanaTimezone(ianaTz) ? ianaTz : 'Asia/Ho_Chi_Minh';
+  const obs = formatZonedParts(anchorStart, tz);
+  const anchorDateKey = `${String(obs.year).padStart(4, '0')}-${String(obs.month).padStart(2, '0')}-${String(obs.day).padStart(2, '0')}`;
+  const anchorLocalTime = `${String(obs.hour).padStart(2, '0')}:${String(obs.minute).padStart(2, '0')}:${String(obs.second).padStart(2, '0')}`;
+  const anchorWeekday = new Date(Date.UTC(obs.year, obs.month - 1, obs.day)).getUTCDay();
+  const normalizedWeekdays = normalizeSeriesWeekdays(anchorStart, tz, weekdays);
   const durationMs = durationMinutes * MINUTE_MS;
-  return Array.from({ length: weeks }, (_, index) => {
-    const startsAt = new Date(anchorStart.getTime() + index * WEEK_MS);
-    return { weekIndex: index + 1, startsAt, endsAt: new Date(startsAt.getTime() + durationMs) };
-  });
+  const subSecMs = anchorStart.getUTCMilliseconds();
+
+  const dates: { weekIndex: number; startsAt: Date; endsAt: Date }[] = [];
+  let seq = 1;
+  for (let weekOffset = 0; weekOffset < weeks; weekOffset += 1) {
+    for (const wd of normalizedWeekdays) {
+      const dayDelta = weekOffset * 7 + ((wd - anchorWeekday + 7) % 7);
+      const targetDate = shiftCalendarDate(anchorDateKey, dayDelta);
+      const baseUtc = localDateTimeToUtc(targetDate, anchorLocalTime, tz);
+      const startsAt = subSecMs ? new Date(baseUtc.getTime() + subSecMs) : baseUtc;
+      dates.push({
+        weekIndex: seq,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + durationMs),
+      });
+      seq += 1;
+    }
+  }
+  return dates;
 }
+
 export function validateWeeklySeriesItems(
   anchorStart: Date,
   weeksRequested: number,
   items: readonly { week_index: number; starts_at: string }[],
   now: Date,
   policyConfig?: SchedulingPolicyConfig,
+  ianaTz = 'Asia/Ho_Chi_Minh',
+  weekdays?: readonly number[],
 ): void {
-  if (
-    !Number.isInteger(weeksRequested) ||
-    weeksRequested < SERIES_MIN_WEEKS ||
-    weeksRequested > SERIES_MAX_WEEKS ||
-    items.length < SERIES_MIN_WEEKS ||
-    items.length > weeksRequested
-  )
+  const expectedSlots = buildWeeklySeriesDates(anchorStart, weeksRequested, 60, ianaTz, weekdays);
+  if (items.length < SERIES_MIN_WEEKS || items.length > expectedSlots.length)
     throw new AppError(422, 'INVALID_SERIES_CADENCE');
+  const expectedByIndex = new Map(
+    expectedSlots.map((slot) => [slot.weekIndex, slot.startsAt.getTime()]),
+  );
+  const { minAdvanceMs } = resolveSchedulingPolicyMs(policyConfig);
+  const maxAdvanceMs = seriesEffectiveMaxAdvanceMs(weeksRequested, policyConfig);
   const seen = new Set<number>();
   for (const item of items) {
     if (
       !Number.isInteger(item.week_index) ||
-      item.week_index < 1 ||
-      item.week_index > weeksRequested ||
+      !expectedByIndex.has(item.week_index) ||
       seen.has(item.week_index)
     )
       throw new AppError(422, 'INVALID_SERIES_CADENCE');
     seen.add(item.week_index);
     const start = new Date(item.starts_at);
-    const expected = anchorStart.getTime() + (item.week_index - 1) * WEEK_MS;
+    const expected = expectedByIndex.get(item.week_index);
     if (start.getTime() !== expected) throw new AppError(422, 'INVALID_SERIES_CADENCE');
-    checkBookingTime(start, now, policyConfig);
+    const delta = start.getTime() - now.getTime();
+    if (delta < minAdvanceMs || delta > maxAdvanceMs) {
+      throw new AppError(422, 'INVALID_BOOKING_TIME');
+    }
   }
 }

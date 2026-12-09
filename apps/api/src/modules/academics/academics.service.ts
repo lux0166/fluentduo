@@ -254,8 +254,24 @@ export class AcademicsService {
         if (await this.repo.hasOutstandingLessons(tx, id))
           throw new AppError(409, 'FIRST_LESSON_ALREADY_BOOKED');
         const autoProvision = (this.config?.env.MEETING_LINK_PROVIDER ?? 'manual') !== 'manual';
+        const courseDuration =
+          (
+            await tx.query<{ lesson_duration_minutes: number }>(
+              'SELECT lesson_duration_minutes FROM courses WHERE id=$1',
+              [row.course_id],
+            )
+          ).rows[0]?.lesson_duration_minutes ?? 60;
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         await requireFirstPurchaseTeacher(tx, nextMentor, true, autoProvision);
-        await requireFirstPurchaseSlots(tx, this.availability, row.student_id, nextMentor, now);
+        await requireFirstPurchaseSlots(
+          tx,
+          this.availability,
+          row.student_id,
+          nextMentor,
+          now,
+          courseDuration,
+          policyConfig,
+        );
       }
       const updated = await this.repo.updateEnrollment(tx, id, input);
       await appendAudit(tx, actor, 'enrollment.updated', 'enrollment', id, {
@@ -550,15 +566,32 @@ export class AcademicsService {
       return updated;
     });
   }
-  teachers(input: {
-    limit: number;
-    cursor?: string | undefined;
-    first_purchase?: 'true' | undefined;
-  }) {
+  teachers(
+    actor: Actor,
+    input: {
+      limit: number;
+      cursor?: string | undefined;
+      first_purchase?: 'true' | undefined;
+    },
+  ) {
     const requireDefaultMeetingUrl =
       Boolean(input.first_purchase) &&
       (this.config?.env.MEETING_LINK_PROVIDER ?? 'manual') === 'manual';
-    return this.repo.teachers({ ...input, requireDefaultMeetingUrl });
+    const isAdmin = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'scheduling.view',
+      'scheduling.manage',
+      'users.view',
+      'users.manage',
+    );
+    return this.repo.teachers({
+      ...input,
+      requireDefaultMeetingUrl,
+      requireApprovedPublicOrMentor: !isAdmin,
+      viewerStudentId: !isAdmin && actor.roles.includes('student') ? actor.id : null,
+    });
   }
   adminTeacherProfile(actor: Actor, teacherId: string) {
     requireAnyPermission(

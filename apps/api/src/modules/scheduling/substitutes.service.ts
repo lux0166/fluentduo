@@ -24,6 +24,7 @@ import {
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
+import { MeetingLinkService, type LessonMeetingContext } from './meeting-link.service';
 import { lessonFor } from './scheduling.public';
 import type {
   approveSubstituteRequestInput,
@@ -112,6 +113,7 @@ export class SubstitutesService {
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Optional() @Inject(Idempotency) private readonly idem?: Idempotency,
+    @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
   ) {}
 
   private async detailById(sql: SqlClient, id: string): Promise<SubstituteRequestView> {
@@ -173,7 +175,7 @@ export class SubstitutesService {
       async (tx) => {
         const ref = await this.lessons.reference(tx, actor, lessonId, 'manage');
         await tx.query('SELECT id FROM enrollments WHERE id = $1 FOR UPDATE', [ref.enrollment_id]);
-        await this.availabilities.lock(tx, ref.availability_id);
+        await this.availabilities.lock(tx, ref.availability_id, true);
         const lesson = await lessonFor(tx, actor, lessonId, 'manage', true);
 
         const now = this.clock.now();
@@ -307,7 +309,8 @@ export class SubstitutesService {
         );
         await tx.query('SELECT id FROM lessons WHERE id = $1 FOR SHARE', [req.lesson_id]);
 
-        if (lessonRow.status !== 'scheduled') {
+        const now = this.clock.now();
+        if (lessonRow.status !== 'scheduled' || new Date(lessonRow.starts_at) <= now) {
           throw new AppError(409, 'INVALID_STATE');
         }
         if (actor.id === lessonRow.student_id) {
@@ -324,6 +327,13 @@ export class SubstitutesService {
         ) {
           throw new AppError(409, 'SLOT_CONFLICT');
         }
+        await this.lessons.checkTeacherBufferAndDailyCap(
+          tx,
+          actor.id,
+          new Date(lessonRow.starts_at),
+          new Date(lessonRow.ends_at),
+          lessonRow.id,
+        );
 
         await tx.query(
           `UPDATE lesson_substitute_requests
@@ -335,7 +345,6 @@ export class SubstitutesService {
         );
 
         const updated = await this.detailById(tx, req.id);
-        const now = this.clock.now();
         await appendAudit(tx, actor, 'substitute_request.claimed', 'substitute_request', req.id, {
           lesson_id: req.lesson_id,
           candidate_teacher_id: actor.id,
@@ -443,7 +452,17 @@ export class SubstitutesService {
     if (!this.idem) throw new Error('Idempotency provider is required');
     requirePermission(actor, 'scheduling.manage');
 
-    return this.idem.execute(
+    const postCommit: {
+      oldProviderEventId: string | null;
+      oldTeacherId: string | null;
+      newContext: LessonMeetingContext | null;
+    } = {
+      oldProviderEventId: null,
+      oldTeacherId: null,
+      newContext: null,
+    };
+
+    const result = await this.idem.execute(
       actor,
       `POST /admin/substitute-requests/${requestId}/approve`,
       key,
@@ -475,10 +494,11 @@ export class SubstitutesService {
 
         const ref = await this.lessons.reference(tx, actor, req.lesson_id, 'manage');
         await tx.query('SELECT id FROM enrollments WHERE id = $1 FOR UPDATE', [ref.enrollment_id]);
-        await this.availabilities.lock(tx, ref.availability_id);
+        await this.availabilities.lock(tx, ref.availability_id, true);
         const lesson = await lessonFor(tx, actor, req.lesson_id, 'manage', true);
 
-        if (lesson.status !== 'scheduled') {
+        const now = this.clock.now();
+        if (lesson.status !== 'scheduled' || new Date(lesson.starts_at) <= now) {
           throw new AppError(409, 'INVALID_STATE');
         }
         if (candidateId === lesson.student_id) {
@@ -495,6 +515,16 @@ export class SubstitutesService {
         ) {
           throw new AppError(409, 'SLOT_CONFLICT');
         }
+        await this.lessons.checkTeacherBufferAndDailyCap(
+          tx,
+          candidateId,
+          new Date(lesson.starts_at),
+          new Date(lesson.ends_at),
+          lesson.id,
+        );
+
+        postCommit.oldProviderEventId = await this.lessons.providerEventId(tx, lesson.id);
+        postCommit.oldTeacherId = lesson.teacher_id;
 
         const candidateDefaultUrl = await this.lessons.teacherDefaultMeetingUrl(tx, candidateId);
         await tx.query(
@@ -509,7 +539,6 @@ export class SubstitutesService {
           [lesson.id, candidateId, candidateDefaultUrl],
         );
 
-        const now = this.clock.now();
         await tx.query(
           `UPDATE lesson_substitute_requests
            SET status = 'approved',
@@ -592,10 +621,43 @@ export class SubstitutesService {
           now,
         });
 
+        if (this.meetingLinks?.mode() === 'google_calendar') {
+          const participants = await this.lessons.lessonParticipants(tx, lesson.id);
+          postCommit.newContext = {
+            lessonId: lesson.id,
+            teacherId: candidateId,
+            startsAt: new Date(lesson.starts_at),
+            endsAt: new Date(lesson.ends_at),
+            ...participants,
+          };
+        }
+
         return { status: 200, body: updated };
       },
       () => requirePermission(actor, 'scheduling.manage'),
     );
+
+    if (postCommit.oldProviderEventId && this.meetingLinks) {
+      await this.meetingLinks.deleteProviderEvent(
+        postCommit.oldProviderEventId,
+        postCommit.oldTeacherId ?? undefined,
+      );
+    }
+    if (postCommit.newContext && this.meetingLinks) {
+      const ctx = postCommit.newContext;
+      const provisioned = await this.meetingLinks.provisionForBookedLesson(ctx);
+      if (provisioned) {
+        await this.db.transaction((tx) =>
+          this.lessons.attachProvisionedMeeting(
+            tx,
+            ctx.lessonId,
+            provisioned.meetingUrl,
+            provisioned.providerEventId,
+          ),
+        );
+      }
+    }
+    return result;
   }
 
   async reject(

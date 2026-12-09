@@ -1,7 +1,9 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import { Database } from '../../shared/database/database';
 import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
 import { Pagination } from '../../shared/database/pagination';
 import type { Actor } from '../../shared/authorization/actor';
 import {
@@ -9,8 +11,10 @@ import {
   isAdminWithPermission,
   requireRole,
 } from '../../shared/authorization/actor';
-import { AppError } from '../../shared/errors/app-error';
+import { AppError, required } from '../../shared/errors/app-error';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
+import { decryptSecret, deriveAiSettingsKey, encryptSecret } from '../ai/domain/secret-box';
+import { appendAudit } from '../audit/audit.public';
 import { firstPurchaseBooking } from '../academics/first-purchase.policy';
 import type { LessonDisputeSummaryRow } from './disputes.service';
 import { formatStudentScheduleIcs, formatTeacherScheduleIcs } from './ics.formatter';
@@ -26,7 +30,6 @@ import {
   DISPUTE_WINDOW_MS,
   HOUR_MS,
   LESSON_REASON_MAX_LENGTH,
-  MAX_ADVANCE_MS,
   resolveSchedulingPolicyMs,
   TEACHER_NOSHOW_REPORT_WINDOW_MS,
 } from './scheduling.policy';
@@ -43,6 +46,7 @@ export class LessonQueryService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
   async detail(actor: Actor, id: string) {
     const policyConfig = await this.platformSettings?.getSchedulingPolicy();
@@ -167,7 +171,12 @@ export class LessonQueryService {
           reschedule_block: rescheduleBlock,
           reschedule_limit: staff ? null : policyMs.maxStudentReschedules,
           reschedule_notice_hours: staff ? null : policyMs.rescheduleNoticeMs / HOUR_MS,
-          reschedule_teacher_id: mentorRequired ? (enrollment?.mentor_id ?? null) : null,
+          reschedule_teacher_id:
+            staff && !isSchedulingAdmin
+              ? lesson.teacher_id
+              : mentorRequired
+                ? (enrollment?.mentor_id ?? null)
+                : null,
           can_edit_meeting: staff && scheduled,
           can_report_teacher_no_show: canReportTeacherNoShow,
           can_open_dispute: canOpenDispute,
@@ -180,9 +189,10 @@ export class LessonQueryService {
     });
   }
   async list(actor: Actor, input: z.infer<typeof lessonQuery>) {
+    const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
     const start = new Date(input.from),
       end = new Date(input.to);
-    if (end <= start || end.getTime() - start.getTime() > MAX_ADVANCE_MS)
+    if (end <= start || end.getTime() - start.getTime() > policy.maxAdvanceMs)
       throw new AppError(422, 'INVALID_TIME_RANGE');
     const scope = `lessons:${actor.id}:${input.from}:${input.to}:${input.status ?? ''}${input.teacher_id ? ':' + input.teacher_id : ''}${input.enrollment_id ? ':e:' + input.enrollment_id : ''}`;
     const c = this.pages.read(input.cursor, scope);
@@ -317,5 +327,174 @@ export class LessonQueryService {
         body: formatStudentScheduleIcs(rows, this.clock.now()),
       };
     });
+  }
+
+  private calendarTokenEncryptionKey(): Buffer {
+    if (!this.config) {
+      throw new AppError(500, 'CONFIGURATION_ERROR');
+    }
+    return deriveAiSettingsKey(this.config.env);
+  }
+
+  private buildCalendarFeedUrls(token: string): { feed_url: string; webcal_url: string } {
+    const origin = (this.config?.env.APP_ORIGIN ?? 'https://localhost:8443').replace(/\/$/, '');
+    const feedUrl = `${origin}/api/v1/public/calendar-feed/${token}.ics`;
+    const webcalUrl = feedUrl.replace(/^https?:\/\//i, 'webcal://');
+    return { feed_url: feedUrl, webcal_url: webcalUrl };
+  }
+
+  private async assertActiveStudent(studentId: string): Promise<void> {
+    const ok = await this.db.query(
+      `SELECT u.id
+       FROM users u
+       JOIN student_profiles sp ON sp.user_id = u.id
+       JOIN user_roles r ON r.user_id = u.id AND r.role = 'student'
+       WHERE u.id = $1 AND u.status = 'active' AND NOT u.must_change_password`,
+      [studentId],
+    );
+    if (!ok.rowCount) throw new AppError(403, 'FORBIDDEN');
+  }
+
+  async getOrCreateStudentCalendarFeedToken(actor: Actor) {
+    requireRole(actor, 'student');
+    await this.assertActiveStudent(actor.id);
+    const key = this.calendarTokenEncryptionKey();
+    const now = this.clock.now();
+
+    const readRow = async () =>
+      (
+        await this.db.query<{
+          encrypted_token: string;
+          created_at: Date;
+          rotated_at: Date;
+        }>(
+          `SELECT encrypted_token, created_at, rotated_at
+           FROM student_calendar_tokens
+           WHERE student_id = $1`,
+          [actor.id],
+        )
+      ).rows[0];
+
+    let existing = await readRow();
+    if (!existing) {
+      const rawToken = randomBytes(32).toString('base64url');
+      const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+      const encrypted = encryptSecret(rawToken, key);
+      await this.db.query(
+        `INSERT INTO student_calendar_tokens(student_id, token_hash, encrypted_token, created_at, rotated_at)
+         VALUES($1, $2, $3, $4, $4)
+         ON CONFLICT (student_id) DO NOTHING`,
+        [actor.id, tokenHash, encrypted, now],
+      );
+      existing = required(await readRow());
+    }
+
+    const token = decryptSecret(existing.encrypted_token, key);
+    return {
+      token,
+      ...this.buildCalendarFeedUrls(token),
+      created_at: new Date(existing.created_at).toISOString(),
+      rotated_at: new Date(existing.rotated_at).toISOString(),
+    };
+  }
+
+  async rotateStudentCalendarFeedToken(actor: Actor) {
+    requireRole(actor, 'student');
+    await this.assertActiveStudent(actor.id);
+    const key = this.calendarTokenEncryptionKey();
+    const now = this.clock.now();
+    const rawToken = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const encrypted = encryptSecret(rawToken, key);
+
+    const saved = await this.db.transaction(async (tx) => {
+      const row = required(
+        (
+          await tx.query<{ created_at: Date; rotated_at: Date }>(
+            `INSERT INTO student_calendar_tokens(student_id, token_hash, encrypted_token, created_at, rotated_at)
+             VALUES($1, $2, $3, $4, $4)
+             ON CONFLICT (student_id) DO UPDATE SET
+               token_hash = EXCLUDED.token_hash,
+               encrypted_token = EXCLUDED.encrypted_token,
+               rotated_at = EXCLUDED.rotated_at
+             RETURNING created_at, rotated_at`,
+            [actor.id, tokenHash, encrypted, now],
+          )
+        ).rows[0],
+      );
+      await appendAudit(
+        tx,
+        actor,
+        'student_calendar_feed.rotated',
+        'student_calendar_token',
+        actor.id,
+      );
+      return row;
+    });
+
+    return {
+      token: rawToken,
+      ...this.buildCalendarFeedUrls(rawToken),
+      created_at: new Date(saved.created_at).toISOString(),
+      rotated_at: new Date(saved.rotated_at).toISOString(),
+    };
+  }
+
+  async publicStudentCalendarFeedIcs(tokenFile: string) {
+    if (!tokenFile.endsWith('.ics')) {
+      throw new AppError(404, 'NOT_FOUND');
+    }
+    const rawToken = tokenFile.slice(0, -4);
+    if (rawToken.length < 16 || rawToken.length > 200 || !/^[A-Za-z0-9_-]+$/.test(rawToken)) {
+      throw new AppError(404, 'NOT_FOUND');
+    }
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const now = this.clock.now();
+    const from = new Date(now.getTime() - 24 * HOUR_MS);
+    const to = new Date(now.getTime() + 180 * 24 * HOUR_MS);
+
+    const owner = (
+      await this.db.query<{ student_id: string }>(
+        `SELECT t.student_id
+         FROM student_calendar_tokens t
+         JOIN users u ON u.id = t.student_id
+         JOIN user_roles r ON r.user_id = u.id AND r.role = 'student'
+         WHERE t.token_hash = $1 AND u.status = 'active'`,
+        [tokenHash],
+      )
+    ).rows[0];
+    if (!owner) {
+      throw new AppError(404, 'NOT_FOUND');
+    }
+
+    await this.db
+      .query('UPDATE student_calendar_tokens SET last_accessed_at = $2 WHERE student_id = $1', [
+        owner.student_id,
+        now,
+      ])
+      .catch(() => undefined);
+
+    const rows = (
+      await this.db.query<IcsStudentLessonEvent>(
+        `SELECT l.id, l.starts_at, l.ends_at, t.display_name AS teacher_name,
+                e.course_title_snapshot AS course_title, l.lesson_kind, l.status,
+                NULLIF(l.meeting_url, '') AS meeting_url
+         FROM lesson_details l
+         JOIN enrollments e ON e.id = l.enrollment_id
+         JOIN users t ON t.id = l.teacher_id
+         WHERE l.student_id = $1
+           AND l.status NOT IN ('cancelled', 'teacher_no_show')
+           AND l.ends_at > $2
+           AND l.starts_at < $3
+         ORDER BY l.starts_at ASC, l.id ASC
+         LIMIT $4`,
+        [owner.student_id, from, to, MAX_ICS_EXPORT_LESSONS],
+      )
+    ).rows;
+
+    return {
+      filename: 'fluentduo-student-schedule.ics',
+      body: formatStudentScheduleIcs(rows, now),
+    };
   }
 }

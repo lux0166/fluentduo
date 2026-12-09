@@ -81,6 +81,12 @@ export function buildGoogleCalendarEventPayload(context: LessonMeetingContext) {
       timeZone: 'Asia/Ho_Chi_Minh',
     },
     ...(attendees.length > 0 && { attendees }),
+    extendedProperties: {
+      private: {
+        fluentduoSource: 'fluentduo',
+        fluentduoLessonId: context.lessonId,
+      },
+    },
     conferenceData: {
       createRequest: {
         requestId: `lesson-${context.lessonId}`,

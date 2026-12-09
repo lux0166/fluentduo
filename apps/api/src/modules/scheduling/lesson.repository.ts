@@ -38,6 +38,10 @@ export class LessonRepository {
     end: Date,
     excludeLessonId: string | null = null,
   ): Promise<void> {
+    await tx.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended('teacher-schedule:' || $1::text, 672911))`,
+      [teacherId],
+    );
     const profile = (
       await tx.query<{
         buffer_minutes: number;
@@ -243,6 +247,52 @@ export class LessonRepository {
       [lessonId, meetingUrl, providerEventId],
     );
     return this.projection(tx, lessonId);
+  }
+  async teacherBufferMinutes(tx: SqlClient, teacherId: string): Promise<number> {
+    return (
+      (
+        await tx.query<{ buffer_minutes: number }>(
+          'SELECT buffer_minutes FROM teacher_profiles WHERE user_id=$1',
+          [teacherId],
+        )
+      ).rows[0]?.buffer_minutes ?? 0
+    );
+  }
+  async isBookableTeacher(
+    tx: SqlClient,
+    teacherId: string,
+    options: {
+      enrollmentMentorId?: string | null;
+      studentId?: string | null;
+      isAdmin?: boolean;
+    } = {},
+  ): Promise<boolean> {
+    const res = await tx.query<{
+      profile_review_status: string;
+      is_listed_publicly: boolean;
+      is_student_mentor: boolean;
+    }>(
+      `SELECT p.profile_review_status,
+              p.is_listed_publicly,
+              ($2::uuid IS NOT NULL AND EXISTS (
+                SELECT 1 FROM enrollments e
+                WHERE e.student_id = $2
+                  AND e.mentor_id = u.id
+                  AND e.status IN ('active', 'paused')
+              )) AS is_student_mentor
+       FROM users u
+       JOIN user_roles r ON r.user_id = u.id AND r.role = 'teacher'
+       JOIN teacher_profiles p ON p.user_id = u.id
+       WHERE u.id = $1 AND u.status = 'active'`,
+      [teacherId, options.studentId ?? null],
+    );
+    const row = res.rows[0];
+    if (!row) return false;
+    if (row.profile_review_status !== 'approved') return false;
+    if (options.isAdmin) return true;
+    if (row.is_listed_publicly) return true;
+    if (options.enrollmentMentorId && options.enrollmentMentorId === teacherId) return true;
+    return row.is_student_mentor;
   }
   async activeUserWithRole(tx: SqlClient, id: string, role: Role): Promise<boolean> {
     return (

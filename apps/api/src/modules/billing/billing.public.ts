@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
 import { AppError, required } from '../../shared/errors/app-error';
+import { appendAudit } from '../audit/audit.public';
+import { deliverNotificationAndEmail } from '../notifications/notifications.public';
 
 export interface CreditBalance {
   available: number;
@@ -61,12 +63,123 @@ export async function detailedCreditBalance(
   );
 }
 
+export async function expirePastDueCreditLotsInTx(
+  tx: SqlClient,
+  enrollmentId: string,
+  now: Date,
+): Promise<number> {
+  const enrollmentRow = (
+    await tx.query<{
+      id: string;
+      student_id: string;
+      course_title_snapshot: string;
+      status: string;
+    }>(
+      `SELECT id, student_id, course_title_snapshot, status
+       FROM enrollments
+       WHERE id = $1
+       FOR UPDATE`,
+      [enrollmentId],
+    )
+  ).rows[0];
+  if (!enrollmentRow || enrollmentRow.status === 'paused') {
+    return 0;
+  }
+
+  const hasPastDue = await tx.query(
+    `SELECT 1
+     FROM payment_credit_lots
+     WHERE enrollment_id = $1
+       AND expires_at IS NOT NULL
+       AND expires_at <= $2
+       AND remaining_units > 0
+     LIMIT 1`,
+    [enrollmentId, now],
+  );
+  if (!hasPastDue.rowCount) {
+    return 0;
+  }
+
+  const lots = (
+    await tx.query<{
+      id: string;
+      remaining_units: number;
+      expires_at: Date | null;
+    }>(
+      `SELECT id, remaining_units, expires_at
+       FROM payment_credit_lots
+       WHERE enrollment_id = $1
+         AND remaining_units > 0
+       ORDER BY expires_at ASC NULLS LAST, created_at ASC, id ASC
+       FOR UPDATE`,
+      [enrollmentId],
+    )
+  ).rows;
+  if (!lots.length) return 0;
+
+  const balance = await detailedCreditBalance(tx, enrollmentId);
+  let remainingLessonUse = Math.max(0, balance.consumed + balance.lesson_reserved);
+  let remainingAvailable = balance.available;
+  let expiredLots = 0;
+
+  for (const lot of lots) {
+    const lessonUsedInLot = Math.min(lot.remaining_units, remainingLessonUse);
+    remainingLessonUse -= lessonUsedInLot;
+    const unusedUnits = Math.max(0, lot.remaining_units - lessonUsedInLot);
+    if (!lot.expires_at) continue;
+    const expiresAt = new Date(lot.expires_at);
+    if (expiresAt > now) continue;
+
+    if (unusedUnits > 0 && remainingAvailable >= unusedUnits) {
+      remainingAvailable -= unusedUnits;
+      const expiryId = randomUUID();
+      await tx.query(
+        `INSERT INTO credit_lot_expiries (id, lot_id, enrollment_id, units, expired_at)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [expiryId, lot.id, enrollmentId, unusedUnits, now],
+      );
+      await tx.query(
+        `UPDATE payment_credit_lots
+         SET remaining_units = remaining_units - $2,
+             expired_units = expired_units + $2
+         WHERE id = $1`,
+        [lot.id, unusedUnits],
+      );
+      await tx.query(
+        `INSERT INTO credit_movements (id, expiry_id, actor_id, created_at)
+         VALUES ($1,$2,NULL,$3)`,
+        [randomUUID(), expiryId, now],
+      );
+      await appendAudit(tx, null, 'credit.expired', 'payment_credit_lot', lot.id, {
+        enrollment_id: enrollmentId,
+        units: unusedUnits,
+        expires_at: expiresAt.toISOString(),
+      });
+      await deliverNotificationAndEmail(tx, {
+        userId: enrollmentRow.student_id,
+        dedupeKey: `credit_lot:${lot.id}:expired:${expiryId}:${enrollmentRow.student_id}`,
+        title: 'Gói buổi học đã hết hạn',
+        body: `${unusedUnits} buổi học chưa sử dụng của khóa "${enrollmentRow.course_title_snapshot}" đã hết hạn sử dụng.`,
+        templateKey: 'credit.expired',
+        category: 'billing',
+        payload: { lot_id: lot.id, expired_units: unusedUnits },
+        now,
+      });
+      expiredLots += 1;
+    }
+  }
+
+  return expiredLots;
+}
+
 export async function reserveCredit(
   tx: SqlClient,
   actor: Actor,
   enrollmentId: string,
   lessonId: string,
+  now: Date = new Date(),
 ): Promise<CreditBalance> {
+  await expirePastDueCreditLotsInTx(tx, enrollmentId, now);
   const balance = await creditBalance(tx, enrollmentId);
   if (balance.available < 1) throw new AppError(409, 'INSUFFICIENT_CREDITS');
   await tx.query(`INSERT INTO credit_movements(id,lesson_id,actor_id) VALUES($1,$2,$3)`, [
@@ -83,6 +196,7 @@ export async function settleCredit(
   enrollmentId: string,
   lessonId: string,
   kind: 'release' | 'consume',
+  now: Date = new Date(),
 ): Promise<CreditBalance> {
   const reserved = await tx.query(
     `SELECT id FROM credit_entries WHERE lesson_id=$1 AND kind='reserve'`,
@@ -93,6 +207,9 @@ export async function settleCredit(
     `INSERT INTO credit_movements(id,lesson_id,settlement_kind,actor_id) VALUES($1,$2,$3,$4)`,
     [randomUUID(), lessonId, kind, actor.id],
   );
+  if (kind === 'release') {
+    await expirePastDueCreditLotsInTx(tx, enrollmentId, now);
+  }
   return creditBalance(tx, enrollmentId);
 }
 

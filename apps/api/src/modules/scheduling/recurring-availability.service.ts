@@ -18,9 +18,10 @@ import { AvailabilityRepository } from './availability.repository';
 import {
   dateTimePartsInTimezone,
   DAY_MS,
-  LESSON_MS,
   localDateTimeToUtc,
   MAX_BATCH_HORIZON_MS,
+  MIN_AVAILABILITY_MINUTES,
+  MIN_AVAILABILITY_MS,
   shiftCalendarDate,
 } from './scheduling.policy';
 import type {
@@ -143,7 +144,7 @@ export class RecurringAvailabilityService implements OnModuleInit, OnModuleDestr
 
     const startMins = parseClockMinutes(input.local_start);
     const endMins = parseClockMinutes(input.local_end);
-    if (endMins - startMins < 60) {
+    if (endMins - startMins < MIN_AVAILABILITY_MINUTES) {
       throw new AppError(422, 'INVALID_TIME_RANGE');
     }
 
@@ -251,30 +252,38 @@ export class RecurringAvailabilityService implements OnModuleInit, OnModuleDestr
         `SELECT DISTINCT r.teacher_id
          FROM teacher_availability_rules r
          JOIN users u ON u.id = r.teacher_id
-         WHERE r.active = TRUE AND u.status = 'active'`,
+         WHERE r.active = TRUE
+           AND u.status = 'active'
+           AND EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role = 'teacher')`,
       )
     ).rows;
     let totalCreated = 0;
     let totalSkipped = 0;
     const now = this.clock.now();
     for (const { teacher_id: teacherId } of teacherRows) {
-      await this.db.transaction(async (tx) => {
-        await this.availabilities.lockActiveTeacher(tx, teacherId, true);
-        const rules = (
-          await tx.query<TeacherAvailabilityRule>(
-            `SELECT ${RULE_COLUMNS}
-             FROM teacher_availability_rules
-             WHERE teacher_id = $1 AND active = TRUE
-             ORDER BY weekday ASC, local_start ASC, id ASC`,
-            [teacherId],
-          )
-        ).rows;
-        for (const rule of rules) {
-          const res = await this.materializeRuleInTx(tx, rule, now, horizonDays);
-          totalCreated += res.createdCount;
-          totalSkipped += res.skippedCount;
-        }
-      });
+      try {
+        await this.db.transaction(async (tx) => {
+          await this.availabilities.lockActiveTeacher(tx, teacherId, true);
+          const rules = (
+            await tx.query<TeacherAvailabilityRule>(
+              `SELECT ${RULE_COLUMNS}
+               FROM teacher_availability_rules
+               WHERE teacher_id = $1 AND active = TRUE
+               ORDER BY weekday ASC, local_start ASC, id ASC`,
+              [teacherId],
+            )
+          ).rows;
+          for (const rule of rules) {
+            const res = await this.materializeRuleInTx(tx, rule, now, horizonDays);
+            totalCreated += res.createdCount;
+            totalSkipped += res.skippedCount;
+          }
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Skipping recurring availability materialization for teacher ${teacherId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     return { created: totalCreated, skipped: totalSkipped };
   }
@@ -305,7 +314,20 @@ export class RecurringAvailabilityService implements OnModuleInit, OnModuleDestr
       const endUtc = localDateTimeToUtc(candidateDate, rule.local_end, rule.timezone);
 
       if (endUtc > horizonEnd) break;
-      if (startUtc < now || endUtc.getTime() - startUtc.getTime() < LESSON_MS) {
+      if (startUtc < now || endUtc.getTime() - startUtc.getTime() < MIN_AVAILABILITY_MS) {
+        continue;
+      }
+
+      if (
+        await this.availabilities.hasExceptionOverlap(
+          tx,
+          rule.teacher_id,
+          startUtc,
+          endUtc,
+          candidateDate,
+        )
+      ) {
+        skippedCount += 1;
         continue;
       }
 

@@ -259,9 +259,10 @@ export class AcademicsController {
     );
   }
   @Get('teachers') @ApiQueryInput(teacherQuery) @ApiOutput(pageOf(teacherOutput)) teachers(
+    @Req() r: AuthRequest,
     @Query() q: unknown,
   ) {
-    return this.service.teachers(parse(teacherQuery, q));
+    return this.service.teachers(actorFrom(r), parse(teacherQuery, q));
   }
   @Get('admin/teachers/:id/profile')
   @ApiOutput(adminTeacherProfileOutput)

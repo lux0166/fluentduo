@@ -85,3 +85,51 @@ export const enrollmentChangeRequestOutput = z
 export type EnrollmentChangeKind = (typeof ENROLLMENT_CHANGE_KINDS)[number];
 export type EnrollmentChangeStatus = (typeof ENROLLMENT_CHANGE_STATUSES)[number];
 export type EnrollmentChangeRequestDto = z.infer<typeof enrollmentChangeRequestOutput>;
+
+export const HANDOFF_NOTE_KINDS = ['mentor_change', 'substitute', 'general'] as const;
+export type HandoffNoteKind = (typeof HANDOFF_NOTE_KINDS)[number];
+
+const optionalNullableNoteText = (max: number) =>
+  z
+    .union([z.string().trim().max(max), z.null()])
+    .transform((v) => (v === '' ? null : v))
+    .optional();
+
+export const createHandoffNoteInput = z
+  .object({
+    handoff_kind: z.enum(HANDOFF_NOTE_KINDS).default('mentor_change'),
+    from_teacher_id: id.nullable().optional(),
+    to_teacher_id: id.nullable().optional(),
+    summary: z.string().trim().min(1).max(4000),
+    learner_profile: optionalNullableNoteText(2000),
+    strengths: optionalNullableNoteText(2000),
+    recurring_errors: optionalNullableNoteText(2000),
+    curriculum_position: optionalNullableNoteText(1000),
+    next_lesson_recommendations: optionalNullableNoteText(2000),
+    preferred_topics: optionalNullableNoteText(1000),
+  })
+  .strict();
+
+export const handoffNoteOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    author_id: id,
+    author_name: z.string(),
+    from_teacher_id: id.nullable(),
+    from_teacher_name: z.string().nullable(),
+    to_teacher_id: id.nullable(),
+    to_teacher_name: z.string().nullable(),
+    handoff_kind: z.enum(HANDOFF_NOTE_KINDS),
+    summary: z.string(),
+    learner_profile: z.string().nullable(),
+    strengths: z.string().nullable(),
+    recurring_errors: z.string().nullable(),
+    curriculum_position: z.string().nullable(),
+    next_lesson_recommendations: z.string().nullable(),
+    preferred_topics: z.string().nullable(),
+    created_at: instant,
+  })
+  .strict();
+
+export type HandoffNoteDto = z.infer<typeof handoffNoteOutput>;

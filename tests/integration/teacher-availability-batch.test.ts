@@ -171,12 +171,12 @@ test('POST /teacher-availabilities/batch enforces validation, ownership, idempot
   assert.equal(beyondHorizon.status, 422);
   assert.equal(objectBody(beyondHorizon.body).code, 'INVALID_TIME_RANGE');
 
-  // Slot shorter than 60 min -> 422 INVALID_TIME_RANGE
+  // Slot shorter than 25 min -> 422 INVALID_TIME_RANGE
   const tooShort = await t.request(
     'POST',
     '/api/v1/teacher-availabilities/batch',
     {
-      slots: [{ starts_at: '2026-10-26T08:00:00Z', ends_at: '2026-10-26T08:30:00Z' }],
+      slots: [{ starts_at: '2026-10-26T08:00:00Z', ends_at: '2026-10-26T08:20:00Z' }],
     },
     { 'Idempotency-Key': randomUUID() },
   );
@@ -424,10 +424,13 @@ test('POST /teacher-availabilities/block-day deletes only empty within-day windo
      VALUES($1, $2, $3, $4, 'Self Enrollment', 1, 0, 'flexible')`,
     [selfEnrId, teacher.id, otherTeacher.id, valueId(courseRes.body)],
   );
-  await ctx.fixtures.query(
-    `INSERT INTO lessons(id, enrollment_id, availability_id, starts_at, lesson_kind)
-     VALUES($1, $2, $3, $4, 'regular')`,
-    [randomUUID(), selfEnrId, bookedAvId, '2026-10-26T07:00:00Z'],
+  await assert.rejects(
+    ctx.fixtures.query(
+      `INSERT INTO lessons(id, enrollment_id, availability_id, starts_at, lesson_kind)
+       VALUES($1, $2, $3, $4, 'regular')`,
+      [randomUUID(), selfEnrId, bookedAvId, '2026-10-26T07:00:00Z'],
+    ),
+    /Lesson student and teacher cannot match/,
   );
 
   // Execute block-day

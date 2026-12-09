@@ -68,6 +68,10 @@ test('google_meet_sandbox auto-generates unique Meet links per lesson while enfo
   const studentB = await ctx.actor('student');
   const teacher1 = await ctx.actor('teacher');
   const teacher2 = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = ANY($1::uuid[])',
+    [[teacher1.id, teacher2.id]],
+  );
 
   const a = await ctx.client(admin);
   const sA = await ctx.client(studentA);

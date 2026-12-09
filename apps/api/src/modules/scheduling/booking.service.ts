@@ -5,11 +5,6 @@ import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
-import {
-  dispatchLessonScheduledEmails,
-  isTransactionalEmailEnabled,
-} from '../../shared/email/transactional-email';
-import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { AppError } from '../../shared/errors/app-error';
 import {
@@ -61,14 +56,16 @@ export class BookingService {
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Inject(Database) private readonly db: Database,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
-    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional() @Inject(AppConfig) private readonly _config?: AppConfig,
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
     @Optional()
     @Inject(PCE_STAGE3_TRIGGER)
     private readonly stage3Trigger?: Stage3PreLessonTrigger,
-  ) {}
+  ) {
+    void this._config;
+  }
 
   private async enqueueStage3PreLesson(bookedLessonId: string): Promise<void> {
     if (!this.stage3Trigger) return;
@@ -106,7 +103,13 @@ export class BookingService {
           throw new AppError(409, 'INVALID_STATE');
         if (enrollment.student_id === teacherId)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeUserWithRole(tx, teacherId, 'teacher')))
+        if (
+          !(await this.lessons.isBookableTeacher(tx, teacherId, {
+            enrollmentMentorId: enrollment.mentor_id,
+            studentId: enrollment.student_id,
+            isAdmin: isAdminWithPermission(actor, 'scheduling.manage'),
+          }))
+        )
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
         lessonKind = checkOnboardingBooking({
           onboardingStatus: enrollment.onboarding_status,
@@ -159,14 +162,7 @@ export class BookingService {
     const postCommit: {
       bookedLessonId: string | null;
       context: LessonMeetingContext | null;
-      email: {
-        lessonId: string;
-        startsAt: Date | string;
-        endsAt: Date | string;
-        meetingUrl: string | null;
-        participants: LessonEmailParticipants;
-      } | null;
-    } = { bookedLessonId: null, context: null, email: null };
+    } = { bookedLessonId: null, context: null };
     const result = await this.idem.execute(
       actor,
       'POST /lessons',
@@ -179,10 +175,26 @@ export class BookingService {
         if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
           throw new AppError(409, 'INVALID_STATE');
         const availability = await this.availabilities.lock(tx, input.availability_id);
+        const isSchedulingAdmin = isAdminWithPermission(actor, 'scheduling.manage');
+        if (
+          !isSchedulingAdmin &&
+          actor.roles.includes('teacher') &&
+          enrollment.student_id !== actor.id &&
+          availability.teacher_id !== actor.id
+        ) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         if (enrollment.student_id === availability.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeUserWithRole(tx, availability.teacher_id, 'teacher')))
-          throw new AppError(409, 'TEACHER_UNAVAILABLE');
+        const teacherBookable =
+          typeof this.lessons.isBookableTeacher === 'function'
+            ? await this.lessons.isBookableTeacher(tx, availability.teacher_id, {
+                enrollmentMentorId: enrollment.mentor_id,
+                studentId: enrollment.student_id,
+                isAdmin: isSchedulingAdmin,
+              })
+            : await this.lessons.activeUserWithRole(tx, availability.teacher_id, 'teacher');
+        if (!teacherBookable) throw new AppError(409, 'TEACHER_UNAVAILABLE');
         const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
         if (input.duration_minutes !== undefined && input.duration_minutes !== durationMinutes) {
           throw new AppError(422, 'INVALID_LESSON_DURATION');
@@ -190,6 +202,10 @@ export class BookingService {
         const now = this.clock.now(),
           start = new Date(input.starts_at),
           end = new Date(start.getTime() + durationMinutes * MINUTE_MS);
+        const bufferMinutes =
+          typeof this.lessons.teacherBufferMinutes === 'function'
+            ? await this.lessons.teacherBufferMinutes(tx, availability.teacher_id)
+            : 0;
         checkBookingTime(start, now, policyConfig);
         checkAvailabilitySlot(
           start,
@@ -197,6 +213,7 @@ export class BookingService {
           new Date(availability.starts_at),
           new Date(availability.ends_at),
           durationMinutes,
+          bufferMinutes,
         );
         await this.lessons.checkTeacherBufferAndDailyCap(
           tx,
@@ -233,7 +250,7 @@ export class BookingService {
           initialMeetingUrl,
           durationMinutes,
         );
-        const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id);
+        const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id, now);
         await scheduleLessonReminders(tx, lesson, now);
         if (actor.id !== lesson.teacher_id) {
           const teacherTz = await recipientTimezone(tx, lesson.teacher_id, 'teacher');
@@ -270,27 +287,15 @@ export class BookingService {
         });
         postCommit.bookedLessonId = lesson.id;
         const needsMeetingContext = this.meetingLinks?.mode() === 'google_calendar';
-        const needsEmailContext = isTransactionalEmailEnabled(this.config);
-        if (needsMeetingContext || needsEmailContext) {
+        if (needsMeetingContext) {
           const participants = await this.lessons.lessonParticipants(tx, lesson.id);
-          if (needsMeetingContext) {
-            postCommit.context = {
-              lessonId: lesson.id,
-              teacherId: lesson.teacher_id,
-              startsAt: new Date(lesson.starts_at),
-              endsAt: new Date(lesson.ends_at),
-              ...participants,
-            };
-          }
-          if (needsEmailContext) {
-            postCommit.email = {
-              lessonId: lesson.id,
-              startsAt: lesson.starts_at,
-              endsAt: lesson.ends_at,
-              meetingUrl: lesson.meeting_url ?? null,
-              participants,
-            };
-          }
+          postCommit.context = {
+            lessonId: lesson.id,
+            teacherId: lesson.teacher_id,
+            startsAt: new Date(lesson.starts_at),
+            endsAt: new Date(lesson.ends_at),
+            ...participants,
+          };
         }
         return { status: 201, body: { ...lesson, credits } };
       },
@@ -331,25 +336,8 @@ export class BookingService {
           );
           return payload;
         });
-        if (postCommit.email) {
-          postCommit.email.meetingUrl = updatedBody.meeting_url ?? provisioned.meetingUrl;
-        }
         finalResult = { status: result.status, body: updatedBody };
       }
-    }
-    if (postCommit.email && isTransactionalEmailEnabled(this.config)) {
-      await dispatchLessonScheduledEmails(this.config.env, {
-        kind: 'booked',
-        targetId: postCommit.email.lessonId,
-        participants: postCommit.email.participants,
-        lessons: [
-          {
-            startsAt: postCommit.email.startsAt,
-            endsAt: postCommit.email.endsAt,
-            meetingUrl: postCommit.email.meetingUrl,
-          },
-        ],
-      });
     }
     if (postCommit.bookedLessonId) {
       await this.enqueueStage3PreLesson(postCommit.bookedLessonId);
