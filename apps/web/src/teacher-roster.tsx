@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { IconArrowRight, IconSearch } from '@tabler/icons-react';
 import type { Enrollment, User } from './api';
+import { formatRosterProgressMeta } from './progress-timeline-api';
 import { avatarTone, resolveStudentName, studentInitials } from './teacher-schedule-data';
 import { useTeacherWorkspace } from './teacher-shell';
 import type { TeacherRosterItem } from './teacher-shell';
@@ -301,6 +302,7 @@ export function TeacherRoster({ user }: { user: User }) {
                   item.onboarding_status === 'awaiting_plan';
                 const dotLevel = riskDotLevel(item);
                 const remainingUnits = item.available_lesson_units + item.booked_lesson_units;
+                const progressMeta = formatRosterProgressMeta(item);
                 return (
                   <article className="list-row teacher-roster-row" key={item.enrollment_id}>
                     <span className="teacher-roster-avatar-wrap">
@@ -319,11 +321,34 @@ export function TeacherRoster({ user }: { user: User }) {
                       <strong>{name}</strong>
                       <span>
                         {item.course_title} · Gói {item.package_units} buổi
+                        {progressMeta.lastActivityLabel
+                          ? ` · Hoạt động gần nhất: ${progressMeta.lastActivityLabel}`
+                          : ''}
                       </span>
                       <div className="teacher-roster-badges">
                         <span className={'pill ' + (item.status === 'active' ? 'positive' : '')}>
                           {ENROLLMENT_STATUS_LABELS[item.status]}
                         </span>
+                        {progressMeta.cefrLabel && (
+                          <span className="pill info" data-testid="roster-cefr-badge">
+                            {progressMeta.cefrLabel}
+                          </span>
+                        )}
+                        {progressMeta.placementLabel && (
+                          <span className="pill" data-testid="roster-placement-badge">
+                            {progressMeta.placementLabel}
+                          </span>
+                        )}
+                        {progressMeta.streakLabel && (
+                          <span className="pill positive" data-testid="roster-streak-badge">
+                            {progressMeta.streakLabel}
+                          </span>
+                        )}
+                        {progressMeta.studyHoursLabel && (
+                          <span className="pill" data-testid="roster-hours-badge">
+                            {progressMeta.studyHoursLabel}
+                          </span>
+                        )}
                         {onboardingBadge && (
                           <span className={'pill ' + (isPendingOnboarding ? 'pending' : '')}>
                             {onboardingBadge}

@@ -31,6 +31,8 @@ import type { Enrollment, Output, Plan } from '@/api';
 import { skillNames, type Skill } from '@/assessment-data';
 import { errorMessage } from '@/copy';
 import { formatScoreWithUnit, type RubricMetadata } from '@/rubric-catalog';
+import { loadProgressTimeline, type ProgressTimelineOutput } from '@/progress-timeline-api';
+import { ProgressTimelineChart } from '@/progress-timeline-chart';
 import type { StageReport } from '@/stage-data';
 import { Empty, Notice } from '@/ui';
 import { cn } from '@/lib/utils';
@@ -1370,6 +1372,22 @@ export function LearnerDefaultCoachPanel() {
     reusableCache?.enrollmentId ??
     loadedData?.enrollmentId;
 
+  const timelineLoad = useLoad(
+    coachTab === 'goals' && enrollmentId
+      ? `fleet-aside-timeline:${enrollmentId}`
+      : 'fleet-aside-timeline:idle',
+    async (signal) => {
+      if (coachTab !== 'goals' || !enrollmentId) {
+        return null as ProgressTimelineOutput | null;
+      }
+      return loadProgressTimeline(enrollmentId, signal).catch(
+        () => null as ProgressTimelineOutput | null,
+      );
+    },
+    { retainOnReload: true },
+  );
+  const progressTimeline = timelineLoad.result.state === 'ready' ? timelineLoad.result.data : null;
+
   useEffect(() => {
     if (
       prevEnrollmentIdRef.current &&
@@ -1838,7 +1856,15 @@ export function LearnerDefaultCoachPanel() {
               </div>
             </div>
           )}
-          {!plan && !dashboardCtx && <Empty>Chưa có lộ trình.</Empty>}
+          {enrollmentId && progressTimeline && (
+            <ProgressTimelineChart
+              timeline={progressTimeline}
+              enrollmentId={enrollmentId}
+              role="student"
+              compact
+            />
+          )}
+          {!plan && !dashboardCtx && !progressTimeline && <Empty>Chưa có lộ trình.</Empty>}
         </TabsContent>
       </Tabs>
 

@@ -33,19 +33,48 @@ export async function uploadAttachmentFile(path: string, file: File): Promise<Le
   return requestFormData<LearningAttachment>(path, formData);
 }
 
+export interface AttachmentControlsState {
+  showUpload: boolean;
+  allowDelete: boolean;
+  showLockedNotice: boolean;
+  showStorageDisabledNotice: boolean;
+}
+
+export function resolveAttachmentControlsState(input: {
+  canUpload: boolean;
+  storageEnabled: boolean;
+  locked?: boolean | undefined;
+  remainingSlots: number;
+}): AttachmentControlsState {
+  const isLocked = Boolean(input.locked);
+  const showStorageDisabledNotice = input.canUpload && !isLocked && !input.storageEnabled;
+  const showUpload =
+    input.canUpload && !isLocked && input.storageEnabled && input.remainingSlots > 0;
+  const allowDelete = !isLocked;
+  return {
+    showUpload,
+    allowDelete,
+    showLockedNotice: isLocked,
+    showStorageDisabledNotice,
+  };
+}
+
 export function StagedFilePicker({
   files,
   onChange,
   disabled = false,
+  storageEnabled = true,
   label = 'Tệp đính kèm (PDF, ảnh, Word/Excel/PowerPoint, âm thanh, tối đa 10MB/tệp)',
 }: {
   files: File[];
   onChange: (next: File[]) => void;
   disabled?: boolean;
+  storageEnabled?: boolean | undefined;
   label?: string;
 }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const effectiveDisabled = disabled || !storageEnabled;
 
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border/90 bg-muted/20 p-3">
@@ -65,7 +94,7 @@ export function StagedFilePicker({
             multiple
             accept={ACCEPTED_ATTACHMENT_TYPES}
             className="sr-only"
-            disabled={disabled}
+            disabled={effectiveDisabled}
             onChange={(event) => {
               const selected = Array.from(event.currentTarget.files ?? []);
               if (selected.length > 0) {
@@ -79,7 +108,7 @@ export function StagedFilePicker({
             type="button"
             variant="outline"
             size="sm"
-            disabled={disabled || files.length >= 10}
+            disabled={effectiveDisabled || files.length >= 10}
             onClick={() => inputRef.current?.click()}
           >
             <IconUpload data-icon="inline-start" aria-hidden="true" />
@@ -87,6 +116,16 @@ export function StagedFilePicker({
           </Button>
         </div>
       </div>
+
+      {!storageEnabled && (
+        <p
+          className="m-0 text-xs text-muted-foreground"
+          role="status"
+          data-testid="staged-picker-storage-disabled"
+        >
+          Kho lưu trữ tệp đính kèm hiện đang tắt trong cấu hình máy chủ nên chưa thể tải tệp lên.
+        </p>
+      )}
 
       {files.length > 0 && (
         <ul className="flex flex-col gap-1.5 pt-1">
@@ -124,16 +163,22 @@ export function AttachmentList({
   kind,
   assignmentId,
   canUpload,
+  locked = false,
+  lockedReason,
   refreshKey = 0,
   title = 'Tệp đính kèm',
   onCountChange,
+  onStorageStatus,
 }: {
   kind: 'assignment' | 'submission';
   assignmentId: string;
   canUpload: boolean;
+  locked?: boolean | undefined;
+  lockedReason?: string | undefined;
   refreshKey?: number;
   title?: string;
   onCountChange?: (count: number) => void;
+  onStorageStatus?: (enabled: boolean) => void;
 }) {
   const endpoint =
     kind === 'assignment'
@@ -151,10 +196,11 @@ export function AttachmentList({
   );
 
   useEffect(() => {
-    if (result.state === 'ready' && onCountChange) {
-      onCountChange(result.data.items.length);
+    if (result.state === 'ready') {
+      onCountChange?.(result.data.items.length);
+      onStorageStatus?.(result.data.storage_enabled);
     }
-  }, [result, onCountChange]);
+  }, [result, onCountChange, onStorageStatus]);
 
   if (result.state === 'loading') {
     return <p className="text-xs text-muted-foreground">Đang tải danh sách tệp đính kèm…</p>;
@@ -165,11 +211,17 @@ export function AttachmentList({
   }
 
   const data = result.data;
-  if (!data.storage_enabled && data.items.length === 0) {
+  if (!data.storage_enabled && data.items.length === 0 && !canUpload) {
     return null;
   }
 
   const remainingSlots = Math.max(0, data.max_attachments - data.items.length);
+  const controls = resolveAttachmentControlsState({
+    canUpload,
+    storageEnabled: data.storage_enabled,
+    locked,
+    remainingSlots,
+  });
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-muted/20 p-3.5">
@@ -182,7 +234,7 @@ export function AttachmentList({
           </Badge>
         </div>
 
-        {canUpload && data.storage_enabled && remainingSlots > 0 && (
+        {controls.showUpload && (
           <div>
             <input
               ref={fileInputRef}
@@ -220,6 +272,17 @@ export function AttachmentList({
           </div>
         )}
       </div>
+
+      {controls.showStorageDisabledNotice && (
+        <p className="m-0 text-xs text-muted-foreground" role="status">
+          Kho lưu trữ tệp đính kèm hiện đang tắt trong cấu hình máy chủ.
+        </p>
+      )}
+      {controls.showLockedNotice && (
+        <p className="m-0 text-xs text-muted-foreground" role="status">
+          {lockedReason ?? 'Bài tập đã được chấm điểm nên không thể thêm hoặc xóa tệp đính kèm.'}
+        </p>
+      )}
 
       {uploadError && <Notice error>{uploadError}</Notice>}
       {action.error && <Notice error>{action.error}</Notice>}
@@ -276,7 +339,7 @@ export function AttachmentList({
                         <span>Tải về</span>
                       </a>
                     </Button>
-                    {item.can_delete && (
+                    {item.can_delete && controls.allowDelete && (
                       <Button
                         type="button"
                         variant="ghost"

@@ -32,6 +32,7 @@ import { TeacherPayslips } from './teacher-payslips';
 import { TeacherExamsWorkspace } from './exams/teacher-exams-workspace';
 import { TeacherExamGeneratorPage } from './exams/teacher-exam-generator-page';
 import { TeacherEnrollmentEvaluationsPanel } from './pce/module-eval-panel';
+import { TeacherStudentInsights } from './teacher-student-insights';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
 const ClassroomRoomPage = lazy(() =>
@@ -107,10 +108,11 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
             <TeachingContext
               enrollmentId={enrollment.id}
               revision={enrollment.version}
-              sections={['recent_lessons', 'practice']}
-              title="Tổng kết buổi học & tự luyện AI"
+              sections={['assessment', 'recent_lessons', 'practice']}
+              title="Bản đồ tri thức, đánh giá & tự luyện AI"
             />
           )}
+          {!editingPlan && <TeacherStudentInsights enrollmentId={enrollment.id} />}
           {!editingPlan && (
             <section className="panel section-gap">
               <div className="panel-heading">

@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { IconBookmarkPlus } from '@tabler/icons-react';
+import { IconBookmarkPlus, IconMessagePlus } from '@tabler/icons-react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
+import type { Skill } from './assessment-data';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
+import { BUILT_IN_FEEDBACK_SNIPPETS } from './feedback-snippets-presets';
 import { PracticeCardEditor } from './practice-card-editor';
 import type { CardEditorInitial } from './practice-card-editor';
+import {
+  appendFeedbackSnippet,
+  loadFeedbackSnippets,
+  type FeedbackSnippetItem,
+} from './progress-timeline-api';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import {
   Empty,
@@ -65,6 +72,102 @@ const takeawaysOf = (note?: LessonNote | null): TakeawayValue[] =>
     phrase: item.phrase,
     usage_note: item.usage_note,
   }));
+
+export function FeedbackSnippetPicker({
+  focusSkill,
+  disabled = false,
+  onInsert,
+  label = 'Chèn nhanh mẫu nhận xét',
+}: {
+  focusSkill?: Skill | null | undefined;
+  disabled?: boolean | undefined;
+  onInsert: (snippetBody: string) => void;
+  label?: string | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [filterMode, setFilterMode] = useState<'all' | 'match'>(focusSkill ? 'match' : 'all');
+  const snippetsLoad = useLoad(
+    expanded ? 'feedback-snippet-picker:loaded' : 'feedback-snippet-picker:idle',
+    async (signal) => {
+      if (!expanded) return [] as FeedbackSnippetItem[];
+      return loadFeedbackSnippets(signal)
+        .then((res) => res.items)
+        .catch(() => [] as FeedbackSnippetItem[]);
+    },
+    { retainOnReload: true },
+  );
+
+  const customItems = snippetsLoad.result.state === 'ready' ? snippetsLoad.result.data : [];
+  const combined = [
+    ...customItems.map((item) => ({
+      id: item.id,
+      title: item.title,
+      body: item.body,
+      skill: item.skill,
+      category: item.category ?? 'Của tôi',
+    })),
+    ...BUILT_IN_FEEDBACK_SNIPPETS,
+  ];
+  const visible =
+    filterMode === 'match' && focusSkill
+      ? combined.filter((item) => !item.skill || item.skill === focusSkill)
+      : combined;
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-xl border border-border bg-muted/20 p-3"
+      data-testid="feedback-snippet-picker"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <IconMessagePlus size={15} stroke={1.75} aria-hidden="true" />
+          <span>{label}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {expanded && focusSkill && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={() => setFilterMode((m) => (m === 'match' ? 'all' : 'match'))}
+            >
+              {filterMode === 'match' ? 'Hiện tất cả mẫu' : 'Lọc theo kỹ năng'}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            aria-expanded={expanded}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {expanded ? 'Thu gọn mẫu' : 'Chọn mẫu nhận xét'}
+          </Button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {visible.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              title={item.body}
+              onClick={() => onInsert(item.body)}
+            >
+              {item.title}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export async function getLessonNote(id: string, signal?: AbortSignal) {
   try {
@@ -379,6 +482,7 @@ function NoteForm({
   const [version, setVersion] = useState(initial?.version ?? 0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [choice, setChoice] = useState('');
+  const [snippetTarget, setSnippetTarget] = useState<keyof TextValues>('improvements');
   const [conflict, setConflict] = useState(false),
     [latest, setLatest] = useState<LessonNote | null>();
   const [pending, setPending] = useState<NoteBody>(),
@@ -479,6 +583,36 @@ function NoteForm({
         });
       }}
     >
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            htmlFor="lesson-note-snippet-target"
+            className="text-xs font-medium text-muted-foreground"
+          >
+            Chèn mẫu nhận xét vào:
+          </label>
+          <NativeSelect
+            id="lesson-note-snippet-target"
+            value={snippetTarget}
+            disabled={action.busy || Boolean(pending)}
+            onChange={(event) => setSnippetTarget(event.target.value as keyof TextValues)}
+            className="min-h-11 max-w-[220px]"
+          >
+            <option value="improvements">{labels.improvements}</option>
+            <option value="strengths">{labels.strengths}</option>
+            <option value="summary">{labels.summary}</option>
+          </NativeSelect>
+        </div>
+        <FeedbackSnippetPicker
+          disabled={action.busy || Boolean(pending)}
+          onInsert={(body) =>
+            setValues((prev) => ({
+              ...prev,
+              [snippetTarget]: appendFeedbackSnippet(prev[snippetTarget], body).slice(0, 5000),
+            }))
+          }
+        />
+      </div>
       {(['summary', 'strengths', 'improvements'] as const).map((name) => (
         <Field
           key={name}

@@ -50,7 +50,9 @@ import { allPendingAssignments } from './today-tasks';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
 import { Textarea } from './components/ui/textarea';
+import { resolveRoadmapTabState, type RoadmapTabId } from './progress-timeline-api';
 import { cn } from './lib/utils';
 import './scheduling.css';
 import {
@@ -937,8 +939,10 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
     scopeKey: string;
     hasFramework: boolean;
   } | null>(null);
+  const [roadmapTab, setRoadmapTab] = useState<RoadmapTabId>('pce');
   const hasPceFramework =
     pceFrameworkState?.scopeKey === roadmapScopeKey ? pceFrameworkState.hasFramework : null;
+  const tabState = resolveRoadmapTabState(hasPceFramework, roadmapTab);
   const handleFrameworkChange = useCallback(
     (hasFramework: boolean) => {
       setPceFrameworkState({ scopeKey: roadmapScopeKey, hasFramework });
@@ -1019,37 +1023,84 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         }
       />
       <LearningLinks role="student" enrollment={enrollment} />
-      <div className="mb-4 flex flex-col gap-4">
-        <Suspense fallback={null}>
-          <StudentRoadmapView
-            scopeKey={roadmapScopeKey}
-            enrollmentId={enrollment.id}
-            variant="workspace"
-            onFrameworkChange={handleFrameworkChange}
-          />
-          <StudentPceProgressionSection enrollmentId={enrollment.id} />
-        </Suspense>
-      </div>
-      {hasPceFramework === false &&
-        (result.state !== 'ready' ? (
-          <LoadState
-            {...(result.state === 'error' && { message: result.message, retry: reload })}
-          />
-        ) : (
-          <Suspense fallback={<LoadState />}>
-            <LearnerRoadmap
-              enrollment={enrollment}
-              plans={plans}
-              current={current}
-              rubric={rubric}
-              latestAssessment={latestPublished}
-              baselineAssessment={baselinePublished}
-              checkpoints={checkpoints}
-              availableCredits={availableCredits}
-              onSelectPlan={handleSelectPlan}
-            />
-          </Suspense>
-        ))}
+      {tabState.showTabs ? (
+        <Tabs
+          value={roadmapTab}
+          onValueChange={(next) => setRoadmapTab(next as RoadmapTabId)}
+          className="mb-4"
+        >
+          <TabsList className="mb-3">
+            <TabsTrigger value="pce">Lộ trình học PCE</TabsTrigger>
+            <TabsTrigger value="course">Mục tiêu & minh chứng khóa học</TabsTrigger>
+          </TabsList>
+          <TabsContent value="pce" className="flex flex-col gap-4">
+            <Suspense fallback={null}>
+              <StudentRoadmapView
+                scopeKey={roadmapScopeKey}
+                enrollmentId={enrollment.id}
+                variant="workspace"
+                onFrameworkChange={handleFrameworkChange}
+              />
+              <StudentPceProgressionSection enrollmentId={enrollment.id} />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="course">
+            {result.state !== 'ready' ? (
+              <LoadState
+                {...(result.state === 'error' && { message: result.message, retry: reload })}
+              />
+            ) : (
+              <Suspense fallback={<LoadState />}>
+                <LearnerRoadmap
+                  enrollment={enrollment}
+                  plans={plans}
+                  current={current}
+                  rubric={rubric}
+                  latestAssessment={latestPublished}
+                  baselineAssessment={baselinePublished}
+                  checkpoints={checkpoints}
+                  availableCredits={availableCredits}
+                  onSelectPlan={handleSelectPlan}
+                />
+              </Suspense>
+            )}
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <>
+          <div className="mb-4 flex flex-col gap-4">
+            <Suspense fallback={null}>
+              <StudentRoadmapView
+                scopeKey={roadmapScopeKey}
+                enrollmentId={enrollment.id}
+                variant="workspace"
+                onFrameworkChange={handleFrameworkChange}
+              />
+              <StudentPceProgressionSection enrollmentId={enrollment.id} />
+            </Suspense>
+          </div>
+          {tabState.showLegacy &&
+            (result.state !== 'ready' ? (
+              <LoadState
+                {...(result.state === 'error' && { message: result.message, retry: reload })}
+              />
+            ) : (
+              <Suspense fallback={<LoadState />}>
+                <LearnerRoadmap
+                  enrollment={enrollment}
+                  plans={plans}
+                  current={current}
+                  rubric={rubric}
+                  latestAssessment={latestPublished}
+                  baselineAssessment={baselinePublished}
+                  checkpoints={checkpoints}
+                  availableCredits={availableCredits}
+                  onSelectPlan={handleSelectPlan}
+                />
+              </Suspense>
+            ))}
+        </>
+      )}
     </>
   );
 }

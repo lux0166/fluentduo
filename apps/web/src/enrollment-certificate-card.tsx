@@ -4,6 +4,7 @@ import { IconAward, IconDownload, IconExternalLink } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
 import type { Output, Role } from './api';
 import { fullDay } from './dates';
+import { resolveCertificateEligibilitySummary } from './progress-timeline-api';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
@@ -67,10 +68,16 @@ export function EnrollmentCertificateCard({
         throw new Error('Không thể tải xuống chứng chỉ PDF.');
       }
       const blob = await response.blob();
+      const disposition = response.headers.get('content-disposition') ?? '';
+      const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+      const asciiMatch = /filename="([^"]+)"/i.exec(disposition);
+      const downloadName = utf8Match?.[1]
+        ? decodeURIComponent(utf8Match[1])
+        : (asciiMatch?.[1] ?? `${cert.certificate_code}.pdf`);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${cert.certificate_code}.pdf`;
+      link.download = downloadName;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -79,6 +86,7 @@ export function EnrollmentCertificateCard({
   }
 
   const canSelfOrStaffIssue = !certificate && (eligibility.eligible || role === 'admin');
+  const summary = resolveCertificateEligibilitySummary(eligibility);
 
   return (
     <Card
@@ -94,7 +102,7 @@ export function EnrollmentCertificateCard({
           <div>
             <CardTitle>Chứng chỉ hoàn thành khóa học</CardTitle>
             <p className="text-xs text-muted-foreground">
-              Cấp sau khi hoàn tất 100% chặng lộ trình và đạt mục tiêu tái đánh giá.
+              Cấp sau khi hoàn tất chặng lộ trình khóa học hoặc PCE Stage 5/6 và đạt mục tiêu CEFR.
             </p>
           </div>
         </div>
@@ -160,26 +168,42 @@ export function EnrollmentCertificateCard({
             </div>
           </>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm text-muted-foreground">
-              Tiến độ chặng: {eligibility.stages_completed}/{eligibility.stages_total} · Tái đánh
-              giá: {eligibility.has_completed_reassessment ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
-              {eligibility.target_cefr ? ` · Mục tiêu CEFR: ${eligibility.target_cefr}` : ''}
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+                <span>
+                  Tiến độ: <strong className="text-foreground">{summary.stagesLabel}</strong> ·{' '}
+                  {summary.reassessmentLabel}
+                </span>
+                {summary.cefrLabel && (
+                  <span className="text-xs tabular-nums">{summary.cefrLabel}</span>
+                )}
+              </div>
+              {canSelfOrStaffIssue && (
+                <Button
+                  type="button"
+                  disabled={action.busy}
+                  onClick={() => void handleIssue()}
+                  data-testid="certificate-issue-button"
+                >
+                  <IconAward data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                  {action.busy
+                    ? 'Đang cấp…'
+                    : role === 'admin'
+                      ? 'Cấp chứng chỉ hoàn thành'
+                      : 'Nhận chứng chỉ hoàn thành'}
+                </Button>
+              )}
             </div>
-            {canSelfOrStaffIssue && (
-              <Button
-                type="button"
-                disabled={action.busy}
-                onClick={() => void handleIssue()}
-                data-testid="certificate-issue-button"
+            {summary.missingRequirements.length > 0 && (
+              <ul
+                className="m-0 flex list-disc flex-col gap-1 rounded-lg border border-border bg-muted/30 py-2.5 pr-3 pl-7 text-xs text-muted-foreground"
+                data-testid="certificate-eligibility-reasons"
               >
-                <IconAward data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                {action.busy
-                  ? 'Đang cấp…'
-                  : role === 'admin'
-                    ? 'Cấp chứng chỉ hoàn thành'
-                    : 'Nhận chứng chỉ hoàn thành'}
-              </Button>
+                {summary.missingRequirements.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
             )}
           </div>
         )}

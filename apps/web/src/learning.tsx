@@ -9,6 +9,9 @@ import type { Skill } from './assessment-data';
 import { ActivityGoals } from './activity-goals';
 import { AttachmentList, StagedFilePicker, uploadAttachmentFile } from './assignment-attachments';
 import { AssignmentState } from './assignment-state';
+import { FeedbackSnippetPicker } from './lesson-notes';
+import { appendFeedbackSnippet } from './progress-timeline-api';
+import { SpeakingAudioRecorder } from './speaking-audio-recorder';
 import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
@@ -377,6 +380,7 @@ function SubmissionForm({
   const [reviewPermission, setReviewPermission] = useState(initialCanReview);
   const [stagedSubmissionFiles, setStagedSubmissionFiles] = useState<File[]>([]);
   const [uploadedAttachmentCount, setUploadedAttachmentCount] = useState(0);
+  const [submissionStorageEnabled, setSubmissionStorageEnabled] = useState(true);
   const [attachmentsKey, setAttachmentsKey] = useState(0);
   const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
@@ -502,6 +506,7 @@ function SubmissionForm({
                 canUpload={student && editable}
                 refreshKey={attachmentsKey}
                 onCountChange={setUploadedAttachmentCount}
+                onStorageStatus={setSubmissionStorageEnabled}
                 title="Tệp bài làm đính kèm"
               />
             )}
@@ -650,10 +655,18 @@ function SubmissionForm({
                         }}
                       />
                     </Field>
+                    <SpeakingAudioRecorder
+                      storageEnabled={submissionStorageEnabled}
+                      disabled={action.busy || stagedSubmissionFiles.length >= 10}
+                      onAttach={(recordedFile) => {
+                        setStagedSubmissionFiles((prev) => [...prev, recordedFile].slice(0, 10));
+                      }}
+                    />
                     <StagedFilePicker
                       files={stagedSubmissionFiles}
                       onChange={setStagedSubmissionFiles}
                       disabled={action.busy}
+                      storageEnabled={submissionStorageEnabled}
                       label="Đính kèm tệp bài làm (PDF, ảnh, Word, âm thanh - không bắt buộc)"
                     />
                   </>
@@ -673,6 +686,13 @@ function SubmissionForm({
                         />
                       </Field>
                     </div>
+                    <FeedbackSnippetPicker
+                      focusSkill={assignment.focus_skill}
+                      disabled={action.busy}
+                      onInsert={(body) =>
+                        setFeedback((prev) => appendFeedbackSnippet(prev, body).slice(0, 5000))
+                      }
+                    />
                     <Field id="feedback" label="Nhận xét">
                       <Textarea
                         id="feedback"
@@ -1013,7 +1033,13 @@ export function AssignmentDetail({
                   <AttachmentList
                     kind="assignment"
                     assignmentId={result.data.assignment.id}
-                    canUpload={role === 'teacher'}
+                    canUpload={
+                      role === 'teacher' && result.data.assignment.submission_state !== 'reviewed'
+                    }
+                    locked={
+                      role === 'teacher' && result.data.assignment.submission_state === 'reviewed'
+                    }
+                    lockedReason="Bài tập đã được chấm điểm nên không thể chỉnh sửa hoặc xóa tài liệu đính kèm."
                     title="Tài liệu / đề bài đính kèm"
                   />
                 </CardContent>
