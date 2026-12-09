@@ -31,10 +31,19 @@ const BASE_PROD_ENV: NodeJS.ProcessEnv = {
   AI_EXECUTION_MODE: 'disabled',
 };
 
-test('AppConfig boots in production with zero mandatory classroom env vars and validates live mode', () => {
+test('AppConfig boots in production with webrtc_p2p default when SaaS credentials are absent, forbids fixture, and validates live mode', () => {
   const prodDefault = new AppConfig(BASE_PROD_ENV);
-  assert.equal(prodDefault.env.CLASSROOM_PROVIDER, 'livekit');
-  assert.equal(prodDefault.env.CLASSROOM_EXECUTION_MODE, 'fixture');
+  assert.equal(prodDefault.env.CLASSROOM_PROVIDER, 'webrtc_p2p');
+  assert.equal(prodDefault.env.CLASSROOM_EXECUTION_MODE, 'webrtc_p2p');
+
+  assert.throws(
+    () =>
+      new AppConfig({
+        ...BASE_PROD_ENV,
+        CLASSROOM_EXECUTION_MODE: 'fixture',
+      }),
+    /CLASSROOM_EXECUTION_MODE/,
+  );
 
   assert.throws(
     () =>
@@ -134,7 +143,8 @@ test('ClassroomProvider issues valid LiveKit and Daily HS256 tokens without exte
   });
 
   assert.equal(issued.provider, 'livekit');
-  assert.ok(issued.room_url.startsWith('wss://'));
+  assert.ok(issued.room_url && issued.room_url.startsWith('wss://'));
+  assert.ok(issued.token);
   const claims = verifyHs256Jwt(issued.token, livekitSecret, now);
   assert.ok(claims);
   assert.equal(claims.sub, '22222222-2222-4222-8222-222222222222');
@@ -165,6 +175,7 @@ test('ClassroomProvider issues valid LiveKit and Daily HS256 tokens without exte
     dailyIssued.room_url,
     'https://fluentduo-test.daily.co/fd-lesson-11111111-1111-4111-8111-111111111111',
   );
+  assert.ok(dailyIssued.token);
   const dailyClaims = verifyHs256Jwt(dailyIssued.token, dailySecret, now);
   assert.ok(dailyClaims);
   assert.equal(dailyClaims.o, true);

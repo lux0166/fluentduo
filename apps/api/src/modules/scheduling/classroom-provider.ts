@@ -2,29 +2,49 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfig, SANDBOX_CLASSROOM_WEBHOOK_SECRET } from '../../shared/config/app-config';
 
-export const CLASSROOM_PROVIDERS = ['livekit', 'daily'] as const;
+export const CLASSROOM_PROVIDERS = ['webrtc_p2p', 'livekit', 'daily'] as const;
 export type ClassroomProviderName = (typeof CLASSROOM_PROVIDERS)[number];
+export type ClassroomWebhookProviderName = 'livekit' | 'daily';
 export type ClassroomParticipantRole = 'student' | 'teacher';
 export type ClassroomRecordingStatus = 'none' | 'recording' | 'processing' | 'ready' | 'failed';
+export type ClassroomParticipantEventType = 'joined' | 'left' | 'heartbeat';
+
+export interface ClassroomIceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export const DEFAULT_WEBRTC_ICE_SERVERS: ClassroomIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+];
 
 export const CLASSROOM_OPEN_BEFORE_MS = 15 * 60 * 1000;
 export const CLASSROOM_CLOSE_AFTER_MS = 30 * 60 * 1000;
 
 export interface IssueClassroomTokenInput {
   lessonId: string;
+  sessionId?: string;
   roomName: string;
   userId: string;
   displayName: string;
   role: ClassroomParticipantRole;
   now: Date;
   windowCloseAt: Date;
+  peerConnected?: boolean;
   providerOverride?: ClassroomProviderName;
 }
 
 export interface IssuedClassroomToken {
+  mode: ClassroomProviderName;
   provider: ClassroomProviderName;
-  room_url: string;
-  token: string;
+  session_id: string;
+  room_id: string;
+  participant_role: ClassroomParticipantRole;
+  ice_servers: ClassroomIceServer[];
+  peer_connected: boolean;
+  room_url: string | null;
+  token: string | null;
   expires_at: string;
 }
 
@@ -56,7 +76,7 @@ export interface RoleAttendanceSummary {
   total_present_seconds: number;
 }
 
-export function isClassroomProvider(value: string): value is ClassroomProviderName {
+export function isClassroomProvider(value: string): value is ClassroomWebhookProviderName {
   return value === 'livekit' || value === 'daily';
 }
 
@@ -345,7 +365,7 @@ export function summarizeAttendanceEvents(
   events: ReadonlyArray<{
     user_id: string;
     role: ClassroomParticipantRole;
-    event_type: 'joined' | 'left';
+    event_type: ClassroomParticipantEventType;
     occurred_at: Date | string;
   }>,
 ): { student: RoleAttendanceSummary; teacher: RoleAttendanceSummary } {
@@ -354,6 +374,10 @@ export function summarizeAttendanceEvents(
     teacher: { first_joined_at: null, last_left_at: null, total_present_seconds: 0 },
   };
   const openJoinByRole: Record<ClassroomParticipantRole, number | null> = {
+    student: null,
+    teacher: null,
+  };
+  const lastHeartbeatByRole: Record<ClassroomParticipantRole, number | null> = {
     student: null,
     teacher: null,
   };
@@ -369,14 +393,35 @@ export function summarizeAttendanceEvents(
     const summary = byRole[ev.role];
     if (ev.event_type === 'joined') {
       if (!summary.first_joined_at) summary.first_joined_at = ts.toISOString();
-      if (openJoinByRole[ev.role] === null) openJoinByRole[ev.role] = ms;
+      if (openJoinByRole[ev.role] === null) {
+        openJoinByRole[ev.role] = ms;
+        lastHeartbeatByRole[ev.role] = null;
+      }
+    } else if (ev.event_type === 'heartbeat') {
+      if (!summary.first_joined_at) summary.first_joined_at = ts.toISOString();
+      const openJoin = openJoinByRole[ev.role];
+      if (openJoin === null) {
+        openJoinByRole[ev.role] = ms;
+        lastHeartbeatByRole[ev.role] = ms;
+      } else if (ms >= openJoin) {
+        lastHeartbeatByRole[ev.role] = ms;
+      }
     } else {
       summary.last_left_at = ts.toISOString();
       const joinedMs = openJoinByRole[ev.role];
       if (joinedMs !== null && ms >= joinedMs) {
         summary.total_present_seconds += Math.floor((ms - joinedMs) / 1000);
         openJoinByRole[ev.role] = null;
+        lastHeartbeatByRole[ev.role] = null;
       }
+    }
+  }
+
+  for (const role of ['student', 'teacher'] as const) {
+    const joinedMs = openJoinByRole[role];
+    const hbMs = lastHeartbeatByRole[role];
+    if (joinedMs !== null && hbMs !== null && hbMs > joinedMs) {
+      byRole[role].total_present_seconds += Math.floor((hbMs - joinedMs) / 1000);
     }
   }
 
@@ -387,11 +432,43 @@ export function summarizeAttendanceEvents(
 export class ClassroomProvider {
   constructor(@Inject(AppConfig) private readonly config: AppConfig) {}
 
-  defaultProvider(): ClassroomProviderName {
-    return this.config.env.CLASSROOM_PROVIDER;
+  hasLiveKitCredentials(): boolean {
+    return Boolean(
+      this.config.env.LIVEKIT_URL &&
+      this.config.env.LIVEKIT_API_KEY &&
+      this.config.env.LIVEKIT_API_SECRET,
+    );
   }
 
-  resolveWebhookSecret(provider: ClassroomProviderName): string | null {
+  hasDailyCredentials(): boolean {
+    return Boolean(this.config.env.DAILY_DOMAIN && this.config.env.DAILY_API_KEY);
+  }
+
+  defaultProvider(): ClassroomProviderName {
+    if (this.config.env.CLASSROOM_EXECUTION_MODE === 'webrtc_p2p') {
+      return 'webrtc_p2p';
+    }
+    return this.resolveEffectiveProvider(this.config.env.CLASSROOM_PROVIDER);
+  }
+
+  resolveEffectiveProvider(requested?: ClassroomProviderName): ClassroomProviderName {
+    const candidate = requested ?? this.config.env.CLASSROOM_PROVIDER;
+    if (candidate === 'webrtc_p2p') return 'webrtc_p2p';
+    if (this.config.env.CLASSROOM_EXECUTION_MODE === 'webrtc_p2p') {
+      return 'webrtc_p2p';
+    }
+    if (this.config.env.NODE_ENV === 'production') {
+      if (candidate === 'livekit' && !this.hasLiveKitCredentials()) {
+        return 'webrtc_p2p';
+      }
+      if (candidate === 'daily' && !this.hasDailyCredentials()) {
+        return 'webrtc_p2p';
+      }
+    }
+    return candidate;
+  }
+
+  resolveWebhookSecret(provider: ClassroomWebhookProviderName): string | null {
     const explicit =
       this.config.env.CLASSROOM_WEBHOOK_SECRET ??
       (provider === 'livekit'
@@ -408,13 +485,33 @@ export class ClassroomProvider {
   }
 
   async issueRoomToken(input: IssueClassroomTokenInput): Promise<IssuedClassroomToken> {
-    const provider = input.providerOverride ?? this.defaultProvider();
+    const provider = this.resolveEffectiveProvider(input.providerOverride);
     const nowSec = Math.floor(input.now.getTime() / 1000);
     const windowCloseSec = Math.floor(input.windowCloseAt.getTime() / 1000);
     const maxTtl = this.config.env.CLASSROOM_TOKEN_TTL_SECONDS;
     const effectiveTtl = Math.max(60, Math.min(maxTtl, windowCloseSec - nowSec + 60));
     const expSec = nowSec + effectiveTtl;
     const expiresAt = new Date(expSec * 1000).toISOString();
+    const sessionId = input.sessionId ?? input.lessonId;
+    const peerConnected = input.peerConnected ?? false;
+
+    if (provider === 'webrtc_p2p') {
+      return {
+        mode: 'webrtc_p2p',
+        provider: 'webrtc_p2p',
+        session_id: sessionId,
+        room_id: input.roomName,
+        participant_role: input.role,
+        ice_servers: DEFAULT_WEBRTC_ICE_SERVERS.map((server) => ({
+          ...server,
+          urls: Array.isArray(server.urls) ? [...server.urls] : server.urls,
+        })),
+        peer_connected: peerConnected,
+        room_url: null,
+        token: null,
+        expires_at: expiresAt,
+      };
+    }
 
     if (provider === 'daily') {
       const domain = this.config.env.DAILY_DOMAIN ?? 'fluentduo-sandbox.daily.co';
@@ -435,7 +532,13 @@ export class ClassroomProvider {
         secret,
       );
       return {
+        mode: 'daily',
         provider: 'daily',
+        session_id: sessionId,
+        room_id: input.roomName,
+        participant_role: input.role,
+        ice_servers: [],
+        peer_connected: peerConnected,
         room_url: `https://${domain}/${encodeURIComponent(input.roomName)}`,
         token,
         expires_at: expiresAt,
@@ -470,7 +573,13 @@ export class ClassroomProvider {
     );
 
     return {
+      mode: 'livekit',
       provider: 'livekit',
+      session_id: sessionId,
+      room_id: input.roomName,
+      participant_role: input.role,
+      ice_servers: [],
+      peer_connected: peerConnected,
       room_url: roomUrl,
       token,
       expires_at: expiresAt,

@@ -7,6 +7,7 @@ export const attachmentOwnerKindSchema = z.enum([
   'lesson',
   'lesson_note',
   'library_resource',
+  'chat_thread',
 ]);
 
 export const learningAttachmentOutput = z

@@ -10,6 +10,7 @@ import type { Lesson } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
 import {
   cancelPendingSpacedReview,
+  deliverNotification,
   scheduleSpacedReview,
 } from '../../notifications/notifications.public';
 import { NotesRepository } from '../infrastructure/notes.repository';
@@ -100,6 +101,19 @@ export class LessonNotesService {
         previous_version: current?.version ?? 0,
         version: note.version,
       });
+      if (lesson.student_id !== actor.id) {
+        await deliverNotification(tx, {
+          userId: lesson.student_id,
+          lessonId,
+          dedupeKey: `lesson:${lessonId}:notes:v${note.version}:${lesson.student_id}`,
+          title: 'Giáo viên đã cập nhật ghi chú buổi học',
+          body: `${actor.display_name} vừa cập nhật nhận xét và ghi chú cho buổi học của bạn.`,
+          now,
+          actionUrl: `/student/lich-hoc/${lessonId}`,
+          entityType: 'lesson',
+          entityId: lessonId,
+        });
+      }
       return note;
     });
     if (shouldTriggerStage4) {

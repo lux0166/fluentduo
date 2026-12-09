@@ -4,10 +4,13 @@ import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstra
 import { pageOf } from '../../../bootstrap/output-schemas';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
+import { PublicRoute } from '../../../shared/authorization/route-metadata';
 import { QualityService } from '../application/quality.service';
 import {
   feedbackInput,
   feedbackOutput,
+  publicTeacherReviewsOutput,
+  publicTeacherReviewsQuery,
   qualityFeedbackInboxItem,
   qualityFeedbackInboxQuery,
   qualityOutput,
@@ -68,5 +71,20 @@ export class QualityController {
   @ApiOutput(qualityPulseOutput)
   qualityPulse(@Req() req: AuthRequest) {
     return this.quality.qualityPulse(actorFrom(req));
+  }
+
+  @PublicRoute()
+  @Get('public/teachers/:id/reviews')
+  @ApiOperation({
+    description:
+      'Public paginated verified student reviews for an approved, publicly listed teacher.',
+  })
+  @ApiQueryInput(publicTeacherReviewsQuery)
+  @ApiOutput(publicTeacherReviewsOutput)
+  publicTeacherReviews(@Param('id') teacherId: string, @Query() query: unknown) {
+    return this.quality.publicTeacherReviews(
+      parse(id, teacherId),
+      parse(publicTeacherReviewsQuery, query),
+    );
   }
 }

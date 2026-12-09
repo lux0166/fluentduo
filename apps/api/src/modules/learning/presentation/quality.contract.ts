@@ -6,6 +6,7 @@ export const feedbackInput = z
     satisfaction: rating,
     content_fit: rating,
     comment: z.string().trim().max(2000).default(''),
+    is_public: z.boolean().optional(),
   })
   .strict();
 export const feedbackOutput = z
@@ -14,7 +15,31 @@ export const feedbackOutput = z
     satisfaction: rating,
     content_fit: rating,
     comment: z.string(),
+    is_public: z.boolean().optional(),
     created_at: instant,
+  })
+  .strict();
+
+export const publicTeacherReviewsQuery = pageInput;
+
+export const publicTeacherReviewItem = z
+  .object({
+    id,
+    reviewer_name: z.string(),
+    satisfaction: rating,
+    content_fit: rating,
+    comment: z.string(),
+    created_at: instant,
+  })
+  .strict();
+
+export const publicTeacherReviewsOutput = z
+  .object({
+    teacher_id: id,
+    avg_rating: z.number().min(0).max(5).nullable(),
+    review_count: z.number().int().nonnegative(),
+    items: z.array(publicTeacherReviewItem),
+    next_cursor: z.string().nullable(),
   })
   .strict();
 export const qualityQuery = z
@@ -134,3 +159,4 @@ export type FeedbackInput = z.infer<typeof feedbackInput>;
 export type QualityQuery = z.infer<typeof qualityQuery>;
 export type QualityOverviewQuery = z.infer<typeof qualityOverviewQuery>;
 export type QualityFeedbackInboxQuery = z.infer<typeof qualityFeedbackInboxQuery>;
+export type PublicTeacherReviewsQuery = z.infer<typeof publicTeacherReviewsQuery>;

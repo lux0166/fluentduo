@@ -166,12 +166,27 @@ async function openSseReader(cookieHeader: string) {
     }
   }
 
+  async function nextEventWhere(
+    predicate: (event: SseEvent) => boolean,
+    timeoutMs = 5000,
+  ): Promise<SseEvent> {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error(`Timed out waiting for matching SSE event`);
+      }
+      const ev = await nextEvent(remaining);
+      if (predicate(ev)) return ev;
+    }
+  }
+
   async function close() {
     controller.abort();
     await reader.cancel().catch(() => undefined);
   }
 
-  return { nextEvent, close };
+  return { nextEvent, nextEventWhere, close };
 }
 
 async function waitForZeroListeners(bus: RealtimeBusService, userId: string) {
@@ -287,7 +302,7 @@ test('SSE pushes chat.message, payment_order.updated, ticket.updated, notificati
     );
     assert.equal(chatMsgRes.status, 201);
 
-    const chatEvent = await teacherStream.nextEvent();
+    const chatEvent = await teacherStream.nextEventWhere((ev) => ev.event === 'chat.message');
     assert.equal(chatEvent.event, 'chat.message');
     assert.equal(chatEvent.data.thread_id, threadId);
 
@@ -332,7 +347,9 @@ test('SSE pushes chat.message, payment_order.updated, ticket.updated, notificati
     );
     assert.equal(webhookRes.status, 200);
 
-    const payEvent = await studentStream.nextEvent();
+    const payEvent = await studentStream.nextEventWhere(
+      (ev) => ev.event === 'payment_order.updated',
+    );
     assert.equal(payEvent.event, 'payment_order.updated');
     assert.equal(payEvent.data.order_id, order.id);
     assert.equal(payEvent.data.status, 'paid');
@@ -369,7 +386,7 @@ test('SSE pushes chat.message, payment_order.updated, ticket.updated, notificati
     );
     assert.equal(replyRes.status, 201);
 
-    const ticketEvent = await studentStream.nextEvent();
+    const ticketEvent = await studentStream.nextEventWhere((ev) => ev.event === 'ticket.updated');
     assert.equal(ticketEvent.event, 'ticket.updated');
     assert.equal(ticketEvent.data.ticket_id, ticket.id);
 
@@ -383,7 +400,9 @@ test('SSE pushes chat.message, payment_order.updated, ticket.updated, notificati
     const summary = await notificationsService.deliverDue();
     assert.ok(summary.delivered >= 1);
 
-    const notifEvent = await studentStream.nextEvent();
+    const notifEvent = await studentStream.nextEventWhere(
+      (ev) => ev.event === 'notification.created' && ev.data.notification_id === notifId,
+    );
     assert.equal(notifEvent.event, 'notification.created');
     assert.equal(notifEvent.data.notification_id, notifId);
 

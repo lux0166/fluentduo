@@ -29,7 +29,7 @@ export async function createApplication(
     rawBody: true,
   });
   app.disable('x-powered-by');
-  app.setGlobalPrefix('api/v1', { exclude: ['health/live', 'health/ready'] });
+  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/live', 'health/ready'] });
   app.set('trust proxy', config.env.TRUST_PROXY_HOPS);
   if (config.env.NODE_ENV === 'production' && config.env.TRUST_PROXY_HOPS === 0) {
     console.warn(
@@ -42,7 +42,19 @@ export async function createApplication(
     res.setHeader('Cache-Control', 'private, no-store');
     requestContext.run({ traceId }, () => next());
   });
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      hsts: { maxAge: 31536000, includeSubDomains: true },
+    }),
+  );
   app.use(cookieParser());
   app.use(TEACHER_EXAM_PAPER_ROUTE_PREFIX, express.json({ limit: TEACHER_EXAM_PAPER_BODY_LIMIT }));
   app.useBodyParser('json', { limit: GLOBAL_JSON_BODY_LIMIT });

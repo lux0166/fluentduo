@@ -1,4 +1,16 @@
-import { Controller, Get, HttpCode, Inject, Optional, Param, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Optional,
+  Param,
+  Post,
+  Put,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import {
   ApiCookieAuth,
@@ -19,9 +31,16 @@ import {
   ThrottleStore,
 } from '../../shared/authorization/throttle-store';
 import { Clock } from '../../shared/clock/clock';
+import { R2RangeNotSatisfiableError } from '../../shared/storage/r2-storage.service';
 import {
   classroomAttendanceLogOutput,
+  classroomPresenceInput,
+  classroomPresenceOutput,
   classroomRecordingOutput,
+  classroomScratchpadOutput,
+  classroomScratchpadPutInput,
+  classroomSignalInput,
+  classroomSignalOutput,
   classroomTokenOutput,
   classroomWebhookPayloadInput,
   classroomWebhookReceiptOutput,
@@ -48,6 +67,55 @@ export class ClassroomController {
   @ApiOutput(classroomTokenOutput)
   issueToken(@Req() req: AuthRequest, @Param('id') raw: string) {
     return this.service.issueToken(actorFrom(req), parse(id, raw));
+  }
+
+  @Post('lessons/:id/classroom/signal')
+  @ApiCookieAuth()
+  @HttpCode(200)
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiInput(classroomSignalInput)
+  @ApiOutput(classroomSignalOutput)
+  sendSignal(@Req() req: AuthRequest, @Param('id') raw: string, @Body() body: unknown) {
+    return this.service.sendSignal(
+      actorFrom(req),
+      parse(id, raw),
+      parse(classroomSignalInput, body),
+    );
+  }
+
+  @Post('lessons/:id/classroom/presence')
+  @ApiCookieAuth()
+  @HttpCode(200)
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiInput(classroomPresenceInput)
+  @ApiOutput(classroomPresenceOutput)
+  recordPresence(@Req() req: AuthRequest, @Param('id') raw: string, @Body() body: unknown) {
+    return this.service.recordPresence(
+      actorFrom(req),
+      parse(id, raw),
+      parse(classroomPresenceInput, body),
+    );
+  }
+
+  @Get('lessons/:id/classroom/scratchpad')
+  @ApiCookieAuth()
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiOutput(classroomScratchpadOutput)
+  getScratchpad(@Req() req: AuthRequest, @Param('id') raw: string) {
+    return this.service.getScratchpad(actorFrom(req), parse(id, raw));
+  }
+
+  @Put('lessons/:id/classroom/scratchpad')
+  @ApiCookieAuth()
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiInput(classroomScratchpadPutInput)
+  @ApiOutput(classroomScratchpadOutput)
+  putScratchpad(@Req() req: AuthRequest, @Param('id') raw: string, @Body() body: unknown) {
+    return this.service.putScratchpad(
+      actorFrom(req),
+      parse(id, raw),
+      parse(classroomScratchpadPutInput, body),
+    );
   }
 
   @Post('webhooks/classroom/:provider')
@@ -94,13 +162,53 @@ export class ClassroomController {
       },
     },
   })
+  @ApiResponse({
+    status: 206,
+    description: 'Partial lesson recording byte range',
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 416,
+    description: 'Requested byte range is not satisfiable',
+  })
   async streamRecording(@Req() req: AuthRequest, @Param('id') raw: string, @Res() res: Response) {
-    const object = await this.service.downloadRecordingContent(actorFrom(req), parse(id, raw));
-    res.setHeader('Content-Type', object.contentType);
-    res.setHeader('Content-Length', String(object.sizeBytes));
+    const rawRange = Array.isArray(req.headers.range)
+      ? req.headers.range.join(', ')
+      : req.headers.range;
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
+
+    let object: Awaited<ReturnType<ClassroomService['downloadRecordingContent']>>;
+    try {
+      object = await this.service.downloadRecordingContent(
+        actorFrom(req),
+        parse(id, raw),
+        rawRange,
+      );
+    } catch (error) {
+      if (error instanceof R2RangeNotSatisfiableError) {
+        res.setHeader('Content-Range', `bytes */${error.totalBytes}`);
+        res.status(416).end();
+        return;
+      }
+      throw error;
+    }
+
+    res.setHeader('Content-Type', object.contentType);
+    if (object.status === 206) {
+      res.setHeader('Content-Range', `bytes ${object.start}-${object.end}/${object.totalBytes}`);
+      res.setHeader('Content-Length', String(object.body.length));
+      res.status(206).send(object.body);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(object.totalBytes));
     res.status(200).send(object.body);
   }
 

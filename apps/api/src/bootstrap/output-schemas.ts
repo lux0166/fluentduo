@@ -720,6 +720,21 @@ export const notificationOutput = z
     read_at: instant.nullable(),
     created_at: instant,
     category: z.enum(NOTIFICATION_CATEGORIES).optional(),
+    action_url: z.string().nullable().optional(),
+    entity_type: z
+      .enum([
+        'lesson',
+        'chat_thread',
+        'assignment',
+        'exam_attempt',
+        'dispute',
+        'ticket',
+        'enrollment',
+        'broadcast',
+      ])
+      .nullable()
+      .optional(),
+    entity_id: id.nullable().optional(),
   })
   .strict();
 export const readAllNotificationsOutput = z

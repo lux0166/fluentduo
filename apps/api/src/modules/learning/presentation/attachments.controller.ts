@@ -25,7 +25,10 @@ import { ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { AppError } from '../../../shared/errors/app-error';
-import { R2StorageService } from '../../../shared/storage/r2-storage.service';
+import {
+  R2RangeNotSatisfiableError,
+  R2StorageService,
+} from '../../../shared/storage/r2-storage.service';
 import { AttachmentsService } from '../application/attachments.service';
 import type { UploadedFileInput } from '../application/attachments.service';
 import {
@@ -200,6 +203,19 @@ export class AttachmentsController {
       },
     },
   })
+  @ApiResponse({
+    status: 206,
+    description: 'Partial attachment byte range',
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 416,
+    description: 'Requested byte range is not satisfiable',
+  })
   async downloadContent(
     @Req() req: AuthRequest,
     @Param('id') attachmentId: string,
@@ -208,16 +224,44 @@ export class AttachmentsController {
   ) {
     const parsedQuery = parse(attachmentContentQuery, query);
     const forceDownload = parsedQuery.download === '1' || parsedQuery.download === 'true';
-    const result = await this.attachments.downloadContent(
-      actorFrom(req),
-      parse(id, attachmentId),
-      forceDownload,
-    );
-    response.setHeader('Content-Type', result.mimeType);
-    response.setHeader('Content-Length', String(result.sizeBytes));
-    response.setHeader('Content-Disposition', result.contentDisposition);
+    const rawRange = Array.isArray(req.headers.range)
+      ? req.headers.range.join(', ')
+      : req.headers.range;
+
+    response.setHeader('Accept-Ranges', 'bytes');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'private, max-age=300');
+
+    let result: Awaited<ReturnType<AttachmentsService['downloadContent']>>;
+    try {
+      result = await this.attachments.downloadContent(
+        actorFrom(req),
+        parse(id, attachmentId),
+        forceDownload,
+        rawRange,
+      );
+    } catch (error) {
+      if (error instanceof R2RangeNotSatisfiableError) {
+        response.setHeader('Content-Range', `bytes */${error.totalBytes}`);
+        response.status(416).end();
+        return;
+      }
+      throw error;
+    }
+
+    response.setHeader('Content-Type', result.mimeType);
+    response.setHeader('Content-Disposition', result.contentDisposition);
+    if (result.status === 206) {
+      response.setHeader(
+        'Content-Range',
+        `bytes ${result.start}-${result.end}/${result.totalBytes}`,
+      );
+      response.setHeader('Content-Length', String(result.body.length));
+      response.status(206).send(result.body);
+      return;
+    }
+
+    response.setHeader('Content-Length', String(result.totalBytes));
     response.status(200).send(result.body);
   }
 
