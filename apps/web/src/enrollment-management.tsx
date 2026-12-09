@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, collectPages, listPath, request, timeoutSignal, useLoad } from './api';
 import type { Enrollment, Input, Output } from './api';
 import { errorCode, errorMessage, onboardingPolicies, onboardingStatuses } from './copy';
+import { EnrollmentHandoffNotesCard } from './enrollment-handoff-notes';
 import { focusField, serverFields } from './setup-forms';
 import { RecordComparison, useRecordEdit } from './record-edit';
 import {
@@ -70,94 +71,102 @@ export function EnrollmentManagement({
   const [operation, setOperation] = useState<Operation>();
   const [message, setMessage] = useState('');
   return (
-    <Card className="record-management" aria-labelledby="record-management-title">
-      <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5">
-            <h2
-              id="record-management-title"
-              className="text-base font-semibold tracking-tight text-foreground"
+    <>
+      <Card className="record-management" aria-labelledby="record-management-title">
+        <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              <h2
+                id="record-management-title"
+                className="text-base font-semibold tracking-tight text-foreground"
+              >
+                Quản lý hồ sơ học
+              </h2>
+              <InfoTip label="Thông tin quản lý hồ sơ học">
+                Đổi người phụ trách lộ trình hoặc cập nhật trạng thái và chính sách đầu vào.
+              </InfoTip>
+            </div>
+            <EnrollmentStatusBadge status={enrollment.status} />
+          </div>
+          <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-xs font-medium text-muted-foreground">Chính sách đầu vào</dt>
+              <dd className="text-sm font-medium text-foreground">
+                {onboardingPolicies[enrollment.onboarding_policy_snapshot]}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-xs font-medium text-muted-foreground">Trạng thái đầu vào</dt>
+              <dd className="text-sm font-medium text-foreground">
+                {onboardingStatuses[enrollment.onboarding_status]}
+              </dd>
+            </div>
+          </dl>
+          {message && <Notice>{message}</Notice>}
+          <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setMessage('');
+                setOperation('mentor');
+              }}
             >
-              Quản lý hồ sơ học
-            </h2>
-            <InfoTip label="Thông tin quản lý hồ sơ học">
-              Đổi người phụ trách lộ trình hoặc cập nhật trạng thái và chính sách đầu vào.
-            </InfoTip>
+              Đổi giáo viên phụ trách
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setMessage('');
+                setOperation('status');
+              }}
+            >
+              Cập nhật trạng thái hồ sơ
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setMessage('');
+                setOperation('onboarding_policy');
+              }}
+            >
+              Cập nhật chính sách đầu vào
+            </Button>
           </div>
-          <EnrollmentStatusBadge status={enrollment.status} />
-        </div>
-        <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-0.5">
-            <dt className="text-xs font-medium text-muted-foreground">Chính sách đầu vào</dt>
-            <dd className="text-sm font-medium text-foreground">
-              {onboardingPolicies[enrollment.onboarding_policy_snapshot]}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <dt className="text-xs font-medium text-muted-foreground">Trạng thái đầu vào</dt>
-            <dd className="text-sm font-medium text-foreground">
-              {onboardingStatuses[enrollment.onboarding_status]}
-            </dd>
-          </div>
-        </dl>
-        {message && <Notice>{message}</Notice>}
-        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setMessage('');
-              setOperation('mentor');
-            }}
-          >
-            Đổi giáo viên phụ trách
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setMessage('');
-              setOperation('status');
-            }}
-          >
-            Cập nhật trạng thái hồ sơ
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setMessage('');
-              setOperation('onboarding_policy');
-            }}
-          >
-            Cập nhật chính sách đầu vào
-          </Button>
-        </div>
-        {operation && (
-          <EnrollmentEdit
-            enrollment={enrollment}
-            operation={operation}
-            current={updated}
-            close={() => setOperation(undefined)}
-            saved={(row) => {
-              updated(row);
-              setOperation(undefined);
-              setMessage(
-                operation === 'mentor'
-                  ? 'Đã đổi giáo viên phụ trách. Các buổi đã đặt giữ nguyên giáo viên.'
-                  : operation === 'onboarding_policy'
-                    ? 'Đã cập nhật chính sách đầu vào: ' +
-                      onboardingPolicies[row.onboarding_policy_snapshot].toLowerCase() +
-                      '.'
-                    : 'Đã cập nhật trạng thái hồ sơ: ' +
-                      enrollmentStatuses[row.status].toLowerCase() +
-                      '.',
-              );
-            }}
-          />
-        )}
-      </CardContent>
-    </Card>
+          {operation && (
+            <EnrollmentEdit
+              enrollment={enrollment}
+              operation={operation}
+              current={updated}
+              close={() => setOperation(undefined)}
+              saved={(row) => {
+                updated(row);
+                setOperation(undefined);
+                setMessage(
+                  operation === 'mentor'
+                    ? 'Đã đổi giáo viên phụ trách. Các buổi đã đặt giữ nguyên giáo viên.'
+                    : operation === 'onboarding_policy'
+                      ? 'Đã cập nhật chính sách đầu vào: ' +
+                        onboardingPolicies[row.onboarding_policy_snapshot].toLowerCase() +
+                        '.'
+                      : 'Đã cập nhật trạng thái hồ sơ: ' +
+                        enrollmentStatuses[row.status].toLowerCase() +
+                        '.',
+                );
+              }}
+            />
+          )}
+        </CardContent>
+      </Card>
+      <EnrollmentHandoffNotesCard
+        enrollmentId={enrollment.id}
+        canCreate
+        defaultKind="mentor_change"
+        fromTeacherId={enrollment.mentor_id}
+      />
+    </>
   );
 }
 function EnrollmentEdit({

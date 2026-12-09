@@ -1,7 +1,14 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 
 export type RealtimeEventName =
-  'chat.message' | 'notification.created' | 'payment_order.updated' | 'ticket.updated';
+  | 'chat.message'
+  | 'chat.read'
+  | 'notification.created'
+  | 'payment_order.updated'
+  | 'ticket.updated'
+  | 'classroom.signal'
+  | 'classroom.peer'
+  | 'classroom.scratchpad';
 
 export type RealtimeEventHandlers = Partial<
   Record<RealtimeEventName, (payload: Record<string, unknown>) => void>
@@ -9,9 +16,13 @@ export type RealtimeEventHandlers = Partial<
 
 const REALTIME_EVENTS: readonly RealtimeEventName[] = [
   'chat.message',
+  'chat.read',
   'notification.created',
   'payment_order.updated',
   'ticket.updated',
+  'classroom.signal',
+  'classroom.peer',
+  'classroom.scratchpad',
 ];
 
 export function nextReconnectDelayMs(attempt: number): number {

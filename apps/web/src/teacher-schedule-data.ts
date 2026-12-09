@@ -1,7 +1,15 @@
 import { safeHttpsUrl } from './api';
 import type { Enrollment, Lesson } from './api';
 import type { Availability } from './availability-data';
-import { VIETNAM_TIMEZONE, dateKey, midnight, shiftDay, timeLabel } from './dates';
+import {
+  VIETNAM_TIMEZONE,
+  dateKey,
+  getUserTimezone,
+  isValidTimezone,
+  midnight,
+  shiftDay,
+  timeLabel,
+} from './dates';
 
 export type TimelineStatus =
   'scheduled' | 'in_progress' | 'completed' | 'needs_attention' | 'cancelled_or_missed';
@@ -34,17 +42,36 @@ export const timelineStatusLabels: Record<TimelineStatus, string> = {
   cancelled_or_missed: 'Vắng / Hủy',
 };
 
-const vietnamClockParts = new Intl.DateTimeFormat('en-GB', {
-  timeZone: VIETNAM_TIMEZONE,
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
+const clockPartsFormatters = new Map<string, Intl.DateTimeFormat>();
+const shortWeekdayFormatters = new Map<string, Intl.DateTimeFormat>();
 
-const vietnamShortWeekdayFormat = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: VIETNAM_TIMEZONE,
-  weekday: 'short',
-});
+function getClockPartsFormatter(tz: string): Intl.DateTimeFormat {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  let fmt = clockPartsFormatters.get(safeTz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: safeTz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    clockPartsFormatters.set(safeTz, fmt);
+  }
+  return fmt;
+}
+
+function getShortWeekdayFormatter(tz: string): Intl.DateTimeFormat {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  let fmt = shortWeekdayFormatters.get(safeTz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('vi-VN', {
+      timeZone: safeTz,
+      weekday: 'short',
+    });
+    shortWeekdayFormatters.set(safeTz, fmt);
+  }
+  return fmt;
+}
 
 /** Validate YYYY-MM-DD as a real calendar date. */
 export function isValidCalendarDay(value: string | null | undefined): value is string {
@@ -170,13 +197,18 @@ export function classifyLessonStatus(
   return 'scheduled';
 }
 
-/** Compute minutes since midnight (0..1439) in Asia/Ho_Chi_Minh timezone. */
-export function vietnamMinutesOfDay(iso: string): number {
-  const parts = vietnamClockParts.formatToParts(new Date(iso));
+/** Compute minutes since midnight (0..1439) in the given IANA timezone. */
+export function minutesOfDayInTimezone(iso: string, tz: string = getUserTimezone()): number {
+  const parts = getClockPartsFormatter(tz).formatToParts(new Date(iso));
   const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '0');
   const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? '0');
   const rawHour = hour === 24 ? 0 : hour;
   return rawHour * 60 + minute;
+}
+
+/** Compute minutes since midnight (0..1439) in the active user timezone. */
+export function vietnamMinutesOfDay(iso: string): number {
+  return minutesOfDayInTimezone(iso, getUserTimezone());
 }
 
 /** Clip availabilities to a single Vietnam calendar day YYYY-MM-DD. */
@@ -503,11 +535,12 @@ export function formatHourTick(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`;
 }
 
-/** Format live Vietnam clock badge string for the teacher top bar. */
+/** Format live clock badge string in the active user timezone for the teacher top bar. */
 export function formatLiveVietnamClock(nowMs: number): string {
   const date = new Date(nowMs);
+  const tz = getUserTimezone();
   const day = dateKey(date);
-  const weekday = vietnamShortWeekdayFormat.format(date).toUpperCase();
+  const weekday = getShortWeekdayFormatter(tz).format(date).toUpperCase();
   const ddmm = `${day.slice(8)}/${day.slice(5, 7)}`;
   return `${weekday}, ${ddmm} · ${timeLabel(date.toISOString())}`;
 }

@@ -31,15 +31,18 @@ import { errorCode, errorMessage } from './copy';
 import {
   dateKey,
   fullDay,
+  getUserTimezone,
   midnight,
   shiftDay,
   shortDay,
   timeLabel,
   timeRange,
+  timezoneDisplayLabel,
   weekStart,
 } from './dates';
 import { historyRange } from './history-data';
 import { meetingLinkLabel } from './learner-schedule-utils';
+import { LessonAttendanceLogCard } from './lesson-attendance-log';
 import { LessonBooking } from './lesson-booking';
 import { LessonDisputeStatusBox } from './lesson-dispute-modal';
 import { MeetingForm } from './lesson-meeting';
@@ -274,7 +277,9 @@ export function AdminSchedule() {
               <CardTitle id="admin-schedule-week" className="text-base font-semibold">
                 Buổi học trong tuần
               </CardTitle>
-              <CardDescription className="text-xs">Giờ Việt Nam</CardDescription>
+              <CardDescription className="text-xs">
+                {timezoneDisplayLabel(getUserTimezone())}
+              </CardDescription>
             </div>
             <div className="flex items-center gap-1.5">
               <Button
@@ -790,7 +795,7 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
                 {timeRange(lesson.starts_at, lesson.ends_at)}
               </CardTitle>
               <CardDescription className="text-xs">
-                {fullDay(lesson.starts_at)} · Giờ Việt Nam
+                {fullDay(lesson.starts_at)} · {timezoneDisplayLabel(getUserTimezone())}
               </CardDescription>
             </div>
             <Badge variant={LESSON_STATUS_VARIANTS[lesson.status]}>
@@ -957,6 +962,8 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
         <AdminLessonNotesCard result={notesLoad.result} reload={notesLoad.reload} />
         <AdminLessonFeedbackCard result={feedbackLoad.result} reload={feedbackLoad.reload} />
       </div>
+
+      <LessonAttendanceLogCard lessonId={lesson.id} />
 
       {lesson.dispute && (
         <Card className="gap-3 py-4">

@@ -3,9 +3,18 @@ import { Link } from 'react-router';
 import { IconAlertTriangle, IconCalendarOff, IconCopy, IconRepeat } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
-import type { Availability } from './availability-data';
+import { localDateTimeToIsoInTimezone, type Availability } from './availability-data';
 import { errorCode, errorMessage } from './copy';
-import { DAY_MS, VIETNAM_OFFSET, fullDay, midnight, shiftDay, timeRange, weekStart } from './dates';
+import {
+  DAY_MS,
+  fullDay,
+  getUserTimezone,
+  midnight,
+  shiftDay,
+  timeRange,
+  timezoneDisplayLabel,
+  weekStart,
+} from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 
 type BatchTab = 'copy' | 'recurring' | 'block';
@@ -33,6 +42,52 @@ function parseTimeMinutes(hhmm: string): number | null {
   const m = Number(match[2]);
   if (h < 0 || h > 23 || m < 0 || m > 59) return null;
   return h * 60 + m;
+}
+
+export function buildRecurringAvailabilitySlots(params: {
+  selectedDays: readonly number[];
+  startTime: string;
+  endTime: string;
+  weeks: number;
+  recurringBaseWeek: string;
+  timezone?: string | undefined;
+}): {
+  slots?: Input<'/api/v1/teacher-availabilities/batch'>['slots'];
+  error?: string;
+} {
+  const { selectedDays, startTime, endTime, weeks, recurringBaseWeek } = params;
+  const tz = params.timezone ?? getUserTimezone();
+  if (selectedDays.length === 0) {
+    return { error: 'Chọn ít nhất một thứ trong tuần.' };
+  }
+  const startMin = parseTimeMinutes(startTime);
+  const endMin = parseTimeMinutes(endTime);
+  if (startMin === null || endMin === null) {
+    return { error: 'Nhập giờ bắt đầu và kết thúc hợp lệ (HH:MM).' };
+  }
+  if (endMin - startMin < 60) {
+    return { error: 'Mỗi khung giờ rảnh phải dài ít nhất 60 phút.' };
+  }
+  const sortedOffsets = [...selectedDays].sort((a, b) => a - b);
+  const total = sortedOffsets.length * weeks;
+  if (total > MAX_BATCH_SLOTS) {
+    return {
+      error: `Số khung giờ dự kiến (${total}) vượt quá giới hạn tối đa ${MAX_BATCH_SLOTS} khung mỗi lần.`,
+    };
+  }
+  const slots: Array<{ starts_at: string; ends_at: string }> = [];
+  for (let w = 0; w < weeks; w += 1) {
+    for (const offset of sortedOffsets) {
+      const day = shiftDay(recurringBaseWeek, w * 7 + offset);
+      const startsAt = localDateTimeToIsoInTimezone(`${day}T${startTime}`, tz);
+      const endsAt = localDateTimeToIsoInTimezone(`${day}T${endTime}`, tz);
+      if (!startsAt || !endsAt) {
+        return { error: 'Nhập giờ bắt đầu và kết thúc hợp lệ (HH:MM).' };
+      }
+      slots.push({ starts_at: startsAt, ends_at: endsAt });
+    }
+  }
+  return { slots };
 }
 
 export function AvailabilityBatchModal({
@@ -108,40 +163,21 @@ export function AvailabilityBatchModal({
   );
 
   const recurringBaseWeek = useMemo(() => weekStart(focusDay), [focusDay]);
+  const viewerTimezone = getUserTimezone();
+  const timezoneLabel = timezoneDisplayLabel(viewerTimezone);
 
   function buildRecurringSlots(): {
     slots?: Input<'/api/v1/teacher-availabilities/batch'>['slots'];
     error?: string;
   } {
-    if (selectedDays.length === 0) {
-      return { error: 'Chọn ít nhất một thứ trong tuần.' };
-    }
-    const startMin = parseTimeMinutes(startTime);
-    const endMin = parseTimeMinutes(endTime);
-    if (startMin === null || endMin === null) {
-      return { error: 'Nhập giờ bắt đầu và kết thúc hợp lệ (HH:MM).' };
-    }
-    if (endMin - startMin < 60) {
-      return { error: 'Mỗi khung giờ rảnh phải dài ít nhất 60 phút.' };
-    }
-    const sortedOffsets = [...selectedDays].sort((a, b) => a - b);
-    const total = sortedOffsets.length * weeks;
-    if (total > MAX_BATCH_SLOTS) {
-      return {
-        error: `Số khung giờ dự kiến (${total}) vượt quá giới hạn tối đa ${MAX_BATCH_SLOTS} khung mỗi lần.`,
-      };
-    }
-    const slots: Array<{ starts_at: string; ends_at: string }> = [];
-    for (let w = 0; w < weeks; w += 1) {
-      for (const offset of sortedOffsets) {
-        const day = shiftDay(recurringBaseWeek, w * 7 + offset);
-        slots.push({
-          starts_at: new Date(`${day}T${startTime}:00${VIETNAM_OFFSET}`).toISOString(),
-          ends_at: new Date(`${day}T${endTime}:00${VIETNAM_OFFSET}`).toISOString(),
-        });
-      }
-    }
-    return { slots };
+    return buildRecurringAvailabilitySlots({
+      selectedDays,
+      startTime,
+      endTime,
+      weeks,
+      recurringBaseWeek,
+      timezone: viewerTimezone,
+    });
   }
 
   function handleTabChange(nextTab: BatchTab) {
@@ -277,7 +313,7 @@ export function AvailabilityBatchModal({
             <>
               <p className="muted">
                 Sao chép {Math.min(sourceWeekSlots.length, MAX_BATCH_SLOTS)} khung giờ rảnh từ tuần{' '}
-                {weekStartKey} sang tuần tiếp theo (giờ Việt Nam).
+                {weekStartKey} sang tuần tiếp theo ({timezoneLabel}).
               </p>
               <Field id="batch-copy-shift" label="Sao chép sang">
                 <select
@@ -338,8 +374,8 @@ export function AvailabilityBatchModal({
       {tab === 'recurring' && (
         <div role="tabpanel" aria-labelledby="batch-tab-recurring" className="batch-tab-panel">
           <p className="muted">
-            Tạo khung giờ rảnh lặp lại theo giờ Việt Nam từ tuần {recurringBaseWeek} (tối đa{' '}
-            {MAX_BATCH_SLOTS} khung).
+            Tạo khung giờ rảnh lặp lại theo múi giờ {timezoneLabel} từ tuần {recurringBaseWeek} (tối
+            đa {MAX_BATCH_SLOTS} khung).
           </p>
           <fieldset className="batch-weekdays-fieldset">
             <legend>Các ngày trong tuần</legend>
@@ -371,7 +407,7 @@ export function AvailabilityBatchModal({
           </fieldset>
 
           <div className="batch-time-grid">
-            <Field id="batch-recurring-start" label="Bắt đầu (giờ VN)">
+            <Field id="batch-recurring-start" label={`Bắt đầu (${timezoneLabel})`}>
               <input
                 id="batch-recurring-start"
                 type="time"
@@ -384,7 +420,7 @@ export function AvailabilityBatchModal({
                 }}
               />
             </Field>
-            <Field id="batch-recurring-end" label="Kết thúc (giờ VN)">
+            <Field id="batch-recurring-end" label={`Kết thúc (${timezoneLabel})`}>
               <input
                 id="batch-recurring-end"
                 type="time"
@@ -470,10 +506,10 @@ export function AvailabilityBatchModal({
       {tab === 'block' && (
         <div role="tabpanel" aria-labelledby="batch-tab-block" className="batch-tab-panel">
           <p className="muted">
-            Xóa toàn bộ khung giờ rảnh còn trống trong một ngày (giờ Việt Nam). Các khung đã có buổi
-            học hoặc kéo dài qua nửa đêm sẽ được giữ nguyên và liệt kê bên dưới.
+            Xóa toàn bộ khung giờ rảnh còn trống trong một ngày ({timezoneLabel}). Các khung đã có
+            buổi học hoặc kéo dài qua nửa đêm sẽ được giữ nguyên và liệt kê bên dưới.
           </p>
-          <Field id="block-day-date" label="Ngày nghỉ (giờ Việt Nam)">
+          <Field id="block-day-date" label={`Ngày nghỉ (${timezoneLabel})`}>
             <input
               id="block-day-date"
               type="date"

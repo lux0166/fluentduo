@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   IconCalendar,
@@ -16,11 +16,15 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router';
+import { useLoad } from '@/api';
+import { formatUnreadBadgeCount, subscribeUnreadChatChanged } from '@/chat-workspace';
+import { getChatUnreadCount } from '@/classroom-booking-api';
 import { Aurora } from '@/components/ui/aurora';
 import { Button } from '@/components/ui/button';
 import { applyLearnerThemeToDocument, useLearnerTheme } from '@/learner-theme';
 import { cn } from '@/lib/utils';
 import { useMotion } from '@/motion';
+import { useRealtimeStream } from '@/realtime';
 import { AccountDropdown } from './account-dropdown';
 import { LearnerCommandPalette } from './learner-command-palette';
 import { shouldIgnoreGlobalShortcut } from './learner-command-utils';
@@ -198,6 +202,54 @@ function useMediaMatch(query: string) {
   return matches;
 }
 
+function useUnreadChatCount(userId?: string | undefined): number {
+  const unreadLoad = useLoad(
+    userId ? `unread-chat-count:${userId}` : '',
+    async (signal) => {
+      if (!userId) return null;
+      try {
+        return await getChatUnreadCount(signal);
+      } catch (caught) {
+        if (signal.aborted) throw caught;
+        return null;
+      }
+    },
+    { retainOnReload: true },
+  );
+
+  const refreshUnread = useEffectEvent(() => {
+    if (userId) unreadLoad.reload();
+  });
+
+  const { connected: sseConnected } = useRealtimeStream(
+    {
+      'chat.message': refreshUnread,
+      'chat.read': refreshUnread,
+    },
+    { enabled: Boolean(userId), userId },
+  );
+
+  useEffect(() => {
+    if (!userId) return;
+    const unsubscribe = subscribeUnreadChatChanged(() => refreshUnread());
+    const onVisibility = () => {
+      if (!document.hidden) refreshUnread();
+    };
+    if (sseConnected) {
+      return unsubscribe;
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(onVisibility, 60_000);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [userId, sseConnected]);
+
+  return unreadLoad.result.state === 'ready' ? (unreadLoad.result.data?.unread_chat_count ?? 0) : 0;
+}
+
 function LearnerShellInner({
   name,
   userId,
@@ -332,6 +384,8 @@ function LearnerShellInner({
     : null;
   const setAsideHost = asideCtx?.setAsideHost;
   const hasCustomAside = asideCtx?.hasCustomAside ?? false;
+  const unreadChatCount = useUnreadChatCount(userId);
+  const unreadChatBadge = formatUnreadBadgeCount(unreadChatCount);
 
   return (
     <div
@@ -515,14 +569,29 @@ function LearnerShellInner({
                     to="/student/tin-nhan"
                     data-tip="Tin nhắn 1-1"
                     aria-label="Tin nhắn 1-1"
+                    aria-describedby={unreadChatCount > 0 ? 'unread-chat-count' : undefined}
                     className={cn(
-                      'inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                      'relative inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                       pathname.startsWith('/student/tin-nhan')
                         ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                     )}
                   >
                     <IconMessageCircle size={19} stroke={1.75} aria-hidden="true" />
+                    {unreadChatBadge && (
+                      <>
+                        <span
+                          data-testid="learner-chat-unread-badge"
+                          className="absolute top-1 right-1 flex min-w-5 items-center justify-center rounded-full bg-destructive px-1 py-0.5 text-[0.6875rem] font-bold leading-none text-destructive-foreground tabular-nums"
+                          aria-hidden="true"
+                        >
+                          {unreadChatBadge}
+                        </span>
+                        <span className="sr-only" id="unread-chat-count">
+                          {unreadChatCount} tin nhắn chưa đọc
+                        </span>
+                      </>
+                    )}
                   </Link>
                   <Link
                     to="/student/ho-tro"

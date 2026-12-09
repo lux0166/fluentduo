@@ -1,9 +1,17 @@
 import { useState } from 'react';
 import { request, useAction, useLoad } from './api';
 import type { Input, Lesson, Output, Slot } from './api';
-import { WeekDayGrid } from './booking-calendar';
+import { buildWeekSlotQueryWindow, countWeekSlotsByDay, WeekDayGrid } from './booking-calendar';
 import { errorCode, errorMessage } from './copy';
-import { dateKey, midnight, shiftDay, timeLabel, weekStart } from './dates';
+import {
+  dateKey,
+  getUserTimezone,
+  shiftDay,
+  timeRange,
+  timeRangeInTimezone,
+  timezoneDisplayLabel,
+  weekStart,
+} from './dates';
 import { invalidateTeachersCache, loadTeachers } from './enrollments';
 import { Empty, Field, LoadState, Modal, Notice, WeekControls } from './ui';
 import { Button } from '@/components/ui/button';
@@ -35,15 +43,17 @@ export function RescheduleModal({
   const [selectedSlot, setSelectedSlot] = useState<Slot>();
   const [reason, setReason] = useState('');
   const action = useAction();
+  const viewerTimezone = getUserTimezone();
   const teachers = useLoad('reschedule-teachers:' + lesson.id, loadTeachers);
   const slots = useLoad(
-    'reschedule-slots:' + lesson.id + ':' + teacherId + ':' + start,
+    'reschedule-slots:' + lesson.id + ':' + teacherId + ':' + start + ':' + viewerTimezone,
     (signal) => {
+      const window = buildWeekSlotQueryWindow(start, viewerTimezone);
       const search = new URLSearchParams({
         teacher_id: teacherId,
         lesson_id: lesson.id,
-        from: midnight(start),
-        to: midnight(shiftDay(start, 7)),
+        from: window.from,
+        to: window.to,
       });
       return request<Slot[]>('/lesson-slots?' + search.toString(), { signal });
     },
@@ -52,10 +62,20 @@ export function RescheduleModal({
     teachers.result.state === 'ready'
       ? teachers.result.data.find((row) => row.id === teacherId)
       : undefined;
+  const slotCounts =
+    slots.result.state === 'ready'
+      ? countWeekSlotsByDay(slots.result.data, start, today, limit, viewerTimezone)
+      : undefined;
 
   return (
     <Modal title="Đổi giờ học" busy={action.busy} close={onClose}>
-      <p className="muted">Số buổi đã giữ chỗ sẽ được cập nhật theo lịch mới.</p>
+      <p className="muted">
+        Số buổi đã giữ chỗ sẽ được cập nhật theo lịch mới. Giờ hiển thị:{' '}
+        {timezoneDisplayLabel(viewerTimezone)}.
+        {activeTeacher?.timezone && activeTeacher.timezone !== viewerTimezone
+          ? ` Múi giờ giáo viên: ${timezoneDisplayLabel(activeTeacher.timezone)}.`
+          : ''}
+      </p>
       {teachers.result.state !== 'ready' ? (
         <LoadState
           {...(teachers.result.state === 'error' && {
@@ -117,6 +137,7 @@ export function RescheduleModal({
           day={day}
           today={today}
           limit={limit}
+          slotCounts={slotCounts}
           disabled={action.busy}
           onSelect={(nextDay) => {
             setSelectedSlot(undefined);
@@ -143,6 +164,7 @@ export function RescheduleModal({
                     key={time.availability_id + time.starts_at}
                     type="button"
                     variant={chosen ? 'default' : 'outline'}
+                    className="h-auto flex-col py-2 tabular-nums"
                     aria-pressed={chosen}
                     disabled={action.busy}
                     onClick={() => {
@@ -150,7 +172,13 @@ export function RescheduleModal({
                       setSelectedSlot(time);
                     }}
                   >
-                    {timeLabel(time.starts_at)}
+                    <span>{timeRange(time.starts_at, time.ends_at)}</span>
+                    {activeTeacher?.timezone && activeTeacher.timezone !== viewerTimezone && (
+                      <span className="text-[11px] font-normal opacity-80">
+                        GV:{' '}
+                        {timeRangeInTimezone(time.starts_at, time.ends_at, activeTeacher.timezone)}
+                      </span>
+                    )}
                   </Button>
                 );
               })}
@@ -186,6 +214,7 @@ export function RescheduleModal({
                   'VERSION_CONFLICT',
                   'INVALID_STATE',
                   'RESCHEDULE_WINDOW_CLOSED',
+                  'RESCHEDULE_LIMIT_REACHED',
                   'DIAGNOSTIC_REQUIRES_MENTOR',
                 ].includes(code)
               ) {
@@ -197,6 +226,7 @@ export function RescheduleModal({
                   'SLOT_CONFLICT',
                   'OUTSIDE_AVAILABILITY',
                   'INVALID_BOOKING_TIME',
+                  'DAILY_LESSON_LIMIT_REACHED',
                   'TEACHER_UNAVAILABLE',
                 ].includes(code)
               ) {

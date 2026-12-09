@@ -6,11 +6,14 @@ import {
   IconCalendarEvent,
   IconCalendarRepeat,
   IconCalendarWeek,
+  IconCheck,
   IconChevronLeft,
   IconChevronRight,
   IconCircleCheck,
+  IconCopy,
   IconDownload,
   IconExternalLink,
+  IconLink,
   IconList,
   IconMoon,
   IconMoonStars,
@@ -23,9 +26,14 @@ import {
   IconVideo,
   IconWallet,
 } from '@tabler/icons-react';
-import { safeHttpsUrl, useAction } from './api';
-import type { Credits, Enrollment, Lesson, useLoad } from './api';
+import { safeHttpsUrl, useAction, useLoad } from './api';
+import type { Credits, Enrollment, Lesson } from './api';
 import { downloadStudentScheduleIcs } from './calendar-export';
+import {
+  getStudentCalendarFeedToken,
+  rotateStudentCalendarFeedToken,
+  type StudentCalendarFeedResponse,
+} from './classroom-booking-api';
 import { errorMessage } from './copy';
 import {
   dateKey,
@@ -39,6 +47,7 @@ import {
 } from './dates';
 import {
   buildTimetableModel,
+  countActiveLessons,
   formatStudyDuration,
   formatWeekHeading,
   lessonPeriod,
@@ -57,10 +66,12 @@ import {
   Card,
   CardAction,
   CardContent,
+  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -414,7 +425,21 @@ function TimetableEmptyPanel({
   );
 }
 
-function TimetableSkeleton({ days, isWide }: { days: readonly WeekDayColumn[]; isWide: boolean }) {
+function shortOffsetLabel(tz: string): string {
+  const full = timezoneDisplayLabel(tz);
+  const match = /\(([^)]+)\)$/.exec(full);
+  return match?.[1] ?? full;
+}
+
+function TimetableSkeleton({
+  days,
+  isWide,
+  timezoneOffset,
+}: {
+  days: readonly WeekDayColumn[];
+  isWide: boolean;
+  timezoneOffset: string;
+}) {
   if (!isWide) {
     return (
       <div className="flex flex-col gap-4 p-4">
@@ -436,7 +461,7 @@ function TimetableSkeleton({ days, isWide }: { days: readonly WeekDayColumn[]; i
     <div aria-hidden="true">
       <div className="grid grid-cols-[62px_repeat(7,minmax(0,1fr))] border-b border-border bg-muted/35 xl:grid-cols-[84px_repeat(7,minmax(0,1fr))]">
         <div className="flex items-center justify-center px-1.5 py-3 text-[11px] font-medium text-muted-foreground">
-          GMT+7
+          {timezoneOffset}
         </div>
         {days.map((day) => (
           <div
@@ -481,6 +506,7 @@ function DesktopTimetableMatrix({
   teacherNames,
   enrollment,
   isCurrentWeek,
+  viewerTimezone,
   onJumpCurrentWeek,
 }: {
   model: TimetableModel;
@@ -490,12 +516,15 @@ function DesktopTimetableMatrix({
   teacherNames: ReadonlyMap<string, string>;
   enrollment: Enrollment;
   isCurrentWeek: boolean;
+  viewerTimezone: string;
   onJumpCurrentWeek: () => void;
 }) {
+  const tzFullLabel = timezoneDisplayLabel(viewerTimezone);
+  const tzOffset = shortOffsetLabel(viewerTimezone);
   return (
     <Table className="w-full table-fixed border-collapse">
       <TableCaption className="sr-only">
-        Thời khóa biểu tuần {weekHeading} theo múi giờ Việt Nam (GMT+7)
+        Thời khóa biểu tuần {weekHeading} theo múi giờ {tzFullLabel}
       </TableCaption>
       <TableHeader>
         <TableRow className="border-b border-border bg-muted/35 hover:bg-muted/35">
@@ -506,7 +535,7 @@ function DesktopTimetableMatrix({
             <div className="flex flex-col items-center justify-center">
               <span className="text-[11px] font-semibold text-foreground">Buổi</span>
               <span className="text-[11px] font-normal text-muted-foreground tabular-nums">
-                GMT+7
+                {tzOffset}
               </span>
             </div>
           </TableHead>
@@ -783,7 +812,7 @@ function MobileWeekStripTimetable({
                     {day.isToday && <Badge variant="info">Hôm nay</Badge>}
                   </div>
                   <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                    {dayLessons.length} buổi
+                    {countActiveLessons(dayLessons)} buổi
                   </span>
                 </div>
                 <div className="flex flex-col gap-2">
@@ -914,7 +943,7 @@ function ScheduleAgendaList({
                 {day.isToday && <Badge variant="info">Hôm nay</Badge>}
               </div>
               <span className="text-xs text-muted-foreground tabular-nums">
-                {dayLessons.length} buổi
+                {countActiveLessons(dayLessons)} buổi
               </span>
             </div>
             <div className="flex flex-col gap-2 p-2.5 sm:p-3">
@@ -1039,6 +1068,167 @@ function EnrollmentBookingStatusBadge({ enrollment }: { enrollment: Enrollment }
   return null;
 }
 
+function StudentCalendarFeedCard({ enrollmentId }: { enrollmentId: string }) {
+  const [feedOverride, setFeedOverride] = useState<StudentCalendarFeedResponse | null>(null);
+  const [copiedKind, setCopiedKind] = useState<'webcal' | 'https' | null>(null);
+  const [notice, setNotice] = useState('');
+  const rotateAction = useAction();
+
+  const feedLoad = useLoad(
+    `student-calendar-feed:${enrollmentId}`,
+    (signal) => getStudentCalendarFeedToken(signal),
+    { retainOnReload: true },
+  );
+
+  const feed = feedOverride ?? (feedLoad.result.state === 'ready' ? feedLoad.result.data : null);
+
+  async function copyUrl(url: string, kind: 'webcal' | 'https') {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setCopiedKind(kind);
+        setNotice(
+          kind === 'webcal'
+            ? 'Đã sao chép liên kết webcal để dán vào Apple Calendar hoặc Outlook.'
+            : 'Đã sao chép liên kết .ics (HTTPS) để thêm vào Google Calendar.',
+        );
+        window.setTimeout(() => setCopiedKind(null), 2500);
+      } else {
+        setNotice(
+          'Trình duyệt không hỗ trợ sao chép tự động. Hãy chọn và sao chép trực tiếp từ ô liên kết.',
+        );
+      }
+    } catch {
+      setNotice('Không thể sao chép tự động. Hãy chọn và sao chép thủ công từ ô liên kết.');
+    }
+  }
+
+  return (
+    <Card
+      className="rounded-2xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+      data-testid="student-calendar-sync-card"
+    >
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-3">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <IconLink size={17} stroke={1.75} className="text-primary" aria-hidden="true" />
+            <CardTitle className="text-sm">Đồng bộ lịch (webcal / .ics)</CardTitle>
+          </div>
+          <CardDescription className="text-xs">
+            Đăng ký lịch học cá nhân trên Google Calendar, Apple Calendar hoặc Outlook để tự động
+            cập nhật khi có buổi học mới hoặc đổi giờ.
+          </CardDescription>
+        </div>
+        {feed && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11"
+            disabled={rotateAction.busy}
+            onClick={() => {
+              setNotice('');
+              void rotateAction.run(
+                async () => {
+                  const rotated = await rotateStudentCalendarFeedToken();
+                  setFeedOverride(rotated);
+                  setNotice('Đã tạo liên kết đồng bộ lịch mới. Liên kết cũ đã được vô hiệu hóa.');
+                },
+                (err) => errorMessage(err),
+              );
+            }}
+          >
+            <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+            <span>{rotateAction.busy ? 'Đang tạo mã mới…' : 'Đổi mã liên kết'}</span>
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {feedLoad.result.state === 'loading' && !feed ? (
+          <LoadState />
+        ) : feedLoad.result.state === 'error' && !feed ? (
+          <LoadState message={feedLoad.result.message} retry={feedLoad.reload} />
+        ) : feed ? (
+          <>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="calendar-webcal-url"
+                  className="text-xs font-medium text-muted-foreground"
+                >
+                  Liên kết webcal (Apple Calendar / Outlook)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="calendar-webcal-url"
+                    type="text"
+                    readOnly
+                    value={feed.webcal_url}
+                    className="font-mono text-xs"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 shrink-0"
+                    onClick={() => void copyUrl(feed.webcal_url, 'webcal')}
+                  >
+                    {copiedKind === 'webcal' ? (
+                      <IconCheck data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                    ) : (
+                      <IconCopy data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                    )}
+                    <span>{copiedKind === 'webcal' ? 'Đã chép' : 'Sao chép'}</span>
+                  </Button>
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="calendar-ics-url"
+                  className="text-xs font-medium text-muted-foreground"
+                >
+                  Liên kết .ics qua HTTPS (Google Calendar · Thêm từ URL)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="calendar-ics-url"
+                    type="text"
+                    readOnly
+                    value={feed.feed_url}
+                    className="font-mono text-xs"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 shrink-0"
+                    onClick={() => void copyUrl(feed.feed_url, 'https')}
+                  >
+                    {copiedKind === 'https' ? (
+                      <IconCheck data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                    ) : (
+                      <IconCopy data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                    )}
+                    <span>{copiedKind === 'https' ? 'Đã chép' : 'Sao chép'}</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+            <p className="m-0 text-xs text-muted-foreground">
+              Liên kết này chứa mã riêng của tài khoản. Nếu lỡ chia sẻ nhầm, hãy nhấn Đổi mã liên
+              kết để vô hiệu hóa địa chỉ cũ ngay lập tức.
+            </p>
+          </>
+        ) : null}
+        {notice && <Notice>{notice}</Notice>}
+        {rotateAction.error && <Notice error>{rotateAction.error}</Notice>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function LearnerScheduleTimetable({
   enrollment,
   start,
@@ -1085,7 +1275,9 @@ export function LearnerScheduleTimetable({
     result.state === 'ready' ? result.data.lessons : [],
     start,
     todayIso,
+    viewerTimezone,
   );
+  const activeWeekCount = model.counts.total - model.counts.cancelled;
 
   function moveWeek(nextStart: string) {
     setSelectedDay(null);
@@ -1260,9 +1452,9 @@ export function LearnerScheduleTimetable({
               <CardTitle className="text-base font-semibold tracking-tight text-foreground tabular-nums sm:text-lg">
                 {weekHeading}
               </CardTitle>
-              {result.state === 'ready' && model.counts.total > 0 && (
+              {result.state === 'ready' && activeWeekCount > 0 && (
                 <Badge variant="secondary" className="tabular-nums">
-                  {model.counts.total} buổi
+                  {activeWeekCount} buổi
                   {model.counts.studyMinutes > 0
                     ? ' · ' + formatStudyDuration(model.counts.studyMinutes)
                     : ''}
@@ -1301,7 +1493,11 @@ export function LearnerScheduleTimetable({
 
         <CardContent className="p-0">
           {result.state === 'loading' ? (
-            <TimetableSkeleton days={model.days} isWide={isWide} />
+            <TimetableSkeleton
+              days={model.days}
+              isWide={isWide}
+              timezoneOffset={shortOffsetLabel(viewerTimezone)}
+            />
           ) : result.state === 'error' ? (
             <div className="p-5 sm:p-6">
               <LoadState message={result.message} retry={reload} />
@@ -1324,6 +1520,7 @@ export function LearnerScheduleTimetable({
               teacherNames={result.data.teacherNames}
               enrollment={enrollment}
               isCurrentWeek={isCurrentWeek}
+              viewerTimezone={viewerTimezone}
               onJumpCurrentWeek={() => moveWeek(currentWeekStart)}
             />
           ) : (
@@ -1383,6 +1580,8 @@ export function LearnerScheduleTimetable({
           </div>
         </CardFooter>
       </Card>
+
+      <StudentCalendarFeedCard enrollmentId={enrollment.id} />
     </div>
   );
 }

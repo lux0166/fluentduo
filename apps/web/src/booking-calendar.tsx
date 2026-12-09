@@ -1,5 +1,47 @@
-import { fullDay, shiftDay } from './dates';
+import {
+  dateKeyInTimezone,
+  fullDay,
+  getUserTimezone,
+  HOUR_MS,
+  midnightInTimezone,
+  shiftDay,
+} from './dates';
 import { cn } from './lib/utils';
+
+const MIDNIGHT_CROSSING_PAD_MS = 2 * HOUR_MS;
+
+/**
+ * Query a 7-day slot window with a +2h safety pad past Sunday 24:00 so lessons
+ * starting late Sunday night (e.g. 23:30–00:30) are never clipped by backend ends_at <= to.
+ */
+export function buildWeekSlotQueryWindow(
+  weekStartIso: string,
+  tz: string = getUserTimezone(),
+): { from: string; to: string } {
+  const from = midnightInTimezone(weekStartIso, tz);
+  const nextWeekStartMs = Date.parse(midnightInTimezone(shiftDay(weekStartIso, 7), tz));
+  const to = new Date(nextWeekStartMs + MIDNIGHT_CROSSING_PAD_MS).toISOString();
+  return { from, to };
+}
+
+/** Count slots per calendar day strictly within [weekStartIso..weekStartIso+6] and [today..limit]. */
+export function countWeekSlotsByDay<T extends { starts_at: string }>(
+  slots: readonly T[],
+  weekStartIso: string,
+  today: string,
+  limit: string,
+  tz: string = getUserTimezone(),
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  const weekEndIso = shiftDay(weekStartIso, 6);
+  for (const item of slots) {
+    const day = dateKeyInTimezone(item.starts_at, tz);
+    if (day < weekStartIso || day > weekEndIso) continue;
+    if (day < today || day > limit) continue;
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  return counts;
+}
 
 export function WeekDayGrid({
   start,

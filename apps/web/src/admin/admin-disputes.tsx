@@ -5,6 +5,7 @@ import { listPath, request, safeHttpsUrl, useAction, useLoad } from '../api';
 import type { Input, Output, User } from '../api';
 import { errorCode, errorMessage } from '../copy';
 import { calendarDate, fullDay, timeLabel, timeRange } from '../dates';
+import { LessonAttendanceLogCard } from '../lesson-attendance-log';
 import {
   disputeReasonLabels,
   DisputeStatusBadge,
@@ -52,6 +53,7 @@ export function AdminDisputesPage({ user }: { user: User }) {
   const [statusFilter, setStatusFilter] = useState<'' | DisputeStatus>('open');
   const [cursors, setCursors] = useState<string[]>([]);
   const [selected, setSelected] = useState<DisputeItem | null>(null);
+  const [expandedLogIds, setExpandedLogIds] = useState<Record<string, boolean>>({});
   const [outcome, setOutcome] = useState<ResolveOutcome>('upheld');
   const [targetStatus, setTargetStatus] = useState<'teacher_no_show' | 'cancelled'>(
     'teacher_no_show',
@@ -209,6 +211,19 @@ export function AdminDisputesPage({ user }: { user: User }) {
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setExpandedLogIds((prev) => ({
+                              ...prev,
+                              [item.id]: !prev[item.id],
+                            }))
+                          }
+                        >
+                          {expandedLogIds[item.id] ? 'Ẩn nhật ký phòng' : 'Nhật ký phòng học'}
+                        </Button>
                         <Button asChild variant="outline" size="sm">
                           <Link to={`/admin/buoi-hoc/${item.lesson_id}`}>
                             <IconExternalLink data-icon="inline-start" />
@@ -224,6 +239,10 @@ export function AdminDisputesPage({ user }: { user: User }) {
                     </div>
 
                     <p className="text-sm text-foreground">{item.description}</p>
+
+                    {expandedLogIds[item.id] && (
+                      <LessonAttendanceLogCard lessonId={item.lesson_id} />
+                    )}
 
                     {safeEvidence.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -355,6 +374,8 @@ export function AdminDisputesPage({ user }: { user: User }) {
                   </div>
                   <p>{selected.description}</p>
                 </div>
+
+                <LessonAttendanceLogCard lessonId={selected.lesson_id} />
 
                 <Field>
                   <FieldLabel htmlFor="resolve-outcome">Quyết định xử lý</FieldLabel>

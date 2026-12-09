@@ -285,8 +285,7 @@ export function EnrollmentChangeActions({
 
   if (enrollment.status === 'closed') return null;
 
-  const isSingleFreeTrial =
-    enrollment.agreed_price_vnd === 0 && enrollment.package_units_snapshot <= 1;
+  const isFreeTrial = enrollment.agreed_price_vnd === 0;
 
   return (
     <>
@@ -301,7 +300,7 @@ export function EnrollmentChangeActions({
         <span>Xin đổi giáo viên</span>
       </Button>
       {enrollment.status === 'active' ? (
-        !isSingleFreeTrial && (
+        !isFreeTrial && (
           <Button
             type="button"
             variant="outline"

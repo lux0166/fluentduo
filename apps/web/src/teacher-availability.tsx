@@ -4,8 +4,9 @@ import { collectPages, request, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { AvailabilityBatchModal } from './availability-batch-modal';
 import { AvailabilityForm } from './availability-form';
-import { availabilityTimeLabel } from './availability-data';
+import { availabilityTimeLabel, validateMaxLessonsPerDay } from './availability-data';
 import type { Availability } from './availability-data';
+export { validateMaxLessonsPerDay };
 import { errorCode, errorMessage } from './copy';
 import {
   dateKey,
@@ -404,6 +405,7 @@ function RecurringAndLimitsSection({
   const [materializeDays, setMaterializeDays] = useState(28);
   const [bufferMinutes, setBufferMinutes] = useState<number>(0);
   const [maxLessonsPerDay, setMaxLessonsPerDay] = useState<string>('');
+  const [maxLessonsError, setMaxLessonsError] = useState('');
   const [limitsInitializedFor, setLimitsInitializedFor] = useState('');
   const [localNotice, setLocalNotice] = useState('');
 
@@ -466,17 +468,19 @@ function RecurringAndLimitsSection({
           </div>
           <form
             className="form-grid"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               setLocalNotice('');
-              const trimmedMax = maxLessonsPerDay.trim();
-              const parsedMax = trimmedMax === '' ? null : Number(trimmedMax);
-              if (
-                parsedMax !== null &&
-                (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 20)
-              ) {
+              const maxError = validateMaxLessonsPerDay(maxLessonsPerDay);
+              if (maxError) {
+                setMaxLessonsError(maxError);
+                document.getElementById('teacher-max-lessons-day')?.focus();
                 return;
               }
+              setMaxLessonsError('');
+              const trimmedMax = maxLessonsPerDay.trim();
+              const parsedMax = trimmedMax === '' ? null : Number(trimmedMax);
               void limitsAction.run(async () => {
                 const updated = await limitsAction.send<TeacherMeProfile>('/teachers/me/profile', {
                   method: 'PATCH',
@@ -509,6 +513,7 @@ function RecurringAndLimitsSection({
             <Field
               id="teacher-max-lessons-day"
               label="Số buổi tối đa mỗi ngày (để trống nếu không giới hạn)"
+              error={maxLessonsError}
             >
               <input
                 id="teacher-max-lessons-day"
@@ -518,7 +523,12 @@ function RecurringAndLimitsSection({
                 step={1}
                 placeholder="Không giới hạn"
                 value={maxLessonsPerDay}
-                onChange={(event) => setMaxLessonsPerDay(event.target.value)}
+                aria-invalid={Boolean(maxLessonsError)}
+                aria-describedby={maxLessonsError ? 'teacher-max-lessons-day-error' : undefined}
+                onChange={(event) => {
+                  setMaxLessonsPerDay(event.target.value);
+                  if (maxLessonsError) setMaxLessonsError('');
+                }}
               />
             </Field>
             {limitsAction.error && <Notice error>{limitsAction.error}</Notice>}

@@ -5,18 +5,51 @@ import {
   IconArrowRight,
   IconAward,
   IconBook,
+  IconCalendarEvent,
   IconClock,
   IconPlayerPlay,
+  IconStar,
   IconStarFilled,
   IconUsers,
 } from '@tabler/icons-react';
 import { request, safeHttpsUrl, useLoad } from './api';
 import type { Output } from './api';
+import {
+  getPublicTeacherAvailabilityPreview,
+  getPublicTeacherReviews,
+  groupPreviewSlotsByDay,
+  type GroupedPreviewDay,
+  type PublicTeacherReviewItem,
+} from './classroom-booking-api';
 import { onboardingPolicies } from './copy';
+import {
+  calendarDate,
+  fullDayInTimezone,
+  getUserTimezone,
+  timeRangeInTimezone,
+  timezoneDisplayLabel,
+} from './dates';
 import { PublicPage } from './public-page';
 import { vnd } from './setup-forms';
 import { Empty, Field, LoadState } from './ui';
 import './public-catalog.css';
+
+export { groupPreviewSlotsByDay, type GroupedPreviewDay };
+
+function StarRatingRow({ rating, size = 14 }: { rating: number; size?: number }) {
+  const rounded = Math.round(Math.max(0, Math.min(5, rating)));
+  return (
+    <span className="inline-flex items-center gap-0.5 text-[var(--lp-action)]" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((star) =>
+        star <= rounded ? (
+          <IconStarFilled key={star} size={size} />
+        ) : (
+          <IconStar key={star} size={size} stroke={1.75} />
+        ),
+      )}
+    </span>
+  );
+}
 
 type PublicCourse = Output<'/api/v1/public/courses'>['items'][number];
 type PublicTeacher = Output<'/api/v1/public/teachers'>['items'][number];
@@ -427,10 +460,16 @@ export function PublicTeachersPage() {
 
 export function PublicTeacherDetailPage() {
   const { id } = useParams();
+  const viewerTimezone = getUserTimezone();
+  const [extraReviews, setExtraReviews] = useState<PublicTeacherReviewItem[]>([]);
+  const [extraCursor, setExtraCursor] = useState<string | null | undefined>(undefined);
+  const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
 
   useEffect(() => {
     document.title = 'Hồ sơ giáo viên · FluentDuo';
     window.scrollTo(0, 0);
+    setExtraReviews([]);
+    setExtraCursor(undefined);
   }, [id]);
 
   const loaded = useLoad(`public-teacher:${id ?? ''}`, (signal) =>
@@ -439,8 +478,54 @@ export function PublicTeacherDetailPage() {
       : Promise.reject(new Error('Missing teacher id')),
   );
 
+  const previewLoad = useLoad(id ? `public-teacher-preview:${id}` : '', async (signal) => {
+    if (!id) return null;
+    try {
+      return await getPublicTeacherAvailabilityPreview(id, 7, undefined, signal);
+    } catch (caught) {
+      if (signal.aborted) throw caught;
+      return null;
+    }
+  });
+
+  const reviewsLoad = useLoad(id ? `public-teacher-reviews:${id}` : '', async (signal) => {
+    if (!id) return null;
+    try {
+      return await getPublicTeacherReviews(id, { limit: 10 }, signal);
+    } catch (caught) {
+      if (signal.aborted) throw caught;
+      return null;
+    }
+  });
+
   const teacher = loaded.result.state === 'ready' ? loaded.result.data : undefined;
   const safeVideo = safeHttpsUrl(teacher?.intro_video_url);
+  const previewData = previewLoad.result.state === 'ready' ? previewLoad.result.data : null;
+  const reviewsData = reviewsLoad.result.state === 'ready' ? reviewsLoad.result.data : null;
+  const groupedPreviewDays = previewData
+    ? groupPreviewSlotsByDay(previewData.slots, viewerTimezone)
+    : [];
+  const allReviews: PublicTeacherReviewItem[] = (() => {
+    const initial = reviewsData?.items ?? [];
+    const seen = new Set(initial.map((r) => r.id));
+    return [...initial, ...extraReviews.filter((r) => !seen.has(r.id))];
+  })();
+  const reviewsNextCursor =
+    extraCursor !== undefined ? extraCursor : (reviewsData?.next_cursor ?? null);
+  const syncedAvgRating = reviewsData?.avg_rating ?? teacher?.avg_rating ?? null;
+  const syncedReviewCount = reviewsData?.review_count ?? teacher?.review_count ?? 0;
+
+  async function handleLoadMoreReviews() {
+    if (!id || !reviewsNextCursor || loadingMoreReviews) return;
+    setLoadingMoreReviews(true);
+    try {
+      const page = await getPublicTeacherReviews(id, { limit: 10, cursor: reviewsNextCursor });
+      setExtraReviews((prev) => [...prev, ...page.items]);
+      setExtraCursor(page.next_cursor);
+    } finally {
+      setLoadingMoreReviews(false);
+    }
+  }
 
   return (
     <PublicPage
@@ -494,11 +579,13 @@ export function PublicTeacherDetailPage() {
 
           <div className="catalog-badges">
             <span className="catalog-badge">{teacher.experience_years} năm kinh nghiệm</span>
-            <span className="catalog-badge">Múi giờ: {teacher.timezone}</span>
-            {teacher.avg_rating !== null && (
+            <span className="catalog-badge">Múi giờ: {timezoneDisplayLabel(teacher.timezone)}</span>
+            {syncedAvgRating !== null && (
               <span className="catalog-badge catalog-badge-accent">
-                <IconStarFilled size={13} aria-hidden="true" />
-                {teacher.avg_rating.toFixed(1)} · {teacher.review_count} đánh giá
+                <StarRatingRow rating={syncedAvgRating} size={13} />
+                <span className="tabular-nums">
+                  {syncedAvgRating.toFixed(1)} · {syncedReviewCount} đánh giá
+                </span>
               </span>
             )}
             {teacher.languages.map((lang) => (
@@ -558,6 +645,122 @@ export function PublicTeacherDetailPage() {
               </p>
             </section>
           )}
+
+          <section className="legal-section" data-testid="public-teacher-availability-preview">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <IconCalendarEvent size={18} stroke={1.75} aria-hidden="true" />
+                <h2>Khung giờ trống 7 ngày tới</h2>
+              </div>
+              <span className="text-xs text-[var(--lp-text-muted)] tabular-nums">
+                Hiển thị theo {timezoneDisplayLabel(viewerTimezone)}
+                {previewData ? ` · ${previewData.duration_minutes} phút/buổi` : ''}
+              </span>
+            </div>
+            {previewLoad.result.state === 'loading' ? (
+              <LoadState />
+            ) : groupedPreviewDays.length === 0 ? (
+              <p className="text-sm text-[var(--lp-text-muted)]">
+                Giáo viên hiện chưa mở khung giờ trống nào trong 7 ngày tới. Bạn vẫn có thể đăng ký
+                học để được sắp xếp lịch phù hợp.
+              </p>
+            ) : (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {groupedPreviewDays.map((group) => (
+                  <div
+                    key={group.dayKey}
+                    className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card/60 p-3.5"
+                  >
+                    <h3 className="m-0 text-sm font-semibold text-[var(--lp-text)]">
+                      {fullDayInTimezone(group.dayKey, viewerTimezone)}
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.slots.slice(0, 8).map((slot) => (
+                        <span key={slot.starts_at} className="catalog-badge tabular-nums">
+                          {timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}
+                        </span>
+                      ))}
+                      {group.slots.length > 8 && (
+                        <span className="text-xs text-[var(--lp-text-muted)]">
+                          +{group.slots.length - 8} khung giờ khác
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Link className="journey-button button-primary" to="/hoc-thu">
+                Đặt buổi học thử với lịch này
+                <IconArrowRight size={18} aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          <section className="legal-section" data-testid="public-teacher-reviews">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2>Đánh giá xác thực từ học viên</h2>
+              {syncedAvgRating !== null && (
+                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--lp-text)] tabular-nums">
+                  <StarRatingRow rating={syncedAvgRating} size={15} />
+                  <span>
+                    {syncedAvgRating.toFixed(1)} / 5 ({syncedReviewCount} đánh giá)
+                  </span>
+                </div>
+              )}
+            </div>
+            {reviewsLoad.result.state === 'loading' ? (
+              <LoadState />
+            ) : allReviews.length === 0 ? (
+              <p className="text-sm text-[var(--lp-text-muted)]">
+                Chưa có nhận xét công khai nào từ học viên cho giáo viên này.
+              </p>
+            ) : (
+              <div className="mt-3 flex flex-col gap-3">
+                <ol className="m-0 flex list-none flex-col gap-3 p-0">
+                  {allReviews.map((review) => (
+                    <li
+                      key={review.id}
+                      className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card/60 p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-[var(--lp-text)]">
+                            {review.reviewer_name}
+                          </span>
+                          <StarRatingRow rating={review.satisfaction} size={13} />
+                          <span className="text-xs font-medium text-[var(--lp-text-muted)] tabular-nums">
+                            {review.satisfaction}/5 · Phù hợp {review.content_fit}/5
+                          </span>
+                        </div>
+                        <span className="text-xs text-[var(--lp-text-muted)] tabular-nums">
+                          {calendarDate(review.created_at)}
+                        </span>
+                      </div>
+                      {review.comment && (
+                        <p className="m-0 whitespace-pre-wrap text-sm leading-relaxed text-[var(--lp-text)]">
+                          {review.comment}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+                {reviewsNextCursor && (
+                  <div>
+                    <button
+                      type="button"
+                      className="journey-button button-outline"
+                      disabled={loadingMoreReviews}
+                      onClick={() => void handleLoadMoreReviews()}
+                    >
+                      {loadingMoreReviews ? 'Đang tải thêm…' : 'Xem thêm đánh giá'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         </article>
       )}
     </PublicPage>

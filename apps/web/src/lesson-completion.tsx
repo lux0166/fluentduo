@@ -2,7 +2,12 @@ import { useEffect, useId, useState } from 'react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode, errorMessage } from './copy';
-import { fullDay, timeLabel } from './dates';
+import { fullDay, getUserTimezone, timeLabel, timezoneDisplayLabel } from './dates';
+import {
+  resolveCompletionEligibility,
+  STUDENT_NO_SHOW_UNLOCK_MS,
+  type CompletionEligibility,
+} from './learner-schedule-utils';
 import { getLessonNote } from './lesson-notes';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, LoadState, Modal, Notice, lessonStatus } from './ui';
@@ -12,6 +17,8 @@ import { Textarea } from '@/components/ui/textarea';
 type Body = Input<'/api/v1/lessons/{id}/completions'>;
 type Completed = Output<'/api/v1/lessons/{id}/completions', 'post'>;
 type GoalLinks = Output<'/api/v1/lessons/{id}/learning-goals'>;
+
+export { resolveCompletionEligibility, STUDENT_NO_SHOW_UNLOCK_MS, type CompletionEligibility };
 
 async function getLessonGoals(id: string, signal?: AbortSignal): Promise<GoalLinks | null> {
   try {
@@ -78,7 +85,11 @@ function CompletionFields({
   saved: (row: Completed) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const [attendance, setAttendance] = useState<Body['attendance']>('attended');
+  const [nowMs, setNowMs] = useState(Date.now);
+  const eligibility = resolveCompletionEligibility(lesson, nowMs);
+  const [attendance, setAttendance] = useState<Body['attendance']>(
+    () => resolveCompletionEligibility(lesson).defaultAttendance,
+  );
   const [summary, setSummary] = useState(initialSummary),
     [version, setVersion] = useState(lesson.version);
   const [goals, setGoals] = useState<GoalLinks | null>(initialGoals);
@@ -90,6 +101,17 @@ function CompletionFields({
     [conflict, setConflict] = useState(false),
     [latest, setLatest] = useState<Lesson>();
   const action = useAction();
+  useEffect(() => {
+    if (eligibility.canMarkAttended || !Number.isFinite(eligibility.attendedAvailableAtMs)) return;
+    const delay = Math.max(100, eligibility.attendedAvailableAtMs - nowMs + 50);
+    const timer = window.setTimeout(() => setNowMs(Date.now()), Math.min(delay, 30_000));
+    return () => window.clearTimeout(timer);
+  }, [eligibility.canMarkAttended, eligibility.attendedAvailableAtMs, nowMs]);
+  useEffect(() => {
+    if (!eligibility.canMarkAttended && attendance === 'attended') {
+      setAttendance('no_show');
+    }
+  }, [eligibility.canMarkAttended, attendance]);
   useEffect(() => {
     onBusy(action.busy);
   }, [action.busy, onBusy]);
@@ -183,23 +205,35 @@ function CompletionFields({
             },
             (error) =>
               errorCode(error) === 'TOO_EARLY'
-                ? 'Chưa đến giờ kết thúc buổi học. Bạn có thể xác nhận từ ' +
+                ? 'Chưa đến thời điểm xác nhận trạng thái này. Ghi nhận Đã học mở từ ' +
                   fullDay(lesson.ends_at) +
                   ' · ' +
                   timeLabel(lesson.ends_at) +
-                  ' (giờ Việt Nam).'
+                  ' (' +
+                  timezoneDisplayLabel(getUserTimezone()) +
+                  ').'
                 : errorMessage(error),
           );
         }}
       >
-        <Field id="completion-attendance" label="Tình trạng tham gia">
+        <Field
+          id="completion-attendance"
+          label="Tình trạng tham gia"
+          help={
+            !eligibility.canMarkAttended
+              ? `Trước giờ kết thúc buổi học (${timeLabel(lesson.ends_at)}), bạn có thể báo học viên vắng mặt sau 15 phút chờ. Lựa chọn "Đã học" mở từ ${timeLabel(lesson.ends_at)}.`
+              : undefined
+          }
+        >
           <NativeSelect
             id="completion-attendance"
             value={attendance}
             disabled={action.busy || Boolean(pending)}
             onChange={(event) => setAttendance(event.target.value as Body['attendance'])}
           >
-            <option value="attended">Đã học</option>
+            <option value="attended" disabled={!eligibility.canMarkAttended}>
+              {eligibility.canMarkAttended ? 'Đã học' : 'Đã học (mở sau giờ kết thúc)'}
+            </option>
             <option value="no_show">Vắng mặt</option>
           </NativeSelect>
         </Field>

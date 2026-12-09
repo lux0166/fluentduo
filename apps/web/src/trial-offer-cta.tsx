@@ -33,11 +33,13 @@ type StudentCatalog = Output<'/api/v1/student/catalog'>;
 type CatalogCourse = StudentCatalog['items'][number];
 type CreditLedger = Output<'/api/v1/enrollments/{id}/credit-ledger'>;
 
-const TRIAL_MICRO_STEPS = [
-  'Chọn giáo viên & khung giờ rảnh phù hợp',
-  'Học 1–1 trực tiếp 60 phút · xác nhận Nói & Viết',
-  'Chốt lộ trình cá nhân · chỉ trả phí khi chọn gói',
-] as const;
+function buildTrialMicroSteps(durationMinutes: number): readonly string[] {
+  return [
+    'Chọn giáo viên & khung giờ rảnh phù hợp',
+    `Học 1–1 trực tiếp ${durationMinutes} phút · xác nhận Nói & Viết`,
+    'Chốt lộ trình cá nhân · chỉ trả phí khi chọn gói',
+  ];
+}
 
 export function useTrialOffer(scopeKey: string, enabled = true) {
   const { result, reload } = useLoad(
@@ -89,6 +91,8 @@ export function TrialOfferCard({
   hasFramework?: boolean | undefined;
   catalogPath?: string | undefined;
 }) {
+  const durationMinutes = offer?.course.lesson_duration_minutes ?? 60;
+  const trialMicroSteps = buildTrialMicroSteps(durationMinutes);
   const href = offer
     ? catalogPath + '?hoc-thu=' + encodeURIComponent(offer.course.id)
     : catalogPath;
@@ -108,7 +112,7 @@ export function TrialOfferCard({
             </span>
             {offer && (
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                1–1 · 60 phút
+                1–1 · {durationMinutes} phút
               </span>
             )}
           </div>
@@ -119,11 +123,13 @@ export function TrialOfferCard({
                 {offer ? 'Miễn phí' : 'Gói 1–1'}
               </span>
               <span className="text-xs text-muted-foreground">
-                {offer ? '/ 1 buổi' : '/ chính thức'}
+                {offer ? `/ ${offer.units} buổi` : '/ chính thức'}
               </span>
             </div>
             <h2 className="m-0 min-h-9 text-xs font-medium leading-snug text-foreground">
-              {offer ? '1 buổi học thử 1–1 miễn phí · 0 ₫' : 'Sẵn sàng chọn gói học chính thức'}
+              {offer
+                ? `${offer.units} buổi học thử 1–1 miễn phí · 0 ₫`
+                : 'Sẵn sàng chọn gói học chính thức'}
             </h2>
           </div>
 
@@ -141,7 +147,7 @@ export function TrialOfferCard({
           </p>
           {offer ? (
             <ol className="m-0 flex list-none flex-col gap-2.5 p-0 text-xs leading-relaxed text-foreground/85">
-              {TRIAL_MICRO_STEPS.map((stepText) => (
+              {trialMicroSteps.map((stepText) => (
                 <li key={stepText} className="flex items-start gap-2">
                   <IconCheck
                     size={15}
@@ -177,10 +183,10 @@ export function TrialOfferCard({
     >
       <div className="flex flex-col gap-1">
         <span className="text-[11px] font-semibold tracking-wider text-primary uppercase">
-          {offer ? 'Học thử 1–1 · 60 phút' : 'Tiếp tục lộ trình'}
+          {offer ? `Học thử 1–1 · ${durationMinutes} phút` : 'Tiếp tục lộ trình'}
         </span>
         <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-          {offer ? '1 buổi học thử 1–1 miễn phí · 0 ₫' : 'Bắt đầu học'}
+          {offer ? `${offer.units} buổi học thử 1–1 miễn phí · 0 ₫` : 'Bắt đầu học'}
         </h2>
         <p className="m-0 text-xs text-muted-foreground">{description}</p>
       </div>
