@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
 import { runBestEffortWithSavepoint, type SqlClient } from '../../../shared/database/database';
+import type { AiEvaluationResult } from '../../first-conversation/ai-assessment.types';
 import type { ListeningResult, SpeakingResult } from '../../first-conversation/assessment.schemas';
 import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
 import { SKILLS } from '../../learning/learning.public';
@@ -324,8 +325,9 @@ export class KnowledgeGraphRepository {
           listening_result: ListeningResult | null;
           speaking_result: SpeakingResult | null;
           diagnostic_result: DeepDiagnosticResult | null;
+          ai_evaluation: AiEvaluationResult | null;
         }>(
-          `SELECT blueprint, listening_result, speaking_result, diagnostic_result
+          `SELECT blueprint, listening_result, speaking_result, diagnostic_result, ai_evaluation
            FROM first_conversation_assessments
            WHERE student_id=$1`,
           [enrollment.student_id],
@@ -370,12 +372,20 @@ export class KnowledgeGraphRepository {
       if (
         (!seededSkillScores || seededNodes.length === 0) &&
         entryRow &&
-        (entryRow.diagnostic_result || entryRow.listening_result || entryRow.speaking_result)
+        (entryRow.ai_evaluation ||
+          entryRow.diagnostic_result ||
+          entryRow.listening_result ||
+          entryRow.speaking_result)
       ) {
         const derivedProfile = analyzeLearnerGaps({
           student_id: enrollment.student_id,
-          assessment_mode: entryRow.diagnostic_result ? 'full' : 'quick',
+          assessment_mode: entryRow.ai_evaluation
+            ? 'ai_unique'
+            : entryRow.diagnostic_result
+              ? 'full'
+              : 'quick',
           deep_diagnostic: entryRow.diagnostic_result,
+          ai_evaluation: entryRow.ai_evaluation,
           quick_check:
             entryRow.listening_result || entryRow.speaking_result
               ? {

@@ -10,6 +10,8 @@ import type {
   QuickCheckBlueprint,
   SpeakingResult,
 } from './assessment.schemas';
+import { applyAiPlacementEvidence } from './ai-assessment.policy';
+import type { AiEvaluationResult } from './ai-assessment.types';
 import { applyDeepEvidence } from './deep-assessment.policy';
 import type { DeepDiagnosticResult } from './deep-assessment.types';
 import type { ConversationProposal } from './first-conversation.schemas';
@@ -456,6 +458,7 @@ export type QuickEvidence = {
   listening: ListeningResult | null;
   speaking: SpeakingResult | null;
   diagnostic?: DeepDiagnosticResult | null;
+  aiEvaluation?: AiEvaluationResult | null;
   pending?: boolean;
 };
 
@@ -465,6 +468,15 @@ export function applyQuickEvidence(
   evidence: QuickEvidence,
 ): ConversationProposal {
   const speaking = evidence.speaking?.source === 'ai' ? evidence.speaking : null;
+  if (evidence.aiEvaluation) {
+    return applyAiPlacementEvidence(
+      proposal,
+      contextVersion,
+      evidence.aiEvaluation,
+      evidence.revision,
+      speaking?.criteria ?? null,
+    );
+  }
   if (evidence.diagnostic) {
     return applyDeepEvidence(
       proposal,

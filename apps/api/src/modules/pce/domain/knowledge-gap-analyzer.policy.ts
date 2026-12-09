@@ -295,6 +295,7 @@ function buildGoalSynthesis(
 export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfile {
   const interview = input.interview ?? null;
   const deep = input.deep_diagnostic ?? null;
+  const aiEval = input.ai_evaluation ?? null;
   const quick = input.quick_check ?? null;
   const skip = input.policy_skip ?? null;
   const barrier = interview?.barrier ?? null;
@@ -314,7 +315,112 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
   const leafSeedNodes: KgSeedNode[] = [];
 
   // 1. Primary diagnostic mode scoring (only record directly measured skills; never fabricate unmeasured scores)
-  if (input.assessment_mode === 'full' && deep) {
+  if ((input.assessment_mode === 'ai_unique' || Boolean(aiEval)) && aiEval) {
+    entryCefr = aiEval.indicative_band;
+    confidence = aiEval.writing.status === 'scored' ? 'high' : 'moderate';
+    const readingComposite = clampScore(
+      Math.round(aiEval.skill_scores.reading * 0.6 + aiEval.skill_scores.grammar_vocab * 0.4),
+    );
+    measuredSkills.add('reading');
+    skillScores.reading = readingComposite;
+
+    if (aiEval.writing.status === 'scored' && aiEval.writing.score !== null) {
+      measuredSkills.add('writing');
+      skillScores.writing = clampScore(aiEval.writing.score);
+    }
+    if (quick?.speaking_result) {
+      measuredSkills.add('speaking');
+      skillScores.speaking = computeSpeakingScoreFromQuickCheck(quick.speaking_result);
+    }
+
+    for (const s of aiEval.strengths_vi.slice(0, 3)) {
+      strengths.push(s);
+    }
+
+    const sectionSkillMap: Readonly<
+      Record<
+        'grammar_vocab' | 'reading' | 'pragmatics',
+        { skill: Skill; topic: string; category: string }
+      >
+    > = {
+      grammar_vocab: {
+        skill: 'reading',
+        topic: 'reading_grammar_collocations',
+        category: 'grammar',
+      },
+      reading: {
+        skill: 'reading',
+        topic: 'reading_comprehension_cross_doc',
+        category: 'comprehension',
+      },
+      pragmatics: {
+        skill: 'speaking',
+        topic: 'speaking_task_response',
+        category: 'fluency',
+      },
+    };
+
+    for (const sec of aiEval.section_breakdown) {
+      const meta = sectionSkillMap[sec.section];
+      if (sec.percent < 75) {
+        const severity: LearnerPriorityGap['severity'] = sec.percent < 50 ? 'high' : 'medium';
+        gaps.push({
+          id: `ai_section_${sec.section}`,
+          skill: meta.skill,
+          topic: meta.topic,
+          label: `${sec.label} (${sec.correct}/${sec.total})`,
+          severity,
+          score: clampScore(sec.percent),
+          source: 'ai_placement',
+        });
+        leafSeedNodes.push({
+          node_key: `seed:ai:${sec.section}`,
+          skill: meta.skill,
+          category: meta.category,
+          label: sec.label,
+          mastery_state: sec.percent < 60 ? 'weak' : 'in_progress',
+          mastery_score: clampScore(sec.percent),
+          priority: severity === 'high' ? 1 : 2,
+          evidence_source: 'ai_placement',
+        });
+      } else {
+        leafSeedNodes.push({
+          node_key: `seed:ai:${sec.section}`,
+          skill: meta.skill,
+          category: meta.category,
+          label: sec.label,
+          mastery_state: 'mastered',
+          mastery_score: clampScore(sec.percent),
+          priority: 8,
+          evidence_source: 'ai_placement',
+        });
+      }
+    }
+
+    if (aiEval.writing.status === 'scored' && aiEval.writing.score !== null) {
+      if (aiEval.writing.score < 70) {
+        gaps.push({
+          id: 'ai_writing_expression',
+          skill: 'writing',
+          topic: 'discourse_organization',
+          label: `Viết phản hồi tình huống (${aiEval.writing.score}/100)`,
+          severity: aiEval.writing.score < 50 ? 'high' : 'medium',
+          score: clampScore(aiEval.writing.score),
+          source: 'ai_placement',
+        });
+      }
+      leafSeedNodes.push({
+        node_key: 'seed:ai:writing',
+        skill: 'writing',
+        category: 'coherence',
+        label: 'Viết phản hồi tình huống bằng tiếng Anh',
+        mastery_state: masteryStateForScore(aiEval.writing.score),
+        mastery_score: clampScore(aiEval.writing.score),
+        priority: aiEval.writing.score < 60 ? 1 : 3,
+        evidence_source: 'ai_placement',
+      });
+    }
+  } else if (input.assessment_mode === 'full' && deep) {
     entryCefr = deep.indicative_band;
     confidence = 'high';
     if (deep.listening_total > 0) {

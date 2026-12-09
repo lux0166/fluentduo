@@ -45,8 +45,8 @@ const draftCapacity = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('known'), days: days.nullable(), minutes: minutes.nullable() }),
 ]);
 
-export const selectableOnboardingAssessmentMode = z.enum(['full', 'quick']);
-export const onboardingAssessmentMode = z.enum(['full', 'quick', 'policy_skip']);
+export const selectableOnboardingAssessmentMode = z.enum(['ai_unique', 'full', 'quick']);
+export const onboardingAssessmentMode = z.enum(['ai_unique', 'full', 'quick', 'policy_skip']);
 
 export const aiProfileSummarySchema = z.strictObject({
   headline: z.string().trim().min(1).max(300),
@@ -180,6 +180,7 @@ export const firstConversationOutput = z.discriminatedUnion('available', [
     goal_hint: z.string().nullable(),
     guidance: guidance.nullable(),
     assessment_enabled: z.boolean(),
+    ai_assessment_available: z.boolean().optional(),
     assessment_consent: z.boolean(),
     assessment_revision: z.number().int().nonnegative(),
     assessment_pending: z.boolean(),

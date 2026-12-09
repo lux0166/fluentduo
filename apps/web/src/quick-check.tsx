@@ -10,9 +10,13 @@ import {
   IconHeadphones,
   IconMessageChatbot,
   IconMicrophone,
+  IconPencil,
   IconRefresh,
+  IconSparkles,
 } from '@tabler/icons-react';
 import { AI_REQUEST_TIMEOUT_MS, ApiError, useAction, useLoad } from './api';
+import { AiAssessmentWorkspace } from './assessment/ai-assessment-workspace';
+import { AiResultsView } from './assessment/ai-results-view';
 import { DeepAssessmentWorkspace } from './assessment/deep-assessment-workspace';
 import { DeepResultsView } from './assessment/deep-results-view';
 import type { SaveSyncState } from './assessment/deep-assessment-state';
@@ -664,6 +668,14 @@ function Results({
   );
 }
 
+const AI_GEN_STEPS = [
+  'Đang phân tích hồ sơ mục tiêu & chọn chủ đề chưa từng trùng lặp…',
+  'AI đang biên soạn 10 câu hỏi trắc nghiệm, đoạn đọc hiểu & đề viết riêng cho bạn…',
+  'Đang kiểm định chống trùng lặp & chuẩn bị giao diện làm bài…',
+] as const;
+
+const AI_PLACEMENT_TIMEOUT_MS = 120_000;
+
 export function QuickCheckPage({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const { theme: learnerTheme } = useLearnerTheme();
@@ -690,13 +702,28 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   const title = useRef<HTMLHeadingElement>(null);
   const exitSaveRef = useRef<(() => void) | null>(null);
   const deepSaveRef = useRef<(() => void) | null>(null);
+  const aiSaveRef = useRef<(() => void) | null>(null);
   const [saveState, setSaveState] = useState<SaveSyncState>('idle');
   const [resultsTab, setResultsTab] = useState<'overview' | 'review'>('overview');
+  const [generatingAi, setGeneratingAi] = useState(false);
+  const [genStepIndex, setGenStepIndex] = useState(0);
+  const [retryingGrading, setRetryingGrading] = useState(false);
   const view = result.state === 'ready' ? result.data : null;
   const session = view?.session;
+  const isAiUnique = view?.mode === 'ai_unique';
   const isDeep = view?.mode === 'deep';
-  const hasSubmitted = Boolean(session?.diagnostic_result ?? session?.listening_result);
-  const phase = hasSubmitted ? 'results' : session ? (isDeep ? 'active' : 'listening') : 'gateway';
+  const hasSubmitted = Boolean(
+    session?.ai_evaluation ?? session?.diagnostic_result ?? session?.listening_result,
+  );
+  const phase = hasSubmitted
+    ? 'results'
+    : session
+      ? isAiUnique
+        ? 'ai_active'
+        : isDeep
+          ? 'active'
+          : 'listening'
+      : 'gateway';
   const ready = view !== null;
   const pending = session?.speaking_status === 'queued' || session?.speaking_status === 'grading';
   const checkEnrollment = phase === 'results' && view?.onboarding_step === 'completed';
@@ -742,6 +769,16 @@ export function QuickCheckPage({ userId }: { userId: string }) {
     }
   }
   useEffect(() => {
+    if (!generatingAi) {
+      setGenStepIndex(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setGenStepIndex((prev) => (prev < AI_GEN_STEPS.length - 1 ? prev + 1 : prev));
+    }, 3_600);
+    return () => window.clearInterval(id);
+  }, [generatingAi]);
+  useEffect(() => {
     if (ready) title.current?.focus();
   }, [ready, phase]);
   useAssessmentPolling(pending, refreshing, reload);
@@ -773,20 +810,33 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   const currentView = view;
   const heading =
     phase === 'gateway'
-      ? 'Đánh giá đầu vào'
-      : phase === 'active'
-        ? 'Đánh giá năng lực 7 Part'
-        : phase === 'listening'
-          ? 'Bài Nghe'
-          : 'Kết quả đánh giá';
+      ? isAiUnique
+        ? 'Đánh giá đầu vào AI độc nhất'
+        : 'Đánh giá đầu vào'
+      : phase === 'ai_active'
+        ? 'Bài đánh giá AI thiết kế riêng'
+        : phase === 'active'
+          ? 'Đánh giá năng lực 7 Part'
+          : phase === 'listening'
+            ? 'Bài Nghe'
+            : isAiUnique
+              ? 'Kết quả đánh giá AI'
+              : 'Kết quả đánh giá';
   function update(body: QuickCheckUpdate) {
-    const useAiTimeout = body.action === 'submit_listening' || body.action === 'submit_assessment';
+    const timeoutMs =
+      (body.action === 'start' && body.mode === 'ai_unique') ||
+      body.action === 'submit_ai_assessment' ||
+      body.action === 'retry_ai_grading'
+        ? AI_PLACEMENT_TIMEOUT_MS
+        : body.action === 'submit_listening' || body.action === 'submit_assessment'
+          ? AI_REQUEST_TIMEOUT_MS
+          : undefined;
     return action.send<void>(
       firstConversationAssessmentApi,
       {
         method: 'PATCH',
         body,
-        ...(useAiTimeout ? { timeoutMs: AI_REQUEST_TIMEOUT_MS } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       },
       true,
     );
@@ -924,13 +974,15 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           ? 'Đã lưu tiến độ'
           : 'Sẵn sàng';
 
+  const shellMode = isAiUnique ? 'ai_unique' : isDeep ? 'deep' : 'legacy_quick';
+
   return (
     <div className="fd-public public-page aw-shell">
       <a className="journey-skip-link" href="#quick-check">
         Đến nội dung chính
       </a>
 
-      <header className="aw-header" data-mode={isDeep ? 'deep' : 'legacy_quick'}>
+      <header className="aw-header" data-mode={shellMode}>
         <div className="aw-header-inner">
           <div className="aw-header-brand">
             {phase === 'results' && currentView.onboarding_step === 'completed' ? (
@@ -962,7 +1014,16 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           </div>
 
           <div className="flex items-center gap-3">
-            {phase === 'active' ? (
+            {phase === 'ai_active' ? (
+              <button
+                type="button"
+                className="link-button"
+                disabled={saveState === 'saving'}
+                onClick={() => void aiSaveRef.current?.()}
+              >
+                Lưu tiến độ
+              </button>
+            ) : phase === 'active' ? (
               <button
                 type="button"
                 className="link-button"
@@ -998,12 +1059,12 @@ export function QuickCheckPage({ userId }: { userId: string }) {
       <main
         className="aw-main quick-check"
         id="quick-check"
-        data-mode={isDeep ? 'deep' : 'legacy_quick'}
+        data-mode={shellMode}
         data-phase={phase}
         data-tab={phase === 'results' ? resultsTab : undefined}
         tabIndex={-1}
       >
-        {!isDeep && (
+        {!isDeep && !isAiUnique && (
           <nav className="aw-skill-nav" aria-label="Các phần đánh giá">
             <div className="aw-skill-step" data-status={listeningStepStatus}>
               <span className="aw-skill-step-title">01 Listening · Nghe</span>
@@ -1027,6 +1088,181 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             {heading}
           </h1>
         </div>
+
+        {!session && isAiUnique && (
+          <section
+            className="flex flex-col gap-5"
+            aria-label="Giới thiệu bài đánh giá đầu vào AI độc nhất"
+            data-testid="ai-unique-gateway"
+          >
+            <div className="aw-gateway-meta-strip">
+              <span className="aw-gateway-meta-pill">
+                <IconSparkles size={14} stroke={1.9} aria-hidden="true" />
+                <span>100% AI tự sinh không trùng đề</span>
+              </span>
+              <span className="aw-gateway-meta-pill">10 câu + 1 bài Viết</span>
+              <span className="aw-gateway-meta-pill">
+                <IconClock size={14} stroke={1.9} aria-hidden="true" />
+                <span>~10 phút</span>
+              </span>
+              <span className="aw-gateway-meta-pill">AI chấm trực tiếp 4 tiêu chí</span>
+            </div>
+
+            <div className="aw-card aw-gateway-sheet">
+              <div className="aw-gateway-row">
+                <span className="aw-gateway-icon" aria-hidden="true">
+                  <IconSparkles size={18} stroke={1.9} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
+                    Ngữ pháp &amp; Từ vựng trong ngữ cảnh (A2–C1)
+                  </span>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    AI biên soạn riêng theo mục tiêu &amp; tình huống bạn vừa chia sẻ
+                  </span>
+                </div>
+                <span className="aw-gateway-count-pill">4 câu</span>
+              </div>
+
+              <div className="aw-gateway-row">
+                <span className="aw-gateway-icon" aria-hidden="true">
+                  <IconBook2 size={18} stroke={1.9} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
+                    Đọc hiểu văn bản nguyên bản
+                  </span>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    1 đoạn tài liệu AI viết mới hoàn toàn kèm 3 câu hỏi đọc hiểu &amp; suy luận
+                  </span>
+                </div>
+                <span className="aw-gateway-count-pill">3 câu</span>
+              </div>
+
+              <div className="aw-gateway-row">
+                <span className="aw-gateway-icon" aria-hidden="true">
+                  <IconMessageChatbot size={18} stroke={1.9} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
+                    Phản xạ giao tiếp tình huống
+                  </span>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    Chọn cách hồi đáp tự nhiên nhất trong các tình huống thực tế
+                  </span>
+                </div>
+                <span className="aw-gateway-count-pill">3 câu</span>
+              </div>
+
+              <div className="aw-gateway-row">
+                <span className="aw-gateway-icon" aria-hidden="true">
+                  <IconPencil size={18} stroke={1.9} />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
+                    Viết ngắn (40–100 từ · AI chấm trực tiếp)
+                  </span>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    AI chấm 4 tiêu chí, chỉ ra lỗi cụ thể và gợi ý câu tự nhiên hơn
+                  </span>
+                </div>
+                <span className="aw-gateway-count-pill">1 bài</span>
+              </div>
+            </div>
+
+            {generatingAi && (
+              <div
+                className="aw-card aw-ai-gen-stepper"
+                role="status"
+                aria-live="polite"
+                data-testid="ai-exam-generating-banner"
+              >
+                <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--aw-text)]">
+                  <IconSparkles
+                    size={16}
+                    stroke={2}
+                    className="text-[color:var(--aw-coral)]"
+                    aria-hidden="true"
+                  />
+                  <span>Alex · Gia sư AI đang tạo đề đánh giá riêng cho bạn…</span>
+                </div>
+                <div className="aw-ai-gen-bar" aria-hidden="true">
+                  <div
+                    className="aw-ai-gen-bar-fill"
+                    style={{ width: `${Math.min(94, (genStepIndex + 1) * 31)}%` }}
+                  />
+                </div>
+                <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
+                  {AI_GEN_STEPS.map((label, idx) => (
+                    <li
+                      key={label}
+                      className="aw-ai-gen-step"
+                      data-state={
+                        idx < genStepIndex ? 'done' : idx === genStepIndex ? 'active' : 'pending'
+                      }
+                    >
+                      <span className="aw-ai-gen-dot" aria-hidden="true" />
+                      <span>{label}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                className="journey-button button-primary"
+                disabled={action.busy || generatingAi}
+                aria-busy={generatingAi || undefined}
+                onClick={() =>
+                  run(async () => {
+                    setGeneratingAi(true);
+                    try {
+                      await update({ action: 'start', mode: 'ai_unique' });
+                      setSaveState('saved');
+                      reload();
+                    } finally {
+                      setGeneratingAi(false);
+                    }
+                  })
+                }
+              >
+                <IconSparkles size={16} stroke={2} aria-hidden="true" />
+                <span>
+                  {generatingAi
+                    ? 'AI đang tạo đề riêng…'
+                    : action.error
+                      ? 'Thử tạo lại đề AI độc nhất'
+                      : 'Tạo đề riêng & bắt đầu bằng AI'}
+                </span>
+                {!generatingAi && <span aria-hidden="true">→</span>}
+              </button>
+
+              {action.error && !generatingAi && (
+                <button
+                  type="button"
+                  className="journey-button button-outline"
+                  disabled={action.busy}
+                  onClick={() =>
+                    run(async () => {
+                      await update({ action: 'start', mode: 'deep' });
+                      setSaveState('saved');
+                      reload();
+                    })
+                  }
+                >
+                  Chuyển sang bài Nghe – Đọc 7 phần
+                </button>
+              )}
+
+              <span className="text-xs text-[color:var(--aw-muted)]">
+                Mỗi học viên nhận một đề mới hoàn toàn · Xem đáp án &amp; nhận xét AI ngay sau khi
+                nộp.
+              </span>
+            </div>
+          </section>
+        )}
 
         {!session && isDeep && (
           <section
@@ -1113,7 +1349,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           </section>
         )}
 
-        {!session && !isDeep && (
+        {!session && !isDeep && !isAiUnique && (
           <section className="flex flex-col gap-5" aria-label="Giới thiệu bài đánh giá đầu vào">
             <div className="flex flex-col gap-2">
               <span className="aw-section-eyebrow">ĐÁNH GIÁ ĐẦU VÀO · 2 KỸ NĂNG</span>
@@ -1164,6 +1400,81 @@ export function QuickCheckPage({ userId }: { userId: string }) {
               </button>
             </div>
           </section>
+        )}
+
+        {isAiUnique && session && !hasSubmitted && view.ai_exam && (
+          <AiAssessmentWorkspace
+            key={session.started_at ?? view.ai_exam.generation_id}
+            exam={view.ai_exam}
+            session={session}
+            saveNowRef={aiSaveRef}
+            onSaveStateChange={setSaveState}
+            onSubmitted={() => {
+              invalidateFirstConversationCache();
+              invalidateStudentPceRoadmapCache();
+              setResultsTab('overview');
+              reload();
+            }}
+          />
+        )}
+
+        {isAiUnique && session?.ai_evaluation && view.ai_exam && (
+          <AiResultsView
+            view={view}
+            exam={view.ai_exam}
+            session={session}
+            evaluation={session.ai_evaluation}
+            roadmap={roadmap}
+            roadmapLoading={roadmapLoading}
+            onRegenerateRoadmap={() => void handleRegenerateRoadmap()}
+            regeneratingRoadmap={regeneratingRoadmap}
+            regenerateError={regenerateError}
+            retryingGrading={retryingGrading}
+            onRetryGrading={() =>
+              run(async () => {
+                setRetryingGrading(true);
+                try {
+                  await update({ action: 'retry_ai_grading', version: session.version });
+                  invalidateFirstConversationCache();
+                  invalidateStudentPceRoadmapCache();
+                  setSaveState('saved');
+                  reload();
+                  reloadRoadmap();
+                } finally {
+                  setRetryingGrading(false);
+                }
+              })
+            }
+            isEnrolled={isEnrolled}
+            activeTab={resultsTab}
+            busy={action.busy}
+            onTabChange={setResultsTab}
+            onConsent={(mode) =>
+              run(async () => {
+                await update(
+                  mode === null
+                    ? { action: 'revoke_consent' }
+                    : { action: 'set_consent', version: session.version, allowed: true, mode },
+                );
+                setSaveState('saved');
+                reload();
+              })
+            }
+            onUpload={(blob, fingerprint) =>
+              run(async () => {
+                const data = new FormData();
+                data.append('audio', blob, 'speaking.wav');
+                await action.sendFormData<void>(
+                  firstConversationAssessmentApi + '/speaking?version=' + session.version,
+                  data,
+                  fingerprint,
+                );
+                setSaveState('saved');
+                reload();
+              })
+            }
+            onOpenProposal={() => run(() => openProposal(true))}
+          />
         )}
 
         {isDeep && session && !hasSubmitted && view.deep_exam && (
@@ -1225,7 +1536,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           />
         )}
 
-        {!isDeep && session && !session.listening_result && view.listening && (
+        {!isDeep && !isAiUnique && session && !session.listening_result && view.listening && (
           <Listening
             key={session.version}
             listening={view.listening}
@@ -1251,7 +1562,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           />
         )}
 
-        {!isDeep && session?.listening_result && (
+        {!isDeep && !isAiUnique && session?.listening_result && (
           <Results
             view={view}
             session={session}

@@ -189,6 +189,10 @@ const errors: Record<string, string> = {
     'Vui lòng nhập mô tả biểu đồ / bảng số liệu (chart context) cho bài Task 1 để AI không tự bịa số liệu.',
   AI_PROVIDER_TIMEOUT:
     'Dịch vụ AI phản hồi quá thời gian cho phép. Bạn có thể thử lại hoặc thao tác thủ công.',
+  AI_TIMEOUT:
+    'AI phản hồi quá thời gian cho phép khi tạo hoặc chấm bài đánh giá riêng. Bài làm của bạn vẫn được giữ nguyên — hãy thử lại.',
+  AI_ASSESSMENT_UNAVAILABLE:
+    'Hệ thống AI tạo hoặc chấm đề đánh giá hiện đang tạm bận. Hãy thử lại sau ít giây hoặc chuyển sang bài Nghe – Đọc 7 phần.',
   AI_INVALID_OUTPUT:
     'Phản hồi AI không đạt kiểm tra cấu trúc hoặc trích dẫn nguyên văn nên đã bị chặn.',
   AI_PROVIDER_ERROR: 'Dịch vụ AI tạm thời gặp lỗi kết nối. Bạn vẫn có thể thao tác thủ công.',

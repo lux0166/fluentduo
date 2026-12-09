@@ -75,15 +75,19 @@ function ConversationStep({
   const { step, answers, proposal, guidance } = session;
   const satisfied = isAssessmentSatisfied(session);
   const assessmentLabel =
-    proposal?.basis?.mode === 'deep_diagnostic_speaking'
-      ? 'Đề xuất theo kết quả bài kiểm tra đầu vào và phần Nói'
-      : proposal?.basis?.mode === 'deep_diagnostic'
-        ? 'Đề xuất theo kết quả bài kiểm tra đầu vào (chưa có phần Nói)'
-        : proposal?.basis?.mode === 'listening_speaking'
-          ? 'Đề xuất theo kết quả Nghe và Nói'
-          : proposal?.basis?.mode === 'listening'
-            ? 'Đề xuất theo kết quả Nghe (Nói chưa đánh giá trong đề xuất này)'
-            : 'Đề xuất sơ bộ theo quy tắc (Năng lực chưa đánh giá)';
+    proposal?.basis?.mode === 'ai_placement_speaking'
+      ? 'Đề xuất theo bài đánh giá AI độc nhất và phần Nói'
+      : proposal?.basis?.mode === 'ai_placement'
+        ? 'Đề xuất theo bài đánh giá AI độc nhất (chưa có phần Nói)'
+        : proposal?.basis?.mode === 'deep_diagnostic_speaking'
+          ? 'Đề xuất theo kết quả bài kiểm tra đầu vào và phần Nói'
+          : proposal?.basis?.mode === 'deep_diagnostic'
+            ? 'Đề xuất theo kết quả bài kiểm tra đầu vào (chưa có phần Nói)'
+            : proposal?.basis?.mode === 'listening_speaking'
+              ? 'Đề xuất theo kết quả Nghe và Nói'
+              : proposal?.basis?.mode === 'listening'
+                ? 'Đề xuất theo kết quả Nghe (Nói chưa đánh giá trong đề xuất này)'
+                : 'Đề xuất sơ bộ theo quy tắc (Năng lực chưa đánh giá)';
   const hasNewEvidence =
     session.assessment_enabled &&
     session.assessment_revision > (proposal?.basis?.assessment_revision ?? 0);
@@ -95,8 +99,14 @@ function ConversationStep({
   const [deadline, setDeadline] = useState(answers.deadline);
   const [barrier, setBarrier] = useState(answers.barrier);
   const [editing, setEditing] = useState<Field | null>(null);
-  const [assessmentMode, setAssessmentMode] = useState<'full' | 'quick'>(
-    session.assessment_mode === 'quick' ? 'quick' : 'full',
+  const aiAssessmentAvailable =
+    Boolean(session.ai_assessment_available) || session.assessment_mode === 'ai_unique';
+  const [assessmentMode, setAssessmentMode] = useState<'ai_unique' | 'full' | 'quick'>(
+    session.assessment_mode === 'ai_unique'
+      ? 'ai_unique'
+      : session.assessment_mode === 'quick'
+        ? 'quick'
+        : 'full',
   );
   const [pceRoadmapLoaded, setPceRoadmapLoaded] = useState(Boolean(session.stage1_framework_id));
   const { offer: trialOffer } = useTrialOffer(
@@ -407,7 +417,26 @@ function ConversationStep({
                     data-testid="pce-assessment-mode-selector"
                   >
                     <legend>Hình thức đánh giá</legend>
-                    <div className="pce-mode-options">
+                    <div
+                      className="pce-mode-options"
+                      data-count={aiAssessmentAvailable ? '3' : '2'}
+                    >
+                      {aiAssessmentAvailable && (
+                        <label className="pce-mode-option">
+                          <input
+                            type="radio"
+                            name="pce_assessment_mode"
+                            value="ai_unique"
+                            checked={assessmentMode === 'ai_unique'}
+                            onChange={() => setAssessmentMode('ai_unique')}
+                          />
+                          <span className="pce-mode-copy">
+                            <span className="pce-mode-title">Đánh giá AI độc nhất</span>
+                            <span className="pce-mode-meta">10 câu + 1 bài Viết, ~10 phút</span>
+                            <span className="pce-mode-badge">AI tự sinh · Không trùng đề</span>
+                          </span>
+                        </label>
+                      )}
                       <label className="pce-mode-option">
                         <input
                           type="radio"
@@ -444,7 +473,10 @@ function ConversationStep({
                         className="journey-button button-primary"
                         to={firstConversationAssessmentPath}
                       >
-                        Chọn đánh giá đầu vào <span aria-hidden="true">→</span>
+                        {assessmentMode === 'ai_unique'
+                          ? 'Bắt đầu đánh giá AI độc nhất'
+                          : 'Chọn đánh giá đầu vào'}{' '}
+                        <span aria-hidden="true">→</span>
                       </Link>
                     ) : (
                       <button
@@ -458,7 +490,11 @@ function ConversationStep({
                           })
                         }
                       >
-                        {assessmentMode === 'quick' ? 'Bắt đầu Quick' : 'Chọn đánh giá đầu vào'}{' '}
+                        {assessmentMode === 'ai_unique'
+                          ? 'Bắt đầu đánh giá AI độc nhất'
+                          : assessmentMode === 'quick'
+                            ? 'Bắt đầu Quick'
+                            : 'Chọn đánh giá đầu vào'}{' '}
                         <span aria-hidden="true">→</span>
                       </button>
                     )

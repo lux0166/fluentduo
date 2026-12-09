@@ -5,6 +5,7 @@ import {
   type ValidatableAttachmentRef,
   type ValidatableQuestion,
 } from '../../exams/content-validation.policy';
+import { aiEvaluationResultSchema } from '../../first-conversation/ai-assessment.types';
 import {
   deepDiagnosticResultSchema,
   listeningResult,
@@ -43,7 +44,7 @@ export function adjacentCefrBands(band: CefrBand, maxDistance = 1): CefrBand[] {
 export const pceSkillSchema = z.enum(SKILLS);
 export type PceSkill = Skill;
 
-export const PCE_ASSESSMENT_MODES = ['full', 'quick', 'policy_skip'] as const;
+export const PCE_ASSESSMENT_MODES = ['ai_unique', 'full', 'quick', 'policy_skip'] as const;
 export const pceAssessmentModeSchema = z.enum(PCE_ASSESSMENT_MODES);
 export type PceAssessmentMode = z.infer<typeof pceAssessmentModeSchema>;
 
@@ -228,6 +229,7 @@ export const learnerEvidenceInputSchema = z
     student_id: z.string().trim().min(1).max(120).optional(),
     assessment_mode: pceAssessmentModeSchema,
     deep_diagnostic: deepDiagnosticResultSchema.nullable().optional(),
+    ai_evaluation: aiEvaluationResultSchema.nullable().optional(),
     quick_check: z
       .object({
         listening_result: listeningResult.nullable().optional(),
@@ -305,6 +307,7 @@ export const learnerPriorityGapSchema = z
     severity: z.enum(['high', 'medium', 'low']),
     score: z.number().min(0).max(100),
     source: z.enum([
+      'ai_placement',
       'deep_7part',
       'quick_check',
       'policy_skip',

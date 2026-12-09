@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { version } from '../../bootstrap/input';
+import {
+  AI_PLACEMENT_BLUEPRINT_ID,
+  aiEvaluationResultSchema,
+  aiExamViewSchema,
+  aiFlaggedSchema,
+  aiResponsesSchema,
+} from './ai-assessment.types';
 
 export const quickCheckBlueprintIds = [
   'quick-check-v1',
@@ -12,7 +19,11 @@ export const quickCheckBlueprintIds = [
 export const quickCheckBlueprint = z.enum(quickCheckBlueprintIds);
 export type QuickCheckBlueprint = z.infer<typeof quickCheckBlueprint>;
 
-export const assessmentBlueprintIds = [...quickCheckBlueprintIds, 'deep-placement-v1'] as const;
+export const assessmentBlueprintIds = [
+  ...quickCheckBlueprintIds,
+  'deep-placement-v1',
+  AI_PLACEMENT_BLUEPRINT_ID,
+] as const;
 export const assessmentBlueprint = z.enum(assessmentBlueprintIds);
 export type AssessmentBlueprint = z.infer<typeof assessmentBlueprint>;
 
@@ -41,7 +52,10 @@ export const deepFlagged = z.array(deepQuestionId).max(40);
 export const deepElapsedSeconds = z.number().int().min(0).max(7200);
 
 export const assessmentInput = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('start'), mode: z.enum(['deep', 'quick']).optional() }),
+  z.strictObject({
+    action: z.literal('start'),
+    mode: z.enum(['ai_unique', 'deep', 'quick']).optional(),
+  }),
   z.strictObject({ action: z.literal('save_listening'), version, answers: listeningAnswers }),
   z.strictObject({ action: z.literal('submit_listening'), version, answers: allAnswers }),
   z.strictObject({
@@ -55,6 +69,24 @@ export const assessmentInput = z.discriminatedUnion('action', [
     version,
     responses: deepResponses,
     elapsed_seconds: deepElapsedSeconds.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('save_ai_draft'),
+    version,
+    responses: aiResponsesSchema,
+    writing_draft: z.string().max(4000).optional(),
+    flagged: aiFlaggedSchema.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('submit_ai_assessment'),
+    version,
+    responses: aiResponsesSchema,
+    writing_draft: z.string().max(4000).optional(),
+    elapsed_seconds: deepElapsedSeconds.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('retry_ai_grading'),
+    version,
   }),
   z.strictObject({
     action: z.literal('set_consent'),
@@ -87,6 +119,8 @@ export const assessmentMode = z.enum([
   'listening_speaking',
   'deep_diagnostic',
   'deep_diagnostic_speaking',
+  'ai_placement',
+  'ai_placement_speaking',
 ]);
 export const speakingStatus = z.enum([
   'not_started',
@@ -224,6 +258,8 @@ const assessmentSession = z.strictObject({
   responses: z.record(z.string(), deepOptionKey),
   flagged_questions: z.array(z.string()),
   diagnostic_result: deepDiagnosticResultSchema.nullable(),
+  writing_draft: z.string(),
+  ai_evaluation: aiEvaluationResultSchema.nullable(),
   started_at: z.string().nullable(),
   submitted_at: z.string().nullable(),
   consent: z.boolean(),
@@ -234,13 +270,15 @@ const assessmentSession = z.strictObject({
 });
 
 export const assessmentOutput = z.strictObject({
-  mode: z.enum(['deep', 'legacy_quick']),
+  mode: z.enum(['ai_unique', 'deep', 'legacy_quick']),
   onboarding_step: z.enum(['portrait', 'proposal', 'completed']),
   onboarding_version: version,
   blueprint: assessmentBlueprint,
+  ai_assessment_available: z.boolean(),
   speaking_mode: z.enum(['live', 'fixture', 'unavailable']),
   listening: legacyListeningSchema.nullable(),
   deep_exam: deepExamViewSchema.nullable(),
+  ai_exam: aiExamViewSchema.nullable(),
   speaking_prompt: z.string(),
   session: assessmentSession.nullable(),
 });

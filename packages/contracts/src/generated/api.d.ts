@@ -34171,7 +34171,7 @@ export interface operations {
                             /** Format: uuid */
                             enrollment_id: string | null;
                             /** @enum {string} */
-                            assessment_mode: "full" | "quick" | "policy_skip";
+                            assessment_mode: "ai_unique" | "full" | "quick" | "policy_skip";
                             /** @enum {string} */
                             status: "draft_preview" | "pending_review" | "approved" | "active" | "superseded";
                             /** @enum {string} */
@@ -34556,7 +34556,7 @@ export interface operations {
                             /** @enum {string} */
                             target_cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
                             /** @enum {string} */
-                            assessment_mode: "full" | "quick" | "policy_skip";
+                            assessment_mode: "ai_unique" | "full" | "quick" | "policy_skip";
                             /** @enum {string} */
                             provenance: "bank_only" | "hybrid" | "ai_only" | "deterministic_fallback";
                             validation_report: {
@@ -37682,7 +37682,7 @@ export interface operations {
                             /** Format: uuid */
                             enrollment_id: string | null;
                             /** @enum {string} */
-                            assessment_mode: "full" | "quick" | "policy_skip";
+                            assessment_mode: "ai_unique" | "full" | "quick" | "policy_skip";
                             /** @enum {string} */
                             status: "draft_preview" | "pending_review" | "approved" | "active" | "superseded";
                             /** @enum {string} */
@@ -39730,11 +39730,12 @@ export interface operations {
                             suggested: "work_interview" | "work_meeting" | "work_presentation" | "work_email" | "work_customer" | "communication_introduction" | "communication_small_talk" | "study_classroom" | "study_materials" | "ielts_speaking" | "ielts_listening" | "ielts_reading" | "ielts_writing" | "travel_directions" | "travel_check_in" | "other" | null;
                         } | null;
                         assessment_enabled: boolean;
+                        ai_assessment_available?: boolean;
                         assessment_consent: boolean;
                         assessment_revision: number;
                         assessment_pending: boolean;
                         /** @enum {string} */
-                        assessment_mode: "full" | "quick" | "policy_skip";
+                        assessment_mode: "ai_unique" | "full" | "quick" | "policy_skip";
                         policy_skip_reason: string | null;
                         ai_profile_summary: {
                             headline: string;
@@ -39760,7 +39761,7 @@ export interface operations {
                             }[];
                             basis?: {
                                 /** @enum {string} */
-                                mode: "context" | "listening" | "listening_speaking" | "deep_diagnostic" | "deep_diagnostic_speaking";
+                                mode: "context" | "listening" | "listening_speaking" | "deep_diagnostic" | "deep_diagnostic_speaking" | "ai_placement" | "ai_placement_speaking";
                                 context_version: number;
                                 assessment_revision: number;
                             };
@@ -39986,7 +39987,7 @@ export interface operations {
                     action: "select_assessment_mode";
                     version: number;
                     /** @enum {string} */
-                    mode: "full" | "quick";
+                    mode: "ai_unique" | "full" | "quick";
                 } | {
                     /** @enum {string} */
                     action: "complete";
@@ -40030,12 +40031,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        mode: "deep" | "legacy_quick";
+                        mode: "ai_unique" | "deep" | "legacy_quick";
                         /** @enum {string} */
                         onboarding_step: "portrait" | "proposal" | "completed";
                         onboarding_version: number;
                         /** @enum {string} */
-                        blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1";
+                        blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1" | "ai-placement-v1";
+                        ai_assessment_available: boolean;
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
                         listening: {
@@ -40108,6 +40110,56 @@ export interface operations {
                                 };
                             }[];
                         } | null;
+                        ai_exam: {
+                            /** @enum {string} */
+                            version: "ai-placement-v1";
+                            generation_id: string;
+                            generated_at: string;
+                            /** @enum {string} */
+                            provenance: "ai_live" | "fixture";
+                            model: string;
+                            theme_label: string;
+                            recommended_minutes: number;
+                            total_questions: number;
+                            reading_passage: {
+                                label: string;
+                                heading: string;
+                                body: string;
+                                translation_vi?: string;
+                            };
+                            questions: {
+                                id: string;
+                                order_index: number;
+                                /** @enum {string} */
+                                section: "grammar_vocab" | "reading" | "pragmatics";
+                                /** @enum {string} */
+                                cefr: "A1" | "A2" | "B1" | "B2" | "C1";
+                                context_line?: string;
+                                prompt: string;
+                                options: {
+                                    /** @enum {string} */
+                                    key: "a" | "b" | "c" | "d";
+                                    text: string;
+                                }[];
+                                review?: {
+                                    /** @enum {string|null} */
+                                    user_answer: "a" | "b" | "c" | "d" | null;
+                                    /** @enum {string} */
+                                    correct_answer: "a" | "b" | "c" | "d";
+                                    is_correct: boolean;
+                                    explanation_vi: string;
+                                };
+                            }[];
+                            writing_task: {
+                                title_vi: string;
+                                scenario_context_vi: string;
+                                prompt_en: string;
+                                instruction_vi: string;
+                                min_words: number;
+                                max_words: number;
+                                rubric_focus: string[];
+                            };
+                        } | null;
                         speaking_prompt: string;
                         session: {
                             version: number;
@@ -40164,6 +40216,82 @@ export interface operations {
                                 strengths: (1 | 2 | 3 | 4 | 5 | 6 | 7)[];
                                 priority_gaps: (1 | 2 | 3 | 4 | 5 | 6 | 7)[];
                             } | null;
+                            writing_draft: string;
+                            ai_evaluation: {
+                                /** @enum {string} */
+                                version: "ai-placement-v1";
+                                /** @enum {string} */
+                                provenance: "ai_live" | "fixture" | "objective_only_fallback";
+                                provider: string;
+                                model: string;
+                                graded_at: string;
+                                generation_id: string;
+                                theme_label: string;
+                                elapsed_seconds: number;
+                                total_correct: number;
+                                total_questions: number;
+                                total_percent: number;
+                                section_breakdown: {
+                                    /** @enum {string} */
+                                    section: "grammar_vocab" | "reading" | "pragmatics";
+                                    label: string;
+                                    correct: number;
+                                    total: number;
+                                    percent: number;
+                                }[];
+                                cefr_breakdown: {
+                                    /** @enum {string} */
+                                    band: "A1_A2" | "B1" | "B2" | "C1";
+                                    correct: number;
+                                    total: number;
+                                    percent: number;
+                                }[];
+                                writing: {
+                                    /** @enum {string} */
+                                    status: "scored" | "insufficient" | "not_attempted" | "pending_ai_retry";
+                                    word_count: number;
+                                    score: number | null;
+                                    /** @enum {string|null} */
+                                    cefr: "A1" | "A2" | "B1" | "B2" | "C1" | null;
+                                    criteria: {
+                                        task_achievement: {
+                                            score: number;
+                                            note_vi: string;
+                                        };
+                                        coherence: {
+                                            score: number;
+                                            note_vi: string;
+                                        };
+                                        lexical_resource: {
+                                            score: number;
+                                            note_vi: string;
+                                        };
+                                        grammar_accuracy: {
+                                            score: number;
+                                            note_vi: string;
+                                        };
+                                    } | null;
+                                    corrections: {
+                                        original: string;
+                                        improved: string;
+                                        reason_vi: string;
+                                    }[];
+                                    feedback_vi: string;
+                                };
+                                /** @enum {string} */
+                                indicative_band: "A1" | "A2" | "B1" | "B2" | "C1";
+                                skill_scores: {
+                                    grammar_vocab: number;
+                                    reading: number;
+                                    pragmatics: number;
+                                    writing: number | null;
+                                };
+                                strengths_vi: string[];
+                                priority_gaps_vi: string[];
+                                overall_feedback_vi: string;
+                                /** @enum {string} */
+                                evidence_disclaimer: "preliminary_pending_teacher_confirmation";
+                            } | null;
                             started_at: string | null;
                             submitted_at: string | null;
                             consent: boolean;
@@ -40217,7 +40345,7 @@ export interface operations {
                     /** @enum {string} */
                     action: "start";
                     /** @enum {string} */
-                    mode?: "deep" | "quick";
+                    mode?: "ai_unique" | "deep" | "quick";
                 } | {
                     /** @enum {string} */
                     action: "save_listening";
@@ -40262,6 +40390,28 @@ export interface operations {
                         [key: string]: "a" | "b" | "c" | "d";
                     };
                     elapsed_seconds?: number;
+                } | {
+                    /** @enum {string} */
+                    action: "save_ai_draft";
+                    version: number;
+                    responses: {
+                        [key: string]: "a" | "b" | "c" | "d";
+                    };
+                    writing_draft?: string;
+                    flagged?: string[];
+                } | {
+                    /** @enum {string} */
+                    action: "submit_ai_assessment";
+                    version: number;
+                    responses: {
+                        [key: string]: "a" | "b" | "c" | "d";
+                    };
+                    writing_draft?: string;
+                    elapsed_seconds?: number;
+                } | {
+                    /** @enum {string} */
+                    action: "retry_ai_grading";
+                    version: number;
                 } | {
                     /** @enum {string} */
                     action: "set_consent";

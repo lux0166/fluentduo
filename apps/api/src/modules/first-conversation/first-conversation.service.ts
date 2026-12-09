@@ -7,6 +7,7 @@ import type { SqlClient, Transaction } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { PLACEHOLDER_STUDENT_MOTIVATIONS } from '../admissions/admissions.schemas';
+import { AiPlacementGeneratorService } from './ai-assessment.generator';
 import { applyQuickEvidence, type QuickEvidence } from './assessment.policy';
 import { FirstConversationAssessmentService } from './assessment.service';
 import {
@@ -254,6 +255,9 @@ export class FirstConversationService {
     @Optional()
     @Inject(PCE_STAGE1_TRIGGER)
     private readonly stage1Trigger?: Stage1FrameworkTrigger,
+    @Optional()
+    @Inject(AiPlacementGeneratorService)
+    private readonly aiGenerator?: AiPlacementGeneratorService,
   ) {}
 
   private async findSession(sql: SqlClient, studentId: string, lock = false) {
@@ -309,11 +313,13 @@ export class FirstConversationService {
       [studentId],
     );
     if (!eligible.rows[0]) return undefined;
+    const defaultMode: OnboardingAssessmentMode =
+      this.aiGenerator && (await this.aiGenerator.isLiveAiAvailable()) ? 'ai_unique' : 'full';
     await this.db.query(
-      `INSERT INTO first_conversation_sessions(student_id, admission_id)
-       VALUES ($1, NULL)
+      `INSERT INTO first_conversation_sessions(student_id, admission_id, assessment_mode)
+       VALUES ($1, NULL, $2)
        ON CONFLICT (student_id) DO NOTHING`,
-      [studentId],
+      [studentId, defaultMode],
     );
     return this.findSession(this.db, studentId);
   }
@@ -329,9 +335,14 @@ export class FirstConversationService {
         ? getConversationGuidance(goal, session.answers.scenario ?? session.goal_hint ?? undefined)
         : null;
     const assessmentEnabled = this.assessments.enabled();
+    const inAssessmentStage =
+      session.step === 'portrait' || session.step === 'proposal' || session.step === 'completed';
+    const aiPlacementStatus =
+      assessmentEnabled && inAssessmentStage && this.aiGenerator
+        ? await this.aiGenerator.isAiPlacementAvailable()
+        : { available: false, mode: 'unavailable' as const };
     const assessment =
-      assessmentEnabled &&
-      (session.step === 'portrait' || session.step === 'proposal' || session.step === 'completed')
+      assessmentEnabled && inAssessmentStage
         ? await this.assessments.evidence(this.db, actor.id)
         : null;
     const assessmentRevision = assessment?.revision ?? 0;
@@ -348,6 +359,7 @@ export class FirstConversationService {
       assessment_consent: session.assessment_consent,
       guidance,
       assessment_enabled: assessmentEnabled,
+      ai_assessment_available: aiPlacementStatus.available,
       assessment_revision: assessmentRevision,
       assessment_pending: assessment?.pending ?? false,
       assessment_mode: assessmentMode,
@@ -362,6 +374,10 @@ export class FirstConversationService {
     requireRole(actor, 'student');
     if (!this.config.env.FIRST_CONVERSATION_ENABLED) throw new AppError(404, 'NOT_FOUND');
     let stage1TriggerOptions: { trigger: string; upgradeFallbackOnly?: boolean } | null = null;
+    const liveAiDefault =
+      this.aiGenerator &&
+      (input.action === 'answer' || input.action === 'skip_context') &&
+      (await this.aiGenerator.isLiveAiAvailable());
     await this.idempotency.execute(
       actor,
       'student:first-conversation',
@@ -380,7 +396,15 @@ export class FirstConversationService {
           useEvidence && this.assessments.enabled()
             ? await this.assessments.evidence(tx, actor.id)
             : undefined;
-        const next = transition(current, input, evidence);
+        const rawNext = transition(current, input, evidence);
+        const enteredPortraitWithDefault =
+          liveAiDefault &&
+          current.step !== 'portrait' &&
+          rawNext.step === 'portrait' &&
+          (current.assessment_mode ?? 'full') === 'full';
+        const next = enteredPortraitWithDefault
+          ? { ...rawNext, assessment_mode: 'ai_unique' as const }
+          : rawNext;
         await tx.query(
           `UPDATE first_conversation_sessions
            SET step=$2,offer_pending=FALSE,answers=$3,proposal=$4,version=version+1,

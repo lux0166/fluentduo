@@ -82,6 +82,7 @@ import { LearningHistoryService } from './modules/audit/learning-history.service
 import { LearningHistoryRepository } from './modules/audit/infrastructure/learning-history.repository';
 import { AdmissionsController } from './modules/admissions/admissions.controller';
 import { AdmissionsService } from './modules/admissions/admissions.service';
+import { AiPlacementGeneratorService } from './modules/first-conversation/ai-assessment.generator';
 import { FirstConversationController } from './modules/first-conversation/first-conversation.controller';
 import { FirstConversationService } from './modules/first-conversation/first-conversation.service';
 import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
@@ -194,6 +195,7 @@ export class AppModule {
         LearningHistoryService,
         LearningHistoryRepository,
         AdmissionsService,
+        AiPlacementGeneratorService,
         FirstConversationService,
         FirstConversationAssessmentService,
         DashboardService,

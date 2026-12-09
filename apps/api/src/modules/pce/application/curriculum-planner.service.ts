@@ -254,6 +254,7 @@ export class CurriculumPlannerService
       answers: bundle.answers,
       policySkipReason: bundle.policySkipReason,
       deepDiagnostic: bundle.evidenceInput.deep_diagnostic ?? null,
+      aiEvaluation: bundle.evidenceInput.ai_evaluation ?? null,
       quickListening: bundle.evidenceInput.quick_check?.listening_result ?? null,
       verifiedMaterials,
       allowLiveAi,

@@ -6,6 +6,7 @@ import {
   type ContentValidationReport,
   type ExamQuestionRubric,
 } from '../../exams/content-validation.policy';
+import type { AiEvaluationResult } from '../../first-conversation/ai-assessment.types';
 import type { ListeningResult } from '../../first-conversation/assessment.schemas';
 import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
 import { findConversationScenario } from '../../first-conversation/first-conversation.policy';
@@ -1112,6 +1113,7 @@ export class PceContentGeneratorService {
     answers?: ConversationAnswers | undefined;
     policySkipReason?: string | null | undefined;
     deepDiagnostic?: DeepDiagnosticResult | null | undefined;
+    aiEvaluation?: AiEvaluationResult | null | undefined;
     quickListening?: ListeningResult | null | undefined;
     verifiedMaterials?: readonly RankedContentCandidate[] | undefined;
     allowLiveAi?: boolean | undefined;
@@ -1198,10 +1200,21 @@ export class PceContentGeneratorService {
                     }
                   : null,
               }
-            : {
-                scores: params.profile.skill_scores,
-                weak_parts: compactWeakParts,
-              }),
+            : params.aiEvaluation
+              ? {
+                  scores: params.profile.skill_scores,
+                  ai_unique_placement: {
+                    theme: params.aiEvaluation.theme_label,
+                    mcq_score: `${params.aiEvaluation.total_correct}/${params.aiEvaluation.total_questions}`,
+                    writing_score: params.aiEvaluation.writing.score,
+                    writing_status: params.aiEvaluation.writing.status,
+                    ai_gaps: params.aiEvaluation.priority_gaps_vi.slice(0, 2),
+                  },
+                }
+              : {
+                  scores: params.profile.skill_scores,
+                  weak_parts: compactWeakParts,
+                }),
           strengths: params.profile.strengths.slice(0, 3),
           unmeasured_skills_vi: unmeasuredSkillsVi,
           gaps: params.profile.priority_gaps.slice(0, 4).map((g) => ({

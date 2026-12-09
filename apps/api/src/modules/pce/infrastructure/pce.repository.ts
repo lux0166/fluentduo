@@ -8,6 +8,7 @@ import type {
   ContentValidationReport,
   ExamQuestionRubric,
 } from '../../exams/content-validation.policy';
+import type { AiEvaluationResult } from '../../first-conversation/ai-assessment.types';
 import type { ListeningResult, SpeakingResult } from '../../first-conversation/assessment.schemas';
 import type { DeepDiagnosticResult } from '../../first-conversation/deep-assessment.types';
 import {
@@ -540,8 +541,9 @@ export class PceRepository {
         listening_result: ListeningResult | null;
         speaking_result: SpeakingResult | null;
         diagnostic_result: DeepDiagnosticResult | null;
+        ai_evaluation: AiEvaluationResult | null;
       }>(
-        `SELECT student_id, blueprint, listening_result, speaking_result, diagnostic_result
+        `SELECT student_id, blueprint, listening_result, speaking_result, diagnostic_result, ai_evaluation
          FROM first_conversation_assessments
          WHERE student_id = $1`,
         [studentId],
@@ -577,7 +579,9 @@ export class PceRepository {
     const assessmentRow = assessmentRes.rows[0] ?? null;
 
     let assessmentMode: PceAssessmentMode = sessionRow?.assessment_mode ?? 'full';
-    if (
+    if (assessmentRow?.ai_evaluation) {
+      assessmentMode = 'ai_unique';
+    } else if (
       !sessionRow &&
       assessmentRow &&
       !assessmentRow.diagnostic_result &&
@@ -669,6 +673,7 @@ export class PceRepository {
       student_id: studentId,
       assessment_mode: assessmentMode,
       deep_diagnostic: assessmentRow?.diagnostic_result ?? null,
+      ai_evaluation: assessmentRow?.ai_evaluation ?? null,
       quick_check:
         assessmentRow && (assessmentRow.listening_result || assessmentRow.speaking_result)
           ? {
