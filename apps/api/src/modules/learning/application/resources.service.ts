@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import {
   isAdminWithAnyPermission,
@@ -9,7 +10,10 @@ import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
+import { sanitizeR2KeySegment } from '../../../shared/storage/file-policy';
+import { R2StorageService } from '../../../shared/storage/r2-storage.service';
 import { appendAudit } from '../../audit/audit.public';
+import { AttachmentsRepository } from '../infrastructure/attachments.repository';
 import { ResourcesRepository } from '../infrastructure/resources.repository';
 import type { TeachingResourceRow } from '../infrastructure/resources.repository';
 import type {
@@ -20,6 +24,7 @@ import type {
   TeachingResourceQuery,
 } from '../presentation/resources.contract';
 import { AssignmentsService } from './assignments.service';
+import { MAX_ATTACHMENTS_PER_OWNER } from './attachments.service';
 
 @Injectable()
 export class ResourcesService {
@@ -29,6 +34,10 @@ export class ResourcesService {
     @Inject(Pagination) private readonly pagination: Pagination,
     @Inject(ResourcesRepository) private readonly repo: ResourcesRepository,
     @Inject(AssignmentsService) private readonly assignments: AssignmentsService,
+    @Optional()
+    @Inject(AttachmentsRepository)
+    private readonly attachmentsRepo?: AttachmentsRepository,
+    @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
   ) {}
 
   private requireReadAccess(actor: Actor): void {
@@ -202,7 +211,7 @@ export class ResourcesService {
     const focusSkill =
       input.focus_skill !== undefined ? input.focus_skill : (template.skill ?? undefined);
 
-    return this.assignments.create(
+    const created = await this.assignments.create(
       actor,
       {
         enrollment_id: input.enrollment_id,
@@ -214,5 +223,87 @@ export class ResourcesService {
       },
       { templateId: template.id },
     );
+
+    const attachmentsRepo = this.attachmentsRepo;
+    if (attachmentsRepo) {
+      const sourceAttachments = await attachmentsRepo.listByOwner(
+        this.db,
+        'library_resource',
+        template.id,
+      );
+      if (sourceAttachments.length > 0) {
+        const toClone = sourceAttachments.slice(0, MAX_ATTACHMENTS_PER_OWNER);
+        const now = this.clock.now();
+        const clonedEntries: Array<{
+          id: string;
+          fileName: string;
+          mimeType: string;
+          sizeBytes: number;
+          sha256: string;
+          r2Key: string;
+          uploadedNewKey: string | null;
+        }> = [];
+        try {
+          for (const source of toClone) {
+            const newId = randomUUID();
+            let targetKey = source.r2_key;
+            let targetSha256 = source.sha256;
+            let targetSize = source.size_bytes;
+            let uploadedNewKey: string | null = null;
+            if (this.storage?.isEnabled()) {
+              const original = await this.storage.getObject(source.r2_key);
+              const stored = await this.storage.putObject({
+                relativeKey: `assignments/${created.id}/attachments/${newId}-${sanitizeR2KeySegment(source.file_name)}`,
+                body: original.body,
+                contentType: source.mime_type,
+              });
+              targetKey = stored.key;
+              targetSha256 = stored.sha256;
+              targetSize = stored.sizeBytes;
+              uploadedNewKey = stored.key;
+            }
+            clonedEntries.push({
+              id: newId,
+              fileName: source.file_name,
+              mimeType: source.mime_type,
+              sizeBytes: targetSize,
+              sha256: targetSha256,
+              r2Key: targetKey,
+              uploadedNewKey,
+            });
+          }
+
+          await this.db.transaction(async (tx) => {
+            for (const entry of clonedEntries) {
+              await attachmentsRepo.insert(tx, {
+                id: entry.id,
+                owner_kind: 'assignment',
+                owner_id: created.id,
+                assignment_id: created.id,
+                lesson_id: null,
+                resource_id: null,
+                enrollment_id: input.enrollment_id,
+                uploaded_by: actor.id,
+                file_name: entry.fileName,
+                mime_type: entry.mimeType,
+                size_bytes: entry.sizeBytes,
+                sha256: entry.sha256,
+                r2_key: entry.r2Key,
+                created_at: now,
+              });
+            }
+          });
+        } catch (error) {
+          for (const entry of clonedEntries) {
+            if (entry.uploadedNewKey && this.storage) {
+              await this.storage.deleteObject(entry.uploadedNewKey).catch(() => undefined);
+            }
+          }
+          throw error;
+        }
+      }
+    }
+
+    return created;
   }
 }

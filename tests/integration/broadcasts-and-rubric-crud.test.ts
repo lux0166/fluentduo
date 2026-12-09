@@ -98,7 +98,14 @@ test('admin broadcasts: RBAC, audience targeting (students/teachers/all), idempo
   );
   assert.equal(studentEmails.rows.length, 0);
 
-  // 2. Broadcast to teachers with send_email=true
+  // 2. Broadcast to teachers with send_email=true (respects email_marketing_enabled opt-in)
+  const optedOutTeacher = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    `INSERT INTO notification_preferences (user_id, email_marketing_enabled)
+     VALUES ($1, TRUE)
+     ON CONFLICT (user_id) DO UPDATE SET email_marketing_enabled = TRUE`,
+    [teacherActor.id],
+  );
   const teacherTitle = `Teacher Notice ${randomUUID().slice(0, 8)}`;
   const teacherBroadcastRes = await admin.request(
     'POST',
@@ -118,6 +125,7 @@ test('admin broadcasts: RBAC, audience targeting (students/teachers/all), idempo
     [`broadcast:${teacherBroadcast.id}:%`],
   );
   assert.ok(teacherNotifs.rows.some((row) => row.user_id === teacherActor.id));
+  assert.ok(teacherNotifs.rows.some((row) => row.user_id === optedOutTeacher.id));
   assert.ok(!teacherNotifs.rows.some((row) => row.user_id === studentActor.id));
 
   const teacherEmails = await ctx.fixtures.query<{ user_id: string; template_key: string }>(
@@ -128,6 +136,10 @@ test('admin broadcasts: RBAC, audience targeting (students/teachers/all), idempo
     teacherEmails.rows.some(
       (row) => row.user_id === teacherActor.id && row.template_key === 'admin.broadcast',
     ),
+  );
+  assert.ok(
+    !teacherEmails.rows.some((row) => row.user_id === optedOutTeacher.id),
+    'Teachers with default email_marketing_enabled=false must NOT receive broadcast email',
   );
 
   // 3. Broadcast to all active users

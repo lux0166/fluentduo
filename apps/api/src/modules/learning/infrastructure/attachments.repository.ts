@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { SqlClient } from '../../../shared/database/database';
 
 export type AttachmentOwnerKind =
-  'assignment' | 'submission' | 'lesson' | 'lesson_note' | 'library_resource';
+  'assignment' | 'submission' | 'lesson' | 'lesson_note' | 'library_resource' | 'chat_thread';
 
 export interface LearningAttachmentRow {
   id: string;
@@ -11,6 +11,7 @@ export interface LearningAttachmentRow {
   assignment_id: string | null;
   lesson_id: string | null;
   resource_id: string | null;
+  chat_thread_id?: string | null;
   enrollment_id: string | null;
   uploaded_by: string;
   file_name: string;
@@ -21,7 +22,7 @@ export interface LearningAttachmentRow {
   created_at: string;
 }
 
-const ATTACHMENT_COLUMNS = `id,owner_kind,owner_id,assignment_id,lesson_id,resource_id,enrollment_id,uploaded_by,file_name,mime_type,size_bytes,sha256,r2_key,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
+const ATTACHMENT_COLUMNS = `id,owner_kind,owner_id,assignment_id,lesson_id,resource_id,chat_thread_id,enrollment_id,uploaded_by,file_name,mime_type,size_bytes,sha256,r2_key,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 
 @Injectable()
 export class AttachmentsRepository {

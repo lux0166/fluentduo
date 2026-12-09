@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { SqlClient } from '../../shared/database/database';
+import {
+  buildCompactPayload,
+  REALTIME_NOTIFY_CHANNEL,
+} from '../../shared/realtime/realtime-bus.service';
 import { formatLessonTimeInTimezone, isValidIanaTimezone } from '../scheduling/scheduling.policy';
 import type { Lesson } from '../scheduling/scheduling.public';
 import {
@@ -8,8 +12,124 @@ import {
   type OutboxEmailCategory,
 } from './infrastructure/email-outbox.repository';
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+
+export const NOTIFICATION_ENTITY_TYPES = [
+  'lesson',
+  'chat_thread',
+  'assignment',
+  'exam_attempt',
+  'dispute',
+  'ticket',
+  'enrollment',
+  'broadcast',
+] as const;
+
+export type NotificationEntityType = (typeof NOTIFICATION_ENTITY_TYPES)[number];
+
+const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function sanitizeActionUrl(candidate: string | null | undefined): string | null {
+  if (typeof candidate !== 'string') return null;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return null;
+  return trimmed;
+}
+
+function readUuid(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = UUID_REGEX.exec(value);
+  return match ? match[0] : null;
+}
+
+export function inferNotificationDeepLink(input: {
+  dedupeKey: string;
+  lessonId?: string | null | undefined;
+  actionUrl?: string | null | undefined;
+  entityType?: NotificationEntityType | null | undefined;
+  entityId?: string | null | undefined;
+  payload?: Record<string, unknown> | undefined;
+}): {
+  actionUrl: string | null;
+  entityType: NotificationEntityType | null;
+  entityId: string | null;
+} {
+  const explicitUrl = sanitizeActionUrl(input.actionUrl);
+  if (input.actionUrl !== undefined && explicitUrl === null) {
+    // Caller supplied an unsafe/invalid URL -> strip it strictly
+    return {
+      actionUrl: null,
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+    };
+  }
+
+  let entityType: NotificationEntityType | null = input.entityType ?? null;
+  let entityId: string | null = input.entityId ?? null;
+  let actionUrl: string | null = explicitUrl;
+
+  const key = input.dedupeKey;
+  const keyLower = key.toLowerCase();
+
+  if (!entityType) {
+    if (keyLower.startsWith('chat_message:') || keyLower.includes(':chat:')) {
+      entityType = 'chat_thread';
+      entityId ??= readUuid(input.payload?.thread_id) ?? readUuid(key);
+    } else if (keyLower.startsWith('support_ticket:') || keyLower.includes('ticket:')) {
+      entityType = 'ticket';
+      entityId ??= readUuid(input.payload?.ticket_id) ?? readUuid(key);
+    } else if (keyLower.startsWith('assignment:') || keyLower.startsWith('submission:')) {
+      entityType = 'assignment';
+      entityId ??= readUuid(input.payload?.assignment_id) ?? readUuid(key);
+    } else if (keyLower.startsWith('exam') || keyLower.includes(':exam')) {
+      entityType = 'exam_attempt';
+      entityId ??= readUuid(input.payload?.attempt_id) ?? readUuid(key);
+    } else if (keyLower.includes('dispute') || keyLower.includes('teacher_no_show')) {
+      entityType = 'dispute';
+      entityId ??= readUuid(input.payload?.dispute_id) ?? readUuid(key) ?? input.lessonId ?? null;
+    } else if (keyLower.startsWith('broadcast:')) {
+      entityType = 'broadcast';
+      entityId ??= readUuid(key);
+    } else if (input.lessonId) {
+      entityType = 'lesson';
+      entityId ??= input.lessonId;
+    } else if (keyLower.startsWith('enrollment')) {
+      entityType = 'enrollment';
+      entityId ??= readUuid(key);
+    }
+  }
+
+  if (!actionUrl) {
+    if (entityType === 'chat_thread') {
+      actionUrl = entityId ? `/tin-nhan?thread=${entityId}` : '/tin-nhan';
+    } else if (entityType === 'assignment') {
+      actionUrl = entityId ? `/bai-tap/${entityId}` : '/bai-tap';
+    } else if (entityType === 'exam_attempt') {
+      actionUrl =
+        keyLower.includes('grade') || keyLower.includes('grading') || keyLower.includes('teacher')
+          ? '/teacher/de-thi'
+          : '/student/de-thi';
+    } else if (entityType === 'dispute') {
+      actionUrl = input.lessonId ? `/lich-hoc/${input.lessonId}` : '/admin/lich-hoc';
+    } else if (entityType === 'ticket') {
+      actionUrl = '/ho-tro';
+    } else if (entityType === 'lesson' && (entityId ?? input.lessonId)) {
+      actionUrl = `/lich-hoc/${entityId ?? input.lessonId}`;
+    } else if (entityType === 'broadcast') {
+      actionUrl = '/thong-bao';
+    }
+  }
+
+  return {
+    actionUrl: sanitizeActionUrl(actionUrl),
+    entityType,
+    entityId,
+  };
+}
 
 export function formatLessonTimeForTimezone(startsAt: Date | string, ianaTz: string): string {
   return formatLessonTimeInTimezone(startsAt, ianaTz);
@@ -48,8 +168,11 @@ export async function scheduleLessonReminders(
 ): Promise<void> {
   const startsAtMs = new Date(lesson.starts_at).getTime();
   const due60m = new Date(Math.max(now.getTime(), startsAtMs - HOUR_MS));
+  const due15mMs = startsAtMs - 15 * MINUTE_MS;
+  const due15m = new Date(Math.max(now.getTime(), due15mMs));
   const due24hMs = startsAtMs - DAY_MS;
   const schedule24h = due24hMs > now.getTime();
+  const schedule15m = startsAtMs > now.getTime();
   const recipients: ReadonlyArray<{ userId: string; role: 'student' | 'teacher' }> = [
     { userId: lesson.student_id, role: 'student' },
     { userId: lesson.teacher_id, role: 'teacher' },
@@ -57,9 +180,14 @@ export async function scheduleLessonReminders(
   for (const { userId, role } of recipients) {
     const tz = await recipientTimezone(tx, userId, role);
     const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, tz);
+    const detailUrl =
+      role === 'student' ? `/student/lich-hoc/${lesson.id}` : `/teacher/buoi-hoc/${lesson.id}`;
+    const classroomUrl =
+      role === 'student' ? `/student/lop-hoc/${lesson.id}` : `/teacher/lop-hoc/${lesson.id}`;
     if (schedule24h) {
       await tx.query(
-        `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(dedupe_key) DO NOTHING`,
+        `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,action_url,entity_type,entity_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,'lesson',$3) ON CONFLICT(dedupe_key) DO NOTHING`,
         [
           randomUUID(),
           userId,
@@ -68,11 +196,13 @@ export async function scheduleLessonReminders(
           'Nhắc lịch học (trước 24 giờ)',
           `Bạn có một buổi học sau 24 giờ nữa, bắt đầu lúc ${formattedTime}.`,
           new Date(due24hMs),
+          detailUrl,
         ],
       );
     }
     await tx.query(
-      `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(dedupe_key) DO NOTHING`,
+      `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,action_url,entity_type,entity_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'lesson',$3) ON CONFLICT(dedupe_key) DO NOTHING`,
       [
         randomUUID(),
         userId,
@@ -81,15 +211,33 @@ export async function scheduleLessonReminders(
         'Nhắc lịch học',
         `Bạn có một buổi học sắp bắt đầu lúc ${formattedTime}.`,
         due60m,
+        detailUrl,
       ],
     );
+    if (schedule15m) {
+      await tx.query(
+        `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,action_url,entity_type,entity_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,'lesson',$3) ON CONFLICT(dedupe_key) DO NOTHING`,
+        [
+          randomUUID(),
+          userId,
+          lesson.id,
+          `lesson:${lesson.id}:preclass_15m:${userId}`,
+          'Phòng học sắp mở (còn 15 phút)',
+          `Buổi học bắt đầu lúc ${formattedTime}. Phòng học trực tuyến 1-1 đã sẵn sàng để bạn vào lớp.`,
+          due15m,
+          classroomUrl,
+        ],
+      );
+    }
   }
 }
 export async function scheduleSpacedReview(tx: SqlClient, lesson: Lesson): Promise<void> {
   if (lesson.status !== 'completed' || !lesson.ended_at) return;
   const due = new Date(new Date(lesson.ended_at).getTime() + DAY_MS);
   await tx.query(
-    `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(dedupe_key) DO NOTHING`,
+    `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,action_url,entity_type,entity_id)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,'lesson',$3) ON CONFLICT(dedupe_key) DO NOTHING`,
     [
       randomUUID(),
       lesson.student_id,
@@ -98,6 +246,7 @@ export async function scheduleSpacedReview(tx: SqlClient, lesson: Lesson): Promi
       'Ôn tập sau buổi học',
       'Đã 24 giờ sau buổi học. Hãy xem lại các lỗi cần sửa và cụm từ ghi nhớ trong nhận xét.',
       due,
+      `/student/lich-hoc/${lesson.id}`,
     ],
   );
 }
@@ -114,15 +263,27 @@ export interface InstantNotification {
   title: string;
   body: string;
   now: Date;
+  actionUrl?: string | null | undefined;
+  entityType?: NotificationEntityType | null | undefined;
+  entityId?: string | null | undefined;
+  payload?: Record<string, unknown> | undefined;
 }
 
 export async function deliverNotification(
   tx: SqlClient,
   input: InstantNotification,
-): Promise<void> {
-  await tx.query(
-    `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at)
-     VALUES($1,$2,$3,$4,$5,$6,$7,'delivered',$7) ON CONFLICT(dedupe_key) DO NOTHING`,
+): Promise<string | null> {
+  const link = inferNotificationDeepLink({
+    dedupeKey: input.dedupeKey,
+    lessonId: input.lessonId,
+    actionUrl: input.actionUrl,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    payload: input.payload,
+  });
+  const res = await tx.query<{ id: string }>(
+    `INSERT INTO notifications(id,user_id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at,action_url,entity_type,entity_id)
+     VALUES($1,$2,$3,$4,$5,$6,$7,'delivered',$7,$8,$9,$10) ON CONFLICT(dedupe_key) DO NOTHING RETURNING id`,
     [
       randomUUID(),
       input.userId,
@@ -131,8 +292,31 @@ export async function deliverNotification(
       input.title,
       input.body,
       input.now,
+      link.actionUrl,
+      link.entityType,
+      link.entityId,
     ],
   );
+  const insertedId = res.rows[0]?.id ?? null;
+  if (insertedId) {
+    // PostgreSQL delivers pg_notify strictly after transaction COMMIT (and drops it on ROLLBACK).
+    const payload = buildCompactPayload({
+      id: randomUUID(),
+      user_id: input.userId,
+      event: 'notification.created',
+      data: {
+        notification_id: insertedId,
+        lesson_id: input.lessonId ?? null,
+        title: input.title,
+        action_url: link.actionUrl,
+        entity_type: link.entityType,
+        entity_id: link.entityId,
+      },
+      emitted_at: input.now.toISOString(),
+    });
+    await tx.query('SELECT pg_notify($1, $2)', [REALTIME_NOTIFY_CHANNEL, payload]);
+  }
+  return insertedId;
 }
 
 export interface NotificationAndEmailInput extends InstantNotification {
@@ -155,6 +339,10 @@ export async function deliverNotificationAndEmail(
     title: input.title,
     body: input.body,
     now: input.now,
+    actionUrl: input.actionUrl,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    payload: input.payload,
   });
   let toEmail = input.toEmail;
   if (!toEmail) {
@@ -193,6 +381,9 @@ export async function deliverAdminNotification(
     body: string;
     now: Date;
     permissions?: readonly string[] | undefined;
+    actionUrl?: string | null | undefined;
+    entityType?: NotificationEntityType | null | undefined;
+    entityId?: string | null | undefined;
   },
 ): Promise<void> {
   const admins = (
@@ -219,6 +410,9 @@ export async function deliverAdminNotification(
       title: input.title,
       body: input.body,
       now: input.now,
+      actionUrl: input.actionUrl,
+      entityType: input.entityType,
+      entityId: input.entityId,
     });
   }
 }
@@ -271,8 +465,8 @@ export async function cancelLessonReminders(
 ): Promise<void> {
   if (scope === 'reminder') {
     await tx.query(
-      `UPDATE notifications SET status='cancelled' WHERE lesson_id=$1 AND status='pending' AND dedupe_key LIKE $2`,
-      [lessonId, `lesson:${lessonId}:reminder:%`],
+      `UPDATE notifications SET status='cancelled' WHERE lesson_id=$1 AND status='pending' AND (dedupe_key LIKE $2 OR dedupe_key LIKE $3)`,
+      [lessonId, `lesson:${lessonId}:reminder:%`, `lesson:${lessonId}:preclass_15m:%`],
     );
     return;
   }

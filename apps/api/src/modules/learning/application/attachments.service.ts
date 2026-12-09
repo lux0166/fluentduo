@@ -18,6 +18,7 @@ import {
 import { R2StorageService } from '../../../shared/storage/r2-storage.service';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import type { Lesson } from '../../scheduling/scheduling.public';
 import type { Assignment, Submission } from '../infrastructure/assignments.repository';
@@ -96,8 +97,9 @@ export class AttachmentsService {
     actor: Actor,
     assignment: Assignment,
     enr: { status: string; student_id: string; mentor_id: string },
+    isGraded = false,
   ): boolean {
-    if (enr.status === 'closed') return false;
+    if (enr.status === 'closed' || isGraded) return false;
     if (!actor.roles.includes('teacher') || enr.student_id === actor.id) return false;
     return actor.id === assignment.teacher_id || actor.id === enr.mentor_id;
   }
@@ -185,7 +187,9 @@ export class AttachmentsService {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const assignment = required(await this.assignments.find(tx, assignmentId));
       const enr = await this.authorizeAssignmentRead(tx, actor, assignment);
-      const canDelete = this.canModifyAssignmentAttachments(actor, assignment, enr);
+      const submission = await this.assignments.submission(tx, assignment.id);
+      const isGraded = Boolean(submission?.reviewed_at);
+      const canDelete = this.canModifyAssignmentAttachments(actor, assignment, enr, isGraded);
       const rows = await this.repo.listByOwner(tx, 'assignment', assignment.id);
       return {
         items: rows.map((row) => this.toView(row, canDelete)),
@@ -254,6 +258,10 @@ export class AttachmentsService {
         throw new AppError(404, 'NOT_FOUND');
       }
       if (enr.status === 'closed') throw new AppError(409, 'INVALID_STATE');
+      const submission = await this.assignments.submission(tx, assignment.id);
+      if (submission?.reviewed_at) {
+        throw new AppError(409, 'ASSIGNMENT_ALREADY_GRADED');
+      }
       const count = await this.repo.countByOwner(tx, 'assignment', assignment.id);
       if (count >= MAX_ATTACHMENTS_PER_OWNER) {
         throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
@@ -311,6 +319,10 @@ export class AttachmentsService {
       }
       if (enr.status === 'closed') throw new AppError(409, 'INVALID_STATE');
       const assignment = required(await this.assignments.find(tx, assignmentId, true));
+      const submission = await this.assignments.submission(tx, assignment.id, true);
+      if (submission?.reviewed_at) {
+        throw new AppError(409, 'ASSIGNMENT_ALREADY_GRADED');
+      }
       const count = await this.repo.countByOwner(tx, 'assignment', assignment.id);
       if (count >= MAX_ATTACHMENTS_PER_OWNER) {
         throw new AppError(409, 'ATTACHMENT_LIMIT_REACHED');
@@ -523,6 +535,19 @@ export class AttachmentsService {
           mime_type: validated.mimeType,
           size_bytes: validated.sizeBytes,
         });
+        if (lesson.student_id !== actor.id) {
+          await deliverNotification(tx, {
+            userId: lesson.student_id,
+            lessonId: lesson.id,
+            dedupeKey: `lesson:${lesson.id}:attachment:${attachmentId}:${lesson.student_id}`,
+            title: 'Tài liệu buổi học mới',
+            body: `${actor.display_name} vừa tải lên tài liệu "${validated.fileName}" cho buổi học.`,
+            now,
+            actionUrl: `/student/lich-hoc/${lesson.id}`,
+            entityType: 'lesson',
+            entityId: lesson.id,
+          });
+        }
         return this.toView(row, true);
       } catch (error) {
         await this.storage.deleteObject(stored.key).catch(() => undefined);
@@ -632,7 +657,12 @@ export class AttachmentsService {
     });
   }
 
-  async downloadContent(actor: Actor, attachmentId: string, forceDownload: boolean) {
+  async downloadContent(
+    actor: Actor,
+    attachmentId: string,
+    forceDownload: boolean,
+    rangeHeader?: string,
+  ) {
     const row = await this.db.transaction(async (tx) => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const attachment = required(await this.repo.findById(tx, attachmentId));
@@ -653,16 +683,34 @@ export class AttachmentsService {
         if (!this.resources) throw new AppError(404, 'NOT_FOUND');
         const resource = required(await this.resources.find(tx, required(attachment.resource_id)));
         if (!this.canReadResource(actor, resource)) throw new AppError(404, 'NOT_FOUND');
+      } else if (attachment.owner_kind === 'chat_thread') {
+        const threadId = required(attachment.chat_thread_id ?? attachment.owner_id);
+        const isStudent = actor.roles.includes('student');
+        const isTeacher = actor.roles.includes('teacher');
+        const allowed = (
+          await tx.query(
+            `SELECT 1 FROM chat_threads
+             WHERE id = $1
+               AND (($3::boolean AND student_id = $2) OR ($4::boolean AND teacher_id = $2))
+             LIMIT 1`,
+            [threadId, actor.id, isStudent, isTeacher],
+          )
+        ).rowCount;
+        if (allowed !== 1) throw new AppError(404, 'NOT_FOUND');
       }
       return attachment;
     });
 
-    const object = await this.storage.getObject(row.r2_key);
+    const object = await this.storage.getObjectRange(row.r2_key, rangeHeader);
     return {
+      status: object.status,
       body: object.body,
       mimeType: row.mime_type,
       fileName: row.file_name,
-      sizeBytes: object.sizeBytes,
+      sizeBytes: object.body.length,
+      totalBytes: object.totalBytes,
+      start: object.start,
+      end: object.end,
       contentDisposition: contentDispositionForAttachment(
         row.file_name,
         row.mime_type,
@@ -711,8 +759,19 @@ export class AttachmentsService {
         const assignment = required(await this.assignments.find(tx, assignmentId, true));
         locked = required(await this.repo.findById(tx, attachmentId, true));
         if (locked.owner_kind === 'assignment') {
-          if (!this.canModifyAssignmentAttachments(actor, assignment, enr)) {
+          if (
+            !actor.roles.includes('teacher') ||
+            enr.student_id === actor.id ||
+            (actor.id !== assignment.teacher_id && actor.id !== enr.mentor_id)
+          ) {
             throw new AppError(404, 'NOT_FOUND');
+          }
+          if (enr.status === 'closed') {
+            throw new AppError(409, 'INVALID_STATE');
+          }
+          const submission = await this.assignments.submission(tx, assignment.id, true);
+          if (submission?.reviewed_at) {
+            throw new AppError(409, 'ASSIGNMENT_ALREADY_GRADED');
           }
         } else {
           const submission = await this.assignments.submission(tx, assignment.id, true);
@@ -724,6 +783,12 @@ export class AttachmentsService {
         const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
         locked = required(await this.repo.findById(tx, attachmentId, true));
         if (!this.canModifyLessonAttachments(actor, lesson, enr)) {
+          throw new AppError(404, 'NOT_FOUND');
+        }
+      } else if (prior.owner_kind === 'chat_thread') {
+        const enr = await this.loadEnrollmentMeta(tx, required(prior.enrollment_id), true);
+        locked = required(await this.repo.findById(tx, attachmentId, true));
+        if (locked.uploaded_by !== actor.id || enr.status === 'closed') {
           throw new AppError(404, 'NOT_FOUND');
         }
       } else {
@@ -748,9 +813,17 @@ export class AttachmentsService {
           owner_kind: locked.owner_kind,
         },
       );
-      return locked.r2_key;
+      const stillReferenced = (
+        await tx.query(
+          `SELECT 1 FROM learning_attachments WHERE r2_key = $1 AND deleted_at IS NULL LIMIT 1`,
+          [locked.r2_key],
+        )
+      ).rowCount;
+      return stillReferenced === 0 ? locked.r2_key : null;
     });
 
-    await this.storage.deleteObject(r2Key).catch(() => undefined);
+    if (r2Key) {
+      await this.storage.deleteObject(r2Key).catch(() => undefined);
+    }
   }
 }

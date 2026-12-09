@@ -8,13 +8,58 @@ import { Clock } from '../../shared/clock/clock';
 import { AppError, checkVersion } from '../../shared/errors/app-error';
 import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { appendAudit } from '../audit/audit.public';
-import { EmailOutboxRepository } from './infrastructure/email-outbox.repository';
+import {
+  EmailOutboxRepository,
+  enqueueEmailOutboxRow,
+  isEmailCategoryEnabled,
+} from './infrastructure/email-outbox.repository';
+import { EmailOutboxService } from './email-outbox.service';
 import { NotificationsRepository } from './infrastructure/notifications.repository';
-import { deliverNotificationEmail } from './notification-email';
-import type { NotificationEmailMessage } from './notification-email';
+import { WebPushService } from './web-push.service';
 
 const DELIVERY_BATCH_SIZE = 100;
 const DELIVERY_INTERVAL_MS = 60_000;
+
+function resolveRoleScopedActionUrl(actor: Actor, actionUrl: string | null): string | null {
+  if (!actionUrl) return null;
+  if (
+    actionUrl.startsWith('/student/') ||
+    actionUrl.startsWith('/teacher/') ||
+    actionUrl.startsWith('/admin/')
+  ) {
+    return actionUrl;
+  }
+  const isStudent = actor.roles.includes('student');
+  const isTeacher = actor.roles.includes('teacher');
+  const isAdmin = actor.roles.includes('admin');
+  if (actionUrl.startsWith('/lich-hoc/')) {
+    const lessonId = actionUrl.slice('/lich-hoc/'.length);
+    if (isStudent) return `/student/lich-hoc/${lessonId}`;
+    if (isTeacher) return `/teacher/buoi-hoc/${lessonId}`;
+    if (isAdmin) return '/admin/lich-hoc';
+  }
+  if (actionUrl.startsWith('/bai-tap')) {
+    if (isStudent) return `/student${actionUrl}`;
+    if (isTeacher) return '/teacher/bai-tap';
+    if (isAdmin) return `/admin${actionUrl}`;
+  }
+  if (actionUrl.startsWith('/tin-nhan')) {
+    if (isStudent) return `/student${actionUrl}`;
+    if (isTeacher) return `/teacher${actionUrl}`;
+  }
+  if (actionUrl.startsWith('/ho-tro')) {
+    if (isStudent) return `/student${actionUrl}`;
+    if (isTeacher) return `/teacher${actionUrl}`;
+    if (isAdmin) return '/admin/ho-tro';
+  }
+  if (actionUrl === '/thong-bao') {
+    if (isStudent) return '/student/thong-bao';
+    if (isTeacher) return '/teacher/thong-bao';
+    if (isAdmin) return '/admin/thong-bao/gui-hang-loat';
+  }
+  return actionUrl;
+}
+
 @Injectable()
 export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
@@ -30,6 +75,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     @Inject(EmailOutboxRepository)
     private readonly outboxRepo: EmailOutboxRepository = new EmailOutboxRepository(),
     @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
+    @Optional() @Inject(WebPushService) private readonly webPush?: WebPushService,
+    @Optional() @Inject(EmailOutboxService) private readonly emailOutbox?: EmailOutboxService,
   ) {}
   onModuleInit(): void {
     this.timer = setInterval(() => {
@@ -63,7 +110,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       includeUnread ? this.repo.countUnread(this.db, actor.id) : undefined,
     ]);
     const page = this.pagination.page(rows, input.limit, scope);
-    return { ...page, ...(unread !== undefined && { unread_count: unread }) };
+    return {
+      ...page,
+      items: page.items.map((item) => ({
+        ...item,
+        action_url: resolveRoleScopedActionUrl(actor, item.action_url ?? null),
+      })),
+      ...(unread !== undefined && { unread_count: unread }),
+    };
   }
   async read(actor: Actor, id: string): Promise<void> {
     if (!(await this.repo.markRead(this.db, actor.id, id, this.clock.now())))
@@ -130,12 +184,16 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   async deliverDue(): Promise<{ delivered: number; cancelled: number }> {
     const emailEnv =
       this.config && this.config.env.SIGNUP_EMAIL_TRANSPORT !== 'disabled' ? this.config.env : null;
-    const outboundEmails: NotificationEmailMessage[] = [];
+    const enqueuedOutboxIds: string[] = [];
     const deliveredEvents: Array<{
       id: string;
       user_id: string;
       lesson_id: string | null;
       title: string;
+      body: string;
+      action_url: string | null;
+      entity_type: string | null;
+      entity_id: string | null;
     }> = [];
     const summary = await this.db.transaction(async (tx) => {
       const now = this.clock.now();
@@ -154,9 +212,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       const deliveredReminders: Array<{
         id: string;
         user_id: string;
+        lesson_id: string | null;
         dedupe_key: string;
         title: string;
         body: string;
+        action_url: string | null;
       }> = [];
       for (const candidate of candidates) {
         // Lesson is locked before its notification, matching cancellation's lock order.
@@ -192,49 +252,90 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             user_id: claimed.user_id,
             lesson_id: claimed.lesson_id,
             title: claimed.title,
+            body: claimed.body,
+            action_url: claimed.action_url ?? null,
+            entity_type: claimed.entity_type ?? null,
+            entity_id: claimed.entity_id ?? null,
           });
-          if (emailEnv && claimed.dedupe_key.includes(':reminder:')) {
+          if (claimed.dedupe_key.includes(':reminder:')) {
             deliveredReminders.push({
               id: claimed.id,
               user_id: claimed.user_id,
+              lesson_id: claimed.lesson_id,
               dedupe_key: claimed.dedupe_key,
               title: claimed.title,
               body: claimed.body,
+              action_url: claimed.action_url ?? null,
             });
           }
         }
       }
-      if (emailEnv && deliveredReminders.length > 0) {
+      if (deliveredReminders.length > 0) {
         const emailsByUserId = await this.repo.recipientEmails(
           tx,
           deliveredReminders.map((item) => item.user_id),
         );
+        const prefCache = new Map<string, boolean>();
         for (const item of deliveredReminders) {
           const to = emailsByUserId.get(item.user_id);
           if (!to) continue;
-          outboundEmails.push({
-            notificationId: item.id,
-            dedupeKey: item.dedupe_key,
-            to,
+          let bookingEnabled = prefCache.get(item.user_id);
+          if (bookingEnabled === undefined) {
+            bookingEnabled = await isEmailCategoryEnabled(tx, item.user_id, 'booking');
+            prefCache.set(item.user_id, bookingEnabled);
+          }
+          if (!bookingEnabled) continue;
+          const queued = await enqueueEmailOutboxRow(tx, {
+            userId: item.user_id,
+            toEmail: to,
+            templateKey: 'lesson.reminder',
             subject: item.title,
-            text: item.body,
+            payload: {
+              title: item.title,
+              body: item.body,
+              ...(item.lesson_id ? { lesson_id: item.lesson_id } : {}),
+              ...(item.action_url ? { action_url: item.action_url } : {}),
+            },
+            dedupeKey: item.dedupe_key,
+            now,
           });
+          if (queued.id && queued.inserted) {
+            enqueuedOutboxIds.push(queued.id);
+          }
         }
       }
       return { delivered, cancelled };
     });
-    if (this.realtime && deliveredEvents.length > 0) {
+    if (deliveredEvents.length > 0) {
       for (const item of deliveredEvents) {
-        await this.realtime.publishAfterCommit(item.user_id, 'notification.created', {
-          notification_id: item.id,
-          lesson_id: item.lesson_id,
-          title: item.title,
-        });
+        if (this.realtime) {
+          await this.realtime.publishAfterCommit(item.user_id, 'notification.created', {
+            notification_id: item.id,
+            lesson_id: item.lesson_id,
+            title: item.title,
+            action_url: item.action_url,
+            entity_type: item.entity_type,
+            entity_id: item.entity_id,
+          });
+        }
+        if (this.webPush?.isConfigured()) {
+          await this.webPush
+            .sendToUser(item.user_id, {
+              title: item.title,
+              body: item.body,
+              url: item.action_url ?? undefined,
+              tag: item.id,
+            })
+            .catch(() => undefined);
+        }
       }
     }
-    if (emailEnv && outboundEmails.length > 0) {
-      for (const message of outboundEmails) {
-        await deliverNotificationEmail(emailEnv, message);
+    if (emailEnv && enqueuedOutboxIds.length > 0) {
+      const dispatcher =
+        this.emailOutbox ??
+        new EmailOutboxService(this.db, this.clock, this.pagination, this.outboxRepo, this.config);
+      for (const outboxId of enqueuedOutboxIds) {
+        await dispatcher.processById(outboxId).catch(() => undefined);
       }
     }
     return summary;

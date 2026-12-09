@@ -9,10 +9,18 @@ import { Database } from '../database/database';
 
 export const REALTIME_NOTIFY_CHANNEL = 'fluentduo_events';
 export const SSE_HEARTBEAT_MS = 25_000;
+export const MAX_SSE_STREAMS_PER_USER = 5;
 const MAX_NOTIFY_BYTES = 7500;
 
 export type RealtimeEventName =
-  'chat.message' | 'notification.created' | 'payment_order.updated' | 'ticket.updated';
+  | 'chat.message'
+  | 'chat.read'
+  | 'notification.created'
+  | 'payment_order.updated'
+  | 'ticket.updated'
+  | 'classroom.signal'
+  | 'classroom.peer'
+  | 'classroom.scratchpad';
 
 export interface RealtimeEnvelope {
   id: string;
@@ -37,7 +45,7 @@ function isDummyContractDatabaseUrl(databaseUrl: string): boolean {
   }
 }
 
-function buildCompactPayload(envelope: RealtimeEnvelope): string {
+export function buildCompactPayload(envelope: RealtimeEnvelope): string {
   const full = JSON.stringify(envelope);
   if (Buffer.byteLength(full, 'utf8') <= MAX_NOTIFY_BYTES) {
     return full;
@@ -47,12 +55,19 @@ function buildCompactPayload(envelope: RealtimeEnvelope): string {
     'thread_id',
     'message_id',
     'notification_id',
+    'lesson_id',
     'order_id',
     'order_code',
     'ticket_id',
     'ticket_code',
     'status',
     'action',
+    'kind',
+    'from_user_id',
+    'from_role',
+    'action_url',
+    'entity_type',
+    'entity_id',
   ]) {
     if (envelope.data[key] !== undefined) {
       compactData[key] = envelope.data[key];
@@ -66,7 +81,9 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RealtimeBusService.name);
   private readonly emitter = new EventEmitter();
   private readonly activeStreams = new Set<() => void>();
+  private readonly activeStreamsByUser = new Map<string, Set<() => void>>();
   private listenClient: Client | undefined;
+  private listenQueryQueue: Promise<unknown> = Promise.resolve();
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private connectingPromise: Promise<void> | undefined;
   private reconnectAttempt = 0;
@@ -96,6 +113,7 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       cleanup();
     }
     this.activeStreams.clear();
+    this.activeStreamsByUser.clear();
     this.emitter.removeAllListeners();
 
     if (this.connectingPromise) {
@@ -104,10 +122,20 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
     const client = this.listenClient;
     this.listenClient = undefined;
     if (client) {
-      client.removeAllListeners();
-      client.on('error', () => undefined);
-      await client.end().catch(() => undefined);
+      await this.safeCloseClient(client);
     }
+  }
+
+  private async safeCloseClient(client: Client): Promise<void> {
+    client.removeAllListeners();
+    client.on('error', () => undefined);
+    await client.end().catch(() => undefined);
+  }
+
+  private runListenQuery(client: Client, sql: string): Promise<unknown> {
+    const next = this.listenQueryQueue.catch(() => undefined).then(() => client.query(sql));
+    this.listenQueryQueue = next.catch(() => undefined);
+    return next;
   }
 
   private async connectListener(): Promise<void> {
@@ -116,13 +144,14 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
 
     const run = (async () => {
       const client = new Client({ connectionString: this.config.env.DATABASE_URL });
+      let disconnected = false;
       const handleDisconnect = () => {
+        if (disconnected) return;
+        disconnected = true;
         if (this.listenClient === client) {
           this.listenClient = undefined;
         }
-        client.removeAllListeners();
-        client.on('error', () => undefined);
-        void client.end().catch(() => undefined);
+        void this.safeCloseClient(client);
         if (!this.destroyed) {
           this.scheduleReconnect();
         }
@@ -168,21 +197,18 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       try {
         await client.connect();
         if (this.destroyed) {
-          client.removeAllListeners();
-          await client.end().catch(() => undefined);
+          await this.safeCloseClient(client);
           return;
         }
-        await client.query(`LISTEN ${REALTIME_NOTIFY_CHANNEL}`);
+        await this.runListenQuery(client, `LISTEN ${REALTIME_NOTIFY_CHANNEL}`);
         if (this.destroyed) {
-          client.removeAllListeners();
-          await client.end().catch(() => undefined);
+          await this.safeCloseClient(client);
           return;
         }
         this.listenClient = client;
         this.reconnectAttempt = 0;
       } catch (error) {
-        client.removeAllListeners();
-        await client.end().catch(() => undefined);
+        await this.safeCloseClient(client);
         if (!this.destroyed) {
           const code =
             error && typeof error === 'object' && 'code' in error ? String(error.code) : 'unknown';
@@ -224,6 +250,12 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       data: payload,
       emitted_at: new Date().toISOString(),
     };
+    const full = JSON.stringify(envelope);
+    if (Buffer.byteLength(full, 'utf8') > MAX_NOTIFY_BYTES && eventName === 'classroom.signal') {
+      // Deliver full WebRTC SDP intact locally without PG NOTIFY 8KB truncation
+      this.emitter.emit(userChannel(userId), envelope);
+      return;
+    }
     const serialized = buildCompactPayload(envelope);
     try {
       await this.db.query('SELECT pg_notify($1, $2)', [REALTIME_NOTIFY_CHANNEL, serialized]);
@@ -231,12 +263,29 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       const code =
         error && typeof error === 'object' && 'code' in error ? String(error.code) : 'unknown';
       this.logger.warn(`Realtime pg_notify failed event=${eventName} code=${code}`);
+      if (eventName.startsWith('classroom.')) {
+        this.emitter.emit(userChannel(userId), envelope);
+      }
     }
   }
 
   openStream(userId: string, req: Request, res: Response): void {
     if (this.destroyed) {
       res.status(503).end();
+      return;
+    }
+
+    const existingForUser = this.activeStreamsByUser.get(userId);
+    if (existingForUser && existingForUser.size >= MAX_SSE_STREAMS_PER_USER) {
+      res.setHeader('Retry-After', '5');
+      res.setHeader('Content-Type', 'application/problem+json');
+      res.status(429).json({
+        type: 'about:blank',
+        title: 'Too Many Requests',
+        status: 429,
+        code: 'TOO_MANY_SSE_CONNECTIONS',
+        detail: `Maximum of ${MAX_SSE_STREAMS_PER_USER} concurrent realtime streams per user exceeded`,
+      });
       return;
     }
 
@@ -273,6 +322,13 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       }
       this.emitter.off(channel, onEnvelope);
       this.activeStreams.delete(cleanup);
+      const userSet = this.activeStreamsByUser.get(userId);
+      if (userSet) {
+        userSet.delete(cleanup);
+        if (userSet.size === 0) {
+          this.activeStreamsByUser.delete(userId);
+        }
+      }
       req.off('close', cleanup);
       res.off('close', cleanup);
       res.off('error', cleanup);
@@ -283,6 +339,12 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
 
     this.emitter.on(channel, onEnvelope);
     this.activeStreams.add(cleanup);
+    let userSet = this.activeStreamsByUser.get(userId);
+    if (!userSet) {
+      userSet = new Set();
+      this.activeStreamsByUser.set(userId, userSet);
+    }
+    userSet.add(cleanup);
 
     heartbeat = setInterval(() => {
       if (closed || res.writableEnded || res.destroyed) {

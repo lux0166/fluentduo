@@ -17,6 +17,8 @@ before(async () => {
   ctx = await testApp(process.env, {
     R2_STORAGE_MODE: 'local',
     R2_LOCAL_DIR: r2Dir,
+    CLASSROOM_EXECUTION_MODE: 'fixture',
+    CLASSROOM_PROVIDER: 'livekit',
   });
 });
 

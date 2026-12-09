@@ -14,6 +14,9 @@ export interface Notification {
   read_at: Date | null;
   created_at: string;
   category: NotificationCategory;
+  action_url: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
 }
 interface NotificationRow extends Omit<Notification, 'category'> {
   dedupe_key: string;
@@ -33,7 +36,13 @@ export function deriveNotificationCategory(
   ) {
     return 'alert';
   }
-  if (dedupeKey.includes(':reminder:') || lessonId !== null) return 'lesson_reminder';
+  if (
+    dedupeKey.includes(':reminder:') ||
+    dedupeKey.includes(':preclass_15m:') ||
+    lessonId !== null
+  ) {
+    return 'lesson_reminder';
+  }
   return 'general';
 }
 export interface DueNotification {
@@ -45,8 +54,11 @@ export interface ClaimedNotification extends DueNotification {
   user_id: string;
   title: string;
   body: string;
+  action_url: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
 }
-const COLUMNS = `id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at,read_at,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
+const COLUMNS = `id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at,read_at,action_url,entity_type,entity_id,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 @Injectable()
 export class NotificationsRepository {
   async countUnread(sql: SqlClient, userId: string) {
@@ -112,7 +124,7 @@ export class NotificationsRepository {
     return (
       (
         await sql.query<ClaimedNotification>(
-          `SELECT id,user_id,lesson_id,dedupe_key,title,body FROM notifications WHERE id=$1 AND status='pending' AND due_at<=$2 FOR UPDATE SKIP LOCKED`,
+          `SELECT id,user_id,lesson_id,dedupe_key,title,body,action_url,entity_type,entity_id FROM notifications WHERE id=$1 AND status='pending' AND due_at<=$2 FOR UPDATE SKIP LOCKED`,
           [id, now],
         )
       ).rows[0] ?? null

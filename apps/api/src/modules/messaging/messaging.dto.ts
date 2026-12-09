@@ -31,6 +31,13 @@ export const chatMessageCreateInput = z
   })
   .strict();
 
+export const chatUnreadCountOutput = z
+  .object({
+    unread_chat_count: z.number().int().nonnegative(),
+    unread_threads_count: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const createSupportTicketInput = z
   .object({
     category: z.enum(SUPPORT_CATEGORIES),

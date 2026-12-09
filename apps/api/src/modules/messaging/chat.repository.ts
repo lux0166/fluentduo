@@ -31,11 +31,18 @@ export interface ChatMessageRow {
   created_at: string;
 }
 
-interface ThreadAuthRow {
+export interface ThreadAuthRow {
   id: string;
   enrollment_id: string;
   student_id: string;
   teacher_id: string;
+  enrollment_status: 'active' | 'paused' | 'closed';
+  last_student_email_notified_at: Date | null;
+  last_teacher_email_notified_at: Date | null;
+}
+
+interface ChatThreadQueryRow extends ChatThreadRow {
+  activity_at: string;
 }
 
 const ISO_UTC = (col: string) =>
@@ -109,7 +116,7 @@ export class ChatRepository {
     const cursor = this.pages.read(input.cursor, scope);
 
     const rows = (
-      await sql.query<ChatThreadRow>(
+      await sql.query<ChatThreadQueryRow>(
         `SELECT
            t.id,
            t.enrollment_id,
@@ -128,7 +135,8 @@ export class ChatRepository {
                AND cm.sender_id <> $1
                AND cm.read_at IS NULL
            ) AS unread_count,
-           ${ISO_UTC('t.created_at')} AS created_at
+           ${ISO_UTC('t.created_at')} AS created_at,
+           ${ISO_UTC('COALESCE(t.last_message_at, t.created_at)')} AS activity_at
          FROM chat_threads t
          JOIN enrollments e ON e.id = t.enrollment_id
          JOIN users su ON su.id = t.student_id
@@ -142,8 +150,11 @@ export class ChatRepository {
          ) lm ON TRUE
          WHERE (($2::boolean AND t.student_id = $1) OR ($3::boolean AND t.teacher_id = $1))
            AND ${THREAD_PARTICIPATION_EXISTS}
-           AND ($4::timestamptz IS NULL OR (t.created_at, t.id) < ($4::timestamptz, $5::uuid))
-         ORDER BY t.created_at DESC, t.id DESC
+           AND (
+             $4::timestamptz IS NULL
+             OR (COALESCE(t.last_message_at, t.created_at), t.id) < ($4::timestamptz, $5::uuid)
+           )
+         ORDER BY COALESCE(t.last_message_at, t.created_at) DESC, t.id DESC
          LIMIT $6`,
         [
           actor.id,
@@ -156,7 +167,61 @@ export class ChatRepository {
       )
     ).rows;
 
-    return this.pages.page(rows, input.limit, scope);
+    const paged = this.pages.page(
+      rows.map((row) => ({ ...row, created_at: row.activity_at })),
+      input.limit,
+      scope,
+    );
+    return {
+      next_cursor: paged.next_cursor,
+      items: paged.items.map((item, index): ChatThreadRow => {
+        const original = rows[index];
+        return {
+          id: item.id,
+          enrollment_id: item.enrollment_id,
+          student_id: item.student_id,
+          teacher_id: item.teacher_id,
+          student_name: item.student_name,
+          teacher_name: item.teacher_name,
+          course_title: item.course_title,
+          last_message_at: item.last_message_at,
+          last_message_body: item.last_message_body,
+          last_message_sender_id: item.last_message_sender_id,
+          unread_count: item.unread_count,
+          created_at: original ? original.created_at : item.created_at,
+        };
+      }),
+    };
+  }
+
+  async countUnread(
+    sql: SqlClient,
+    actor: Actor,
+  ): Promise<{ unread_chat_count: number; unread_threads_count: number }> {
+    const isStudent = actor.roles.includes('student');
+    const isTeacher = actor.roles.includes('teacher');
+    if (!isStudent && !isTeacher) {
+      return { unread_chat_count: 0, unread_threads_count: 0 };
+    }
+    const row = (
+      await sql.query<{ unread_chat_count: number; unread_threads_count: number }>(
+        `SELECT
+           COUNT(cm.id)::int AS unread_chat_count,
+           COUNT(DISTINCT cm.thread_id)::int AS unread_threads_count
+         FROM chat_threads t
+         JOIN chat_messages cm
+           ON cm.thread_id = t.id
+          AND cm.sender_id <> $1
+          AND cm.read_at IS NULL
+         WHERE (($2::boolean AND t.student_id = $1) OR ($3::boolean AND t.teacher_id = $1))
+           AND ${THREAD_PARTICIPATION_EXISTS}`,
+        [actor.id, isStudent, isTeacher],
+      )
+    ).rows[0];
+    return {
+      unread_chat_count: row?.unread_chat_count ?? 0,
+      unread_threads_count: row?.unread_threads_count ?? 0,
+    };
   }
 
   async requireAuthorizedThread(
@@ -169,8 +234,16 @@ export class ChatRepository {
     const isTeacher = actor.roles.includes('teacher');
     const row = (
       await sql.query<ThreadAuthRow>(
-        `SELECT t.id, t.enrollment_id, t.student_id, t.teacher_id
+        `SELECT
+           t.id,
+           t.enrollment_id,
+           t.student_id,
+           t.teacher_id,
+           e.status AS enrollment_status,
+           t.last_student_email_notified_at,
+           t.last_teacher_email_notified_at
          FROM chat_threads t
+         JOIN enrollments e ON e.id = t.enrollment_id
          WHERE t.id = $1
            AND (($3::boolean AND t.student_id = $2) OR ($4::boolean AND t.teacher_id = $2))
            AND ${THREAD_PARTICIPATION_EXISTS}
@@ -180,6 +253,36 @@ export class ChatRepository {
     ).rows[0];
     if (!row) throw new AppError(404, 'NOT_FOUND');
     return row;
+  }
+
+  async verifyAttachmentForEnrollment(
+    sql: SqlClient,
+    attachmentId: string,
+    enrollmentId: string,
+  ): Promise<boolean> {
+    const res = await sql.query(
+      `SELECT 1
+       FROM learning_attachments
+       WHERE id = $1
+         AND enrollment_id = $2
+         AND deleted_at IS NULL
+       LIMIT 1`,
+      [attachmentId, enrollmentId],
+    );
+    return (res.rowCount ?? 0) === 1;
+  }
+
+  async markEmailNotified(
+    tx: SqlClient,
+    threadId: string,
+    recipientRole: 'student' | 'teacher',
+    now: Date,
+  ): Promise<void> {
+    const column =
+      recipientRole === 'student'
+        ? 'last_student_email_notified_at'
+        : 'last_teacher_email_notified_at';
+    await tx.query(`UPDATE chat_threads SET ${column} = $2 WHERE id = $1`, [threadId, now]);
   }
 
   async listMessages(

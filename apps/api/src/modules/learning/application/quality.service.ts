@@ -16,6 +16,7 @@ import { sendLowQualityAlerts } from '../../notifications/notifications.public';
 import { QualityRepository } from '../infrastructure/quality.repository';
 import type {
   FeedbackInput,
+  PublicTeacherReviewsQuery,
   QualityFeedbackInboxQuery,
   QualityOverviewQuery,
   QualityQuery,
@@ -27,6 +28,19 @@ const MAX_REPORT_WINDOW_DAYS = 90;
 const MINIMUM_FEEDBACK_COUNT = 3;
 const PULSE_MIN_FEEDBACK_COUNT = 5;
 const PULSE_MIN_DISTINCT_STUDENTS = 3;
+
+export function anonymizeReviewerName(displayName: string): string {
+  const parts = displayName.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0];
+  if (!first) return 'Học viên';
+  if (parts.length === 1) {
+    const initial = [...first][0]?.toUpperCase() ?? 'H';
+    return `${initial}.`;
+  }
+  const givenName = parts[parts.length - 1] ?? first;
+  const familyInitial = [...first][0]?.toUpperCase() ?? '';
+  return familyInitial ? `${givenName} ${familyInitial}.` : givenName;
+}
 
 /** Teacher completion rate excluding learner-initiated cancellations. */
 export function computeTeacherCompletionRate(counts: {
@@ -74,7 +88,7 @@ export class QualityService {
         throw new AppError(409, 'LESSON_NOT_COMPLETED');
       if (lesson.student_id === lesson.teacher_id)
         throw new AppError(409, 'SELF_FEEDBACK_NOT_ALLOWED');
-      if (!(await this.repo.teacherExists(tx, lesson.teacher_id, 'FOR SHARE')))
+      if (!(await this.repo.teacherExists(tx, lesson.teacher_id, 'FOR NO KEY UPDATE')))
         throw new AppError(404, 'NOT_FOUND');
       const now = this.clock.now();
       if (
@@ -84,6 +98,8 @@ export class QualityService {
         throw new AppError(409, 'FEEDBACK_WINDOW_CLOSED');
       if (await this.repo.feedback(tx, lessonId))
         throw new AppError(409, 'FEEDBACK_ALREADY_SUBMITTED');
+      const isPublic =
+        input.is_public !== undefined ? input.is_public : input.comment.trim().length > 0;
       const feedback = required(
         await this.repo.create(
           tx,
@@ -92,8 +108,10 @@ export class QualityService {
           input.content_fit,
           input.comment,
           now,
+          isPublic,
         ),
       );
+      await this.repo.syncTeacherRating(tx, lesson.teacher_id);
       if (input.content_fit <= 2 || input.satisfaction <= 2) {
         await sendLowQualityAlerts(
           tx,
@@ -102,7 +120,9 @@ export class QualityService {
           now,
         );
       }
-      await appendAudit(tx, actor, 'lesson.feedback_submitted', 'lesson', lessonId, {});
+      await appendAudit(tx, actor, 'lesson.feedback_submitted', 'lesson', lessonId, {
+        is_public: isPublic,
+      });
       return feedback;
     });
   }
@@ -303,5 +323,38 @@ export class QualityService {
       average_content_fit: insufficient ? null : totals.average_content_fit,
       insufficient_data: insufficient,
     };
+  }
+
+  async publicTeacherReviews(teacherId: string, input: PublicTeacherReviewsQuery) {
+    if (!this.pages) throw new Error('Pagination provider is required');
+    const pages = this.pages;
+    const scope = `public-teacher-reviews:${teacherId}`;
+    const cursor = pages.read(input.cursor, scope);
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const teacher = await this.repo.findPublicTeacherRating(tx, teacherId);
+      if (!teacher) throw new AppError(404, 'NOT_FOUND');
+      const rows = await this.repo.listPublicReviews(tx, {
+        teacherId,
+        cursorCreatedAt: cursor?.created_at ?? null,
+        cursorId: cursor?.id ?? null,
+        limit: input.limit + 1,
+      });
+      const page = pages.page(rows, input.limit, scope);
+      return {
+        teacher_id: teacher.user_id,
+        avg_rating: teacher.avg_rating,
+        review_count: teacher.review_count,
+        items: page.items.map((item) => ({
+          id: item.id,
+          reviewer_name: anonymizeReviewerName(item.student_name),
+          satisfaction: item.satisfaction,
+          content_fit: item.content_fit,
+          comment: item.comment,
+          created_at: item.created_at,
+        })),
+        next_cursor: page.next_cursor,
+      };
+    });
   }
 }

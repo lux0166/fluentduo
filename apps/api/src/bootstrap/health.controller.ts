@@ -10,6 +10,9 @@ import { ApiOutput } from './input';
 @Controller('health')
 export class HealthController {
   constructor(@Inject(Database) private readonly db: Database) {}
+  @PublicRoute() @Get() @ApiOutput(z.object({ status: z.literal('ok') })) root() {
+    return { status: 'ok' };
+  }
   @PublicRoute() @Get('live') @ApiOutput(z.object({ status: z.literal('ok') })) live() {
     return { status: 'ok' };
   }

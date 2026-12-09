@@ -11,27 +11,29 @@
 https://localhost:8443 {
 	bind 127.0.0.1 ::1
 	tls internal
-	@api path /api/* /health/*
+	@api path /api/* /health /health/*
 	handle @api {
 		reverse_proxy {$API_UPSTREAM:127.0.0.1:3000}
 	}
 	handle /assets/* {
 		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
 			X-Content-Type-Options "nosniff"
 			X-Frame-Options "DENY"
 			Referrer-Policy "strict-origin-when-cross-origin"
-			Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+			Permissions-Policy "camera=(self), geolocation=(), microphone=(self)"
 		}
 		root * {$WEB_ROOT:apps/web/dist}
 		file_server
 	}
 	handle {
 		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
 			X-Content-Type-Options "nosniff"
 			X-Frame-Options "DENY"
 			Referrer-Policy "strict-origin-when-cross-origin"
-			Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
-			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+			Permissions-Policy "camera=(self), geolocation=(), microphone=(self)"
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 		}
 		root * {$WEB_ROOT:apps/web/dist}
 		try_files {path} /index.html

@@ -5,7 +5,23 @@ export interface Feedback {
   satisfaction: number;
   content_fit: number;
   comment: string;
+  is_public: boolean;
   created_at: Date;
+}
+
+export interface PublicTeacherRatingRow {
+  user_id: string;
+  avg_rating: number | null;
+  review_count: number;
+}
+
+export interface PublicTeacherReviewRow {
+  id: string;
+  student_name: string;
+  satisfaction: number;
+  content_fit: number;
+  comment: string;
+  created_at: string;
 }
 interface QualityTotals {
   completed: number;
@@ -38,7 +54,7 @@ export class QualityRepository {
   async feedback(sql: SqlClient, lessonId: string) {
     return (
       await sql.query<Feedback>(
-        'SELECT lesson_id,satisfaction,content_fit,comment,created_at FROM lesson_feedback WHERE lesson_id=$1',
+        'SELECT lesson_id,satisfaction,content_fit,comment,is_public,created_at FROM lesson_feedback WHERE lesson_id=$1',
         [lessonId],
       )
     ).rows[0];
@@ -50,14 +66,93 @@ export class QualityRepository {
     contentFit: number,
     comment: string,
     now: Date,
+    isPublic = false,
   ) {
     return (
       await sql.query<Feedback>(
-        `INSERT INTO lesson_feedback(lesson_id,satisfaction,content_fit,comment,created_at)
-    VALUES($1,$2,$3,$4,$5) RETURNING lesson_id,satisfaction,content_fit,comment,created_at`,
-        [lessonId, satisfaction, contentFit, comment, now],
+        `INSERT INTO lesson_feedback(lesson_id,satisfaction,content_fit,comment,is_public,created_at)
+    VALUES($1,$2,$3,$4,$5,$6) RETURNING lesson_id,satisfaction,content_fit,comment,is_public,created_at`,
+        [lessonId, satisfaction, contentFit, comment, isPublic, now],
       )
     ).rows[0];
+  }
+  async syncTeacherRating(sql: SqlClient, teacherId: string): Promise<void> {
+    await sql.query(
+      `UPDATE teacher_profiles tp
+       SET avg_rating = agg.avg_rating,
+           review_count = agg.review_count
+       FROM (
+         SELECT
+           ROUND(AVG(f.satisfaction)::numeric, 2) AS avg_rating,
+           COUNT(f.lesson_id)::int AS review_count
+         FROM lesson_feedback f
+         JOIN lesson_details ld ON ld.id = f.lesson_id
+         WHERE ld.teacher_id = $1
+           AND ld.status = 'completed'
+           AND ld.student_id <> ld.teacher_id
+       ) agg
+       WHERE tp.user_id = $1`,
+      [teacherId],
+    );
+  }
+  async findPublicTeacherRating(
+    sql: SqlClient,
+    teacherId: string,
+  ): Promise<PublicTeacherRatingRow | null> {
+    const row = (
+      await sql.query<{
+        user_id: string;
+        avg_rating: string | number | null;
+        review_count: number;
+      }>(
+        `SELECT tp.user_id, tp.avg_rating, tp.review_count
+         FROM teacher_profiles tp
+         JOIN users u ON u.id = tp.user_id
+         WHERE tp.user_id = $1
+           AND u.status = 'active'
+           AND tp.is_listed_publicly = TRUE
+           AND tp.profile_review_status = 'approved'`,
+        [teacherId],
+      )
+    ).rows[0];
+    if (!row) return null;
+    return {
+      user_id: row.user_id,
+      avg_rating: row.avg_rating === null ? null : Number(row.avg_rating),
+      review_count: row.review_count,
+    };
+  }
+  async listPublicReviews(
+    sql: SqlClient,
+    input: {
+      teacherId: string;
+      cursorCreatedAt: string | null;
+      cursorId: string | null;
+      limit: number;
+    },
+  ): Promise<PublicTeacherReviewRow[]> {
+    return (
+      await sql.query<PublicTeacherReviewRow>(
+        `SELECT f.lesson_id AS id,
+                s.display_name AS student_name,
+                f.satisfaction,
+                f.content_fit,
+                f.comment,
+                to_char(f.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+         FROM lesson_feedback f
+         JOIN lesson_details ld ON ld.id = f.lesson_id
+         JOIN users s ON s.id = ld.student_id
+         WHERE ld.teacher_id = $1
+           AND ld.status = 'completed'
+           AND ld.student_id <> ld.teacher_id
+           AND f.is_public = TRUE
+           AND f.moderation_status = 'published'
+           AND ($2::timestamptz IS NULL OR (f.created_at, f.lesson_id) < ($2::timestamptz, $3::uuid))
+         ORDER BY f.created_at DESC, f.lesson_id DESC
+         LIMIT $4`,
+        [input.teacherId, input.cursorCreatedAt, input.cursorId, input.limit],
+      )
+    ).rows;
   }
   async teacherExists(sql: SqlClient, teacherId: string, lock?: 'FOR SHARE' | 'FOR NO KEY UPDATE') {
     return (

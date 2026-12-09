@@ -5,6 +5,7 @@ import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import type { Lesson } from '../../scheduling/scheduling.public';
 import { AgendaRepository } from '../infrastructure/agenda.repository';
@@ -111,6 +112,32 @@ export class LessonAgendaService {
         previous_version: current?.version ?? 0,
         version: saved.version,
       });
+      if (wantsTeachingFields && lesson.student_id !== actor.id) {
+        await deliverNotification(tx, {
+          userId: lesson.student_id,
+          lessonId,
+          dedupeKey: `lesson:${lessonId}:agenda:v${saved.version}:${lesson.student_id}`,
+          title: 'Nội dung buổi học đã được cập nhật',
+          body: `${actor.display_name} vừa cập nhật trọng tâm và bài khởi động cho buổi học sắp tới.`,
+          now,
+          actionUrl: `/student/lich-hoc/${lessonId}`,
+          entityType: 'lesson',
+          entityId: lessonId,
+        });
+      }
+      if (wantsStudentFields && lesson.teacher_id !== actor.id) {
+        await deliverNotification(tx, {
+          userId: lesson.teacher_id,
+          lessonId,
+          dedupeKey: `lesson:${lessonId}:agenda_questions:v${saved.version}:${lesson.teacher_id}`,
+          title: 'Học viên gửi câu hỏi trước buổi học',
+          body: `${actor.display_name} vừa cập nhật câu hỏi chuẩn bị cho buổi học.`,
+          now,
+          actionUrl: `/teacher/buoi-hoc/${lessonId}`,
+          entityType: 'lesson',
+          entityId: lessonId,
+        });
+      }
       return {
         ...saved,
         can_edit_focus: perms.canEditFocus,

@@ -373,8 +373,8 @@ const envSchema = z
     ),
     GOOGLE_OAUTH_REDIRECT_URI: emptyToUndefined(z.url().optional()),
     GOOGLE_CALENDAR_SYNC_INTERVAL_MS: z.coerce.number().int().min(0).max(3600000).default(300000),
-    CLASSROOM_PROVIDER: z.enum(['livekit', 'daily']).default('livekit'),
-    CLASSROOM_EXECUTION_MODE: z.enum(['fixture', 'live']).default('fixture'),
+    CLASSROOM_PROVIDER: z.enum(['webrtc_p2p', 'livekit', 'daily']).default('webrtc_p2p'),
+    CLASSROOM_EXECUTION_MODE: z.enum(['fixture', 'live', 'webrtc_p2p']).default('webrtc_p2p'),
     CLASSROOM_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(7200).default(3600),
     CLASSROOM_WEBHOOK_SECRET: emptyToUndefined(
       z
@@ -562,6 +562,13 @@ const envSchema = z
       });
     }
     validateR2StorageEnv(data, ctx);
+    if (data.NODE_ENV === 'production' && data.CLASSROOM_EXECUTION_MODE === 'fixture') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CLASSROOM_EXECUTION_MODE'],
+        message: 'CLASSROOM_EXECUTION_MODE cannot be fixture in production',
+      });
+    }
     if (data.CLASSROOM_EXECUTION_MODE === 'live') {
       if (data.CLASSROOM_PROVIDER === 'livekit') {
         for (const key of ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'] as const) {
@@ -617,14 +624,69 @@ export class AppConfig {
       typeof input.GOOGLE_OAUTH_MODE === 'string' && input.GOOGLE_OAUTH_MODE.trim() === ''
         ? undefined
         : input.GOOGLE_OAUTH_MODE;
+    const rawClassroomMode =
+      typeof input.CLASSROOM_EXECUTION_MODE === 'string' &&
+      input.CLASSROOM_EXECUTION_MODE.trim() === ''
+        ? undefined
+        : input.CLASSROOM_EXECUTION_MODE;
+    const rawClassroomProvider =
+      typeof input.CLASSROOM_PROVIDER === 'string' && input.CLASSROOM_PROVIDER.trim() === ''
+        ? undefined
+        : input.CLASSROOM_PROVIDER;
+    const hasLiveKitCreds = Boolean(
+      input.LIVEKIT_URL?.trim() &&
+      input.LIVEKIT_API_KEY?.trim() &&
+      input.LIVEKIT_API_SECRET?.trim(),
+    );
+    const hasDailyCreds = Boolean(input.DAILY_DOMAIN?.trim() && input.DAILY_API_KEY?.trim());
+
+    let classroomDefaults: Partial<NodeJS.ProcessEnv> = {};
+    if (input.NODE_ENV === 'production') {
+      if (rawClassroomMode === undefined) {
+        if (hasLiveKitCreds && rawClassroomProvider !== 'daily') {
+          classroomDefaults = {
+            CLASSROOM_EXECUTION_MODE: 'live',
+            ...(rawClassroomProvider === undefined ? { CLASSROOM_PROVIDER: 'livekit' } : {}),
+          };
+        } else if (hasDailyCreds && rawClassroomProvider !== 'livekit') {
+          classroomDefaults = {
+            CLASSROOM_EXECUTION_MODE: 'live',
+            ...(rawClassroomProvider === undefined ? { CLASSROOM_PROVIDER: 'daily' } : {}),
+          };
+        } else {
+          classroomDefaults = {
+            CLASSROOM_EXECUTION_MODE: 'webrtc_p2p',
+            ...(rawClassroomProvider === undefined ? { CLASSROOM_PROVIDER: 'webrtc_p2p' } : {}),
+          };
+        }
+      } else if (rawClassroomMode === 'webrtc_p2p' && rawClassroomProvider === undefined) {
+        classroomDefaults = { CLASSROOM_PROVIDER: 'webrtc_p2p' };
+      }
+    } else if (rawClassroomMode === undefined) {
+      if (rawClassroomProvider === 'livekit' || rawClassroomProvider === 'daily') {
+        classroomDefaults = { CLASSROOM_EXECUTION_MODE: 'fixture' };
+      } else {
+        classroomDefaults = {
+          CLASSROOM_EXECUTION_MODE: 'webrtc_p2p',
+          ...(rawClassroomProvider === undefined ? { CLASSROOM_PROVIDER: 'webrtc_p2p' } : {}),
+        };
+      }
+    } else if (rawClassroomMode === 'fixture' && rawClassroomProvider === undefined) {
+      classroomDefaults = { CLASSROOM_PROVIDER: 'livekit' };
+    }
+
     const normalizedInput: NodeJS.ProcessEnv =
       input.NODE_ENV === 'production'
         ? {
             ...input,
             ...(rawAiMode === undefined ? { AI_EXECUTION_MODE: 'disabled' } : {}),
             ...(rawGoogleOAuthMode === undefined ? { GOOGLE_OAUTH_MODE: 'disabled' } : {}),
+            ...classroomDefaults,
           }
-        : input;
+        : {
+            ...input,
+            ...classroomDefaults,
+          };
     const result = envSchema.safeParse(normalizedInput);
     if (!result.success) {
       throw new Error(

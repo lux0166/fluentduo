@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
 import { requirePermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
@@ -8,6 +8,7 @@ import type { SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { RealtimeBusService } from '../../shared/realtime/realtime-bus.service';
 import { appendAudit } from '../audit/audit.public';
 import { OUTBOX_MAX_ATTEMPTS } from '../notifications/email-outbox.service';
 import type {
@@ -46,6 +47,7 @@ export class BroadcastsService {
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(Pagination) private readonly pages: Pagination,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
 
   private async findRecipients(
@@ -115,9 +117,11 @@ export class BroadcastsService {
     });
   }
 
-  create(actor: Actor, input: CreateBroadcastInput, key: unknown) {
+  async create(actor: Actor, input: CreateBroadcastInput, key: unknown) {
     requirePermission(actor, 'notifications.broadcast');
-    return this.idem.execute(
+    const deliveredNotifs: Array<{ id: string; user_id: string; title: string }> = [];
+    let createdBroadcastId: string | null = null;
+    const result = await this.idem.execute(
       actor,
       'POST /admin/broadcasts',
       key,
@@ -125,6 +129,7 @@ export class BroadcastsService {
       async (tx) => {
         const now = this.clock.now();
         const broadcastId = randomUUID();
+        createdBroadcastId = broadcastId;
         const recipients = await this.findRecipients(tx, input.target_audience);
 
         await tx.query(
@@ -147,15 +152,17 @@ export class BroadcastsService {
           const notifIds = recipients.map(() => randomUUID());
           const userIds = recipients.map((r) => r.id);
           const dedupeKeys = recipients.map((r) => `broadcast:${broadcastId}:${r.id}`);
-          await tx.query(
+          const insertedNotifs = await tx.query<{ id: string; user_id: string; title: string }>(
             `INSERT INTO notifications (
-               id, user_id, lesson_id, dedupe_key, title, body, due_at, status, delivered_at
+               id, user_id, lesson_id, dedupe_key, title, body, due_at, status, delivered_at, action_url, entity_type, entity_id
              )
-             SELECT u.notif_id, u.user_id, NULL, u.dedupe_key, $4, $5, $6, 'delivered', $6
+             SELECT u.notif_id, u.user_id, NULL, u.dedupe_key, $4, $5, $6, 'delivered', $6, '/thong-bao', 'broadcast', $7
              FROM unnest($1::uuid[], $2::uuid[], $3::text[]) AS u(notif_id, user_id, dedupe_key)
-             ON CONFLICT (dedupe_key) DO NOTHING`,
-            [notifIds, userIds, dedupeKeys, input.title, input.body, now],
+             ON CONFLICT (dedupe_key) DO NOTHING
+             RETURNING id, user_id, title`,
+            [notifIds, userIds, dedupeKeys, input.title, input.body, now, broadcastId],
           );
+          deliveredNotifs.push(...insertedNotifs.rows);
 
           if (input.send_email) {
             const outboxIds = recipients.map(() => randomUUID());
@@ -176,6 +183,8 @@ export class BroadcastsService {
                       'pending', 0, $6, $7, e.dedupe_key, $7, $7
                FROM unnest($1::uuid[], $2::uuid[], $3::text[], $8::text[])
                  AS e(outbox_id, user_id, to_email, dedupe_key)
+               JOIN notification_preferences np ON np.user_id = e.user_id
+               WHERE np.email_marketing_enabled = TRUE
                ON CONFLICT (dedupe_key) DO NOTHING`,
               [
                 outboxIds,
@@ -214,5 +223,18 @@ export class BroadcastsService {
         requirePermission(actor, 'notifications.broadcast');
       },
     );
+    if (this.realtime && deliveredNotifs.length > 0) {
+      for (const notif of deliveredNotifs) {
+        await this.realtime.publishAfterCommit(notif.user_id, 'notification.created', {
+          notification_id: notif.id,
+          lesson_id: null,
+          title: notif.title,
+          action_url: '/thong-bao',
+          entity_type: 'broadcast',
+          entity_id: createdBroadcastId,
+        });
+      }
+    }
+    return result;
   }
 }
