@@ -432,8 +432,9 @@ function ConversationStep({
                           />
                           <span className="pce-mode-copy">
                             <span className="pce-mode-title">Đánh giá AI độc nhất</span>
-                            <span className="pce-mode-meta">10 câu + 1 bài Viết, ~10 phút</span>
-                            <span className="pce-mode-badge">AI tự sinh · Không trùng đề</span>
+                            <span className="pce-mode-meta">
+                              10 câu + 1 bài Viết, ~10 phút, đề riêng
+                            </span>
                           </span>
                         </label>
                       )}

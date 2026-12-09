@@ -10,9 +10,7 @@ import {
   IconHeadphones,
   IconMessageChatbot,
   IconMicrophone,
-  IconPencil,
   IconRefresh,
-  IconSparkles,
 } from '@tabler/icons-react';
 import { AI_REQUEST_TIMEOUT_MS, ApiError, useAction, useLoad } from './api';
 import { AiAssessmentWorkspace } from './assessment/ai-assessment-workspace';
@@ -183,7 +181,7 @@ function Listening({
               </>
             ) : (
               <span>
-                Còn {total - answeredCount} câu chưa trả lời — bấm{' '}
+                Còn {total - answeredCount} câu chưa trả lời. Chọn{' '}
                 <strong className="font-semibold text-[color:var(--aw-text)]">Câu tiếp theo</strong>{' '}
                 để hoàn thành đủ {total}/{total} câu trước khi nộp.
               </span>
@@ -669,9 +667,9 @@ function Results({
 }
 
 const AI_GEN_STEPS = [
-  'Đang phân tích hồ sơ mục tiêu & chọn chủ đề chưa từng trùng lặp…',
-  'AI đang biên soạn 10 câu hỏi trắc nghiệm, đoạn đọc hiểu & đề viết riêng cho bạn…',
-  'Đang kiểm định chống trùng lặp & chuẩn bị giao diện làm bài…',
+  'Đang đối chiếu hồ sơ mục tiêu và chọn chủ đề riêng',
+  'Đang biên soạn 10 câu trắc nghiệm, bài đọc hiểu và đề Viết',
+  'Đang kiểm định chống trùng lặp và chuẩn bị phòng thi',
 ] as const;
 
 const AI_PLACEMENT_TIMEOUT_MS = 120_000;
@@ -759,7 +757,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
       reloadRoadmap();
       if (res.provenance !== 'ai_live') {
         setRegenerateError(
-          'AI hiện đang bận, tạm giữ bản tóm tắt cơ bản — bạn có thể thử lại sau ít giây.',
+          'AI hiện đang bận, tạm giữ bản tóm tắt cơ bản. Bạn có thể thử lại sau ít giây.',
         );
       }
     } catch (error) {
@@ -811,16 +809,16 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   const heading =
     phase === 'gateway'
       ? isAiUnique
-        ? 'Đánh giá đầu vào AI độc nhất'
+        ? 'Bài đánh giá năng lực đầu vào'
         : 'Đánh giá đầu vào'
       : phase === 'ai_active'
-        ? 'Bài đánh giá AI thiết kế riêng'
+        ? 'Bài đánh giá năng lực'
         : phase === 'active'
           ? 'Đánh giá năng lực 7 Part'
           : phase === 'listening'
             ? 'Bài Nghe'
             : isAiUnique
-              ? 'Kết quả đánh giá AI'
+              ? 'Phiếu kết quả đánh giá'
               : 'Kết quả đánh giá';
   function update(body: QuickCheckUpdate) {
     const timeoutMs =
@@ -1083,7 +1081,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
           </nav>
         )}
 
-        <div className="aw-page-header">
+        <div className={phase === 'ai_active' ? 'sr-only' : 'aw-page-header'}>
           <h1 ref={title} tabIndex={-1} className="aw-page-title">
             {heading}
           </h1>
@@ -1092,104 +1090,64 @@ export function QuickCheckPage({ userId }: { userId: string }) {
         {!session && isAiUnique && (
           <section
             className="flex flex-col gap-5"
-            aria-label="Giới thiệu bài đánh giá đầu vào AI độc nhất"
+            aria-label="Hướng dẫn bài đánh giá năng lực đầu vào"
             data-testid="ai-unique-gateway"
           >
-            <div className="aw-gateway-meta-strip">
-              <span className="aw-gateway-meta-pill">
-                <IconSparkles size={14} stroke={1.9} aria-hidden="true" />
-                <span>100% AI tự sinh không trùng đề</span>
-              </span>
-              <span className="aw-gateway-meta-pill">10 câu + 1 bài Viết</span>
-              <span className="aw-gateway-meta-pill">
-                <IconClock size={14} stroke={1.9} aria-hidden="true" />
-                <span>~10 phút</span>
-              </span>
-              <span className="aw-gateway-meta-pill">AI chấm trực tiếp 4 tiêu chí</span>
+            <div className="aw-cbt-intro-meta">
+              <span>10 câu trắc nghiệm</span>
+              <span>1 bài Viết ngắn (30–150 từ)</span>
+              <span>Thời lượng gợi ý: 10 phút</span>
+              <span>Đề riêng theo hồ sơ</span>
             </div>
 
-            <div className="aw-card aw-gateway-sheet">
-              <div className="aw-gateway-row">
-                <span className="aw-gateway-icon" aria-hidden="true">
-                  <IconSparkles size={18} stroke={1.9} />
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
-                    Ngữ pháp &amp; Từ vựng trong ngữ cảnh (A2–C1)
-                  </span>
-                  <span className="text-xs text-[color:var(--aw-muted)]">
-                    AI biên soạn riêng theo mục tiêu &amp; tình huống bạn vừa chia sẻ
-                  </span>
-                </div>
-                <span className="aw-gateway-count-pill">4 câu</span>
-              </div>
-
-              <div className="aw-gateway-row">
-                <span className="aw-gateway-icon" aria-hidden="true">
-                  <IconBook2 size={18} stroke={1.9} />
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
-                    Đọc hiểu văn bản nguyên bản
-                  </span>
-                  <span className="text-xs text-[color:var(--aw-muted)]">
-                    1 đoạn tài liệu AI viết mới hoàn toàn kèm 3 câu hỏi đọc hiểu &amp; suy luận
-                  </span>
-                </div>
-                <span className="aw-gateway-count-pill">3 câu</span>
-              </div>
-
-              <div className="aw-gateway-row">
-                <span className="aw-gateway-icon" aria-hidden="true">
-                  <IconMessageChatbot size={18} stroke={1.9} />
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
-                    Phản xạ giao tiếp tình huống
-                  </span>
-                  <span className="text-xs text-[color:var(--aw-muted)]">
-                    Chọn cách hồi đáp tự nhiên nhất trong các tình huống thực tế
-                  </span>
-                </div>
-                <span className="aw-gateway-count-pill">3 câu</span>
-              </div>
-
-              <div className="aw-gateway-row">
-                <span className="aw-gateway-icon" aria-hidden="true">
-                  <IconPencil size={18} stroke={1.9} />
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-bold text-[color:var(--aw-text)]">
-                    Viết ngắn (40–100 từ · AI chấm trực tiếp)
-                  </span>
-                  <span className="text-xs text-[color:var(--aw-muted)]">
-                    AI chấm 4 tiêu chí, chỉ ra lỗi cụ thể và gợi ý câu tự nhiên hơn
-                  </span>
-                </div>
-                <span className="aw-gateway-count-pill">1 bài</span>
-              </div>
-            </div>
+            <table className="aw-cbt-table" aria-label="Cấu trúc bài thi">
+              <thead>
+                <tr>
+                  <th scope="col">Phần thi</th>
+                  <th scope="col">Nội dung đánh giá</th>
+                  <th scope="col" className="aw-cbt-table-count">
+                    Số lượng
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="aw-cbt-table-part">Part 1</td>
+                  <td>Ngữ pháp và Từ vựng trong ngữ cảnh (A2–C1)</td>
+                  <td className="aw-cbt-table-count">4 câu</td>
+                </tr>
+                <tr>
+                  <td className="aw-cbt-table-part">Part 2</td>
+                  <td>Đọc hiểu văn bản nguyên bản</td>
+                  <td className="aw-cbt-table-count">3 câu</td>
+                </tr>
+                <tr>
+                  <td className="aw-cbt-table-part">Part 3</td>
+                  <td>Phản xạ giao tiếp tình huống</td>
+                  <td className="aw-cbt-table-count">3 câu</td>
+                </tr>
+                <tr>
+                  <td className="aw-cbt-table-part">Part 4</td>
+                  <td>Viết ngắn tiếng Anh theo 4 tiêu chí</td>
+                  <td className="aw-cbt-table-count">1 bài</td>
+                </tr>
+              </tbody>
+            </table>
 
             {generatingAi && (
               <div
-                className="aw-card aw-ai-gen-stepper"
+                className="aw-ai-gen-stepper"
                 role="status"
                 aria-live="polite"
                 data-testid="ai-exam-generating-banner"
               >
-                <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--aw-text)]">
-                  <IconSparkles
-                    size={16}
-                    stroke={2}
-                    className="text-[color:var(--aw-coral)]"
-                    aria-hidden="true"
-                  />
-                  <span>Alex · Gia sư AI đang tạo đề đánh giá riêng cho bạn…</span>
-                </div>
+                <span className="text-sm font-semibold text-[color:var(--aw-text)]">
+                  Đang khởi tạo đề thi riêng
+                </span>
                 <div className="aw-ai-gen-bar" aria-hidden="true">
                   <div
                     className="aw-ai-gen-bar-fill"
-                    style={{ width: `${Math.min(94, (genStepIndex + 1) * 31)}%` }}
+                    style={{ transform: `scaleX(${Math.min(94, (genStepIndex + 1) * 31) / 100})` }}
                   />
                 </div>
                 <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
@@ -1201,8 +1159,9 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                         idx < genStepIndex ? 'done' : idx === genStepIndex ? 'active' : 'pending'
                       }
                     >
-                      <span className="aw-ai-gen-dot" aria-hidden="true" />
-                      <span>{label}</span>
+                      <span>
+                        {idx + 1}. {label}
+                      </span>
                     </li>
                   ))}
                 </ol>
@@ -1228,13 +1187,12 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                   })
                 }
               >
-                <IconSparkles size={16} stroke={2} aria-hidden="true" />
                 <span>
                   {generatingAi
-                    ? 'AI đang tạo đề riêng…'
+                    ? 'Đang chuẩn bị đề thi…'
                     : action.error
-                      ? 'Thử tạo lại đề AI độc nhất'
-                      : 'Tạo đề riêng & bắt đầu bằng AI'}
+                      ? 'Thử tạo lại đề thi'
+                      : 'Bắt đầu làm bài'}
                 </span>
                 {!generatingAi && <span aria-hidden="true">→</span>}
               </button>
@@ -1255,11 +1213,6 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                   Chuyển sang bài Nghe – Đọc 7 phần
                 </button>
               )}
-
-              <span className="text-xs text-[color:var(--aw-muted)]">
-                Mỗi học viên nhận một đề mới hoàn toàn · Xem đáp án &amp; nhận xét AI ngay sau khi
-                nộp.
-              </span>
             </div>
           </section>
         )}

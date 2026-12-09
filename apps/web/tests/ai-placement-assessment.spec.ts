@@ -489,7 +489,6 @@ test('AI Unique Placement flow: 3-mode selector, zero pre-submit leak, active MC
   const modeSelector = page.getByTestId('pce-assessment-mode-selector');
   await expect(modeSelector).toBeVisible();
   await expect(modeSelector.getByText('Đánh giá AI độc nhất', { exact: true })).toBeVisible();
-  await expect(modeSelector.getByText('AI tự sinh · Không trùng đề')).toBeVisible();
   await expect(page.getByRole('radio', { name: /Đánh giá AI độc nhất/ })).toBeChecked();
 
   await page.getByRole('link', { name: /Bắt đầu đánh giá AI độc nhất/ }).click();
@@ -497,10 +496,19 @@ test('AI Unique Placement flow: 3-mode selector, zero pre-submit leak, active MC
   await expect(page.getByTestId('ai-unique-gateway')).toBeVisible();
 
   // 2. Start AI unique exam and assert zero pre-submit answer/explanation/translation leak
-  await page.getByRole('button', { name: /Tạo đề riêng & bắt đầu bằng AI/ }).click();
+  await page.getByRole('button', { name: /Bắt đầu làm bài/ }).click();
   await expect(page.getByTestId('ai-assessment-workspace')).toBeVisible();
   await expect(page.getByTestId('ai-exam-theme-strip')).toContainText('Ngân hàng số');
   await expect(page.getByTestId('ai-exam-code')).toContainText('#A1B2C3D4');
+
+  // Verify zero extra-heavy font weights (unslop-ui U19) inside active CBT exam workspace
+  const heavyActiveNodes = await page.evaluate(
+    () =>
+      Array.from(document.querySelectorAll('[data-testid="ai-assessment-workspace"] *')).filter(
+        (el) => Number(getComputedStyle(el).fontWeight) >= 800,
+      ).length,
+  );
+  expect(heavyActiveNodes).toBe(0);
 
   expect(preSubmitAssessmentJson.includes('correct_answer')).toBe(false);
   expect(preSubmitAssessmentJson.includes('explanation_vi')).toBe(false);
@@ -514,11 +522,11 @@ test('AI Unique Placement flow: 3-mode selector, zero pre-submit leak, active MC
       );
     }
     const choice = i === 10 ? 'b' : 'a';
-    await page.locator(`input[type="radio"][value="${choice}"]`).first().check();
+    await page.locator(`input[type="radio"][value="${choice}"]`).first().check({ force: true });
     if (i < 10) {
       await page.getByRole('button', { name: 'Câu tiếp theo' }).click();
     } else {
-      await page.getByRole('button', { name: /Sang phần Viết/ }).click();
+      await page.getByRole('button', { name: /Sang Part 4: Viết/ }).click();
     }
   }
 
@@ -530,10 +538,7 @@ test('AI Unique Placement flow: 3-mode selector, zero pre-submit leak, active MC
   await expect(page.getByTestId('ai-writing-word-count')).toContainText('42 từ');
 
   // 5. Open submit confirmation dialog and verify ZERO Navy in .aw-shell and .aw-dialog
-  await page
-    .getByTestId('ai-writing-card')
-    .getByRole('button', { name: 'Nộp bài & chấm bằng AI' })
-    .click();
+  await page.getByTestId('ai-writing-card').getByRole('button', { name: 'Nộp bài thi' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('10/10 câu trắc nghiệm');
@@ -541,23 +546,30 @@ test('AI Unique Placement flow: 3-mode selector, zero pre-submit leak, active MC
   expect(await countNavyElements(page, '.aw-shell, .aw-shell *, .aw-dialog, .aw-dialog *')).toBe(0);
 
   // 6. Submit -> lands in objective_only_fallback -> retry upgrades to live AI grading
-  await dialog.getByRole('button', { name: 'Nộp bài & chấm bằng AI' }).click();
+  await dialog.getByRole('button', { name: 'Nộp bài thi' }).click();
   await expect(page.getByTestId('ai-results-view')).toBeVisible();
   await expect(page.getByTestId('ai-grading-provenance')).toContainText('Tạm chấm trắc nghiệm');
 
   await page.getByRole('button', { name: 'Chấm lại bài viết bằng AI' }).first().click();
   await expect.poll(() => retryCalls).toBe(1);
   await expect(page.getByTestId('ai-grading-provenance')).toContainText(
-    'AI chấm trực tiếp · nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'Chấm trực tiếp (nvidia/nemotron-3.5-super-vl-120b-a12b)',
   );
   await expect(page.getByTestId('ai-writing-score-badge')).toContainText('82/100 · B2');
   await expect(page.getByTestId('ai-writing-corrections')).toContainText(
     'submit by 4:00 P.M. on Wednesday',
   );
   expect(await countNavyElements(page, '.aw-shell, .aw-shell *')).toBe(0);
+  const heavyResultsNodes = await page.evaluate(
+    () =>
+      Array.from(document.querySelectorAll('[data-testid="ai-results-view"] *')).filter(
+        (el) => Number(getComputedStyle(el).fontWeight) >= 800,
+      ).length,
+  );
+  expect(heavyResultsNodes).toBe(0);
 
   // 7. Review tab unlocks Vietnamese passage translation and per-question explanations
-  await page.getByRole('tab', { name: 'Xem lại 10 câu & Đáp án' }).click();
+  await page.getByRole('tab', { name: /Đáp án và giải thích/ }).click();
   await expect(page.getByTestId('ai-review-workspace')).toBeVisible();
   await page.getByRole('button', { name: 'Hiện bản dịch tiếng Việt' }).click();
   await expect(page.getByText('Bản dịch tiếng Việt:')).toBeVisible();

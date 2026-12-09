@@ -1,23 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
-  IconAlertTriangle,
   IconArrowRight,
-  IconBook2,
-  IconChartBar,
   IconCheck,
   IconChevronDown,
-  IconCircleCheckFilled,
-  IconCircleDashed,
-  IconFileCheck,
-  IconMessageChatbot,
   IconMicrophone,
-  IconPencil,
   IconRefresh,
-  IconSparkles,
   IconX,
 } from '@tabler/icons-react';
-import { AiTypewriterText } from '../components/ai-typewriter-text';
-import { AI_TUTOR_LABEL } from '../components/ai-typewriter-utils';
 import type { QuickCheckUpdate, QuickCheckView } from '../first-conversation-data';
 import type { PceRoadmapResponse } from '../pce/pce-data';
 import { StudentRoadmapContent } from '../pce/student-roadmap-view';
@@ -31,12 +20,12 @@ type ConsentMode = Extract<QuickCheckUpdate, { action: 'set_consent' }>['mode'];
 
 const OPTION_LETTERS = { a: 'A', b: 'B', c: 'C', d: 'D' } as const;
 
-const CEFR_BAND_LABELS: Record<AiEvaluation['indicative_band'], string> = {
-  A1: 'A1 · Nền tảng sơ cấp',
-  A2: 'A2 · Giao tiếp cơ bản',
-  B1: 'B1 · Trung cấp ứng dụng',
-  B2: 'B2 · Trung cao cấp độc lập',
-  C1: 'C1 · Thành thạo chuyên sâu',
+const CEFR_BAND_NAMES: Record<AiEvaluation['indicative_band'], string> = {
+  A1: 'Nền tảng sơ cấp',
+  A2: 'Giao tiếp cơ bản',
+  B1: 'Trung cấp ứng dụng',
+  B2: 'Trung cao cấp độc lập',
+  C1: 'Thành thạo chuyên sâu',
 };
 
 const CEFR_ROW_LABELS: Record<'A1_A2' | 'B1' | 'B2' | 'C1', string> = {
@@ -51,8 +40,8 @@ const WRITING_CRITERIA_LABELS: ReadonlyArray<{
   label: string;
 }> = [
   { key: 'task_achievement', label: 'Hoàn thành yêu cầu đề bài' },
-  { key: 'coherence', label: 'Mạch lạc & liên kết ý' },
-  { key: 'lexical_resource', label: 'Vốn từ vựng & cách diễn đạt' },
+  { key: 'coherence', label: 'Mạch lạc và liên kết ý' },
+  { key: 'lexical_resource', label: 'Vốn từ vựng' },
   { key: 'grammar_accuracy', label: 'Độ chính xác ngữ pháp' },
 ];
 
@@ -63,40 +52,16 @@ const SPEAKING_SKILL_LABELS = {
 };
 
 const SIGNAL_LABELS = {
-  observed: 'Thể hiện được trong mẫu',
-  needs_practice: 'Nên luyện thêm',
+  observed: 'Đạt yêu cầu trong mẫu',
+  needs_practice: 'Cần luyện thêm',
   insufficient: 'Chưa đủ dữ liệu',
 };
 
 const SPEAKING_SKILL_TIPS = {
   task: 'Mở đầu bằng ý chính của tình huống, nêu lý do rõ ràng và kết lại bằng hành động tiếp theo.',
-  organization: 'Thử nói theo ba ý: ý chính, ví dụ, kết luận.',
+  organization: 'Trình bày theo ba ý: ý chính, ví dụ, kết luận.',
   intelligibility: 'Nói theo cụm ngắn và ngắt nghỉ giữa các ý.',
 };
-
-function ScoreRing({ value, max, label }: { value: number; max: number; label?: string }) {
-  const radius = 23.5;
-  const circumference = 2 * Math.PI * radius;
-  const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
-  const offset = circumference * (1 - ratio);
-  const display = label ?? `${value}/${max}`;
-  return (
-    <div className="aw-score-ring" aria-label={`Đạt ${display}`}>
-      <svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
-        <circle className="aw-score-ring-track" cx="28" cy="28" r={radius} />
-        <circle
-          className="aw-score-ring-fill"
-          cx="28"
-          cy="28"
-          r={radius}
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-        />
-      </svg>
-      <span className="aw-score-ring-label">{display}</span>
-    </div>
-  );
-}
 
 export function AiResultsView({
   view,
@@ -174,244 +139,194 @@ export function AiResultsView({
   }, [exam.questions, reviewFilter]);
 
   return (
-    <div className="flex flex-col gap-3" data-testid="ai-results-view">
-      <div className="aw-deep-tabs-list" role="tablist" aria-label="Chế độ xem kết quả đánh giá AI">
+    <div className="flex flex-col gap-4" data-testid="ai-results-view">
+      <div className="aw-trf-tabs" role="tablist" aria-label="Chế độ xem phiếu kết quả">
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'overview'}
           data-state={activeTab === 'overview' ? 'active' : 'inactive'}
-          className="aw-deep-tabs-trigger inline-flex items-center gap-1.5"
+          className="aw-trf-tab"
           onClick={() => onTabChange('overview')}
         >
-          <IconChartBar size={16} stroke={1.9} aria-hidden="true" />
-          <span>Tổng quan &amp; Nhận xét AI</span>
+          Phiếu điểm tổng quan
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'review'}
           data-state={activeTab === 'review' ? 'active' : 'inactive'}
-          className="aw-deep-tabs-trigger inline-flex items-center gap-1.5"
+          className="aw-trf-tab"
           onClick={() => onTabChange('review')}
         >
-          <IconFileCheck size={16} stroke={1.9} aria-hidden="true" />
-          <span>Xem lại 10 câu &amp; Đáp án</span>
+          Đáp án và giải thích ({exam.questions.length} câu)
         </button>
       </div>
 
       {activeTab === 'overview' ? (
         <div className="flex flex-col gap-4">
-          <div className="aw-overview-grid">
-            <div className="aw-card aw-result-sheet">
-              <section className="aw-overview-panel" aria-labelledby="ai-score-heading">
-                <div className="flex flex-col gap-2 rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="aw-section-eyebrow">ĐÁNH GIÁ ĐẦU VÀO AI ĐỘC NHẤT</span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="aw-band-badge" data-testid="ai-indicative-band">
-                        CEFR {evaluation.indicative_band}
-                      </span>
-                      <span
-                        className="aw-status-badge"
-                        data-state={isAiLive ? 'done' : isFallbackGrading ? 'pending' : 'idle'}
-                        data-testid="ai-grading-provenance"
-                      >
-                        {isAiLive ? (
-                          <IconSparkles size={13} stroke={2} aria-hidden="true" />
-                        ) : isFallbackGrading ? (
-                          <IconAlertTriangle size={13} stroke={2} aria-hidden="true" />
-                        ) : (
-                          <IconCheck size={13} stroke={2} aria-hidden="true" />
-                        )}
-                        <span>
-                          {isAiLive
-                            ? `AI chấm trực tiếp · ${evaluation.model}`
-                            : isFallbackGrading
-                              ? 'Tạm chấm trắc nghiệm · AI bận'
-                              : 'Chế độ kiểm thử'}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                  <h2
-                    id="ai-score-heading"
-                    className="text-base font-extrabold text-[color:var(--aw-text)] sm:text-lg"
-                  >
-                    {CEFR_BAND_LABELS[evaluation.indicative_band]}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--aw-muted)]">
-                    <span className="aw-ai-code-pill">Mã đề #{shortCode}</span>
-                    <span className="font-semibold text-[color:var(--aw-text)]">
-                      Chủ đề riêng: {evaluation.theme_label}
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-semibold text-[color:var(--aw-muted)]">
-                    Ước lượng sơ bộ từ đề AI sinh riêng · Giáo viên sẽ xác nhận lại trong buổi 1–1
-                  </span>
-                </div>
+          <section className="aw-trf-header" aria-labelledby="ai-score-heading">
+            <div className="aw-trf-band-wrap">
+              <div className="aw-trf-band-box" data-testid="ai-indicative-band">
+                <span className="aw-trf-band-code">{evaluation.indicative_band}</span>
+                <span className="aw-trf-band-scale">CEFR</span>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1">
+                <h2
+                  id="ai-score-heading"
+                  className="m-0 text-lg font-semibold text-[color:var(--aw-text)]"
+                >
+                  {CEFR_BAND_NAMES[evaluation.indicative_band]}
+                </h2>
+                <p className="m-0 text-xs text-[color:var(--aw-muted)]">
+                  Mã đề #{shortCode} ({evaluation.theme_label})
+                </p>
+                <span
+                  className="aw-trf-provenance"
+                  data-state={isAiLive ? 'live' : isFallbackGrading ? 'fallback' : 'fixture'}
+                  data-testid="ai-grading-provenance"
+                >
+                  {isAiLive
+                    ? `Chấm trực tiếp (${evaluation.model})`
+                    : isFallbackGrading
+                      ? 'Tạm chấm trắc nghiệm (chờ chấm lại bài Viết)'
+                      : 'Chế độ kiểm thử'}
+                </span>
+              </div>
+            </div>
 
-                {isFallbackGrading && onRetryGrading && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--aw-amber-border)] bg-[color:var(--aw-amber-soft)] px-3.5 py-2.5">
-                    <span className="text-xs font-semibold text-[color:var(--aw-amber)]">
-                      Bài làm và bài viết của bạn đã được lưu an toàn. Bấm thử lại để nhận điểm AI
-                      chi tiết 4 tiêu chí.
-                    </span>
+            <div className="aw-trf-kpis" aria-label="Điểm theo kỹ năng">
+              <div className="aw-trf-kpi">
+                <span className="aw-trf-kpi-label">Trắc nghiệm</span>
+                <span className="aw-trf-kpi-value">
+                  {evaluation.total_correct}/{evaluation.total_questions}
+                </span>
+                <span className="aw-trf-kpi-sub">{evaluation.total_percent}% đúng</span>
+              </div>
+              <div className="aw-trf-kpi">
+                <span className="aw-trf-kpi-label">Bài Viết</span>
+                <span className="aw-trf-kpi-value">
+                  {evaluation.writing.status === 'scored' && evaluation.writing.score !== null
+                    ? `${evaluation.writing.score}/100`
+                    : '—'}
+                </span>
+                <span className="aw-trf-kpi-sub">
+                  {evaluation.writing.status === 'scored'
+                    ? `${evaluation.writing.cefr ?? evaluation.indicative_band}, ${evaluation.writing.word_count} từ`
+                    : evaluation.writing.status === 'pending_ai_retry'
+                      ? 'Chờ chấm lại'
+                      : 'Chưa chấm'}
+                </span>
+              </div>
+              <div className="aw-trf-kpi">
+                <span className="aw-trf-kpi-label">Đọc hiểu</span>
+                <span className="aw-trf-kpi-value">{evaluation.skill_scores.reading}%</span>
+                <span className="aw-trf-kpi-sub">
+                  Ngữ pháp {evaluation.skill_scores.grammar_vocab}%
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {isFallbackGrading && onRetryGrading && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--aw-amber-border)] bg-[color:var(--aw-amber-soft)] px-4 py-3">
+              <span className="text-xs font-medium text-[color:var(--aw-amber)]">
+                Bài làm và bài viết đã được lưu. Chọn chấm lại để nhận điểm chi tiết 4 tiêu chí.
+              </span>
+              <button
+                type="button"
+                className="journey-button button-outline"
+                disabled={busy || retryingGrading}
+                onClick={onRetryGrading}
+              >
+                <IconRefresh size={14} stroke={1.8} aria-hidden="true" />
+                <span>{retryingGrading ? 'Đang chấm lại…' : 'Chấm lại bài viết bằng AI'}</span>
+              </button>
+            </div>
+          )}
+
+          <div className="aw-trf-grid">
+            <div className="flex flex-col gap-4">
+              <section
+                className="aw-trf-panel"
+                aria-label="Nhận xét tổng quan"
+                data-testid="ai-placement-overall-feedback"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="aw-trf-section-title">Nhận xét tổng quan</h3>
+                  {isRoadmapFallback && onRegenerateRoadmap && (
                     <button
                       type="button"
-                      className="journey-button button-outline"
-                      disabled={busy || retryingGrading}
-                      onClick={onRetryGrading}
+                      className="aw-cbt-flag-btn"
+                      disabled={regeneratingRoadmap}
+                      onClick={onRegenerateRoadmap}
                     >
-                      <IconRefresh size={14} stroke={2} aria-hidden="true" />
+                      <IconRefresh size={13} stroke={1.8} aria-hidden="true" />
                       <span>
-                        {retryingGrading ? 'Đang chấm lại bằng AI…' : 'Chấm lại bài viết bằng AI'}
+                        {regeneratingRoadmap ? 'Đang tạo lại lộ trình…' : 'Tạo lại lộ trình AI'}
                       </span>
                     </button>
-                  </div>
-                )}
-
-                <div
-                  data-testid="ai-placement-overall-feedback"
-                  className="flex flex-col gap-2.5 rounded-lg border border-[color:var(--aw-border)] border-l-[3px] border-l-[color:var(--aw-coral)] bg-[color:var(--aw-surface)] px-3.5 py-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[color:var(--aw-text)]">
-                      <IconMessageChatbot size={15} stroke={1.9} aria-hidden="true" />
-                      <span>{AI_TUTOR_LABEL} · Nhận xét bài đánh giá</span>
-                    </span>
-                    {isRoadmapFallback && onRegenerateRoadmap && (
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[color:var(--aw-border-strong)] bg-[color:var(--aw-surface)] px-2.5 py-1 text-xs font-semibold text-[color:var(--aw-text)] transition-colors hover:bg-[color:var(--aw-surface-subtle)] disabled:opacity-60"
-                        disabled={regeneratingRoadmap}
-                        onClick={onRegenerateRoadmap}
-                      >
-                        <IconRefresh size={13} stroke={1.9} aria-hidden="true" />
-                        <span>
-                          {regeneratingRoadmap ? 'Đang tạo lại lộ trình…' : 'Tạo lại lộ trình AI'}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                  <AiTypewriterText
-                    text={evaluation.overall_feedback_vi}
-                    storageKey={`ai-placement-eval:${evaluation.generation_id}:${evaluation.provenance}:${evaluation.graded_at}`}
-                    className="text-xs leading-relaxed text-[color:var(--aw-text)] sm:text-sm"
-                  />
-                  <div className="grid gap-2 pt-1 sm:grid-cols-2">
-                    {evaluation.strengths_vi.length > 0 && (
-                      <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-success-soft)] px-2.5 py-2">
-                        <span className="text-[11px] font-bold tracking-wide text-[color:var(--aw-success)] uppercase">
-                          Điểm mạnh nổi bật
-                        </span>
-                        <ul className="m-0 mt-1 flex list-disc flex-col gap-1 pl-4 text-xs text-[color:var(--aw-text)]">
-                          {evaluation.strengths_vi.map((item) => (
-                            <li key={item}>{item}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {evaluation.priority_gaps_vi.length > 0 && (
-                      <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-coral-soft)] px-2.5 py-2">
-                        <span className="text-[11px] font-bold tracking-wide text-[color:var(--aw-coral)] uppercase">
-                          Ưu tiên cải thiện
-                        </span>
-                        <ul className="m-0 mt-1 flex list-disc flex-col gap-1 pl-4 text-xs text-[color:var(--aw-text)]">
-                          {evaluation.priority_gaps_vi.map((item) => (
-                            <li key={item}>{item}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                  {regenerateError && (
-                    <p
-                      className="m-0 text-xs font-semibold text-[color:var(--aw-coral)]"
-                      role="alert"
-                    >
-                      {regenerateError}
-                    </p>
                   )}
                 </div>
 
-                <div className="aw-diagnostic-hero">
-                  <div className="aw-diagnostic-stat">
-                    <ScoreRing value={evaluation.total_correct} max={evaluation.total_questions} />
-                    <div className="flex flex-col">
-                      <span className="text-xs font-bold text-[color:var(--aw-text)]">
-                        Trắc nghiệm
-                      </span>
-                      <span className="text-[11px] font-semibold text-[color:var(--aw-muted)] tabular-nums">
-                        {evaluation.total_percent}% chính xác
-                      </span>
-                    </div>
-                  </div>
+                <p className="m-0 text-sm leading-relaxed text-[color:var(--aw-text)]">
+                  {evaluation.overall_feedback_vi}
+                </p>
 
-                  <div className="aw-diagnostic-stat">
-                    <ScoreRing
-                      value={evaluation.writing.score ?? 0}
-                      max={100}
-                      label={
-                        evaluation.writing.status === 'scored' && evaluation.writing.score !== null
-                          ? `${evaluation.writing.score}`
-                          : '—'
-                      }
-                    />
-                    <div className="flex flex-col">
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[color:var(--aw-text)]">
-                        <IconPencil size={13} stroke={2} aria-hidden="true" />
-                        <span>Viết (AI)</span>
+                <div className="grid gap-3 border-t border-[color:var(--aw-border)] pt-3 sm:grid-cols-2">
+                  {evaluation.strengths_vi.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-[color:var(--aw-success)]">
+                        Điểm mạnh
                       </span>
-                      <span className="text-[11px] font-semibold text-[color:var(--aw-muted)] tabular-nums">
-                        {evaluation.writing.status === 'scored'
-                          ? `${evaluation.writing.cefr ?? evaluation.indicative_band} · ${evaluation.writing.word_count} từ`
-                          : evaluation.writing.status === 'pending_ai_retry'
-                            ? 'Chờ chấm lại'
-                            : 'Chưa chấm'}
-                      </span>
+                      <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-xs leading-relaxed text-[color:var(--aw-text)]">
+                        {evaluation.strengths_vi.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
                     </div>
-                  </div>
-
-                  <div className="aw-diagnostic-stat">
-                    <ScoreRing
-                      value={evaluation.skill_scores.reading}
-                      max={100}
-                      label={`${evaluation.skill_scores.reading}%`}
-                    />
-                    <div className="flex flex-col">
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[color:var(--aw-text)]">
-                        <IconBook2 size={13} stroke={2} aria-hidden="true" />
-                        <span>Đọc hiểu</span>
+                  )}
+                  {evaluation.priority_gaps_vi.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold text-[color:var(--aw-coral)]">
+                        Cần cải thiện
                       </span>
-                      <span className="text-[11px] font-semibold text-[color:var(--aw-muted)] tabular-nums">
-                        Văn bản gốc AI
-                      </span>
+                      <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-xs leading-relaxed text-[color:var(--aw-text)]">
+                        {evaluation.priority_gaps_vi.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
                     </div>
-                  </div>
+                  )}
                 </div>
 
-                <div className="flex flex-col gap-2 border-t border-[color:var(--aw-border)] pt-3">
-                  <h3 className="text-xs font-bold tracking-wide text-[color:var(--aw-muted)] uppercase">
-                    Độ chính xác theo tầng CEFR
-                  </h3>
-                  <div className="grid grid-cols-2 gap-2">
+                {regenerateError && (
+                  <p className="m-0 text-xs font-medium text-[color:var(--aw-coral)]" role="alert">
+                    {regenerateError}
+                  </p>
+                )}
+              </section>
+
+              <section className="aw-trf-panel" aria-label="Phân tích theo khung CEFR và từng phần">
+                <div className="flex flex-col gap-2.5">
+                  <h3 className="aw-trf-section-title">Độ chính xác theo tầng CEFR</h3>
+                  <div className="grid grid-cols-2 gap-2.5">
                     {evaluation.cefr_breakdown.map((row) => (
                       <div
                         key={row.band}
-                        className="flex flex-col gap-1 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-2.5 py-2"
+                        className="flex flex-col gap-1.5 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3 py-2"
                       >
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-[11px] font-bold text-[color:var(--aw-muted)]">
+                          <span className="text-xs font-medium text-[color:var(--aw-muted)]">
                             {CEFR_ROW_LABELS[row.band]}
                           </span>
-                          <span className="shrink-0 text-xs font-extrabold whitespace-nowrap text-[color:var(--aw-text)] tabular-nums">
-                            {row.correct}/{row.total} · {row.percent}%
+                          <span className="shrink-0 text-xs font-semibold whitespace-nowrap text-[color:var(--aw-text)] tabular-nums">
+                            {row.correct}/{row.total} ({row.percent}%)
                           </span>
                         </div>
-                        <div className="aw-cefr-bar-track" aria-hidden="true">
+                        <div className="aw-trf-bar-track" aria-hidden="true">
                           <div
-                            className="aw-cefr-bar-fill"
+                            className="aw-trf-bar-fill"
                             data-tone={
                               row.percent >= 70 ? 'strength' : row.percent >= 45 ? 'neutral' : 'gap'
                             }
@@ -423,14 +338,12 @@ export function AiResultsView({
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-1.5 border-t border-[color:var(--aw-border)] pt-3">
+                <div className="flex flex-col gap-2 border-t border-[color:var(--aw-border)] pt-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-xs font-bold tracking-wide text-[color:var(--aw-muted)] uppercase">
-                      Kết quả theo 3 phần trắc nghiệm
-                    </h3>
+                    <h3 className="aw-trf-section-title">Kết quả theo 3 phần trắc nghiệm</h3>
                     <button
                       type="button"
-                      className="link-button text-xs font-semibold"
+                      className="link-button text-xs font-medium"
                       onClick={() => onTabChange('review')}
                     >
                       Xem chi tiết 10 câu →
@@ -449,17 +362,17 @@ export function AiResultsView({
                           onTabChange('review');
                         }}
                       >
-                        <span className="text-left text-xs font-bold text-[color:var(--aw-text)]">
+                        <span className="text-left text-xs font-medium text-[color:var(--aw-text)]">
                           {sec.label}
                         </span>
-                        <div className="aw-part-bar-track" aria-hidden="true">
+                        <div className="aw-trf-bar-track" aria-hidden="true">
                           <div
-                            className="aw-part-bar-fill"
+                            className="aw-trf-bar-fill"
                             data-tone={tone}
                             style={{ width: `${sec.percent}%` }}
                           />
                         </div>
-                        <span className="text-xs font-bold text-[color:var(--aw-text)] tabular-nums">
+                        <span className="text-xs font-semibold text-[color:var(--aw-text)] tabular-nums">
                           {sec.correct}/{sec.total} ({sec.percent}%)
                         </span>
                       </button>
@@ -468,51 +381,36 @@ export function AiResultsView({
                 </div>
               </section>
 
-              <hr className="aw-result-divider" />
-
-              <section className="aw-overview-panel" aria-labelledby="ai-speaking-result">
+              <section className="aw-trf-panel" aria-labelledby="ai-speaking-result">
                 <div className="aw-result-score-header">
                   <div className="flex items-center gap-3">
-                    <span
-                      className="aw-speaking-avatar aw-speaking-avatar-sm"
-                      data-state={speakingBadgeState}
+                    <IconMicrophone
+                      size={18}
+                      stroke={1.8}
+                      className="text-[color:var(--aw-muted)]"
                       aria-hidden="true"
-                    >
-                      <IconMicrophone size={17} stroke={1.85} />
-                    </span>
+                    />
                     <div className="flex flex-col">
-                      <h2
-                        id="ai-speaking-result"
-                        className="text-sm font-bold text-[color:var(--aw-text)]"
-                      >
-                        Nói (Tùy chọn · Đề AI sinh riêng)
-                      </h2>
-                      <span
-                        className="text-xs font-semibold text-[color:var(--aw-muted)]"
-                        role="status"
-                      >
+                      <h3 id="ai-speaking-result" className="aw-trf-section-title">
+                        Phần Nói (Tùy chọn)
+                      </h3>
+                      <span className="text-xs text-[color:var(--aw-muted)]" role="status">
                         {grade
                           ? grade.source === 'fixture'
                             ? 'Kết quả Nói minh họa.'
-                            : 'Đã có kết quả phần Nói.'
+                            : 'Đã chấm phần Nói.'
                           : pending
                             ? 'Đang xử lý bản ghi…'
                             : session.speaking_status === 'failed'
                               ? 'Chưa chấm được bản ghi.'
                               : session.speaking_status === 'insufficient'
                                 ? 'Bản ghi chưa đủ dữ liệu.'
-                                : 'Có thể làm ngay hoặc xác nhận trong buổi 1–1.'}
+                                : 'Có thể làm ngay hoặc đánh giá trong buổi 1–1.'}
                       </span>
                     </div>
                   </div>
-
                   <span className="aw-status-badge" data-state={speakingBadgeState}>
-                    {grade ? (
-                      <IconCircleCheckFilled size={14} aria-hidden="true" />
-                    ) : (
-                      <IconCircleDashed size={14} stroke={1.9} aria-hidden="true" />
-                    )}
-                    <span>{speakingBadgeText}</span>
+                    {speakingBadgeText}
                   </span>
                 </div>
 
@@ -534,11 +432,11 @@ export function AiResultsView({
                   </dl>
                 ) : !pending && speakingMode !== 'unavailable' ? (
                   !session.consent_matches_mode ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-xs text-[color:var(--aw-muted)]">
                         {speakingMode === 'fixture'
-                          ? 'Chế độ demo · chỉ minh họa hiển thị.'
-                          : 'Cần đồng ý gửi bản ghi AI để chấm Nói.'}
+                          ? 'Chế độ kiểm thử hiển thị.'
+                          : 'Cần xác nhận đồng ý gửi bản ghi âm để chấm Nói.'}
                       </span>
                       <button
                         type="button"
@@ -547,26 +445,26 @@ export function AiResultsView({
                         onClick={() => onConsent(speakingMode)}
                       >
                         {speakingMode === 'fixture'
-                          ? 'Đồng ý gửi bản ghi demo'
-                          : 'Đồng ý gửi bản ghi cho AI'}
+                          ? 'Đồng ý gửi bản ghi mẫu'
+                          : 'Đồng ý gửi bản ghi'}
                       </button>
                     </div>
                   ) : session.can_upload ? (
                     <div className="flex flex-col gap-3 pt-1">
-                      <blockquote className="quick-check-prompt rounded-lg text-sm" lang="en">
+                      <blockquote className="aw-cbt-dialogue text-sm" lang="en">
                         {view.speaking_prompt}
                       </blockquote>
                       <QuickCheckRecording busy={busy} onUpload={onUpload} />
                     </div>
                   ) : (
-                    <p className="text-xs text-[color:var(--aw-muted)]">Đã hết lượt gửi lại.</p>
+                    <p className="m-0 text-xs text-[color:var(--aw-muted)]">Đã hết lượt gửi lại.</p>
                   )
                 ) : null}
 
                 {session.consent && (
                   <button
                     type="button"
-                    className="link-button quick-check-fit"
+                    className="link-button quick-check-fit text-xs"
                     disabled={busy}
                     onClick={() => onConsent(null)}
                   >
@@ -576,148 +474,148 @@ export function AiResultsView({
               </section>
             </div>
 
-            <div
-              className="aw-card flex flex-col justify-between gap-4"
+            <section
+              className="aw-trf-panel"
+              aria-label="Chi tiết đánh giá bài Viết"
               data-testid="ai-writing-evaluation-card"
             >
-              <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-col">
-                    <span className="aw-section-eyebrow">CHẤM BÀI VIẾT TRỰC TIẾP BẰNG AI</span>
-                    <h3 className="text-base font-extrabold text-[color:var(--aw-text)]">
-                      {exam.writing_task.title_vi}
-                    </h3>
-                  </div>
-                  {evaluation.writing.status === 'scored' && evaluation.writing.score !== null && (
-                    <span className="aw-band-badge" data-testid="ai-writing-score-badge">
-                      {evaluation.writing.score}/100 ·{' '}
-                      {evaluation.writing.cefr ?? evaluation.indicative_band}
-                    </span>
-                  )}
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[color:var(--aw-border)] pb-3">
+                <div className="flex flex-col gap-0.5">
+                  <h3 className="aw-trf-section-title">Đánh giá bài Viết</h3>
+                  <span className="text-xs text-[color:var(--aw-muted)]">
+                    {exam.writing_task.title_vi}
+                  </span>
                 </div>
-
-                {evaluation.writing.status === 'scored' && evaluation.writing.criteria ? (
-                  <>
-                    <div className="flex flex-col gap-2.5">
-                      {WRITING_CRITERIA_LABELS.map(({ key, label }) => {
-                        const criteriaObj = evaluation.writing.criteria;
-                        if (!criteriaObj) return null;
-                        const crit = criteriaObj[key];
-                        const tone =
-                          crit.score >= 75 ? 'strength' : crit.score >= 55 ? 'neutral' : 'gap';
-                        return (
-                          <div key={key} className="aw-ai-criterion-row">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span className="text-xs font-bold text-[color:var(--aw-text)]">
-                                {label}
-                              </span>
-                              <span className="text-xs font-extrabold text-[color:var(--aw-text)] tabular-nums">
-                                {crit.score}/100
-                              </span>
-                            </div>
-                            <div className="aw-cefr-bar-track" aria-hidden="true">
-                              <div
-                                className="aw-cefr-bar-fill"
-                                data-tone={tone}
-                                style={{ width: `${crit.score}%` }}
-                              />
-                            </div>
-                            <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-muted)]">
-                              {crit.note_vi}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3 py-2.5 text-xs leading-relaxed text-[color:var(--aw-text)]">
-                      {evaluation.writing.feedback_vi}
-                    </div>
-
-                    {evaluation.writing.corrections.length > 0 && (
-                      <div className="flex flex-col gap-2" data-testid="ai-writing-corrections">
-                        <h4 className="text-xs font-bold tracking-wide text-[color:var(--aw-muted)] uppercase">
-                          Gợi ý sửa trực tiếp trên bài viết của bạn
-                        </h4>
-                        <div className="flex flex-col gap-2">
-                          {evaluation.writing.corrections.map((item, idx) => (
-                            <div key={`${item.original}-${idx}`} className="aw-ai-correction-item">
-                              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                                <span className="aw-ai-correction-orig" lang="en">
-                                  {item.original}
-                                </span>
-                                <IconArrowRight
-                                  size={13}
-                                  stroke={2}
-                                  className="text-[color:var(--aw-muted)]"
-                                  aria-hidden="true"
-                                />
-                                <span className="aw-ai-correction-fixed" lang="en">
-                                  {item.improved}
-                                </span>
-                              </div>
-                              <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-muted)]">
-                                {item.reason_vi}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="flex flex-col gap-2.5 rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-3">
-                    <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-text)]">
-                      {evaluation.writing.feedback_vi}
-                    </p>
-                    {evaluation.writing.status === 'pending_ai_retry' && onRetryGrading && (
-                      <button
-                        type="button"
-                        className="journey-button button-outline quick-check-fit"
-                        disabled={busy || retryingGrading}
-                        onClick={onRetryGrading}
-                      >
-                        <IconRefresh size={14} stroke={2} aria-hidden="true" />
-                        <span>
-                          {retryingGrading
-                            ? 'Đang chấm lại bài viết…'
-                            : 'Chấm lại bài viết bằng AI'}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {session.writing_draft.trim().length > 0 && (
-                  <div className="flex flex-col gap-1.5">
-                    <button
-                      type="button"
-                      className="aw-replay-chip quick-check-fit"
-                      aria-expanded={showDraft}
-                      onClick={() => setShowDraft((open) => !open)}
-                    >
-                      <span>Xem lại bài viết đã nộp ({evaluation.writing.word_count} từ)</span>
-                      <IconChevronDown
-                        size={14}
-                        stroke={2}
-                        className="aw-replay-chevron"
-                        data-open={showDraft ? 'true' : 'false'}
-                        aria-hidden="true"
-                      />
-                    </button>
-                    {showDraft && (
-                      <p
-                        className="m-0 rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[color:var(--aw-text)]"
-                        lang="en"
-                      >
-                        {session.writing_draft}
-                      </p>
-                    )}
-                  </div>
+                {evaluation.writing.status === 'scored' && evaluation.writing.score !== null && (
+                  <span
+                    className="text-sm font-semibold text-[color:var(--aw-text)] tabular-nums"
+                    data-testid="ai-writing-score-badge"
+                  >
+                    {evaluation.writing.score}/100 ·{' '}
+                    {evaluation.writing.cefr ?? evaluation.indicative_band}
+                  </span>
                 )}
               </div>
 
-              <div className="flex flex-col gap-2.5 border-t border-[color:var(--aw-border)] pt-3.5">
+              {evaluation.writing.status === 'scored' && evaluation.writing.criteria ? (
+                <>
+                  <div className="flex flex-col">
+                    {WRITING_CRITERIA_LABELS.map(({ key, label }) => {
+                      const criteriaObj = evaluation.writing.criteria;
+                      if (!criteriaObj) return null;
+                      const crit = criteriaObj[key];
+                      const tone =
+                        crit.score >= 75 ? 'strength' : crit.score >= 55 ? 'neutral' : 'gap';
+                      return (
+                        <div key={key} className="aw-trf-criterion">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-xs font-semibold text-[color:var(--aw-text)]">
+                              {label}
+                            </span>
+                            <span className="text-xs font-semibold text-[color:var(--aw-text)] tabular-nums">
+                              {crit.score}/100
+                            </span>
+                          </div>
+                          <div className="aw-trf-bar-track" aria-hidden="true">
+                            <div
+                              className="aw-trf-bar-fill"
+                              data-tone={tone}
+                              style={{ width: `${crit.score}%` }}
+                            />
+                          </div>
+                          <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-muted)]">
+                            {crit.note_vi}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <p className="m-0 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3 py-2.5 text-xs leading-relaxed text-[color:var(--aw-text)]">
+                    {evaluation.writing.feedback_vi}
+                  </p>
+
+                  {evaluation.writing.corrections.length > 0 && (
+                    <div className="flex flex-col gap-2" data-testid="ai-writing-corrections">
+                      <h4 className="m-0 text-xs font-semibold text-[color:var(--aw-text)]">
+                        Sửa lỗi trực tiếp trên bài viết
+                      </h4>
+                      <div className="flex flex-col gap-2">
+                        {evaluation.writing.corrections.map((item, idx) => (
+                          <div key={`${item.original}-${idx}`} className="aw-ai-correction-item">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="aw-ai-correction-orig" lang="en">
+                                {item.original}
+                              </span>
+                              <IconArrowRight
+                                size={13}
+                                stroke={1.8}
+                                className="text-[color:var(--aw-muted)]"
+                                aria-hidden="true"
+                              />
+                              <span className="aw-ai-correction-fixed" lang="en">
+                                {item.improved}
+                              </span>
+                            </div>
+                            <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-muted)]">
+                              {item.reason_vi}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex flex-col gap-3 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-3">
+                  <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-text)]">
+                    {evaluation.writing.feedback_vi}
+                  </p>
+                  {evaluation.writing.status === 'pending_ai_retry' && onRetryGrading && (
+                    <button
+                      type="button"
+                      className="journey-button button-outline quick-check-fit"
+                      disabled={busy || retryingGrading}
+                      onClick={onRetryGrading}
+                    >
+                      <IconRefresh size={14} stroke={1.8} aria-hidden="true" />
+                      <span>
+                        {retryingGrading ? 'Đang chấm lại…' : 'Chấm lại bài viết bằng AI'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {session.writing_draft.trim().length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    className="aw-cbt-flag-btn quick-check-fit"
+                    aria-expanded={showDraft}
+                    onClick={() => setShowDraft((open) => !open)}
+                  >
+                    <span>Bài viết đã nộp ({evaluation.writing.word_count} từ)</span>
+                    <IconChevronDown
+                      size={14}
+                      stroke={1.8}
+                      className="aw-replay-chevron"
+                      data-open={showDraft ? 'true' : 'false'}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {showDraft && (
+                    <p
+                      className="m-0 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[color:var(--aw-text)]"
+                      lang="en"
+                    >
+                      {session.writing_draft}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 border-t border-[color:var(--aw-border)] pt-4">
                 <div className="aw-result-cta-bar">
                   <button
                     type="button"
@@ -729,9 +627,9 @@ export function AiResultsView({
                     <span>
                       {view.onboarding_step === 'completed'
                         ? isEnrolled
-                          ? 'Cập nhật lộ trình & về không gian học'
-                          : 'Cập nhật lộ trình & về đề xuất'
-                        : 'Xem lộ trình & nhận học thử'}
+                          ? 'Về không gian học'
+                          : 'Về đề xuất lộ trình'
+                        : 'Xem lộ trình và nhận học thử'}
                     </span>
                     <span aria-hidden="true">→</span>
                   </button>
@@ -740,42 +638,39 @@ export function AiResultsView({
                     className="journey-button button-outline"
                     onClick={() => onTabChange('review')}
                   >
-                    Xem lại 10 câu &amp; Đáp án
+                    Xem đáp án 10 câu
                   </button>
                 </div>
                 <span className="text-xs text-[color:var(--aw-muted)]">
-                  Đề đánh giá được AI tạo riêng cho bạn · Kỹ năng chưa làm không tính 0 điểm.
+                  Kết quả sơ bộ này sẽ được giáo viên xác nhận lại trong buổi học 1–1.
                 </span>
               </div>
-            </div>
+            </section>
           </div>
 
           {roadmapLoading && !framework && (
-            <div
-              className="aw-card text-xs font-semibold text-[color:var(--aw-muted)]"
-              role="status"
-            >
-              Đang tải lộ trình học Stage 1 cá nhân hóa theo kết quả đánh giá AI…
+            <div className="aw-trf-panel text-xs text-[color:var(--aw-muted)]" role="status">
+              Đang tải lộ trình học Stage 1 theo kết quả bài thi…
             </div>
           )}
           {roadmap?.framework && <StudentRoadmapContent roadmap={roadmap} variant="assessment" />}
         </div>
       ) : (
-        <div className="flex flex-col gap-3.5" data-testid="ai-review-workspace">
-          <article className="aw-card flex flex-col gap-2.5">
+        <div className="flex flex-col gap-4" data-testid="ai-review-workspace">
+          <article className="aw-trf-panel">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-col">
-                <span className="aw-section-eyebrow">
-                  ĐOẠN ĐỌC HIỂU AI SINH RIÊNG · {exam.reading_passage.label}
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs text-[color:var(--aw-muted)]">
+                  Bài đọc hiểu ({exam.reading_passage.label})
                 </span>
-                <h2 className="text-base font-extrabold text-[color:var(--aw-text)]" lang="en">
+                <h2 className="m-0 text-base font-semibold text-[color:var(--aw-text)]" lang="en">
                   {exam.reading_passage.heading}
                 </h2>
               </div>
               {exam.reading_passage.translation_vi && (
                 <button
                   type="button"
-                  className="aw-replay-chip"
+                  className="aw-cbt-flag-btn"
                   aria-expanded={showTranslation}
                   onClick={() => setShowTranslation((open) => !open)}
                 >
@@ -784,7 +679,7 @@ export function AiResultsView({
                   </span>
                   <IconChevronDown
                     size={14}
-                    stroke={2}
+                    stroke={1.8}
                     className="aw-replay-chevron"
                     data-open={showTranslation ? 'true' : 'false'}
                     aria-hidden="true"
@@ -792,15 +687,12 @@ export function AiResultsView({
                 </button>
               )}
             </div>
-            <p
-              className="m-0 text-sm leading-relaxed whitespace-pre-line text-[color:var(--aw-text)]"
-              lang="en"
-            >
+            <p className="aw-cbt-passage-body" data-wide="true" lang="en">
               {exam.reading_passage.body}
             </p>
             {showTranslation && exam.reading_passage.translation_vi && (
-              <div className="rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-2.5 text-xs leading-relaxed text-[color:var(--aw-muted)]">
-                <strong className="mb-1 block text-[color:var(--aw-text)]">
+              <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-2.5 text-xs leading-relaxed text-[color:var(--aw-muted)]">
+                <strong className="mb-1 block font-semibold text-[color:var(--aw-text)]">
                   Bản dịch tiếng Việt:
                 </strong>
                 {exam.reading_passage.translation_vi}
@@ -808,34 +700,32 @@ export function AiResultsView({
             )}
           </article>
 
-          <div className="aw-part-bar" role="group" aria-label="Lọc câu hỏi xem lại">
-            <div className="aw-part-tabs-scroll">
-              {(
-                [
-                  { id: 'all', label: `Tất cả (${exam.questions.length})` },
-                  { id: 'wrong', label: `Câu sai (${wrongCount})` },
-                  { id: 'grammar_vocab', label: 'Ngữ pháp & Từ vựng' },
-                  { id: 'reading', label: 'Đọc hiểu' },
-                  { id: 'pragmatics', label: 'Phản xạ giao tiếp' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className="aw-part-tab"
-                  data-active={reviewFilter === tab.id ? 'true' : undefined}
-                  onClick={() => setReviewFilter(tab.id)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+          <div className="aw-review-filter-bar" role="group" aria-label="Lọc câu hỏi xem lại">
+            {(
+              [
+                { id: 'all', label: `Tất cả (${exam.questions.length})` },
+                { id: 'wrong', label: `Câu sai (${wrongCount})` },
+                { id: 'grammar_vocab', label: 'Part 1: Ngữ pháp' },
+                { id: 'reading', label: 'Part 2: Đọc hiểu' },
+                { id: 'pragmatics', label: 'Part 3: Giao tiếp' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className="aw-review-filter-btn"
+                data-active={reviewFilter === tab.id ? 'true' : undefined}
+                onClick={() => setReviewFilter(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <div className="flex flex-col gap-3">
             {filteredQuestions.length === 0 ? (
-              <div className="aw-card text-sm text-[color:var(--aw-muted)]">
-                Tuyệt vời! Bạn không làm sai câu nào trong mục này.
+              <div className="aw-trf-panel text-sm text-[color:var(--aw-muted)]">
+                Không có câu sai trong phần này.
               </div>
             ) : (
               filteredQuestions.map((q) => {
@@ -844,21 +734,23 @@ export function AiResultsView({
                 return (
                   <article
                     key={q.id}
-                    className="aw-card flex flex-col gap-3"
+                    className="aw-trf-panel"
                     data-testid={`ai-review-item-${q.id}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-extrabold text-[color:var(--aw-text)]">
-                          Câu {String(q.order_index).padStart(2, '0')}
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-[color:var(--aw-text)] tabular-nums">
+                          Câu {q.order_index}
                         </span>
-                        <span className="aw-ai-code-pill">CEFR {q.cefr}</span>
-                        <span className="text-xs font-semibold text-[color:var(--aw-muted)]">
+                        <span className="rounded border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-1.5 py-0.5 font-medium text-[color:var(--aw-muted)]">
+                          {q.cefr}
+                        </span>
+                        <span className="text-[color:var(--aw-muted)]">
                           {q.section === 'grammar_vocab'
                             ? 'Ngữ pháp & Từ vựng'
                             : q.section === 'reading'
                               ? 'Đọc hiểu'
-                              : 'Phản xạ giao tiếp'}
+                              : 'Giao tiếp'}
                         </span>
                       </div>
                       {review && (
@@ -867,30 +759,24 @@ export function AiResultsView({
                           data-state={isCorrect ? 'done' : 'pending'}
                         >
                           {isCorrect ? (
-                            <IconCheck size={13} stroke={2.4} aria-hidden="true" />
+                            <IconCheck size={13} stroke={2.2} aria-hidden="true" />
                           ) : (
-                            <IconX size={13} stroke={2.4} aria-hidden="true" />
+                            <IconX size={13} stroke={2.2} aria-hidden="true" />
                           )}
                           <span>
-                            {isCorrect
-                              ? 'Đúng'
-                              : review.user_answer
-                                ? 'Chưa chính xác'
-                                : 'Chưa trả lời'}
+                            {isCorrect ? 'Đúng' : review.user_answer ? 'Chưa đúng' : 'Bỏ trống'}
                           </span>
                         </span>
                       )}
                     </div>
 
                     {q.context_line && (
-                      <div className="aw-ai-dialogue-box" lang="en">
-                        <p className="m-0 text-xs font-semibold text-[color:var(--aw-text)]">
-                          {q.context_line}
-                        </p>
-                      </div>
+                      <blockquote className="aw-cbt-dialogue text-xs" lang="en">
+                        {q.context_line}
+                      </blockquote>
                     )}
 
-                    <p className="m-0 text-sm font-bold text-[color:var(--aw-text)]" lang="en">
+                    <p className="m-0 text-sm font-semibold text-[color:var(--aw-text)]" lang="en">
                       {q.prompt}
                     </p>
 
@@ -906,15 +792,17 @@ export function AiResultsView({
                         return (
                           <div
                             key={opt.key}
-                            className="aw-choice-item aw-review-choice items-center justify-between gap-3"
+                            className="aw-review-opt"
                             data-review={reviewTone}
                             data-correct={isRightOpt ? 'true' : undefined}
                             data-selected={isPickedOpt ? 'true' : undefined}
                             data-wrong={isPickedOpt && !isRightOpt ? 'true' : undefined}
                           >
-                            <span lang="en" className="min-w-0 flex-1">
-                              <strong className="mr-1.5">{OPTION_LETTERS[opt.key]}.</strong>
-                              {opt.text}
+                            <span className="flex min-w-0 flex-1 items-center gap-2.5" lang="en">
+                              <span className="aw-opt-key" aria-hidden="true">
+                                {OPTION_LETTERS[opt.key]}
+                              </span>
+                              <span className="min-w-0 flex-1">{opt.text}</span>
                             </span>
                             {isRightOpt && (
                               <span className="aw-review-choice-tag shrink-0" data-tone="correct">
@@ -933,7 +821,9 @@ export function AiResultsView({
 
                     {review?.explanation_vi && (
                       <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3 py-2 text-xs leading-relaxed text-[color:var(--aw-muted)]">
-                        <strong className="text-[color:var(--aw-text)]">Giải thích: </strong>
+                        <strong className="font-semibold text-[color:var(--aw-text)]">
+                          Giải thích:{' '}
+                        </strong>
                         {review.explanation_vi}
                       </div>
                     )}
@@ -949,7 +839,7 @@ export function AiResultsView({
               className="journey-button button-outline"
               onClick={() => onTabChange('overview')}
             >
-              ← Về tổng quan &amp; điểm Viết AI
+              ← Về phiếu điểm tổng quan
             </button>
             <button
               type="button"
@@ -960,9 +850,9 @@ export function AiResultsView({
               <span>
                 {view.onboarding_step === 'completed'
                   ? isEnrolled
-                    ? 'Cập nhật lộ trình & về không gian học'
-                    : 'Cập nhật lộ trình & về đề xuất'
-                  : 'Xem lộ trình & nhận học thử'}
+                    ? 'Về không gian học'
+                    : 'Về đề xuất lộ trình'
+                  : 'Xem lộ trình và nhận học thử'}
               </span>
               <span aria-hidden="true">→</span>
             </button>

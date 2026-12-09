@@ -1334,21 +1334,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.pce-mode-badge {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  margin-block-start: 0.25rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  border: 1px solid rgba(185, 56, 36, 0.28);
-  background: var(--lp-coral-wash, #fff2ed);
-  color: var(--lp-action, #b93824);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
 .pce-mode-option:active {
   transform: scale(0.985);
 }

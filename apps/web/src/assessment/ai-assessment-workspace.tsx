@@ -2,14 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import {
   IconArrowLeft,
   IconArrowRight,
-  IconBook2,
   IconClock,
   IconFlag,
   IconFlagFilled,
-  IconMessageChatbot,
-  IconPencil,
-  IconSend,
-  IconSparkles,
 } from '@tabler/icons-react';
 import {
   AlertDialog,
@@ -52,19 +47,19 @@ const OPTION_LETTERS: Record<AiOptionKey, string> = { a: 'A', b: 'B', c: 'C', d:
 
 const SECTION_META: ReadonlyArray<{
   id: AiSectionId;
+  partLabel: string;
   label: string;
-  shortLabel: string;
 }> = [
-  { id: 'grammar_vocab', label: 'Ngữ pháp & Từ vựng', shortLabel: 'Ngữ pháp' },
-  { id: 'reading', label: 'Đọc hiểu văn bản', shortLabel: 'Đọc hiểu' },
-  { id: 'pragmatics', label: 'Phản xạ giao tiếp', shortLabel: 'Giao tiếp' },
-  { id: 'writing', label: 'Viết ngắn (AI chấm)', shortLabel: 'Bài Viết' },
+  { id: 'grammar_vocab', partLabel: 'Part 1', label: 'Ngữ pháp & Từ vựng' },
+  { id: 'reading', partLabel: 'Part 2', label: 'Đọc hiểu' },
+  { id: 'pragmatics', partLabel: 'Part 3', label: 'Giao tiếp' },
+  { id: 'writing', partLabel: 'Part 4', label: 'Viết' },
 ];
 
 const SUBMIT_STEPS = [
-  'Đang đối chiếu 10 câu trắc nghiệm theo đề riêng…',
-  'AI đang chấm bài Viết theo 4 tiêu chí & ghi chú sửa câu…',
-  'Đang tổng hợp trình độ CEFR & lộ trình cá nhân hóa…',
+  'Đang chấm 10 câu trắc nghiệm theo mã đề',
+  'Đang đánh giá bài Viết theo 4 tiêu chí',
+  'Đang tổng hợp kết quả CEFR và lộ trình học',
 ] as const;
 
 function formatElapsed(totalSeconds: number): string {
@@ -539,170 +534,132 @@ export function AiAssessmentWorkspace({
   );
 
   const navigatorCard = (
-    <aside
-      className="aw-card aw-nav-sticky flex flex-col gap-3.5"
-      aria-label="Điều hướng bài đánh giá AI"
-    >
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[color:var(--aw-text)]">
-            <IconSparkles
-              size={14}
-              stroke={1.9}
-              className="text-[color:var(--aw-coral)]"
-              aria-hidden="true"
-            />
-            <span>Tiến độ bài AI</span>
-          </span>
-          <span className="text-xs font-extrabold text-[color:var(--aw-text)] tabular-nums">
-            {String(answeredCount).padStart(2, '0')} / {exam.total_questions} câu
-          </span>
-        </div>
-        <div className="aw-progress-track" aria-hidden="true">
-          <div
-            className="aw-progress-fill"
-            style={{ width: `${Math.round((answeredCount / exam.total_questions) * 100)}%` }}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          <span className="aw-ai-code-pill" data-testid="ai-exam-code">
-            Mã đề #{shortCode}
-          </span>
-          <span className="text-[11px] font-semibold text-[color:var(--aw-muted)]">
-            {exam.provenance === 'ai_live' ? 'AI sinh riêng' : 'Đề kiểm thử'}
-          </span>
-        </div>
+    <aside className="aw-omr-card" aria-label="Phiếu trả lời bài thi">
+      <div className="aw-omr-head">
+        <span className="aw-omr-title">Phiếu trả lời</span>
+        <span className="aw-omr-ratio">
+          {answeredCount}/{exam.total_questions} câu
+        </span>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-[11px] font-bold tracking-wide text-[color:var(--aw-muted)] uppercase">
-          10 câu trắc nghiệm
-        </span>
-        <div
-          className="aw-ai-matrix-grid"
-          role="navigation"
-          aria-label="Danh sách 10 câu trắc nghiệm"
-        >
-          {exam.questions.map((q) => {
-            const isAnswered = Boolean(answers[q.id]);
-            const isFlagged = flagged.has(q.id);
-            const isActive = !isWritingActive && activeQuestion?.id === q.id;
-            return (
-              <button
-                key={q.id}
-                type="button"
-                className="aw-matrix-tile"
-                data-state={isAnswered ? 'answered' : 'unanswered'}
-                data-flagged={isFlagged ? 'true' : undefined}
-                aria-current={isActive ? 'step' : undefined}
-                aria-label={`Câu ${q.order_index}${isAnswered ? ' (đã trả lời)' : ' (chưa trả lời)'}${isFlagged ? ' (đánh dấu xem lại)' : ''}`}
-                onClick={() => {
-                  jumpToSlot(q.id);
-                  setMobileMatrixOpen(false);
-                }}
-              >
-                <span>{String(q.order_index).padStart(2, '0')}</span>
-              </button>
-            );
-          })}
-        </div>
+      <div className="aw-omr-grid" role="navigation" aria-label="Danh sách 10 câu trắc nghiệm">
+        {exam.questions.map((q) => {
+          const isAnswered = Boolean(answers[q.id]);
+          const isFlagged = flagged.has(q.id);
+          const isActive = !isWritingActive && activeQuestion?.id === q.id;
+          return (
+            <button
+              key={q.id}
+              type="button"
+              className="aw-omr-tile"
+              data-state={isAnswered ? 'answered' : 'unanswered'}
+              data-flagged={isFlagged ? 'true' : undefined}
+              aria-current={isActive ? 'step' : undefined}
+              aria-label={`Câu ${q.order_index}${isAnswered ? ' (đã chọn)' : ' (chưa chọn)'}${isFlagged ? ' (đánh dấu xem lại)' : ''}`}
+              onClick={() => {
+                jumpToSlot(q.id);
+                setMobileMatrixOpen(false);
+              }}
+            >
+              {q.order_index}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="flex flex-col gap-1.5 border-t border-[color:var(--aw-border)] pt-3">
-        <span className="text-[11px] font-bold tracking-wide text-[color:var(--aw-muted)] uppercase">
-          Phần tự luận (AI chấm 4 tiêu chí)
+      <button
+        type="button"
+        className="aw-omr-writing-btn"
+        data-active={isWritingActive ? 'true' : undefined}
+        data-done={writingWordCount >= 10 ? 'true' : undefined}
+        onClick={() => {
+          jumpToSlot('writing');
+          setMobileMatrixOpen(false);
+        }}
+      >
+        <span>Part 4: Viết</span>
+        <span className="tabular-nums">
+          {writingWordCount > 0 ? `${writingWordCount} từ` : 'Chưa làm'}
         </span>
+      </button>
+
+      <div className="aw-omr-legend" aria-hidden="true">
+        <span className="aw-omr-legend-item">
+          <span className="aw-omr-swatch" data-kind="answered" />
+          <span>Đã làm</span>
+        </span>
+        <span className="aw-omr-legend-item">
+          <span className="aw-omr-swatch" data-kind="flagged" />
+          <span>Đánh dấu</span>
+        </span>
+        <span className="aw-omr-legend-item">
+          <span className="aw-omr-swatch" />
+          <span>Chưa làm</span>
+        </span>
+      </div>
+
+      <div className="border-t border-[color:var(--aw-border)] pt-3">
         <button
           type="button"
-          className="aw-ai-writing-nav-btn"
-          data-active={isWritingActive ? 'true' : undefined}
-          data-done={writingWordCount >= 10 ? 'true' : undefined}
-          onClick={() => {
-            jumpToSlot('writing');
-            setMobileMatrixOpen(false);
-          }}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <IconPencil size={15} stroke={1.9} aria-hidden="true" />
-            <span>Bài Viết ngắn</span>
-          </span>
-          <span className="text-xs font-bold tabular-nums">
-            {writingWordCount > 0 ? `${writingWordCount} từ` : 'Chưa viết'}
-          </span>
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-2 border-t border-[color:var(--aw-border)] pt-3">
-        <button
-          type="button"
-          className="journey-button button-primary w-full justify-center"
+          className="journey-button button-primary aw-omr-submit"
           disabled={submitting}
           onClick={() => {
             setSubmitError('');
             setConfirmOpen(true);
           }}
         >
-          <IconSend size={16} stroke={1.9} aria-hidden="true" />
-          <span>Nộp bài &amp; chấm bằng AI</span>
+          Nộp bài thi
         </button>
-        <span className="text-[11px] leading-snug text-[color:var(--aw-muted)]">
-          Phím tắt A–D để chọn nhanh, Alt+←/→ để chuyển câu.
-        </span>
       </div>
     </aside>
   );
 
+  const activeSectionMeta = SECTION_META.find((sec) => sec.id === activeSection) ?? SECTION_META[0];
+
   return (
-    <div className="flex flex-col gap-2.5" data-testid="ai-assessment-workspace">
-      <div className="aw-ai-theme-strip" data-testid="ai-exam-theme-strip">
-        <span className="aw-ai-theme-pill">
-          <IconSparkles size={14} stroke={1.9} aria-hidden="true" />
-          <span>Đề độc nhất: {exam.theme_label}</span>
-        </span>
-        <span className="text-xs font-semibold text-[color:var(--aw-muted)] tabular-nums">
-          Mã đề #{shortCode} · {exam.provenance === 'ai_live' ? exam.model : 'Fixture'}
-        </span>
-      </div>
+    <div className="flex flex-col gap-3" data-testid="ai-assessment-workspace">
+      <div className="aw-cbt-bar" role="region" aria-label="Điều hướng phần thi và đồng hồ">
+        <div className="aw-cbt-part-tabs" role="navigation" aria-label="Các phần bài thi">
+          {SECTION_META.map((sec) => {
+            const active = activeSection === sec.id;
+            const stat = sec.id === 'writing' ? null : sectionCounts[sec.id];
+            const complete =
+              sec.id === 'writing'
+                ? writingWordCount >= exam.writing_task.min_words
+                : Boolean(stat && stat.total > 0 && stat.answered === stat.total);
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                data-active={active ? 'true' : undefined}
+                data-complete={complete ? 'true' : undefined}
+                className="aw-cbt-part-tab"
+                onClick={() => handleSelectSection(sec.id)}
+              >
+                <span>
+                  {sec.partLabel}: {sec.label}
+                </span>
+                <span className="aw-cbt-part-count">
+                  {sec.id === 'writing'
+                    ? `${writingWordCount} từ`
+                    : `${stat?.answered ?? 0}/${stat?.total ?? 0}`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-      <div className="aw-part-bar" aria-label="Chuyển đổi giữa các phần bài đánh giá AI">
-        <div className="aw-part-bar-inner">
-          <div className="aw-part-tabs-scroll">
-            {SECTION_META.map((sec) => {
-              const active = activeSection === sec.id;
-              const stat = sec.id === 'writing' ? null : sectionCounts[sec.id];
-              const complete =
-                sec.id === 'writing'
-                  ? writingWordCount >= exam.writing_task.min_words
-                  : Boolean(stat && stat.total > 0 && stat.answered === stat.total);
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  data-active={active ? 'true' : undefined}
-                  data-complete={complete ? 'true' : undefined}
-                  className="aw-part-tab"
-                  onClick={() => handleSelectSection(sec.id)}
-                >
-                  <span>{sec.shortLabel}</span>
-                  <span className="aw-part-tab-count">
-                    {sec.id === 'writing'
-                      ? writingWordCount > 0
-                        ? `${writingWordCount} từ`
-                        : 'Viết'
-                      : `${stat?.answered ?? 0}/${stat?.total ?? 0}`}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
+        <div className="aw-cbt-bar-meta">
+          <span className="aw-cbt-code" data-testid="ai-exam-code">
+            Mã đề #{shortCode}
+          </span>
           <span
-            className="aw-timer-pill"
+            className="aw-cbt-clock"
             data-over={overRecommended ? 'true' : undefined}
             aria-label={`Thời gian đã làm ${formatElapsed(elapsedSeconds)}, gợi ý ${exam.recommended_minutes} phút`}
           >
-            <IconClock size={14} stroke={1.9} aria-hidden="true" />
+            <IconClock size={14} stroke={1.8} aria-hidden="true" />
             <span>
               {formatElapsed(elapsedSeconds)} / {exam.recommended_minutes}:00
             </span>
@@ -710,44 +667,49 @@ export function AiAssessmentWorkspace({
         </div>
       </div>
 
+      <div className="aw-cbt-topic-line" data-testid="ai-exam-theme-strip">
+        <span>
+          Chủ đề bài thi: <span className="aw-cbt-topic-label">{exam.theme_label}</span>
+        </span>
+        <span className="tabular-nums">Phím A–D chọn đáp án, Alt+←/→ chuyển câu</span>
+      </div>
+
       <div className="aw-mobile-matrix-bar">
-        <span className="text-xs font-bold text-[color:var(--aw-text)] tabular-nums">
-          {String(answeredCount).padStart(2, '0')}/{exam.total_questions} câu · Viết:{' '}
-          {writingWordCount} từ
+        <span className="text-xs font-semibold text-[color:var(--aw-text)] tabular-nums">
+          {answeredCount}/{exam.total_questions} câu, Viết: {writingWordCount} từ
         </span>
         <button
           type="button"
-          className="link-button text-xs font-bold"
+          className="link-button text-xs font-semibold"
           aria-expanded={mobileMatrixOpen}
           onClick={() => setMobileMatrixOpen((open) => !open)}
         >
-          {mobileMatrixOpen ? 'Ẩn bảng câu hỏi' : 'Mở bảng câu hỏi'}
+          {mobileMatrixOpen ? 'Ẩn phiếu trả lời' : 'Phiếu trả lời'}
         </button>
       </div>
 
       {mobileMatrixOpen && <div className="aw-mobile-matrix-drawer">{navigatorCard}</div>}
 
-      <div className="aw-deep-grid">
+      <div className="aw-cbt-grid">
         <div className="flex min-w-0 flex-col gap-4">
           {!isWritingActive && activeQuestion && (
             <section
-              className="aw-card flex flex-col gap-4"
+              className="aw-cbt-sheet flex flex-col gap-5"
               aria-label={`Câu ${activeQuestion.order_index}`}
               data-testid="ai-question-card"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="aw-section-eyebrow">
-                  {activeQuestion.section === 'grammar_vocab'
-                    ? 'PHẦN 1 · NGỮ PHÁP & TỪ VỰNG'
-                    : activeQuestion.section === 'reading'
-                      ? 'PHẦN 2 · ĐỌC HIỂU VĂN BẢN'
-                      : 'PHẦN 3 · PHẢN XẠ GIAO TIẾP'}
-                  {' · '}CÂU {String(activeQuestion.order_index).padStart(2, '0')} /{' '}
-                  {exam.total_questions}
-                </span>
+              <div className="aw-cbt-q-header">
+                <div className="aw-cbt-q-title">
+                  <span>
+                    Câu {activeQuestion.order_index} / {exam.total_questions}
+                  </span>
+                  <span className="aw-cbt-q-part">
+                    {activeSectionMeta?.partLabel}: {activeSectionMeta?.label}
+                  </span>
+                </div>
                 <button
                   type="button"
-                  className="aw-flag-btn"
+                  className="aw-cbt-flag-btn"
                   data-flagged={flagged.has(activeQuestion.id) ? 'true' : undefined}
                   aria-pressed={flagged.has(activeQuestion.id)}
                   onClick={() => handleToggleFlag(activeQuestion.id)}
@@ -755,9 +717,9 @@ export function AiAssessmentWorkspace({
                   {flagged.has(activeQuestion.id) ? (
                     <IconFlagFilled size={14} aria-hidden="true" />
                   ) : (
-                    <IconFlag size={14} stroke={1.9} aria-hidden="true" />
+                    <IconFlag size={14} stroke={1.8} aria-hidden="true" />
                   )}
-                  <span>{flagged.has(activeQuestion.id) ? 'Đã đánh dấu' : 'Đánh dấu xem lại'}</span>
+                  <span>{flagged.has(activeQuestion.id) ? 'Đã đánh dấu' : 'Đánh dấu'}</span>
                 </button>
               </div>
 
@@ -770,8 +732,7 @@ export function AiAssessmentWorkspace({
                       data-active={mobileReadingPane === 'passage' ? 'true' : undefined}
                       onClick={() => setMobileReadingPane('passage')}
                     >
-                      <IconBook2 size={15} stroke={1.9} aria-hidden="true" />
-                      <span>Đoạn đọc hiểu</span>
+                      Bài đọc
                     </button>
                     <button
                       type="button"
@@ -779,57 +740,50 @@ export function AiAssessmentWorkspace({
                       data-active={mobileReadingPane === 'questions' ? 'true' : undefined}
                       onClick={() => setMobileReadingPane('questions')}
                     >
-                      <span>Câu {activeQuestion.order_index}</span>
+                      Câu {activeQuestion.order_index}
                     </button>
                   </div>
 
                   <div className="aw-split-pane" data-mobile-pane={mobileReadingPane}>
                     <article
-                      className="aw-passage-pane aw-ai-passage-card"
-                      aria-label="Đoạn văn đọc hiểu AI tạo riêng"
+                      className="aw-passage-pane aw-cbt-passage"
+                      aria-label="Bài đọc hiểu"
                       data-testid="ai-reading-passage"
                     >
-                      <span className="text-[11px] font-bold tracking-wide text-[color:var(--aw-coral)] uppercase">
-                        {exam.reading_passage.label}
-                      </span>
-                      <h2
-                        className="mt-1 text-base font-extrabold text-[color:var(--aw-text)]"
-                        lang="en"
-                      >
+                      <span className="aw-cbt-passage-meta">{exam.reading_passage.label}</span>
+                      <h2 className="aw-cbt-passage-heading" lang="en">
                         {exam.reading_passage.heading}
                       </h2>
-                      <p
-                        className="mt-2.5 text-sm leading-relaxed whitespace-pre-line text-[color:var(--aw-text)]"
-                        lang="en"
-                      >
+                      <p className="aw-cbt-passage-body" lang="en">
                         {exam.reading_passage.body}
                       </p>
                     </article>
 
                     <div className="aw-questions-pane flex flex-col gap-3">
-                      <fieldset disabled={submitting} className="aw-choice-list">
-                        <legend lang="en" data-testid="ai-question-prompt">
+                      <fieldset disabled={submitting} className="aw-cbt-fieldset">
+                        <legend className="aw-cbt-stem" lang="en" data-testid="ai-question-prompt">
                           {activeQuestion.order_index}. {activeQuestion.prompt}
                         </legend>
                         {activeQuestion.options.map((opt) => (
                           <label
                             key={opt.key}
-                            className="aw-choice-item aw-choice-tactile"
+                            className="aw-opt-row"
                             data-selected={
                               answers[activeQuestion.id] === opt.key ? 'true' : undefined
                             }
                           >
                             <input
                               type="radio"
+                              className="sr-only"
                               name={activeQuestion.id}
                               value={opt.key}
                               checked={answers[activeQuestion.id] === opt.key}
                               onChange={() => handleSelectAnswer(activeQuestion.id, opt.key)}
                             />
-                            <span lang="en">
-                              <strong className="mr-1.5 font-bold">
-                                {OPTION_LETTERS[opt.key]}.
-                              </strong>
+                            <span className="aw-opt-key" aria-hidden="true">
+                              {OPTION_LETTERS[opt.key]}
+                            </span>
+                            <span className="aw-opt-text" lang="en">
                               {opt.text}
                             </span>
                           </label>
@@ -839,38 +793,35 @@ export function AiAssessmentWorkspace({
                   </div>
                 </>
               ) : (
-                <div className="flex flex-col gap-3.5">
+                <div className="flex flex-col gap-4">
                   {activeQuestion.context_line && (
-                    <div className="aw-ai-dialogue-box" lang="en">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-[color:var(--aw-coral)] uppercase">
-                        <IconMessageChatbot size={14} stroke={1.9} aria-hidden="true" />
-                        <span>Tình huống đối thoại</span>
-                      </span>
-                      <p className="mt-1 text-sm font-semibold leading-relaxed text-[color:var(--aw-text)]">
-                        {activeQuestion.context_line}
-                      </p>
-                    </div>
+                    <blockquote className="aw-cbt-dialogue" lang="en">
+                      {activeQuestion.context_line}
+                    </blockquote>
                   )}
 
-                  <fieldset disabled={submitting} className="aw-choice-list">
-                    <legend lang="en" data-testid="ai-question-prompt">
+                  <fieldset disabled={submitting} className="aw-cbt-fieldset">
+                    <legend className="aw-cbt-stem" lang="en" data-testid="ai-question-prompt">
                       {activeQuestion.order_index}. {activeQuestion.prompt}
                     </legend>
                     {activeQuestion.options.map((opt) => (
                       <label
                         key={opt.key}
-                        className="aw-choice-item aw-choice-tactile"
+                        className="aw-opt-row"
                         data-selected={answers[activeQuestion.id] === opt.key ? 'true' : undefined}
                       >
                         <input
                           type="radio"
+                          className="sr-only"
                           name={activeQuestion.id}
                           value={opt.key}
                           checked={answers[activeQuestion.id] === opt.key}
                           onChange={() => handleSelectAnswer(activeQuestion.id, opt.key)}
                         />
-                        <span lang="en">
-                          <strong className="mr-1.5 font-bold">{OPTION_LETTERS[opt.key]}.</strong>
+                        <span className="aw-opt-key" aria-hidden="true">
+                          {OPTION_LETTERS[opt.key]}
+                        </span>
+                        <span className="aw-opt-text" lang="en">
                           {opt.text}
                         </span>
                       </label>
@@ -888,7 +839,7 @@ export function AiAssessmentWorkspace({
                       disabled={submitting}
                       onClick={() => jumpToSlot(prevSlot)}
                     >
-                      <IconArrowLeft size={16} stroke={1.9} aria-hidden="true" />
+                      <IconArrowLeft size={16} stroke={1.8} aria-hidden="true" />
                       <span>Câu trước</span>
                     </button>
                   )}
@@ -901,9 +852,8 @@ export function AiAssessmentWorkspace({
                       disabled={submitting}
                       onClick={() => jumpToSlot('writing')}
                     >
-                      <IconPencil size={16} stroke={1.9} aria-hidden="true" />
-                      <span>Sang phần Viết (AI chấm)</span>
-                      <IconArrowRight size={16} stroke={1.9} aria-hidden="true" />
+                      <span>Sang Part 4: Viết</span>
+                      <IconArrowRight size={16} stroke={1.8} aria-hidden="true" />
                     </button>
                   ) : nextSlot ? (
                     <button
@@ -913,7 +863,7 @@ export function AiAssessmentWorkspace({
                       onClick={() => jumpToSlot(nextSlot)}
                     >
                       <span>Câu tiếp theo</span>
-                      <IconArrowRight size={16} stroke={1.9} aria-hidden="true" />
+                      <IconArrowRight size={16} stroke={1.8} aria-hidden="true" />
                     </button>
                   ) : null}
                 </div>
@@ -923,105 +873,101 @@ export function AiAssessmentWorkspace({
 
           {isWritingActive && (
             <section
-              className="aw-card flex flex-col gap-4"
+              className="aw-cbt-sheet flex flex-col gap-5"
               aria-labelledby="ai-writing-heading"
               data-testid="ai-writing-card"
             >
-              <div className="flex flex-col gap-1">
-                <span className="aw-section-eyebrow">
-                  PHẦN 4 · VIẾT NGẮN (AI CHẤM TRỰC TIẾP 4 TIÊU CHÍ)
-                </span>
-                <h2
-                  id="ai-writing-heading"
-                  className="text-lg font-extrabold text-[color:var(--aw-text)]"
+              <div className="aw-cbt-q-header">
+                <div className="aw-cbt-q-title">
+                  <h2 id="ai-writing-heading" className="m-0 text-base font-semibold">
+                    Part 4: {exam.writing_task.title_vi}
+                  </h2>
+                </div>
+                <span
+                  className="text-xs font-semibold tabular-nums"
+                  data-testid="ai-writing-word-count"
+                  style={{
+                    color:
+                      writingWordCount >= writingWordTarget
+                        ? 'var(--aw-success)'
+                        : writingWordCount >= 10
+                          ? 'var(--aw-text)'
+                          : 'var(--aw-muted)',
+                  }}
                 >
-                  {exam.writing_task.title_vi}
-                </h2>
-                <p className="text-sm leading-relaxed text-[color:var(--aw-muted)]">
-                  {exam.writing_task.scenario_context_vi}
-                </p>
-              </div>
-
-              <blockquote className="aw-ai-dialogue-box" lang="en" data-testid="ai-writing-prompt">
-                <span className="text-[11px] font-bold tracking-wide text-[color:var(--aw-coral)] uppercase">
-                  Đề bài tiếng Anh
+                  {writingWordCount} từ (mục tiêu {exam.writing_task.min_words}–
+                  {exam.writing_task.max_words})
                 </span>
-                <p className="mt-1 text-sm font-semibold leading-relaxed text-[color:var(--aw-text)]">
-                  {exam.writing_task.prompt_en}
-                </p>
-              </blockquote>
-
-              <div className="flex flex-col gap-1.5 rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-2.5 text-xs text-[color:var(--aw-muted)]">
-                <p className="font-semibold text-[color:var(--aw-text)]">
-                  {exam.writing_task.instruction_vi}
-                </p>
-                <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4">
-                  {exam.writing_task.rubric_focus.map((bullet) => (
-                    <li key={bullet}>{bullet}</li>
-                  ))}
-                </ul>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="aw-writing-split">
+                <div className="aw-writing-prompt-pane">
+                  <p className="m-0 text-sm leading-relaxed text-[color:var(--aw-muted)]">
+                    {exam.writing_task.scenario_context_vi}
+                  </p>
+                  <blockquote
+                    className="m-0 border-l-2 border-[color:var(--aw-border-strong)] pl-3 text-sm leading-relaxed font-medium text-[color:var(--aw-text)]"
+                    lang="en"
+                    data-testid="ai-writing-prompt"
+                  >
+                    {exam.writing_task.prompt_en}
+                  </blockquote>
+                  <div className="flex flex-col gap-1.5 border-t border-[color:var(--aw-border)] pt-3 text-xs text-[color:var(--aw-muted)]">
+                    <span className="font-semibold text-[color:var(--aw-text)]">
+                      Tiêu chí đánh giá
+                    </span>
+                    <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+                      {exam.writing_task.rubric_focus.map((bullet) => (
+                        <li key={bullet}>{bullet}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                <div className="aw-writing-editor-pane">
                   <label
                     htmlFor="ai-writing-input"
-                    className="text-sm font-bold text-[color:var(--aw-text)]"
+                    className="text-sm font-medium text-[color:var(--aw-text)]"
                   >
-                    Bài viết tiếng Anh của bạn
+                    Bài làm tiếng Anh
                   </label>
-                  <span
-                    className="text-xs font-bold tabular-nums"
-                    data-testid="ai-writing-word-count"
-                    style={{
-                      color:
-                        writingWordCount >= writingWordTarget
-                          ? 'var(--aw-success)'
-                          : writingWordCount >= 10
-                            ? 'var(--aw-text)'
-                            : 'var(--aw-muted)',
-                    }}
-                  >
-                    {writingWordCount} từ · mục tiêu {exam.writing_task.min_words}–
-                    {exam.writing_task.max_words} từ
-                  </span>
-                </div>
 
-                <textarea
-                  id="ai-writing-input"
-                  data-testid="ai-writing-textarea"
-                  lang="en"
-                  rows={7}
-                  maxLength={4000}
-                  disabled={submitting}
-                  className="aw-ai-writing-textarea"
-                  placeholder="Write your short English response here (3–6 natural sentences)..."
-                  value={writingDraft}
-                  onChange={(event) => handleWritingChange(event.target.value)}
-                />
-
-                <div className="aw-progress-track" aria-hidden="true">
-                  <div
-                    className="aw-progress-fill"
-                    style={{
-                      width: `${writingProgressPct}%`,
-                      background:
-                        writingWordCount >= writingWordTarget
-                          ? 'var(--aw-success)'
-                          : 'var(--aw-coral)',
-                    }}
+                  <textarea
+                    id="ai-writing-input"
+                    data-testid="ai-writing-textarea"
+                    lang="en"
+                    rows={10}
+                    maxLength={4000}
+                    disabled={submitting}
+                    className="aw-ai-writing-textarea"
+                    placeholder="Write 3–6 sentences in English..."
+                    value={writingDraft}
+                    onChange={(event) => handleWritingChange(event.target.value)}
                   />
-                </div>
 
-                <p className="text-xs text-[color:var(--aw-muted)]">
-                  {writingWordCount === 0
-                    ? 'Không bắt buộc viết ngay — nếu bỏ trống, kỹ năng Viết không bị tính 0 điểm.'
-                    : writingWordCount < 10
-                      ? `Cần viết thêm ít nhất ${10 - writingWordCount} từ tiếng Anh để AI có đủ dữ liệu chấm 4 tiêu chí.`
-                      : writingWordCount < writingWordTarget
-                        ? `Đã đủ tối thiểu để AI chấm bài — viết thêm khoảng ${writingWordTarget - writingWordCount} từ nữa sẽ giúp AI nhận xét chính xác hơn.`
-                        : 'Độ dài rất tốt! AI sẽ chấm 4 tiêu chí và chỉ ra gợi ý sửa trực tiếp trên câu văn của bạn.'}
-                </p>
+                  <div className="aw-writing-meter-bar" aria-hidden="true">
+                    <div
+                      className="aw-writing-meter-fill"
+                      style={{
+                        transform: `scaleX(${writingProgressPct / 100})`,
+                        background:
+                          writingWordCount >= writingWordTarget
+                            ? 'var(--aw-success)'
+                            : 'var(--aw-coral)',
+                      }}
+                    />
+                  </div>
+
+                  <p className="m-0 text-xs text-[color:var(--aw-muted)]">
+                    {writingWordCount === 0
+                      ? 'Không bắt buộc viết ngay. Nếu để trống, kỹ năng Viết không bị tính 0 điểm.'
+                      : writingWordCount < 10
+                        ? `Cần thêm tối thiểu ${10 - writingWordCount} từ tiếng Anh để đủ dữ liệu chấm 4 tiêu chí.`
+                        : writingWordCount < writingWordTarget
+                          ? `Đã đủ mức tối thiểu để chấm. Có thể viết thêm khoảng ${writingWordTarget - writingWordCount} từ để đánh giá sát hơn.`
+                          : 'Đã đạt độ dài mục tiêu.'}
+                  </p>
+                </div>
               </div>
 
               <div className="aw-footer-actions">
@@ -1031,7 +977,7 @@ export function AiAssessmentWorkspace({
                   disabled={submitting}
                   onClick={() => jumpToSlot(exam.questions[exam.questions.length - 1]?.id ?? 'q10')}
                 >
-                  <IconArrowLeft size={16} stroke={1.9} aria-hidden="true" />
+                  <IconArrowLeft size={16} stroke={1.8} aria-hidden="true" />
                   <span>Quay lại Câu 10</span>
                 </button>
                 <button
@@ -1043,8 +989,7 @@ export function AiAssessmentWorkspace({
                     setConfirmOpen(true);
                   }}
                 >
-                  <IconSend size={16} stroke={1.9} aria-hidden="true" />
-                  <span>Nộp bài &amp; chấm bằng AI</span>
+                  Nộp bài thi
                 </button>
               </div>
             </section>
@@ -1063,20 +1008,20 @@ export function AiAssessmentWorkspace({
         <AlertDialogContent className="aw-dialog" overlayClassName="aw-dialog-overlay">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {submitting ? 'AI đang chấm bài đánh giá của bạn…' : 'Xác nhận nộp bài đánh giá AI?'}
+              {submitting ? 'Đang chấm bài thi' : 'Xác nhận nộp bài thi?'}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {submitting ? (
-                'Quá trình chấm trực tiếp bằng AI và lập lộ trình Stage 1 thường mất khoảng 10–30 giây. Vui lòng giữ nguyên trang này.'
+                'Hệ thống đang chấm điểm và tổng hợp phiếu kết quả (khoảng 10–30 giây). Vui lòng giữ nguyên trang này.'
               ) : (
                 <>
-                  Bạn đã trả lời{' '}
+                  Bạn đã chọn{' '}
                   <strong>
                     {answeredCount}/{exam.total_questions} câu trắc nghiệm
                   </strong>
-                  {unansweredCount > 0 ? ` (còn ${unansweredCount} câu chưa chọn)` : ''} và viết{' '}
-                  <strong>{writingWordCount} từ tiếng Anh</strong> cho phần tự luận. Sau khi nộp, AI
-                  sẽ chấm điểm 4 tiêu chí, sửa câu viết và mở đáp án kèm giải thích tiếng Việt.
+                  {unansweredCount > 0 ? ` (còn ${unansweredCount} câu bỏ trống)` : ''} và viết{' '}
+                  <strong>{writingWordCount} từ tiếng Anh</strong>. Sau khi nộp, bạn không thể sửa
+                  bài và sẽ xem ngay phiếu kết quả kèm đáp án chi tiết.
                 </>
               )}
             </AlertDialogDescription>
@@ -1087,7 +1032,7 @@ export function AiAssessmentWorkspace({
               <div className="aw-ai-gen-bar" aria-hidden="true">
                 <div
                   className="aw-ai-gen-bar-fill"
-                  style={{ width: `${Math.min(95, (submitStepIndex + 1) * 32)}%` }}
+                  style={{ transform: `scaleX(${Math.min(95, (submitStepIndex + 1) * 32) / 100})` }}
                 />
               </div>
               <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
@@ -1103,8 +1048,9 @@ export function AiAssessmentWorkspace({
                           : 'pending'
                     }
                   >
-                    <span className="aw-ai-gen-dot" aria-hidden="true" />
-                    <span>{label}</span>
+                    <span>
+                      {idx + 1}. {label}
+                    </span>
                   </li>
                 ))}
               </ol>
@@ -1119,7 +1065,7 @@ export function AiAssessmentWorkspace({
 
           <AlertDialogFooter>
             <AlertDialogCancel className="aw-dialog-outline" disabled={submitting}>
-              Quay lại kiểm tra
+              Kiểm tra lại
             </AlertDialogCancel>
             <AlertDialogAction
               className="aw-dialog-primary"
@@ -1129,7 +1075,7 @@ export function AiAssessmentWorkspace({
                 void handleConfirmSubmit();
               }}
             >
-              {submitting ? 'Đang chấm bằng AI…' : 'Nộp bài & chấm bằng AI'}
+              {submitting ? 'Đang chấm bài…' : 'Nộp bài thi'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
