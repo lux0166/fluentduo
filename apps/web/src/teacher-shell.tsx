@@ -11,6 +11,8 @@ import {
   IconChevronRight,
   IconClipboardCheck,
   IconDots,
+  IconFilePencil,
+  IconFileText,
   IconHistory,
   IconLayoutSidebar,
   IconLifebuoy,
@@ -26,6 +28,12 @@ import { request, useLoad } from './api';
 import type { Enrollment } from './api';
 import { Aurora } from './aurora';
 import { useMotion } from './motion';
+import {
+  buildTeacherQuickEntries,
+  isTeacherSecondaryNavPath,
+  loadChatUnreadCount,
+} from './progress-timeline-api';
+import { useRealtimeStream } from './realtime';
 import {
   applyTeacherThemeToDocument,
   toggleTeacherThemeWithRipple,
@@ -55,26 +63,11 @@ export {
 };
 
 const TEACHER_AURORA_STOPS = ['#f5f6f8', '#f5f6f8'] as const;
-const SECONDARY_NAV_PATHS = [
-  '/teacher/hom-nay',
-  '/teacher/lich-su-buoi-hoc',
-  '/teacher/chat-luong',
-  '/teacher/thang-danh-gia',
-  '/teacher/hoc-lieu',
-  '/teacher/ho-tro',
-  '/teacher/thu-nhap',
-  '/teacher/thong-bao',
-] as const;
 const emptyNames: ReadonlyMap<string, string> = new Map();
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function isSecondaryNavPath(pathname: string): boolean {
-  const normalized = pathname.replace(/\/+$/, '');
-  return SECONDARY_NAV_PATHS.some(
-    (prefix) => normalized === prefix || normalized.startsWith(prefix + '/'),
-  );
-}
+export { buildTeacherQuickEntries, isTeacherSecondaryNavPath as isSecondaryNavPath };
 
 function readIsMobileViewport(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -108,6 +101,42 @@ export function TeacherShell({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [moreOverride, setMoreOverride] = useState<boolean | null>(null);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+  const refreshUnreadChat = useCallback(() => {
+    if (!userId) return;
+    void loadChatUnreadCount()
+      .then((res) => {
+        if (typeof res?.unread_chat_count === 'number' && Number.isFinite(res.unread_chat_count)) {
+          setUnreadChatCount(Math.max(0, Math.trunc(res.unread_chat_count)));
+        }
+      })
+      .catch(() => undefined);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) {
+      setUnreadChatCount(0);
+      return;
+    }
+    const controller = new AbortController();
+    void loadChatUnreadCount(controller.signal)
+      .then((res) => {
+        if (typeof res?.unread_chat_count === 'number' && Number.isFinite(res.unread_chat_count)) {
+          setUnreadChatCount(Math.max(0, Math.trunc(res.unread_chat_count)));
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [userId, pathname]);
+
+  useRealtimeStream(
+    {
+      'chat.message': refreshUnreadChat,
+      'chat.read': refreshUnreadChat,
+    },
+    { enabled: Boolean(userId), userId },
+  );
 
   const sidebarRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -232,7 +261,7 @@ export function TeacherShell({
   }, [pathname, search]);
 
   const drawerActive = mobileDrawerOpen && isMobileViewport;
-  const inSecondaryRoute = isSecondaryNavPath(pathname);
+  const inSecondaryRoute = isTeacherSecondaryNavPath(pathname);
   const moreOpen = moreOverride ?? (inSecondaryRoute || drawerActive);
 
   useEffect(() => {
@@ -342,54 +371,10 @@ export function TeacherShell({
     return qs ? '/teacher?' + qs : '/teacher';
   }
 
-  const quickEntries = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    const pages = [
-      { label: 'Lịch dạy', sub: 'Xem lịch theo tuần hoặc ngày', to: '/teacher' },
-      { label: 'Hôm nay', sub: 'Việc cần xử lý trong ngày', to: '/teacher/hom-nay' },
-      { label: 'Học viên', sub: 'Danh sách & hồ sơ học viên', to: '/teacher/hoc-vien' },
-      { label: 'Bài tập', sub: 'Hộp thư bài tập cần chấm', to: '/teacher/bai-tap' },
-      { label: 'Đánh giá năng lực', sub: 'Chấm điểm 4 kỹ năng', to: '/teacher/danh-gia' },
-      { label: 'Giờ rảnh', sub: 'Quản lý khung giờ nhận dạy', to: '/teacher/gio-ranh' },
-      {
-        label: 'Kiểm duyệt giáo trình',
-        sub: 'Xem và phê duyệt giáo trình Module 1',
-        to: '/teacher/kiem-duyet-noi-dung',
-      },
-      { label: 'Trợ lý AI', sub: 'Tác vụ & gợi ý AI đã tạo', to: '/teacher/tac-vu-ai' },
-      {
-        label: 'Lịch sử buổi dạy',
-        sub: 'Tra cứu các buổi đã dạy & nhận xét',
-        to: '/teacher/lich-su-buoi-hoc',
-      },
-      { label: 'Chất lượng giảng dạy', sub: 'Tổng kết tháng giảng dạy', to: '/teacher/chat-luong' },
-      { label: 'Thang đánh giá', sub: 'Tra cứu tiêu chí chấm điểm', to: '/teacher/thang-danh-gia' },
-      {
-        label: 'Thư viện học liệu',
-        sub: 'Mẫu bài tập & tài liệu giảng dạy',
-        to: '/teacher/hoc-lieu',
-      },
-      { label: 'Tin nhắn', sub: 'Nhắn tin 1-1 với học viên', to: '/teacher/tin-nhan' },
-      { label: 'Hỗ trợ', sub: 'Gửi & theo dõi ticket CSKH', to: '/teacher/ho-tro' },
-      { label: 'Thu nhập', sub: 'Phiếu lương & bảng kê giảng dạy', to: '/teacher/thu-nhap' },
-      { label: 'Thông báo', sub: 'Cảnh báo & cập nhật mới', to: '/teacher/thong-bao' },
-      { label: 'Thông tin cá nhân', sub: 'Tài khoản & múi giờ', to: '/teacher/thong-tin' },
-    ];
-    const studentItems = enrollments
-      .filter((item) => item.status !== 'closed')
-      .map((item) => ({
-        label: resolveStudentName(item.student_id, studentNames, item.student_display_name),
-        sub: item.course_title_snapshot,
-        to: '/teacher/hoc-vien?ho-so=' + item.id,
-      }));
-    const all = [...studentItems, ...pages];
-    if (!q) return all.slice(0, 10);
-    return all
-      .filter(
-        (entry) => entry.label.toLowerCase().includes(q) || entry.sub.toLowerCase().includes(q),
-      )
-      .slice(0, 12);
-  }, [enrollments, studentNames, searchTerm]);
+  const quickEntries = useMemo(
+    () => buildTeacherQuickEntries(enrollments, studentNames, searchTerm, resolveStudentName),
+    [enrollments, studentNames, searchTerm],
+  );
 
   function handleSidebarToggle() {
     if (isMobileViewport) {
@@ -505,6 +490,15 @@ export function TeacherShell({
             <div className="teacher-sidebar-section">
               <NavLink
                 className="teacher-side-link"
+                to="/teacher/de-thi"
+                end
+                title={desktopCollapsed ? 'Đề thi' : undefined}
+              >
+                <IconFileText size={17} stroke={1.75} aria-hidden="true" />
+                <span className="teacher-side-label">Đề thi</span>
+              </NavLink>
+              <NavLink
+                className="teacher-side-link"
                 to="/teacher/kiem-duyet-noi-dung"
                 title={desktopCollapsed ? 'Kiểm duyệt giáo trình' : undefined}
               >
@@ -514,10 +508,24 @@ export function TeacherShell({
               <NavLink
                 className="teacher-side-link"
                 to="/teacher/tin-nhan"
-                title={desktopCollapsed ? 'Tin nhắn' : undefined}
+                aria-label={
+                  unreadChatCount > 0 ? `Tin nhắn (${unreadChatCount} chưa đọc)` : undefined
+                }
+                title={
+                  desktopCollapsed
+                    ? unreadChatCount > 0
+                      ? `Tin nhắn (${unreadChatCount} chưa đọc)`
+                      : 'Tin nhắn'
+                    : undefined
+                }
               >
                 <IconMessageCircle size={17} stroke={1.75} aria-hidden="true" />
                 <span className="teacher-side-label">Tin nhắn</span>
+                {unreadChatCount > 0 && (
+                  <span className="teacher-side-badge" data-testid="teacher-chat-unread-badge">
+                    {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                  </span>
+                )}
               </NavLink>
               <NavLink
                 className="teacher-side-link"
@@ -565,6 +573,14 @@ export function TeacherShell({
                 >
                   <IconChecklist size={17} stroke={1.75} aria-hidden="true" />
                   <span className="teacher-side-label">Hôm nay</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
+                  to="/teacher/de-thi/tao-de"
+                  title={desktopCollapsed ? 'Tạo đề thi' : undefined}
+                >
+                  <IconFilePencil size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Tạo đề thi</span>
                 </NavLink>
                 <NavLink
                   className="teacher-side-link"

@@ -7,7 +7,7 @@ import {
   IconTargetArrow,
   IconTrendingUp,
 } from '@tabler/icons-react';
-import type { Enrollment, Plan } from './api';
+import type { Enrollment, Plan, Role } from './api';
 import { skillNames, type Assessment } from './assessment-data';
 import { fullDay, timeLabel } from './dates';
 import {
@@ -22,6 +22,8 @@ import {
   computeEfficacyMetrics,
   extractPlanTargetMap,
 } from './learner-charts-utils';
+import type { ProgressTimelineOutput } from './progress-timeline-api';
+import { ProgressTimelineChart } from './progress-timeline-chart';
 import {
   formatDeltaWithUnit,
   formatNumberVi,
@@ -46,11 +48,13 @@ function ProgressMeasurementCard({
   label,
   value,
   enrollmentId,
+  assessmentBasePath,
   highlight,
 }: {
   label: string;
   value: MeasurementSummary;
   enrollmentId: string;
+  assessmentBasePath: string;
   highlight?: boolean | undefined;
 }) {
   return (
@@ -72,7 +76,7 @@ function ProgressMeasurementCard({
       {value && (
         <Link
           className="inline-flex min-h-11 shrink-0 items-center rounded-xl px-2.5 text-xs font-semibold text-primary underline-offset-4 hover:underline"
-          to={`/student/nang-luc?ho-so=${encodeURIComponent(enrollmentId)}&danh-gia=${encodeURIComponent(value.id)}`}
+          to={`${assessmentBasePath}?ho-so=${encodeURIComponent(enrollmentId)}&danh-gia=${encodeURIComponent(value.id)}`}
         >
           Xem kết quả đánh giá
         </Link>
@@ -82,6 +86,7 @@ function ProgressMeasurementCard({
 }
 
 export function LearnerProgressView({
+  role = 'student',
   enrollment,
   progress,
   rubric,
@@ -92,8 +97,10 @@ export function LearnerProgressView({
   stageReport,
   checkpoints = [],
   pceRoadmap,
+  timeline,
   onSelectRubric,
 }: {
+  role?: Role | undefined;
   enrollment: Enrollment;
   progress: ProgressWithRubric;
   rubric: RubricMetadata;
@@ -104,8 +111,22 @@ export function LearnerProgressView({
   stageReport?: StageReport | null | undefined;
   checkpoints?: readonly CheckpointWithRubric[] | undefined;
   pceRoadmap?: PceRoadmapResponse | null | undefined;
+  timeline?: ProgressTimelineOutput | null | undefined;
   onSelectRubric: (version: string) => void;
 }) {
+  const assessmentBasePath =
+    role === 'teacher'
+      ? '/teacher/danh-gia'
+      : role === 'admin'
+        ? '/admin/danh-gia'
+        : '/student/nang-luc';
+  const roadmapHref =
+    role === 'teacher'
+      ? `/teacher/hoc-vien?ho-so=${encodeURIComponent(enrollment.id)}`
+      : role === 'admin'
+        ? `/admin/ho-so?ho-so=${encodeURIComponent(enrollment.id)}`
+        : `/student/lo-trinh?ho-so=${encodeURIComponent(enrollment.id)}`;
+  const roadmapLabel = role === 'student' ? 'Lộ trình' : 'Hồ sơ học viên';
   const metrics = computeEfficacyMetrics(progress, rubric, stageReport);
   const trendPoints = buildTrendSeries(assessments, rubric);
   const targetMap = extractPlanTargetMap(activePlan, planRubricVersion, progress.rubric_version);
@@ -164,11 +185,11 @@ export function LearnerProgressView({
                 ))}
               </NativeSelect>
               <Link
-                to={`/student/lo-trinh?ho-so=${encodeURIComponent(enrollment.id)}`}
+                to={roadmapHref}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <IconMap2 size={15} stroke={1.85} aria-hidden="true" />
-                <span>Lộ trình</span>
+                <span>{roadmapLabel}</span>
               </Link>
             </div>
           </div>
@@ -351,11 +372,13 @@ export function LearnerProgressView({
                   label="Lần đầu"
                   value={progress.baseline}
                   enrollmentId={enrollment.id}
+                  assessmentBasePath={assessmentBasePath}
                 />
                 <ProgressMeasurementCard
                   label="Gần nhất"
                   value={progress.latest}
                   enrollmentId={enrollment.id}
+                  assessmentBasePath={assessmentBasePath}
                   highlight={Boolean(
                     progress.latest && progress.latest.id !== progress.baseline.id,
                   )}
@@ -389,6 +412,10 @@ export function LearnerProgressView({
           )}
         </CardContent>
       </Card>
+
+      {timeline && (
+        <ProgressTimelineChart timeline={timeline} enrollmentId={enrollment.id} role={role} />
+      )}
 
       <Card
         aria-label="Buổi học và bài tập"
