@@ -1075,6 +1075,20 @@ async function readErrorBodySnippet(response: Response): Promise<string> {
   }
 }
 
+export function resolveCompatibleFallbackModel(
+  apiUrl: string,
+  primaryModel: string,
+  fallbackModel: string | null | undefined,
+): string | null {
+  const trimmed = fallbackModel?.trim() || null;
+  if (!trimmed || trimmed === primaryModel.trim()) return null;
+  // OpenRouter meta-models (e.g. openrouter/free) are invalid on non-OpenRouter gateways such as NVIDIA NIM.
+  if (!isOpenRouterUrl(apiUrl) && /^openrouter\//i.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 export async function executeOpenAiStructuredJson(params: {
   apiUrl: string;
   apiKey: string;
@@ -1311,9 +1325,12 @@ export async function executeOpenAiStructuredJson(params: {
     };
   };
 
-  const fallback = params.fallbackModel?.trim() || null;
-  const hasDistinctFallback =
-    Boolean(fallback) && fallback !== params.model.trim() && !params.dispatch;
+  const fallback = resolveCompatibleFallbackModel(
+    params.apiUrl,
+    params.model,
+    params.fallbackModel,
+  );
+  const hasDistinctFallback = Boolean(fallback) && !params.dispatch;
   const useFastPrimaryTimeout = isOpenRouter && hasDistinctFallback;
   const primaryTimeoutMs = useFastPrimaryTimeout
     ? Math.min(params.timeoutMs, OPENROUTER_PRIMARY_WITH_FALLBACK_TIMEOUT_MS)
@@ -1339,7 +1356,18 @@ export async function executeOpenAiStructuredJson(params: {
       const fallbackTimeoutMs = useFastPrimaryTimeout
         ? Math.min(params.timeoutMs, Math.max(OPENROUTER_FALLBACK_MIN_TIMEOUT_MS, remainingMs))
         : params.timeoutMs;
-      return await executeForModel(fallback, 0, fallbackTimeoutMs, false);
+      try {
+        return await executeForModel(fallback, 0, fallbackTimeoutMs, false);
+      } catch (fallbackError) {
+        if (
+          fallbackError instanceof AiProviderException &&
+          fallbackError.code === 'AI_PROVIDER_ERROR' &&
+          !fallbackError.retryable
+        ) {
+          throw error;
+        }
+        throw fallbackError;
+      }
     }
     throw error;
   }
@@ -3172,8 +3200,8 @@ export class AiProviderRegistry {
     const apiUrl = cfg.api_url ?? 'https://api.openai.com/v1/chat/completions';
     const reasoningEffort =
       isOpenRouterUrl(apiUrl) || cfg.reasoning_effort_configured ? cfg.reasoning_effort : undefined;
-    const fallbackModel = cfg.fallback_model?.trim() || null;
-    const hasDistinctFallback = Boolean(fallbackModel) && fallbackModel !== primaryModel.trim();
+    const fallbackModel = resolveCompatibleFallbackModel(apiUrl, primaryModel, cfg.fallback_model);
+    const hasDistinctFallback = Boolean(fallbackModel);
     let emittedDelta = false;
     try {
       for await (const ev of executeOpenAiTextStream({

@@ -286,17 +286,54 @@ function normalizeQuestionItem(
   };
 }
 
-function repairClozeBlankMarkers(body: unknown): unknown {
+function repairClozeBlankMarkers(body: unknown, passageIndex?: 0 | 1): unknown {
   if (typeof body !== 'string') return body;
   let repaired = body;
   for (const n of ['1', '2', '3'] as const) {
     if (!repaired.includes(`[${n}]`)) {
       repaired = repaired
-        .replace(new RegExp(`_{1,6}\\s*\\(?\\[?${n}\\]?\\)?\\s*_{1,6}`, 'g'), `[${n}]`)
-        .replace(new RegExp(`\\[\\s*${n}\\s*\\]`, 'g'), `[${n}]`)
-        .replace(new RegExp(`\\(\\s*${n}\\s*\\)`, 'g'), `[${n}]`);
+        .replace(new RegExp(`_{1,8}\\s*\\(?\\[?\\{?${n}\\]?\\)?\\}?\\s*_{1,8}`, 'g'), `[${n}]`)
+        .replace(new RegExp(`\\[\\s*(?:blank\\s*)?${n}\\s*\\]`, 'gi'), `[${n}]`)
+        .replace(new RegExp(`\\(\\s*(?:blank\\s*)?${n}\\s*\\)`, 'gi'), `[${n}]`)
+        .replace(new RegExp(`\\{\\s*(?:blank\\s*)?${n}\\s*\\}`, 'gi'), `[${n}]`)
+        .replace(new RegExp(`\\bblank\\s*${n}\\b`, 'gi'), `[${n}]`);
     }
   }
+
+  // Some live models number cloze blanks after question numbers (q9..q11 or q12..q14, or 4..6 on passage 2).
+  if (!['[1]', '[2]', '[3]'].every((m) => repaired.includes(m))) {
+    const altSets: ReadonlyArray<readonly [string, string, string]> =
+      passageIndex === 1
+        ? [
+            ['12', '13', '14'],
+            ['4', '5', '6'],
+          ]
+        : [['9', '10', '11']];
+    for (const [a, b, c] of altSets) {
+      const pat = (num: string) =>
+        new RegExp(
+          `(?:_{1,8}\\s*\\(?\\[?${num}\\]?\\)?\\s*_{1,8}|\\[\\s*${num}\\s*\\]|\\(\\s*${num}\\s*\\))`,
+          'g',
+        );
+      if (pat(a).test(repaired) && pat(b).test(repaired) && pat(c).test(repaired)) {
+        repaired = repaired.replace(pat(a), '[1]').replace(pat(b), '[2]').replace(pat(c), '[3]');
+        break;
+      }
+    }
+  }
+
+  // Fallback: if the model emitted bare underscore blanks (e.g. "______"), assign missing [1]/[2]/[3] in order.
+  const missing = (['[1]', '[2]', '[3]'] as const).filter((m) => !repaired.includes(m));
+  if (missing.length > 0) {
+    let cursor = 0;
+    repaired = repaired.replace(/_{2,}|\[\s*\]|\(\s*\)/g, (match) => {
+      const replacement = missing[cursor];
+      if (!replacement) return match;
+      cursor += 1;
+      return replacement;
+    });
+  }
+
   return repaired;
 }
 
@@ -305,6 +342,7 @@ function normalizePassageItem(
   canonicalId: string,
   kind: 'cloze' | 'single' | 'double_a' | 'double_b',
   groupKey?: string,
+  clozeIndex?: 0 | 1,
 ): Record<string, unknown> | unknown {
   if (!item || typeof item !== 'object') return item;
   const p = item as Record<string, unknown>;
@@ -314,7 +352,7 @@ function normalizePassageItem(
     ...(groupKey !== undefined ? { group_key: groupKey } : {}),
     label: p['label'],
     heading: p['heading'],
-    body: kind === 'cloze' ? repairClozeBlankMarkers(p['body']) : p['body'],
+    body: kind === 'cloze' ? repairClozeBlankMarkers(p['body'], clozeIndex) : p['body'],
     translation_vi: p['translation_vi'],
   };
 }
@@ -432,7 +470,13 @@ export function normalizeUseOfEnglishChunk(raw: unknown): unknown {
         ? String((rawPassages[1] as Record<string, unknown>)['id'] ?? '')
         : null;
     out['cloze_passages'] = rawPassages.map((p, idx) =>
-      normalizePassageItem(p, idx === 0 ? 'p_cloze_1' : 'p_cloze_2', 'cloze'),
+      normalizePassageItem(
+        p,
+        idx === 0 ? 'p_cloze_1' : 'p_cloze_2',
+        'cloze',
+        undefined,
+        idx === 0 ? 0 : 1,
+      ),
     );
   }
 
@@ -1046,7 +1090,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_USE_OF_ENGLISH_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 0,
+      maxRetries: 1,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),
@@ -1131,7 +1175,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_READING_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 0,
+      maxRetries: 1,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),
@@ -1209,7 +1253,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_PRAGMATICS_WRITING_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 0,
+      maxRetries: 1,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),

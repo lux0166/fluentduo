@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { resolveCompatibleFallbackModel } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import {
   AiPlacementGeneratorService,
   normalizePragmaticsWritingChunk,
@@ -562,6 +563,52 @@ test('3-chunk normalizers trim extra items to 8/6/8/4/4, repair cloze blank synt
   assert.equal(normClozePassages[0]?.body.includes('[1]'), true);
   assert.equal(normClozePassages[0]?.body.includes('[2]'), true);
   assert.equal(normClozePassages[0]?.body.includes('[3]'), true);
+
+  // Repair question-numbered markers ([9]/[10]/[11], [12]/[13]/[14]) and bare underscore blanks
+  const clozeP1 = clozePassages[1];
+  assert.ok(clozeP1);
+  const normAltCloze = normalizeUseOfEnglishChunk({
+    theme_label: valid.theme_label,
+    grammar_questions: grammarQs,
+    cloze_passages: [
+      {
+        ...clozeP0,
+        body: clozeP0.body.replace('[1]', '[9]').replace('[2]', '[10]').replace('[3]', '[11]'),
+      },
+      {
+        ...clozeP1,
+        body: clozeP1.body
+          .replace('[1]', '______')
+          .replace('[2]', '______')
+          .replace('[3]', '______'),
+      },
+    ],
+    cloze_questions: clozeQs,
+  }) as Record<string, unknown>;
+  const repairedCloze = normAltCloze['cloze_passages'] as Array<{ id: string; body: string }>;
+  for (const passage of repairedCloze) {
+    assert.equal(passage.body.includes('[1]'), true);
+    assert.equal(passage.body.includes('[2]'), true);
+    assert.equal(passage.body.includes('[3]'), true);
+  }
+
+  // Incompatible OpenRouter fallback models must not be sent to non-OpenRouter gateways (e.g. NVIDIA NIM)
+  assert.equal(
+    resolveCompatibleFallbackModel(
+      'https://integrate.api.nvidia.com/v1/chat/completions',
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      'openrouter/free',
+    ),
+    null,
+  );
+  assert.equal(
+    resolveCompatibleFallbackModel(
+      'https://openrouter.ai/api/v1/chat/completions',
+      'google/gemini-2.5-flash',
+      'openrouter/free',
+    ),
+    'openrouter/free',
+  );
 
   // Chunk 2 with extra single & double items + p_double_b reference normalized to p_double_a
   const norm2 = normalizeReadingChunk({
