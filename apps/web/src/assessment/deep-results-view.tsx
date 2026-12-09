@@ -41,18 +41,18 @@ type Session = NonNullable<QuickCheckView['session']>;
 type ConsentMode = Extract<QuickCheckUpdate, { action: 'set_consent' }>['mode'];
 
 const CEFR_BAND_LABELS: Record<DeepDiagnostic['indicative_band'], string> = {
-  A1: 'A1 · Nền tảng sơ cấp',
-  A2: 'A2 · Giao tiếp cơ bản',
-  B1: 'B1 · Trung cấp ứng dụng',
-  B2: 'B2 · Trung cao cấp độc lập',
-  C1: 'C1 · Thành thạo chuyên sâu',
+  A1: 'A1 · Sơ cấp',
+  A2: 'A2 · Sơ trung cấp',
+  B1: 'B1 · Trung cấp',
+  B2: 'B2 · Trung cao cấp',
+  C1: 'C1 · Cao cấp',
 };
 
 const CEFR_ROW_LABELS: Record<'A1_A2' | 'B1' | 'B2' | 'C1', string> = {
-  A1_A2: 'A1–A2 (Nền tảng)',
+  A1_A2: 'A1–A2 (Sơ cấp)',
   B1: 'B1 (Trung cấp)',
   B2: 'B2 (Trung cao cấp)',
-  C1: 'C1 (Nâng cao)',
+  C1: 'C1 (Cao cấp)',
 };
 
 const SKILL_LABELS = {
@@ -449,7 +449,7 @@ export function DeepResultsView({
 
                 <div className="flex flex-col gap-2 border-t border-[color:var(--aw-border)] pt-3">
                   <h3 className="text-xs font-bold tracking-wide text-[color:var(--aw-muted)] uppercase">
-                    Độ chính xác theo tầng CEFR
+                    Kết quả theo bậc CEFR
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
                     {diagnostic.cefr_breakdown.map((row) => (

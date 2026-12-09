@@ -21,28 +21,28 @@ type ConsentMode = Extract<QuickCheckUpdate, { action: 'set_consent' }>['mode'];
 const OPTION_LETTERS = { a: 'A', b: 'B', c: 'C', d: 'D' } as const;
 
 const CEFR_BAND_NAMES: Record<AiEvaluation['indicative_band'], string> = {
-  A1: 'Nền tảng sơ cấp',
-  A2: 'Giao tiếp cơ bản',
-  B1: 'Trung cấp ứng dụng',
-  B2: 'Trung cao cấp độc lập',
-  C1: 'Thành thạo chuyên sâu',
+  A1: 'Sơ cấp',
+  A2: 'Sơ trung cấp',
+  B1: 'Trung cấp',
+  B2: 'Trung cao cấp',
+  C1: 'Cao cấp',
 };
 
 const CEFR_ROW_LABELS: Record<'A1_A2' | 'B1' | 'B2' | 'C1', string> = {
-  A1_A2: 'A1–A2 (Nền tảng)',
+  A1_A2: 'A1–A2 (Sơ cấp)',
   B1: 'B1 (Trung cấp)',
   B2: 'B2 (Trung cao cấp)',
-  C1: 'C1 (Nâng cao)',
+  C1: 'C1 (Cao cấp)',
 };
 
 const WRITING_CRITERIA_LABELS: ReadonlyArray<{
   key: 'task_achievement' | 'coherence' | 'lexical_resource' | 'grammar_accuracy';
   label: string;
 }> = [
-  { key: 'task_achievement', label: 'Hoàn thành yêu cầu đề bài' },
-  { key: 'coherence', label: 'Mạch lạc và liên kết ý' },
-  { key: 'lexical_resource', label: 'Vốn từ vựng' },
-  { key: 'grammar_accuracy', label: 'Độ chính xác ngữ pháp' },
+  { key: 'task_achievement', label: 'Hoàn thành đề bài' },
+  { key: 'coherence', label: 'Mạch lạc và liên kết' },
+  { key: 'lexical_resource', label: 'Từ vựng' },
+  { key: 'grammar_accuracy', label: 'Ngữ pháp' },
 ];
 
 const SPEAKING_SKILL_LABELS = {
@@ -189,7 +189,7 @@ export function AiResultsView({
                   {isAiLive
                     ? `Chấm trực tiếp (${evaluation.model})`
                     : isFallbackGrading
-                      ? 'Tạm chấm trắc nghiệm (chờ chấm lại bài Viết)'
+                      ? 'Tạm chấm trắc nghiệm'
                       : 'Chế độ kiểm thử'}
                 </span>
               </div>
@@ -309,7 +309,7 @@ export function AiResultsView({
 
               <section className="aw-trf-panel" aria-label="Phân tích theo khung CEFR và từng phần">
                 <div className="flex flex-col gap-2.5">
-                  <h3 className="aw-trf-section-title">Độ chính xác theo tầng CEFR</h3>
+                  <h3 className="aw-trf-section-title">Kết quả theo bậc CEFR</h3>
                   <div className="grid grid-cols-2 gap-2.5">
                     {evaluation.cefr_breakdown.map((row) => (
                       <div
@@ -340,7 +340,7 @@ export function AiResultsView({
 
                 <div className="flex flex-col gap-2 border-t border-[color:var(--aw-border)] pt-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="aw-trf-section-title">Kết quả theo 3 phần trắc nghiệm</h3>
+                    <h3 className="aw-trf-section-title">Kết quả từng phần</h3>
                     <button
                       type="button"
                       className="link-button text-xs font-medium"
@@ -538,7 +538,7 @@ export function AiResultsView({
                   {evaluation.writing.corrections.length > 0 && (
                     <div className="flex flex-col gap-2" data-testid="ai-writing-corrections">
                       <h4 className="m-0 text-xs font-semibold text-[color:var(--aw-text)]">
-                        Sửa lỗi trực tiếp trên bài viết
+                        Gợi ý chỉnh sửa
                       </h4>
                       <div className="flex flex-col gap-2">
                         {evaluation.writing.corrections.map((item, idx) => (
