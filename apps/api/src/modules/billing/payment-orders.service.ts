@@ -152,6 +152,7 @@ export class PaymentOrdersService {
     };
     try {
       if (!limits.can_choose_credit_units) throw new AppError(409, 'ENROLLMENT_CLOSED');
+      const policyConfig = await this.platformSettings?.getSchedulingPolicy();
       const firstPurchase = await checkFirstPurchaseOrder(
         this.db,
         this.availability,
@@ -160,6 +161,7 @@ export class PaymentOrdersService {
         purchase,
         false,
         this.config.env.MEETING_LINK_PROVIDER !== 'manual',
+        policyConfig,
       );
       const grossAmountVnd = computeOrderAmountVnd(
         enrollment.agreed_price_vnd,
@@ -229,6 +231,7 @@ export class PaymentOrdersService {
         }
         if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
         const now = this.clock.now();
+        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
         const firstPurchase = await checkFirstPurchaseOrder(
           tx,
           this.availability,
@@ -237,6 +240,7 @@ export class PaymentOrdersService {
           await firstPurchaseBooking(tx, enrollment.id),
           true,
           this.config.env.MEETING_LINK_PROVIDER !== 'manual',
+          policyConfig,
         );
         const grossAmountVnd = computeOrderAmountVnd(
           enrollment.agreed_price_vnd,

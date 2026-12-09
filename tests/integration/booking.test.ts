@@ -178,6 +178,10 @@ test('database schedule guard protects student overlap across different teachers
 test('staff slot lookup filters conflicts for the authorized enrollment or lesson student', async () => {
   const assignedTeacher = await ctx.actor('teacher');
   const candidateTeacher = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [candidateTeacher.id],
+  );
   const learner = await ctx.actor('student');
   const staffLearner = await ctx.actor('student');
   await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'admin')", [
@@ -707,12 +711,12 @@ test('enrollment closure rejects outstanding reservations and blocks future book
     fail('INVALID_STATE'),
   );
 });
-test('availability requires at least 60 minutes on write and bookings must align to hourly slots', async () => {
+test('availability requires at least 25 minutes on write and bookings must align to course slots', async () => {
   await assert.rejects(
     availability.create(teacher, {
       teacher_id: teacher.id,
       starts_at: '2026-11-05T08:00:00Z',
-      ends_at: '2026-11-05T08:59:59Z',
+      ends_at: '2026-11-05T08:24:59Z',
     }),
     fail('INVALID_TIME_RANGE'),
   );
@@ -725,7 +729,7 @@ test('availability requires at least 60 minutes on write and bookings must align
     availability.patch(teacher, window.id, {
       version: window.version,
       starts_at: '2026-11-05T08:00:00Z',
-      ends_at: '2026-11-05T08:30:00Z',
+      ends_at: '2026-11-05T08:20:00Z',
     }),
     fail('INVALID_TIME_RANGE'),
   );

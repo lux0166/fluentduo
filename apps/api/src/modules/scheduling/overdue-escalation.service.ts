@@ -106,7 +106,8 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
   private async remindBatch(): Promise<number> {
     const now = this.clock.now();
     const policy = await this.platformSettings?.getOverduePolicy();
-    const remindMs = policy ? policy.reminderHours * 60 * 60 * 1000 : OVERDUE_REMIND_AFTER_MS;
+    const reminderHours = policy?.reminderHours ?? 2;
+    const remindMs = policy ? reminderHours * 60 * 60 * 1000 : OVERDUE_REMIND_AFTER_MS;
     const cutoff = new Date(now.getTime() - remindMs);
     return this.db.transaction(async (tx) => {
       const candidates = (
@@ -140,7 +141,7 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
         const teacherTz = await recipientTimezone(tx, row.teacher_id, 'teacher');
         const lessonTime = formatLessonTimeForTimezone(row.starts_at, teacherTz);
         const title = 'Nhắc nhở chốt điểm danh buổi học quá hạn';
-        const body = `Buổi học lúc ${lessonTime} với học viên ${row.student_name} đã kết thúc hơn 2 giờ nhưng chưa được chốt trạng thái.`;
+        const body = `Buổi học lúc ${lessonTime} với học viên ${row.student_name} đã kết thúc hơn ${reminderHours} giờ nhưng chưa được chốt trạng thái.`;
         const dedupeKey = `lesson:${row.id}:overdue_reminder:${row.teacher_id}`;
 
         await deliverNotification(tx, {
@@ -189,7 +190,8 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
   private async escalateBatch(): Promise<number> {
     const now = this.clock.now();
     const policy = await this.platformSettings?.getOverduePolicy();
-    const escalateMs = policy ? policy.escalationHours * 60 * 60 * 1000 : OVERDUE_ESCALATE_AFTER_MS;
+    const escalationHours = policy?.escalationHours ?? 24;
+    const escalateMs = policy ? escalationHours * 60 * 60 * 1000 : OVERDUE_ESCALATE_AFTER_MS;
     const cutoff = new Date(now.getTime() - escalateMs);
     return this.db.transaction(async (tx) => {
       const candidates = (
@@ -225,7 +227,7 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
           lessonId: row.id,
           dedupePrefix: `lesson:${row.id}:overdue_escalated`,
           title: 'Cảnh báo buổi học quá hạn chưa chốt điểm danh',
-          body: `Buổi học lúc ${lessonTime} của giáo viên ${row.teacher_name} và học viên ${row.student_name} đã quá giờ kết thúc hơn 24 giờ nhưng chưa được hoàn tất.`,
+          body: `Buổi học lúc ${lessonTime} của giáo viên ${row.teacher_name} và học viên ${row.student_name} đã quá giờ kết thúc hơn ${escalationHours} giờ nhưng chưa được hoàn tất.`,
           now,
           permissions: ['scheduling.view', 'scheduling.manage'],
         });

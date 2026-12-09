@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import {
@@ -8,24 +9,37 @@ import {
   requirePermission,
 } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database, type SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { appendAudit } from '../audit/audit.public';
+import { settleCredit } from '../billing/billing.public';
 import {
+  cancelLessonReminders,
   deliverAdminNotification,
   deliverNotificationAndEmail,
 } from '../notifications/notifications.public';
+import { AvailabilityRepository } from '../scheduling/availability.repository';
+import { dateTimePartsInTimezone } from '../scheduling/scheduling.policy';
 import { lockEnrollmentWithoutRoleCheck } from './academics.public';
 import { AcademicsRepository } from './academics.repository';
-import { checkFirstPurchaseSelectionChange } from './first-purchase.policy';
+import {
+  checkFirstPurchaseSelectionChange,
+  firstPurchaseBooking,
+  requireFirstPurchaseSlots,
+  requireFirstPurchaseTeacher,
+} from './first-purchase.policy';
 import type {
   adminEnrollmentChangeQuery,
   createEnrollmentChangeRequestInput,
+  createHandoffNoteInput,
   EnrollmentChangeKind,
   EnrollmentChangeRequestDto,
   EnrollmentChangeStatus,
+  HandoffNoteDto,
   reviewEnrollmentChangeRequestInput,
   withdrawEnrollmentChangeRequestInput,
 } from './enrollment-changes.dto';
@@ -82,15 +96,167 @@ const KIND_LABELS: Record<EnrollmentChangeKind, string> = {
   resume: 'tiếp tục học lại',
 };
 
+const AUTO_RESUME_POLL_INTERVAL_MS = 60 * 60 * 1000;
+
 @Injectable()
-export class EnrollmentChangesService {
+export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(EnrollmentChangesService.name);
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private destroyed = false;
+  private running = false;
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(Pagination) private readonly pages: Pagination,
     @Inject(AcademicsRepository) private readonly academics: AcademicsRepository,
+    @Optional()
+    @Inject(AvailabilityRepository)
+    private readonly availability: AvailabilityRepository = new AvailabilityRepository(),
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
+
+  onModuleInit(): void {
+    if (this.destroyed || this.config?.env.NODE_ENV === 'test') return;
+    this.timer = setInterval(() => {
+      void this.tickAutoResume();
+    }, AUTO_RESUME_POLL_INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    this.destroyed = true;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  private async tickAutoResume(): Promise<void> {
+    if (this.destroyed || this.running) return;
+    this.running = true;
+    try {
+      await this.autoResumePausedEnrollments();
+    } catch {
+      this.logger.warn('Paused enrollment auto-resume sweep deferred');
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async resumeEnrollmentInTx(
+    tx: SqlClient,
+    enrollmentId: string,
+    now: Date,
+  ): Promise<void> {
+    const pauseMeta = (
+      await tx.query<{ paused_at: Date | null }>(
+        'SELECT paused_at FROM enrollments WHERE id = $1',
+        [enrollmentId],
+      )
+    ).rows[0];
+    const pausedAt = pauseMeta?.paused_at ? new Date(pauseMeta.paused_at) : null;
+    const pausedMs = pausedAt ? Math.max(0, now.getTime() - pausedAt.getTime()) : 0;
+    if (pausedMs > 0) {
+      await tx.query(
+        `UPDATE payment_credit_lots
+         SET expires_at = expires_at + ($2::bigint * INTERVAL '1 millisecond')
+         WHERE enrollment_id = $1
+           AND remaining_units > 0
+           AND expires_at IS NOT NULL`,
+        [enrollmentId, pausedMs],
+      );
+    }
+    await tx.query(
+      `UPDATE enrollments
+       SET status = 'active',
+           paused_at = NULL,
+           pause_until = NULL,
+           version = version + 1
+       WHERE id = $1`,
+      [enrollmentId],
+    );
+  }
+
+  async autoResumePausedEnrollments(): Promise<number> {
+    if (this.destroyed) return 0;
+    const now = this.clock.now();
+    const todayVn = dateTimePartsInTimezone(now, 'Asia/Ho_Chi_Minh').dateKey;
+    const candidates = (
+      await this.db.query<{ id: string }>(
+        `SELECT id
+         FROM enrollments
+         WHERE status = 'paused'
+           AND pause_until IS NOT NULL
+           AND pause_until <= $1::date
+         ORDER BY pause_until ASC, id ASC
+         LIMIT 100`,
+        [todayVn],
+      )
+    ).rows;
+
+    let resumed = 0;
+    for (const row of candidates) {
+      if (this.destroyed) break;
+      await this.db.transaction(async (tx) => {
+        const locked = (
+          await tx.query<{
+            id: string;
+            student_id: string;
+            mentor_id: string;
+            course_title_snapshot: string;
+            status: string;
+            pause_until: string | null;
+          }>(
+            `SELECT id, student_id, mentor_id, course_title_snapshot, status,
+                    to_char(pause_until, 'YYYY-MM-DD') AS pause_until
+             FROM enrollments
+             WHERE id = $1
+             FOR UPDATE SKIP LOCKED`,
+            [row.id],
+          )
+        ).rows[0];
+        if (
+          !locked ||
+          locked.status !== 'paused' ||
+          !locked.pause_until ||
+          locked.pause_until > todayVn
+        ) {
+          return;
+        }
+        await this.resumeEnrollmentInTx(tx, locked.id, now);
+        await deliverNotificationAndEmail(tx, {
+          userId: locked.student_id,
+          dedupeKey: `enrollment:${locked.id}:auto_resumed:${locked.pause_until}:${locked.student_id}`,
+          title: 'Khóa học đã tự động kích hoạt lại',
+          body: `Thời gian bảo lưu khóa ${locked.course_title_snapshot} đã kết thúc. Khóa học của bạn đã sẵn sàng để đặt lịch học trở lại.`,
+          templateKey: 'enrollment_change.approved',
+          category: 'learning',
+          payload: { enrollment_id: locked.id, kind: 'resume', auto_resumed: true },
+          now,
+        });
+        await deliverNotificationAndEmail(tx, {
+          userId: locked.mentor_id,
+          dedupeKey: `enrollment:${locked.id}:auto_resumed:${locked.pause_until}:${locked.mentor_id}`,
+          title: 'Học viên đã hết thời gian bảo lưu',
+          body: `Khóa học ${locked.course_title_snapshot} do bạn phụ trách đã tự động kích hoạt lại sau thời gian bảo lưu.`,
+          templateKey: 'enrollment_change.approved',
+          category: 'learning',
+          payload: { enrollment_id: locked.id, kind: 'resume', auto_resumed: true },
+          now,
+        });
+        await appendAudit(tx, null, 'enrollment.auto_resumed', 'enrollment', locked.id, {
+          pause_until: locked.pause_until,
+        });
+        resumed += 1;
+      });
+    }
+    return resumed;
+  }
 
   private async byId(sql: SqlClient, id: string): Promise<EnrollmentChangeRequestDto> {
     return required(
@@ -149,8 +315,8 @@ export class EnrollmentChangesService {
             throw new AppError(409, 'INVALID_STATE');
           }
           if (input.pause_until) {
-            const todayUtc = now.toISOString().slice(0, 10);
-            if (input.pause_until < todayUtc) {
+            const todayVn = dateTimePartsInTimezone(now, 'Asia/Ho_Chi_Minh').dateKey;
+            if (input.pause_until < todayVn) {
               throw new AppError(422, 'INVALID_DATE');
             }
           }
@@ -321,14 +487,49 @@ export class EnrollmentChangesService {
         const nextStatus: EnrollmentChangeStatus =
           input.action === 'approve' ? 'approved' : 'rejected';
 
+        let previousMentorId: string | null = null;
         if (input.action === 'approve') {
           if (reqRow.kind === 'change_mentor') {
             const newMentorId = reqRow.requested_mentor_id;
             if (!newMentorId) throw new AppError(409, 'INVALID_STATE');
             await checkFirstPurchaseSelectionChange(tx, enrollment.id, now);
-            if (!(await this.academics.isActiveTeacher(tx, newMentorId))) {
+            const approvedMentor = await tx.query(
+              `SELECT u.id FROM users u
+               JOIN teacher_profiles p ON p.user_id = u.id
+               JOIN user_roles r ON r.user_id = u.id AND r.role = 'teacher'
+               WHERE u.id = $1 AND u.status = 'active' AND p.profile_review_status = 'approved'`,
+              [newMentorId],
+            );
+            if (!approvedMentor.rowCount) {
               throw new AppError(409, 'TEACHER_UNAVAILABLE');
             }
+            const purchase = await firstPurchaseBooking(tx, enrollment.id);
+            if (purchase?.mentor_required) {
+              if (await this.academics.hasOutstandingLessons(tx, enrollment.id)) {
+                throw new AppError(409, 'FIRST_LESSON_ALREADY_BOOKED');
+              }
+              const autoProvision =
+                (this.config?.env.MEETING_LINK_PROVIDER ?? 'manual') !== 'manual';
+              await requireFirstPurchaseTeacher(tx, newMentorId, true, autoProvision);
+              const courseDuration =
+                (
+                  await tx.query<{ lesson_duration_minutes: number }>(
+                    'SELECT lesson_duration_minutes FROM courses WHERE id = $1',
+                    [enrollment.course_id],
+                  )
+                ).rows[0]?.lesson_duration_minutes ?? 60;
+              const policyConfig = await this.platformSettings?.getSchedulingPolicy();
+              await requireFirstPurchaseSlots(
+                tx,
+                this.availability,
+                enrollment.student_id,
+                newMentorId,
+                now,
+                courseDuration,
+                policyConfig,
+              );
+            }
+            previousMentorId = enrollment.mentor_id;
             await tx.query(
               'UPDATE enrollments SET mentor_id = $2, version = version + 1 WHERE id = $1',
               [enrollment.id, newMentorId],
@@ -366,27 +567,139 @@ export class EnrollmentChangesService {
                 }
               }
             }
+
+            await deliverNotificationAndEmail(tx, {
+              userId: enrollment.mentor_id,
+              dedupeKey: `enrollment_change:${reqRow.id}:approved:${enrollment.mentor_id}`,
+              title: 'Cập nhật chuyển giao học viên',
+              body: `Học viên khóa ${enrollment.course_title_snapshot} đã được chuyển sang giáo viên phụ trách mới. Vui lòng ghi chú bàn giao nếu cần.`,
+              templateKey: 'enrollment_change.approved',
+              category: 'learning',
+              payload: {
+                change_request_id: reqRow.id,
+                enrollment_id: enrollment.id,
+                kind: reqRow.kind,
+                role: 'previous_mentor',
+              },
+              now,
+            });
+            await deliverNotificationAndEmail(tx, {
+              userId: newMentorId,
+              dedupeKey: `enrollment_change:${reqRow.id}:approved:${newMentorId}`,
+              title: 'Bạn có học viên mới được phân công',
+              body: `Bạn vừa được phân công phụ trách khóa ${enrollment.course_title_snapshot}. Hãy kiểm tra ghi chú bàn giao và lịch học.`,
+              templateKey: 'enrollment_change.approved',
+              category: 'learning',
+              payload: {
+                change_request_id: reqRow.id,
+                enrollment_id: enrollment.id,
+                kind: reqRow.kind,
+                role: 'new_mentor',
+              },
+              now,
+            });
           } else if (reqRow.kind === 'pause') {
             if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
             await tx.query(
-              `UPDATE enrollments SET status = 'paused', version = version + 1 WHERE id = $1`,
-              [enrollment.id],
+              `UPDATE enrollments
+               SET status = 'paused',
+                   paused_at = $2,
+                   pause_until = $3::date,
+                   version = version + 1
+               WHERE id = $1`,
+              [enrollment.id, now, reqRow.pause_until],
             );
+
+            // Cancel future scheduled lessons cleanly (lock availabilities -> lessons in canonical order)
+            const futureRefs = (
+              await tx.query<{ id: string; availability_id: string }>(
+                `SELECT id, availability_id
+                 FROM lessons
+                 WHERE enrollment_id = $1 AND status = 'scheduled' AND starts_at > $2
+                 ORDER BY id`,
+                [enrollment.id, now],
+              )
+            ).rows;
+            if (futureRefs.length > 0) {
+              const availIds = [...new Set(futureRefs.map((r) => r.availability_id))].sort();
+              await tx.query(
+                'SELECT id FROM teacher_availabilities WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE',
+                [availIds],
+              );
+              const lockedLessons = (
+                await tx.query<{
+                  id: string;
+                  starts_at: Date;
+                  teacher_id: string;
+                  version: number;
+                }>(
+                  `SELECT l.id, l.starts_at,
+                          COALESCE(l.substitute_teacher_id, a.teacher_id) AS teacher_id,
+                          l.version
+                   FROM lessons l
+                   JOIN teacher_availabilities a ON a.id = l.availability_id
+                   WHERE l.id = ANY($1::uuid[]) AND l.status = 'scheduled'
+                   ORDER BY l.id
+                   FOR UPDATE OF l`,
+                  [futureRefs.map((r) => r.id)],
+                )
+              ).rows;
+              for (const lesson of lockedLessons) {
+                await tx.query(
+                  `UPDATE lessons
+                   SET status = 'cancelled',
+                       cancellation_reason = 'Học viên bảo lưu khóa học',
+                       cancellation_policy = 'refundable',
+                       cancelled_at = $2,
+                       cancelled_by = $3,
+                       version = version + 1
+                   WHERE id = $1`,
+                  [lesson.id, now, actor.id],
+                );
+                await settleCredit(tx, actor, enrollment.id, lesson.id, 'release', now);
+                await cancelLessonReminders(tx, lesson.id);
+                await tx.query(
+                  `UPDATE lesson_substitute_requests
+                   SET status = 'cancelled', version = version + 1
+                   WHERE lesson_id = $1 AND status IN ('open', 'accepted_by_teacher')`,
+                  [lesson.id],
+                );
+                await deliverNotificationAndEmail(tx, {
+                  userId: lesson.teacher_id,
+                  lessonId: lesson.id,
+                  dedupeKey: `lesson:${lesson.id}:cancelled_by_pause:${lesson.teacher_id}`,
+                  title: 'Buổi học bị hủy do học viên bảo lưu',
+                  body: `Một buổi học trong khóa ${enrollment.course_title_snapshot} đã bị hủy vì học viên được duyệt bảo lưu khóa học.`,
+                  templateKey: 'lesson.cancelled',
+                  category: 'booking',
+                  payload: { starts_at: lesson.starts_at, enrollment_id: enrollment.id },
+                  now,
+                });
+                await appendAudit(tx, actor, 'lesson.cancelled', 'lesson', lesson.id, {
+                  previous_version: lesson.version,
+                  version: lesson.version + 1,
+                  reason: 'Học viên bảo lưu khóa học',
+                  policy: 'refundable',
+                });
+              }
+            }
           } else {
             if (enrollment.status !== 'paused') throw new AppError(409, 'INVALID_STATE');
-            await tx.query(
-              `UPDATE enrollments SET status = 'active', version = version + 1 WHERE id = $1`,
-              [enrollment.id],
-            );
+            await this.resumeEnrollmentInTx(tx, enrollment.id, now);
           }
         }
 
         const adminNote = input.admin_note?.trim() || null;
         await tx.query(
           `UPDATE enrollment_change_requests
-           SET status = $2, admin_note = $3, reviewed_by = $4, reviewed_at = $5, version = version + 1
+           SET status = $2,
+               admin_note = $3,
+               reviewed_by = $4,
+               reviewed_at = $5,
+               previous_mentor_id = COALESCE($6::uuid, previous_mentor_id),
+               version = version + 1
            WHERE id = $1`,
-          [reqRow.id, nextStatus, adminNote, actor.id, now],
+          [reqRow.id, nextStatus, adminNote, actor.id, now, previousMentorId],
         );
 
         const actionLabel = KIND_LABELS[reqRow.kind];
@@ -516,6 +829,210 @@ export class EnrollmentChangesService {
         if (!ref || ref.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
+      },
+    );
+  }
+
+  private async assertHandoffNoteAccess(
+    sql: SqlClient,
+    actor: Actor,
+    enrollmentId: string,
+  ): Promise<{ id: string; mentor_id: string; student_id: string }> {
+    const enrollment = (
+      await sql.query<{ id: string; mentor_id: string; student_id: string }>(
+        'SELECT id, mentor_id, student_id FROM enrollments WHERE id = $1',
+        [enrollmentId],
+      )
+    ).rows[0];
+    if (!enrollment) throw new AppError(404, 'NOT_FOUND');
+
+    const isAdmin = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'scheduling.view',
+      'scheduling.manage',
+    );
+    if (isAdmin) return enrollment;
+
+    if (!actor.roles.includes('teacher')) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    if (enrollment.mentor_id === actor.id) {
+      return enrollment;
+    }
+
+    const related = await sql.query(
+      `SELECT 1 WHERE
+         EXISTS (
+           SELECT 1 FROM enrollment_change_requests
+           WHERE enrollment_id = $1
+             AND kind = 'change_mentor'
+             AND status = 'approved'
+             AND (previous_mentor_id = $2 OR requested_mentor_id = $2)
+         )
+         OR EXISTS (
+           SELECT 1 FROM lessons l
+           JOIN teacher_availabilities a ON a.id = l.availability_id
+           WHERE l.enrollment_id = $1
+             AND (l.substitute_teacher_id = $2 OR a.teacher_id = $2)
+         )
+         OR EXISTS (
+           SELECT 1 FROM lesson_substitute_requests sr
+           JOIN lessons l ON l.id = sr.lesson_id
+           WHERE l.enrollment_id = $1
+             AND sr.candidate_teacher_id = $2
+             AND sr.status IN ('accepted_by_teacher', 'approved')
+         )`,
+      [enrollmentId, actor.id],
+    );
+    if (!related.rowCount) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    return enrollment;
+  }
+
+  private async handoffNoteById(sql: SqlClient, noteId: string): Promise<HandoffNoteDto> {
+    return required(
+      (
+        await sql.query<HandoffNoteDto>(
+          `SELECT n.id,
+                  n.enrollment_id,
+                  n.author_id,
+                  au.display_name AS author_name,
+                  n.from_teacher_id,
+                  ft.display_name AS from_teacher_name,
+                  n.to_teacher_id,
+                  tt.display_name AS to_teacher_name,
+                  n.handoff_kind,
+                  n.summary,
+                  n.learner_profile,
+                  n.strengths,
+                  n.recurring_errors,
+                  n.curriculum_position,
+                  n.next_lesson_recommendations,
+                  n.preferred_topics,
+                  to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+           FROM enrollment_handoff_notes n
+           JOIN users au ON au.id = n.author_id
+           LEFT JOIN users ft ON ft.id = n.from_teacher_id
+           LEFT JOIN users tt ON tt.id = n.to_teacher_id
+           WHERE n.id = $1`,
+          [noteId],
+        )
+      ).rows[0],
+    );
+  }
+
+  async listHandoffNotes(
+    actor: Actor,
+    enrollmentId: string,
+    input: { limit: number; cursor?: string | undefined },
+  ) {
+    await this.assertHandoffNoteAccess(this.db, actor, enrollmentId);
+    const scope = `enrollment-handoff-notes:${enrollmentId}`;
+    const cursor = this.pages.read(input.cursor, scope);
+    const rows = (
+      await this.db.query<HandoffNoteDto>(
+        `SELECT n.id,
+                n.enrollment_id,
+                n.author_id,
+                au.display_name AS author_name,
+                n.from_teacher_id,
+                ft.display_name AS from_teacher_name,
+                n.to_teacher_id,
+                tt.display_name AS to_teacher_name,
+                n.handoff_kind,
+                n.summary,
+                n.learner_profile,
+                n.strengths,
+                n.recurring_errors,
+                n.curriculum_position,
+                n.next_lesson_recommendations,
+                n.preferred_topics,
+                to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+         FROM enrollment_handoff_notes n
+         JOIN users au ON au.id = n.author_id
+         LEFT JOIN users ft ON ft.id = n.from_teacher_id
+         LEFT JOIN users tt ON tt.id = n.to_teacher_id
+         WHERE n.enrollment_id = $1
+           AND ($2::timestamptz IS NULL OR (n.created_at, n.id) < ($2::timestamptz, $3::uuid))
+         ORDER BY n.created_at DESC, n.id DESC
+         LIMIT $4`,
+        [enrollmentId, cursor?.created_at ?? null, cursor?.id ?? null, input.limit + 1],
+      )
+    ).rows;
+    return this.pages.page(rows, input.limit, scope);
+  }
+
+  createHandoffNote(
+    actor: Actor,
+    enrollmentId: string,
+    input: z.infer<typeof createHandoffNoteInput>,
+    key: unknown,
+  ) {
+    return this.idem.execute(
+      actor,
+      `POST /enrollments/${enrollmentId}/handoff-notes`,
+      key,
+      input,
+      async (tx) => {
+        const enrollment = await this.assertHandoffNoteAccess(tx, actor, enrollmentId);
+        const now = this.clock.now();
+        const noteId = randomUUID();
+        const fromTeacherId =
+          input.from_teacher_id !== undefined
+            ? input.from_teacher_id
+            : actor.roles.includes('teacher')
+              ? actor.id
+              : null;
+        const toTeacherId =
+          input.to_teacher_id !== undefined
+            ? input.to_teacher_id
+            : enrollment.mentor_id !== fromTeacherId
+              ? enrollment.mentor_id
+              : null;
+
+        await tx.query(
+          `INSERT INTO enrollment_handoff_notes (
+             id, enrollment_id, author_id, from_teacher_id, to_teacher_id,
+             handoff_kind, summary, learner_profile, strengths, recurring_errors,
+             curriculum_position, next_lesson_recommendations, preferred_topics, created_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          [
+            noteId,
+            enrollmentId,
+            actor.id,
+            fromTeacherId,
+            toTeacherId,
+            input.handoff_kind,
+            input.summary.trim(),
+            input.learner_profile ?? null,
+            input.strengths ?? null,
+            input.recurring_errors ?? null,
+            input.curriculum_position ?? null,
+            input.next_lesson_recommendations ?? null,
+            input.preferred_topics ?? null,
+            now,
+          ],
+        );
+
+        await appendAudit(
+          tx,
+          actor,
+          'enrollment_handoff_note.created',
+          'enrollment_handoff_note',
+          noteId,
+          {
+            enrollment_id: enrollmentId,
+            handoff_kind: input.handoff_kind,
+          },
+        );
+
+        return { status: 201, body: await this.handoffNoteById(tx, noteId) };
+      },
+      async (tx) => {
+        await this.assertHandoffNoteAccess(tx, actor, enrollmentId);
       },
     );
   }

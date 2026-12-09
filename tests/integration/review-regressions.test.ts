@@ -694,6 +694,10 @@ test('substitute teachers receive goal-linking options and handed-over drafts at
     assert.ok(firstItem);
     const itemId = firstItem.id;
 
+    await ctx.fixtures.query(
+      'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+      [substitute.id],
+    );
     const subSlot = await ctx.app.get(AvailabilityService).create(substitute, {
       teacher_id: substitute.id,
       starts_at: '2026-10-26T10:00:00Z',

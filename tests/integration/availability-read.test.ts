@@ -34,6 +34,10 @@ test('availability read returns the original booked interval and enforces teache
     other = await ctx.actor('teacher'),
     student = await ctx.actor('student'),
     admin = await ctx.actor('admin');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [teacher.id],
+  );
   const row = await ctx.app.get(AvailabilityService).create(teacher, {
     teacher_id: teacher.id,
     starts_at: '2026-10-25T08:00:00Z',

@@ -139,7 +139,7 @@ export class DisputesService {
   private async lockLessonChain(tx: Transaction, actor: Actor, lessonId: string) {
     const ref = await this.lessons.reference(tx, actor, lessonId, 'read');
     await tx.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [ref.enrollment_id]);
-    await this.availabilities.lock(tx, ref.availability_id);
+    await this.availabilities.lock(tx, ref.availability_id, true);
     return lessonFor(tx, actor, lessonId, 'read', true);
   }
 
@@ -209,18 +209,82 @@ export class DisputesService {
           throw new AppError(409, 'DISPUTE_ALREADY_EXISTS');
         }
 
-        const updated = await this.lessons.markTeacherNoShow(tx, row, now);
-        await cancelLessonReminders(tx, row.id);
-
         const disputeId = randomUUID();
         const description =
           input.reason?.trim() ||
           (isAdmin
             ? 'Quản trị viên ghi nhận giáo viên vắng mặt.'
             : 'Học viên báo giáo viên vắng mặt.');
-        const resolutionNote = isAdmin
-          ? 'Quản trị viên xác nhận giáo viên vắng mặt và hoàn lại 1 buổi học.'
-          : 'Tự động hoàn lại 1 buổi học khi học viên báo giáo viên vắng mặt trong khung giờ quy định.';
+
+        const studentTime = formatLessonTimeForTimezone(
+          row.starts_at,
+          await recipientTimezone(tx, row.student_id, 'student'),
+        );
+        const teacherTime = formatLessonTimeForTimezone(
+          row.starts_at,
+          await recipientTimezone(tx, row.teacher_id, 'teacher'),
+        );
+        const formattedTime = formatVietnamLessonTime(row.starts_at);
+
+        if (!isAdmin) {
+          await tx.query(
+            `INSERT INTO lesson_disputes (
+               id, lesson_id, raised_by, reason_code, description, evidence_urls,
+               status, resolution_note, resolved_by, resolved_at, version, created_at
+             ) VALUES ($1, $2, $3, 'teacher_absent', $4, '[]'::jsonb, 'open', NULL, NULL, NULL, 1, $5)`,
+            [disputeId, row.id, actor.id, description, now],
+          );
+
+          const credits = await creditBalance(tx, row.enrollment_id);
+          const dispute = await this.summaryById(tx, disputeId);
+
+          await deliverNotificationAndEmail(tx, {
+            userId: row.student_id,
+            lessonId: row.id,
+            dedupeKey: `lesson:${row.id}:teacher_no_show_reported:${row.student_id}`,
+            title: 'Đã tiếp nhận báo cáo giáo viên vắng mặt',
+            body: `Báo cáo giáo viên vắng cho buổi học lúc ${studentTime} đã được ghi nhận ở trạng thái chờ xác minh. Quản trị viên sẽ kiểm tra và phản hồi sớm nhất.`,
+            templateKey: 'lesson.dispute_opened',
+            category: 'booking',
+            payload: { starts_at: row.starts_at, dispute_id: disputeId },
+            now,
+          });
+
+          await deliverNotificationAndEmail(tx, {
+            userId: row.teacher_id,
+            lessonId: row.id,
+            dedupeKey: `lesson:${row.id}:teacher_no_show_reported:${row.teacher_id}`,
+            title: 'Học viên báo giáo viên vắng mặt',
+            body: `Học viên đã gửi báo cáo giáo viên vắng mặt cho buổi học lúc ${teacherTime}. Quản trị viên sẽ xem xét và xác minh.`,
+            templateKey: 'lesson.dispute_opened',
+            category: 'booking',
+            payload: { starts_at: row.starts_at, dispute_id: disputeId },
+            now,
+          });
+
+          await deliverAdminNotification(tx, {
+            lessonId: row.id,
+            dedupePrefix: `lesson:${row.id}:teacher_no_show_alert`,
+            title: 'Học viên báo giáo viên vắng mặt (chờ duyệt)',
+            body: `Học viên đã báo giáo viên vắng cho buổi học lúc ${formattedTime}. Khiếu nại đang ở trạng thái mở và chờ quản trị viên xác minh.`,
+            now,
+            permissions: ['scheduling.view', 'scheduling.manage'],
+          });
+
+          await appendAudit(tx, actor, 'lesson.teacher_no_show_reported', 'lesson', row.id, {
+            dispute_id: disputeId,
+            previous_version: row.version,
+            version: row.version,
+            reported_by_admin: false,
+          });
+
+          return { status: 200, body: { ...row, credits, dispute } };
+        }
+
+        const updated = await this.lessons.markTeacherNoShow(tx, row, now);
+        await cancelLessonReminders(tx, row.id);
+
+        const resolutionNote = 'Quản trị viên xác nhận giáo viên vắng mặt và hoàn lại 1 buổi học.';
 
         await tx.query(
           `INSERT INTO lesson_disputes (
@@ -238,15 +302,6 @@ export class DisputesService {
           'dispute_refund',
         );
         const dispute = await this.summaryById(tx, disputeId);
-        const studentTime = formatLessonTimeForTimezone(
-          row.starts_at,
-          await recipientTimezone(tx, row.student_id, 'student'),
-        );
-        const teacherTime = formatLessonTimeForTimezone(
-          row.starts_at,
-          await recipientTimezone(tx, row.teacher_id, 'teacher'),
-        );
-        const formattedTime = formatVietnamLessonTime(row.starts_at);
 
         await deliverNotificationAndEmail(tx, {
           userId: row.student_id,
@@ -272,22 +327,11 @@ export class DisputesService {
           now,
         });
 
-        if (!isAdmin) {
-          await deliverAdminNotification(tx, {
-            lessonId: row.id,
-            dedupePrefix: `lesson:${row.id}:teacher_no_show_alert`,
-            title: 'Học viên báo giáo viên vắng mặt',
-            body: `Học viên đã báo giáo viên vắng cho buổi học lúc ${formattedTime}. Hệ thống đã hoàn lại 1 buổi học.`,
-            now,
-            permissions: ['scheduling.view', 'scheduling.manage'],
-          });
-        }
-
         await appendAudit(tx, actor, 'lesson.teacher_no_show', 'lesson', row.id, {
           dispute_id: disputeId,
           previous_version: row.version,
           version: updated.version,
-          reported_by_admin: isAdmin,
+          reported_by_admin: true,
         });
 
         return { status: 200, body: { ...updated, credits, dispute } };
@@ -485,7 +529,7 @@ export class DisputesService {
 
         // Lock strictly in order: enrollments -> teacher_availabilities -> lessons -> lesson_disputes
         await tx.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [ref.enrollment_id]);
-        await this.availabilities.lock(tx, ref.availability_id);
+        await this.availabilities.lock(tx, ref.availability_id, true);
         const lesson = await lessonFor(tx, actor, ref.lesson_id, 'manage', true);
         const dispute = required(
           (
@@ -651,7 +695,7 @@ export class DisputesService {
           ).rows[0],
         );
         await tx.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [ref.enrollment_id]);
-        await this.availabilities.lock(tx, ref.availability_id);
+        await this.availabilities.lock(tx, ref.availability_id, true);
         await lessonFor(tx, actor, ref.lesson_id, 'manage', true);
       },
     );

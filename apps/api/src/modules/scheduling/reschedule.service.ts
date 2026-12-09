@@ -5,11 +5,6 @@ import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
-import {
-  dispatchLessonScheduledEmails,
-  isTransactionalEmailEnabled,
-} from '../../shared/email/transactional-email';
-import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { lockEnrollmentWithoutRoleCheck } from '../academics/academics.public';
@@ -48,11 +43,13 @@ export class RescheduleService {
     @Inject(LessonRepository) private readonly lessons: LessonRepository,
     @Optional() @Inject(Database) private readonly db?: Database,
     @Optional() @Inject(MeetingLinkService) private readonly meetingLinks?: MeetingLinkService,
-    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
+    @Optional() @Inject(AppConfig) private readonly _config?: AppConfig,
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
-  ) {}
+  ) {
+    void this._config;
+  }
 
   async reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
     if (
@@ -66,18 +63,10 @@ export class RescheduleService {
       oldProviderEventId: string | null;
       oldTeacherId: string | null;
       context: LessonMeetingContext | null;
-      email: {
-        lessonId: string;
-        startsAt: Date | string;
-        endsAt: Date | string;
-        meetingUrl: string | null;
-        participants: LessonEmailParticipants;
-      } | null;
     } = {
       oldProviderEventId: null,
       oldTeacherId: null,
       context: null,
-      email: null,
     };
     const scope = `POST /lessons/${id}/reschedules`;
     const result = await this.idem.execute(
@@ -93,7 +82,10 @@ export class RescheduleService {
         const availIds = [...new Set([ref.availability_id, input.availability_id])].sort();
         const availMap = new Map<string, Availability>();
         for (const availId of availIds) {
-          availMap.set(availId, await this.availabilities.lock(tx, availId));
+          availMap.set(
+            availId,
+            await this.availabilities.lock(tx, availId, availId !== input.availability_id),
+          );
         }
         const targetAvailability = required(availMap.get(input.availability_id));
         const oldLesson = await lessonFor(tx, actor, id, 'read', true);
@@ -103,9 +95,18 @@ export class RescheduleService {
           throw new AppError(409, 'INVALID_STATE');
 
         const now = this.clock.now();
+        const isSchedulingAdmin = isAdminWithPermission(actor, 'scheduling.manage');
         const isStaff = canManageLesson(actor, oldLesson);
         const isStudent = actor.roles.includes('student') && oldLesson.student_id === actor.id;
         if (!isStaff && !isStudent) throw new AppError(404, 'NOT_FOUND');
+        if (
+          !isSchedulingAdmin &&
+          actor.roles.includes('teacher') &&
+          oldLesson.student_id !== actor.id &&
+          targetAvailability.teacher_id !== actor.id
+        ) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
         if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
           throw new AppError(409, 'INVALID_STATE');
         checkRescheduleAllowed(
@@ -120,12 +121,27 @@ export class RescheduleService {
 
         if (enrollment.student_id === targetAvailability.teacher_id)
           throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        if (!(await this.lessons.activeUserWithRole(tx, targetAvailability.teacher_id, 'teacher')))
+        if (
+          oldLesson.lesson_kind === 'diagnostic' &&
+          targetAvailability.teacher_id !== enrollment.mentor_id
+        )
+          throw new AppError(409, 'DIAGNOSTIC_REQUIRES_MENTOR');
+        if (
+          !(await this.lessons.isBookableTeacher(tx, targetAvailability.teacher_id, {
+            enrollmentMentorId: enrollment.mentor_id,
+            studentId: enrollment.student_id,
+            isAdmin: isSchedulingAdmin || oldLesson.teacher_id === targetAvailability.teacher_id,
+          }))
+        )
           throw new AppError(409, 'TEACHER_UNAVAILABLE');
 
         const durationMinutes = oldLesson.duration_minutes;
         const newStart = new Date(input.starts_at),
           newEnd = new Date(newStart.getTime() + durationMinutes * MINUTE_MS);
+        const bufferMinutes = await this.lessons.teacherBufferMinutes(
+          tx,
+          targetAvailability.teacher_id,
+        );
         checkBookingTime(newStart, now, policyConfig);
         checkAvailabilitySlot(
           newStart,
@@ -133,6 +149,7 @@ export class RescheduleService {
           new Date(targetAvailability.starts_at),
           new Date(targetAvailability.ends_at),
           durationMinutes,
+          bufferMinutes,
         );
         await this.lessons.checkTeacherBufferAndDailyCap(
           tx,
@@ -141,11 +158,6 @@ export class RescheduleService {
           newEnd,
           oldLesson.id,
         );
-        if (
-          oldLesson.lesson_kind === 'diagnostic' &&
-          targetAvailability.teacher_id !== enrollment.mentor_id
-        )
-          throw new AppError(409, 'DIAGNOSTIC_REQUIRES_MENTOR');
         const purchase = await firstPurchaseBooking(tx, enrollment.id);
         const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
           tx,
@@ -180,8 +192,14 @@ export class RescheduleService {
           now,
           actor.id,
         );
-        await settleCredit(tx, actor, enrollment.id, oldLesson.id, 'release');
+        await settleCredit(tx, actor, enrollment.id, oldLesson.id, 'release', now);
         await cancelLessonReminders(tx, oldLesson.id);
+        await tx.query(
+          `UPDATE lesson_substitute_requests
+           SET status = 'cancelled', version = version + 1
+           WHERE lesson_id = $1 AND status IN ('open', 'accepted_by_teacher')`,
+          [oldLesson.id],
+        );
 
         const created = await this.lessons.create(
           tx,
@@ -192,7 +210,7 @@ export class RescheduleService {
           meetingUrl,
           durationMinutes,
         );
-        const credits = await reserveCredit(tx, actor, enrollment.id, created.id);
+        const credits = await reserveCredit(tx, actor, enrollment.id, created.id, now);
 
         await tx.query(
           `INSERT INTO lesson_learning_goals(lesson_id,item_id)
@@ -272,27 +290,15 @@ export class RescheduleService {
           version: newLesson.version,
         });
         const needsMeetingContext = this.meetingLinks?.mode() === 'google_calendar';
-        const needsEmailContext = isTransactionalEmailEnabled(this.config);
-        if (needsMeetingContext || needsEmailContext) {
+        if (needsMeetingContext) {
           const participants = await this.lessons.lessonParticipants(tx, newLesson.id);
-          if (needsMeetingContext) {
-            postCommit.context = {
-              lessonId: newLesson.id,
-              teacherId: newLesson.teacher_id,
-              startsAt: new Date(newLesson.starts_at),
-              endsAt: new Date(newLesson.ends_at),
-              ...participants,
-            };
-          }
-          if (needsEmailContext) {
-            postCommit.email = {
-              lessonId: newLesson.id,
-              startsAt: newLesson.starts_at,
-              endsAt: newLesson.ends_at,
-              meetingUrl: newLesson.meeting_url ?? null,
-              participants,
-            };
-          }
+          postCommit.context = {
+            lessonId: newLesson.id,
+            teacherId: newLesson.teacher_id,
+            startsAt: new Date(newLesson.starts_at),
+            endsAt: new Date(newLesson.ends_at),
+            ...participants,
+          };
         }
         return { status: 201, body: { ...newLesson, credits } };
       },
@@ -333,25 +339,8 @@ export class RescheduleService {
           await this.idem.updateResponseBody(tx, actor, scope, key, result.status, payload);
           return payload;
         });
-        if (postCommit.email) {
-          postCommit.email.meetingUrl = updatedBody.meeting_url ?? provisioned.meetingUrl;
-        }
         finalResult = { status: result.status, body: updatedBody };
       }
-    }
-    if (postCommit.email && isTransactionalEmailEnabled(this.config)) {
-      await dispatchLessonScheduledEmails(this.config.env, {
-        kind: 'rescheduled',
-        targetId: postCommit.email.lessonId,
-        participants: postCommit.email.participants,
-        lessons: [
-          {
-            startsAt: postCommit.email.startsAt,
-            endsAt: postCommit.email.endsAt,
-            meetingUrl: postCommit.email.meetingUrl,
-          },
-        ],
-      });
     }
     return finalResult;
   }

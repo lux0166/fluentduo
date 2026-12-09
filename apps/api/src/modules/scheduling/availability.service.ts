@@ -15,10 +15,11 @@ import { AvailabilityRepository } from './availability.repository';
 import type { Availability } from './availability.repository';
 import { canManageLesson, lessonFor } from './scheduling.public';
 import {
+  DAY_MS,
   dayBoundsInTimezone,
-  LESSON_MS,
   MAX_ADVANCE_MS,
   MAX_BATCH_HORIZON_MS,
+  MIN_AVAILABILITY_MS,
   resolveSchedulingPolicyMs,
 } from './scheduling.policy';
 import type {
@@ -27,6 +28,7 @@ import type {
   availabilityQuery,
   batchAvailabilityInput,
   blockDayInput,
+  publicTeacherAvailabilityPreviewQuery,
   slotQuery,
 } from './scheduling.dto';
 
@@ -77,7 +79,15 @@ export class AvailabilityService {
     if (!canManage && !actor.roles.includes('teacher')) throw new AppError(403, 'FORBIDDEN');
     if (!canManage && actor.id !== input.teacher_id) throw new AppError(404, 'NOT_FOUND');
     const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
-    const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS, policy.maxAdvanceMs);
+    const [start, end] = this.range(
+      input.starts_at,
+      input.ends_at,
+      MIN_AVAILABILITY_MS,
+      policy.maxAdvanceMs,
+    );
+    if (start < this.clock.now()) {
+      throw new AppError(422, 'INVALID_TIME_RANGE');
+    }
     return this.db.transaction((tx) => this.repo.create(tx, actor, input.teacher_id, start, end));
   }
   async get(actor: Actor, id: string) {
@@ -92,7 +102,8 @@ export class AvailabilityService {
     if (!canRead && !actor.roles.includes('teacher')) throw new AppError(403, 'FORBIDDEN');
     const teacherId = input.teacher_id ?? (canRead ? null : actor.id);
     if (!canRead && teacherId !== actor.id) throw new AppError(404, 'NOT_FOUND');
-    const [from, to] = this.range(input.from, input.to);
+    const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
+    const [from, to] = this.range(input.from, input.to, 1, policy.maxAdvanceMs);
     const scope = `availabilities:${actor.id}:${teacherId ?? ''}:${input.from}:${input.to}`;
     const rows = await this.repo.list(
       this.db,
@@ -123,7 +134,13 @@ export class AvailabilityService {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    const [start, end] = this.range(input.starts_at, input.ends_at, LESSON_MS);
+    const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
+    const [start, end] = this.range(
+      input.starts_at,
+      input.ends_at,
+      MIN_AVAILABILITY_MS,
+      policy.maxAdvanceMs,
+    );
     return this.db.transaction(async (tx) => {
       const row = await this.repo.lock(tx, id);
       this.repo.assertOwner(actor, row, 'manage');
@@ -140,6 +157,12 @@ export class AvailabilityService {
       this.repo.assertOwner(actor, row, 'manage');
       checkVersion(row.version, version);
       await this.repo.remove(tx, actor, row);
+      await this.repo.recordException(tx, row.teacher_id, {
+        blockedDate: null,
+        startsAt: new Date(row.starts_at),
+        endsAt: new Date(row.ends_at),
+        reason: 'manual_delete',
+      });
     });
   }
   async slots(actor: Actor, input: z.infer<typeof slotQuery>) {
@@ -151,24 +174,33 @@ export class AvailabilityService {
       const lesson = await lessonFor(this.db, actor, input.lesson_id);
       if (!canManageLesson(actor, lesson) && studentId !== lesson.student_id)
         throw new AppError(404, 'NOT_FOUND');
+      if (
+        input.duration_minutes !== undefined &&
+        input.duration_minutes !== lesson.duration_minutes
+      ) {
+        throw new AppError(422, 'INVALID_LESSON_DURATION');
+      }
       studentId = lesson.student_id;
       durationMinutes = lesson.duration_minutes;
     } else if (input.enrollment_id) {
       const enrollment = await enrollmentFor(this.db, actor, input.enrollment_id, 'book');
       studentId = enrollment.student_id;
-      if (input.duration_minutes === undefined) {
-        const courseRow = (
-          await this.db.query<{ lesson_duration_minutes: number }>(
-            'SELECT lesson_duration_minutes FROM courses WHERE id=$1',
-            [enrollment.course_id],
-          )
-        ).rows[0];
-        if (courseRow?.lesson_duration_minutes) {
-          durationMinutes = courseRow.lesson_duration_minutes;
-        }
+      const courseRow = (
+        await this.db.query<{ lesson_duration_minutes: number }>(
+          'SELECT lesson_duration_minutes FROM courses WHERE id=$1',
+          [enrollment.course_id],
+        )
+      ).rows[0];
+      const courseDuration = courseRow?.lesson_duration_minutes ?? 60;
+      if (input.duration_minutes !== undefined && input.duration_minutes !== courseDuration) {
+        throw new AppError(422, 'INVALID_LESSON_DURATION');
       }
+      durationMinutes = courseDuration;
     }
     const now = this.clock.now();
+    const isAdmin = isAdminWithAnyPermission(actor, 'scheduling.view', 'scheduling.manage');
+    const isSelfTeacher = actor.roles.includes('teacher') && actor.id === input.teacher_id;
+    const requireApprovedPublicOrMentor = !isAdmin && !isSelfTeacher;
     return this.repo.slots(
       this.db,
       studentId,
@@ -179,7 +211,58 @@ export class AvailabilityService {
       new Date(now.getTime() + policy.maxAdvanceMs),
       input.lesson_id ?? null,
       durationMinutes,
+      requireApprovedPublicOrMentor,
     );
+  }
+  async publicPreview(
+    teacherId: string,
+    input: z.infer<typeof publicTeacherAvailabilityPreviewQuery>,
+  ) {
+    const teacher = (
+      await this.db.query<{ timezone: string }>(
+        `SELECT p.timezone
+         FROM teacher_profiles p
+         JOIN users u ON u.id = p.user_id
+         WHERE u.id = $1
+           AND u.status = 'active'
+           AND p.profile_review_status = 'approved'
+           AND p.is_listed_publicly = TRUE
+           AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'teacher')`,
+        [teacherId],
+      )
+    ).rows[0];
+    if (!teacher) throw new AppError(404, 'NOT_FOUND');
+
+    const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
+    const now = this.clock.now();
+    const earliest = new Date(now.getTime() + policy.minAdvanceMs);
+    const latest = new Date(now.getTime() + policy.maxAdvanceMs);
+    const windowEnd = new Date(now.getTime() + input.days * DAY_MS);
+    const durationMinutes = input.duration_minutes ?? 60;
+
+    const rows = await this.repo.slots(
+      this.db,
+      null,
+      teacherId,
+      earliest,
+      windowEnd,
+      earliest,
+      latest,
+      null,
+      durationMinutes,
+      true,
+    );
+    return {
+      teacher_id: teacherId,
+      timezone: teacher.timezone || 'Asia/Ho_Chi_Minh',
+      duration_minutes: durationMinutes,
+      window_starts_at: earliest.toISOString(),
+      window_ends_at: windowEnd.toISOString(),
+      slots: rows.map((row) => ({
+        starts_at: new Date(row.starts_at).toISOString(),
+        ends_at: new Date(row.ends_at).toISOString(),
+      })),
+    };
   }
   private requireManageActor(actor: Actor) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
@@ -208,7 +291,7 @@ export class AvailabilityService {
       const start = new Date(slot.starts_at);
       const end = new Date(slot.ends_at);
       const span = end.getTime() - start.getTime();
-      if (span < LESSON_MS || span > MAX_ADVANCE_MS || end > horizonEnd) {
+      if (span < MIN_AVAILABILITY_MS || span > MAX_ADVANCE_MS || end > horizonEnd) {
         throw new AppError(422, 'INVALID_TIME_RANGE');
       }
       if (start < now) {
@@ -375,6 +458,12 @@ export class AvailabilityService {
         }
 
         await this.repo.deleteMany(tx, deletedIds);
+        await this.repo.recordException(tx, teacherId, {
+          blockedDate: input.date,
+          startsAt: dayStartUtc,
+          endsAt: dayEndUtc,
+          reason: 'block_day',
+        });
         const bookedLessons = await this.repo.listBookedLessonsInRange(
           tx,
           teacherId,

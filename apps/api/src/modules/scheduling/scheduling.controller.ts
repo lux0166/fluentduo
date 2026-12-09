@@ -20,6 +20,7 @@ import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
+import { PublicRoute } from '../../shared/authorization/route-metadata';
 import { z } from 'zod';
 import {
   pageOf,
@@ -30,8 +31,6 @@ import {
   lessonOutput,
   lessonWithCreditsOutput,
   bulkMeetingLinkOutput,
-  seriesPreviewOutput,
-  seriesOutput,
 } from '../../bootstrap/output-schemas';
 import { Clock } from '../../shared/clock/clock';
 import {
@@ -40,12 +39,13 @@ import {
   ThrottleStore,
 } from '../../shared/authorization/throttle-store';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { AvailabilityService } from './availability.service';
 import { BookingService } from './booking.service';
 import { LessonSeriesService } from './lesson-series.service';
 import { LessonStateService } from './lesson-state.service';
 import { LessonQueryService } from './lesson-query.service';
-import { LESSON_MS, MAX_ADVANCE_MS } from './scheduling.policy';
+import { MIN_AVAILABILITY_MS, resolveSchedulingPolicyMs } from './scheduling.policy';
 import { RecurringAvailabilityService } from './recurring-availability.service';
 import { RescheduleService } from './reschedule.service';
 import {
@@ -61,7 +61,10 @@ import {
   blockDayInput,
   materializeRulesInput,
   materializeRulesOutput,
+  publicTeacherAvailabilityPreviewOutput,
+  publicTeacherAvailabilityPreviewQuery,
   slotQuery,
+  studentCalendarFeedTokenOutput,
   bookingInput,
   bookingOptionsQuery,
   bookingOptionsOutput,
@@ -73,7 +76,9 @@ import {
   lessonDetailOutput,
   rescheduleInput,
   seriesPreviewInput,
+  seriesPreviewDtoOutput,
   seriesBookInput,
+  seriesDtoOutput,
   teacherIcsQuery,
 } from './scheduling.dto';
 
@@ -95,6 +100,9 @@ export class SchedulingController {
     @Inject(RecurringAvailabilityService)
     private readonly recurring?: RecurringAvailabilityService,
     @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {
     this.bookingRequests = new Throttle(store, 10, 60_000);
     this.availabilityBatchRequests = new Throttle(store, 15, 60_000);
@@ -103,8 +111,9 @@ export class SchedulingController {
   @ApiOutput(
     z.object({ min_availability_ms: z.number().int(), max_range_ms: z.number().int() }).strict(),
   )
-  limits() {
-    return { min_availability_ms: LESSON_MS, max_range_ms: MAX_ADVANCE_MS };
+  async limits() {
+    const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
+    return { min_availability_ms: MIN_AVAILABILITY_MS, max_range_ms: policy.maxAdvanceMs };
   }
   @Get('teacher-availabilities')
   @ApiQueryInput(availabilityQuery)
@@ -221,6 +230,17 @@ export class SchedulingController {
   ) {
     return this.availabilities.slots(actorFrom(r), parse(slotQuery, q));
   }
+  @Get('public/teachers/:id/availability-preview')
+  @PublicRoute()
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiQueryInput(publicTeacherAvailabilityPreviewQuery)
+  @ApiOutput(publicTeacherAvailabilityPreviewOutput)
+  publicTeacherAvailabilityPreview(@Param('id') raw: string, @Query() q: unknown) {
+    return this.availabilities.publicPreview(
+      parse(id, raw),
+      parse(publicTeacherAvailabilityPreviewQuery, q),
+    );
+  }
   @Get('enrollments/:id/booking-options')
   @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
   @ApiQueryInput(bookingOptionsQuery)
@@ -289,6 +309,35 @@ export class SchedulingController {
   ) {
     const exported = await this.lessons.exportStudentIcs(actorFrom(r), parse(teacherIcsQuery, q));
     res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    return exported.body;
+  }
+  @Get('student/calendar-feed-token')
+  @ApiOutput(studentCalendarFeedTokenOutput)
+  studentCalendarFeedToken(@Req() r: AuthRequest) {
+    return this.lessons.getOrCreateStudentCalendarFeedToken(actorFrom(r));
+  }
+  @Post('student/calendar-feed-token/rotate')
+  @HttpCode(200)
+  @ApiOutput(studentCalendarFeedTokenOutput)
+  rotateStudentCalendarFeedToken(@Req() r: AuthRequest) {
+    return this.lessons.rotateStudentCalendarFeedToken(actorFrom(r));
+  }
+  @Get('public/calendar-feed/:tokenFile')
+  @PublicRoute()
+  @Header('Content-Type', 'text/calendar; charset=utf-8')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiProduces('text/calendar')
+  @ApiResponse({
+    status: 200,
+    description: 'Subscribable student RFC 5545 iCalendar feed',
+    content: { 'text/calendar': { schema: { type: 'string' } } },
+  })
+  async publicStudentCalendarFeed(
+    @Param('tokenFile') tokenFile: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const exported = await this.lessons.publicStudentCalendarFeedIcs(tokenFile);
+    res.setHeader('Content-Disposition', `inline; filename="${exported.filename}"`);
     return exported.body;
   }
   @Get('lessons/:id')
@@ -375,14 +424,14 @@ export class SchedulingController {
   @Post('lesson-series/preview')
   @HttpCode(200)
   @ApiInput(seriesPreviewInput)
-  @ApiOutput(seriesPreviewOutput)
+  @ApiOutput(seriesPreviewDtoOutput)
   previewSeries(@Req() r: AuthRequest, @Body() b: unknown) {
     return this.series.preview(actorFrom(r), parse(seriesPreviewInput, b));
   }
   @Post('lesson-series')
   @Idempotent()
   @ApiInput(seriesBookInput)
-  @ApiOutput(seriesOutput, 201)
+  @ApiOutput(seriesDtoOutput, 201)
   async bookSeries(
     @Req() r: AuthRequest,
     @Body() b: unknown,

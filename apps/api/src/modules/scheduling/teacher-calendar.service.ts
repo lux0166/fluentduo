@@ -9,6 +9,7 @@ import { Database } from '../../shared/database/database';
 import { AppError } from '../../shared/errors/app-error';
 import { appendAudit } from '../audit/audit.public';
 import { decryptSecret, deriveAiSettingsKey, encryptSecret } from '../ai/domain/secret-box';
+import { isValidIanaTimezone, localDateTimeToUtc } from './scheduling.policy';
 
 const GOOGLE_OAUTH_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -41,32 +42,60 @@ export interface TeacherCalendarStatus {
   busy_blocks_count: number;
 }
 
-interface GoogleEventItem {
+export interface GoogleEventItem {
   id?: string;
   status?: string;
   transparency?: string;
   start?: { dateTime?: string; date?: string };
   end?: { dateTime?: string; date?: string };
+  extendedProperties?: {
+    private?: Record<string, string | undefined>;
+    shared?: Record<string, string | undefined>;
+  };
 }
 
-function parseGoogleEventBounds(
+const MAX_GOOGLE_SYNC_PAGES = 20;
+
+export function parseGoogleEventBounds(
   event: GoogleEventItem,
+  teacherTz = 'Asia/Ho_Chi_Minh',
+  trackedEventIds?: ReadonlySet<string>,
 ): { externalEventId: string; startsAt: Date; endsAt: Date } | null {
   if (!event.id || typeof event.id !== 'string' || !event.id.trim()) return null;
   if (event.status === 'cancelled' || event.transparency === 'transparent') return null;
 
-  const startRaw =
-    event.start?.dateTime ?? (event.start?.date ? `${event.start.date}T00:00:00Z` : null);
-  const endRaw = event.end?.dateTime ?? (event.end?.date ? `${event.end.date}T00:00:00Z` : null);
-  if (!startRaw || !endRaw) return null;
+  const trimmedId = event.id.trim();
+  if (
+    event.extendedProperties?.private?.fluentduoSource === 'fluentduo' ||
+    Boolean(event.extendedProperties?.private?.fluentduoLessonId) ||
+    event.extendedProperties?.shared?.fluentduoSource === 'fluentduo' ||
+    trackedEventIds?.has(trimmedId)
+  ) {
+    return null;
+  }
 
-  const startsAt = new Date(startRaw);
-  const endsAt = new Date(endRaw);
+  const tz = isValidIanaTimezone(teacherTz) ? teacherTz : 'Asia/Ho_Chi_Minh';
+  let startsAt: Date;
+  let endsAt: Date;
+  try {
+    if (event.start?.dateTime && event.end?.dateTime) {
+      startsAt = new Date(event.start.dateTime);
+      endsAt = new Date(event.end.dateTime);
+    } else if (event.start?.date && event.end?.date) {
+      startsAt = localDateTimeToUtc(event.start.date, '00:00:00', tz);
+      endsAt = localDateTimeToUtc(event.end.date, '00:00:00', tz);
+    } else {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
   if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime())) return null;
   if (endsAt.getTime() <= startsAt.getTime()) return null;
 
   return {
-    externalEventId: event.id.trim().slice(0, 255),
+    externalEventId: trimmedId.slice(0, 255),
     startsAt,
     endsAt,
   };
@@ -495,27 +524,69 @@ export class TeacherCalendarService implements OnModuleInit, OnModuleDestroy {
           throw new Error('GOOGLE_TOKEN_MISSING');
         }
 
-        const eventsUrl =
-          `${GOOGLE_CALENDAR_API_BASE}/${encodeURIComponent(conn.calendar_id)}/events?` +
-          new URLSearchParams({
+        const teacherProfileRow = (
+          await this.db.query<{ timezone: string }>(
+            'SELECT timezone FROM teacher_profiles WHERE user_id = $1',
+            [teacherId],
+          )
+        ).rows[0];
+        const teacherTz =
+          teacherProfileRow?.timezone && isValidIanaTimezone(teacherProfileRow.timezone)
+            ? teacherProfileRow.timezone
+            : 'Asia/Ho_Chi_Minh';
+
+        const trackedRows = await this.db.query<{ meeting_provider_event_id: string }>(
+          `SELECT l.meeting_provider_event_id
+           FROM lessons l
+           JOIN teacher_availabilities a ON a.id = l.availability_id
+           WHERE l.meeting_provider_event_id IS NOT NULL
+             AND l.status <> 'cancelled'
+             AND COALESCE(l.substitute_teacher_id, a.teacher_id) = $1`,
+          [teacherId],
+        );
+        const trackedEventIds = new Set(
+          trackedRows.rows.map((r) => r.meeting_provider_event_id.trim()).filter(Boolean),
+        );
+
+        const allItems: GoogleEventItem[] = [];
+        let pageToken: string | undefined;
+        let pagesFetched = 0;
+        do {
+          const searchParams = new URLSearchParams({
             singleEvents: 'true',
             orderBy: 'startTime',
             timeMin: windowStart.toISOString(),
             timeMax: windowEnd.toISOString(),
             maxResults: '250',
-          }).toString();
+          });
+          if (pageToken) {
+            searchParams.set('pageToken', pageToken);
+          }
+          const eventsUrl = `${GOOGLE_CALENDAR_API_BASE}/${encodeURIComponent(conn.calendar_id)}/events?${searchParams.toString()}`;
 
-        const eventsRes = await this.fetchImpl(eventsUrl, {
-          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-          signal: AbortSignal.timeout(this.config.env.GOOGLE_CALENDAR_TIMEOUT_MS),
-        });
-        if (!eventsRes.ok) {
-          throw new Error(`GOOGLE_EVENTS_HTTP_${eventsRes.status}`);
-        }
-        const eventsJson = (await eventsRes.json()) as { items?: GoogleEventItem[] };
-        const items = Array.isArray(eventsJson.items) ? eventsJson.items : [];
-        blocks = items
-          .map(parseGoogleEventBounds)
+          const eventsRes = await this.fetchImpl(eventsUrl, {
+            headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+            signal: AbortSignal.timeout(this.config.env.GOOGLE_CALENDAR_TIMEOUT_MS),
+          });
+          if (!eventsRes.ok) {
+            throw new Error(`GOOGLE_EVENTS_HTTP_${eventsRes.status}`);
+          }
+          const eventsJson = (await eventsRes.json()) as {
+            items?: GoogleEventItem[];
+            nextPageToken?: string;
+          };
+          if (Array.isArray(eventsJson.items)) {
+            allItems.push(...eventsJson.items);
+          }
+          pageToken =
+            typeof eventsJson.nextPageToken === 'string' && eventsJson.nextPageToken.trim()
+              ? eventsJson.nextPageToken.trim()
+              : undefined;
+          pagesFetched += 1;
+        } while (pageToken && pagesFetched < MAX_GOOGLE_SYNC_PAGES);
+
+        blocks = allItems
+          .map((item) => parseGoogleEventBounds(item, teacherTz, trackedEventIds))
           .filter((item): item is NonNullable<typeof item> => item !== null);
       } catch (error) {
         const errorCode =

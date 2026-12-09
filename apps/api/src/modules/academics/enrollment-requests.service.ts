@@ -9,6 +9,7 @@ import { Pagination } from '../../shared/database/pagination';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { appendAudit } from '../audit/audit.public';
+import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import type { OnboardingPolicy } from './academics.public';
 import type { CourseCefrLevel, SyllabusItem } from './academics.repository';
@@ -96,6 +97,9 @@ export class EnrollmentRequestsService {
     @Optional()
     @Inject(PCE_STAGE2_TRIGGER)
     private readonly stage2Trigger?: Stage2ModuleTrigger,
+    @Optional()
+    @Inject(PlatformSettingsService)
+    private readonly platformSettings?: PlatformSettingsService,
   ) {}
 
   private async enqueueStage2Module1(
@@ -171,6 +175,20 @@ export class EnrollmentRequestsService {
     return result.rowCount === 1;
   }
 
+  private async hasAnyEnrollment(sql: SqlClient, studentId: string) {
+    const res = await sql.query(`SELECT 1 FROM enrollments WHERE student_id=$1 LIMIT 1`, [
+      studentId,
+    ]);
+    if ((res.rowCount ?? 0) >= 1) return true;
+    if (this.stage2Trigger?.hasTrialFramework) {
+      return this.stage2Trigger.hasTrialFramework(
+        studentId,
+        '00000000-0000-0000-0000-000000000000',
+      );
+    }
+    return false;
+  }
+
   private async hasCurrentEnrollment(sql: SqlClient, studentId: string, courseId?: string) {
     return (
       (
@@ -231,7 +249,10 @@ export class EnrollmentRequestsService {
     sql: SqlClient,
     courseId: string,
     requestKind: EnrollmentRequestKind = 'standard',
-  ): Promise<{ id: string; package_units: number; price_vnd: number } | undefined> {
+  ): Promise<
+    | { id: string; package_units: number; price_vnd: number; lesson_duration_minutes: number }
+    | undefined
+  > {
     const row = (
       await sql.query<{
         id: string;
@@ -253,7 +274,18 @@ export class EnrollmentRequestsService {
     ) {
       return undefined;
     }
-    return { id: row.id, package_units: row.package_units, price_vnd: priceVnd };
+    const durationRow = (
+      await sql.query<{ lesson_duration_minutes?: number }>(
+        'SELECT lesson_duration_minutes FROM courses WHERE id=$1',
+        [courseId],
+      )
+    ).rows[0];
+    return {
+      id: row.id,
+      package_units: row.package_units,
+      price_vnd: priceVnd,
+      lesson_duration_minutes: Number(durationRow?.lesson_duration_minutes ?? 60),
+    };
   }
 
   private async availableCourse(sql: SqlClient, courseId: string) {
@@ -275,12 +307,15 @@ export class EnrollmentRequestsService {
       false,
       this.config.env.MEETING_LINK_PROVIDER !== 'manual',
     );
+    const policyConfig = await this.platformSettings?.getSchedulingPolicy();
     await requireFirstPurchaseSlots(
       sql,
       this.availability,
       studentId,
       selection.mentor_id,
       this.clock.now(),
+      course.lesson_duration_minutes,
+      policyConfig,
     );
     return course;
   }
@@ -439,6 +474,8 @@ export class EnrollmentRequestsService {
           throw new AppError(409, 'ENROLLMENT_EXISTS');
         if (requestKind === 'trial' && (await this.hasUsedTrial(tx, actor.id)))
           throw new AppError(409, 'TRIAL_ALREADY_USED');
+        if (requestKind === 'upgrade' && !(await this.hasAnyEnrollment(tx, actor.id)))
+          throw new AppError(409, 'INVALID_STATE');
         const course = await this.validateSelection(tx, actor.id, input, requestKind);
         const requestId = randomUUID();
         await tx.query(
@@ -509,6 +546,8 @@ export class EnrollmentRequestsService {
           throw new AppError(409, 'ENROLLMENT_EXISTS');
         if (requestKind === 'trial' && (await this.hasUsedTrial(tx, actor.id, id)))
           throw new AppError(409, 'TRIAL_ALREADY_USED');
+        if (requestKind === 'upgrade' && !(await this.hasAnyEnrollment(tx, actor.id)))
+          throw new AppError(409, 'INVALID_STATE');
         const course = await this.validateSelection(tx, actor.id, input, requestKind);
         await tx.query(`UPDATE enrollment_requests SET request_kind=$2 WHERE id=$1`, [
           id,
@@ -607,6 +646,8 @@ export class EnrollmentRequestsService {
             throw new AppError(409, 'ENROLLMENT_EXISTS');
           if (requestKind === 'trial' && (await this.hasUsedTrial(tx, row.student_id, id)))
             throw new AppError(409, 'TRIAL_ALREADY_USED');
+          if (requestKind === 'upgrade' && !(await this.hasAnyEnrollment(tx, row.student_id)))
+            throw new AppError(409, 'INVALID_STATE');
           const course = await this.validateSelection(tx, row.student_id, row, requestKind);
           const enrollmentId = await this.confirmEnrollment(
             tx,

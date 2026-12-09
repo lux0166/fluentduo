@@ -71,7 +71,7 @@ test('vietnamDateTimeParts computes UTC+7 weekday and HH:MM without DST drift', 
   });
 });
 
-test('weekly series date builder and validator enforce 2-4 weeks, +7d cadence and 2h..30d bounds', () => {
+test('weekly series date builder and validator enforce 2-12 weeks, +7d cadence and 2h..30d bounds', () => {
   const now = new Date('2026-10-24T00:00:00Z');
   const anchor = new Date(now.getTime() + MIN_ADVANCE_MS);
 
@@ -87,7 +87,7 @@ test('weekly series date builder and validator enforce 2-4 weeks, +7d cadence an
     (err: unknown) => err instanceof AppError && err.code === 'INVALID_SERIES_CADENCE',
   );
   assert.throws(
-    () => buildWeeklySeriesDates(anchor, 5),
+    () => buildWeeklySeriesDates(anchor, 13),
     (err: unknown) => err instanceof AppError && err.code === 'INVALID_SERIES_CADENCE',
   );
 

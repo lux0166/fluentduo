@@ -25,6 +25,10 @@ before(async () => {
   admin = await ctx.actor('admin');
   mentor = await ctx.actor('teacher');
   otherTeacher = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [otherTeacher.id],
+  );
   student = await ctx.actor('student');
   availability = ctx.app.get(AvailabilityService);
   booking = ctx.app.get(BookingService);
@@ -414,6 +418,10 @@ test('weekly series enforces onboarding gate, previews conflicts, and atomically
   ctx.clock.instant = new Date('2026-10-24T00:00:00Z');
   const seriesMentor = await ctx.actor('teacher');
   const seriesTeacher = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [seriesTeacher.id],
+  );
   const seriesStudent = await ctx.actor('student');
   const gatedStudent = await ctx.actor('student');
   const gatedId = await setupEnrollment('diagnostic_required', 4, gatedStudent, seriesMentor);
@@ -497,7 +505,7 @@ test('weekly series enforces onboarding gate, previews conflicts, and atomically
   const options = objectBody(bookingOptions.body);
   assert.equal(options.single_block, null);
   assert.equal(options.series_block, null);
-  assert.deepEqual(options.week_options, [2, 3, 4]);
+  assert.deepEqual(options.week_options, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   const otherClient = await ctx.client(otherStudent);
   assert.equal(
     (
@@ -666,6 +674,10 @@ test('concurrent reschedule vs weekly series across overlapping slots and revers
 
   // Verify a teacher who also has student role and reschedules a lesson cannot replay after teacher role is revoked
   const tempTeacher = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [tempTeacher.id],
+  );
   await ctx.fixtures.query("INSERT INTO user_roles(user_id,role) VALUES($1,'student')", [
     tempTeacher.id,
   ]);

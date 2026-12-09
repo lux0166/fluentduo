@@ -6,11 +6,6 @@ import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission, requireRole } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
-import {
-  dispatchLessonCancelledEmails,
-  isTransactionalEmailEnabled,
-} from '../../shared/email/transactional-email';
-import type { LessonEmailParticipants } from '../../shared/email/transactional-email';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { Idempotency } from '../../shared/idempotency/idempotency';
@@ -61,7 +56,7 @@ export class LessonStateService {
     const ref = await this.lessons.reference(tx, actor, id, permission);
     // The enrollment is locked before availability and lesson for every settlement.
     await tx.query('SELECT id FROM enrollments WHERE id=$1 FOR UPDATE', [ref.enrollment_id]);
-    await this.availabilities.lock(tx, ref.availability_id);
+    await this.availabilities.lock(tx, ref.availability_id, true);
     return lessonFor(tx, actor, id, permission, true);
   }
   async cancel(actor: Actor, id: string, input: z.infer<typeof cancellationInput>, key: unknown) {
@@ -75,18 +70,9 @@ export class LessonStateService {
     const postCommit: {
       cancelledProviderEventId: string | null;
       cancelledTeacherId: string | null;
-      email: {
-        lessonId: string;
-        participants: LessonEmailParticipants;
-        startsAt: Date | string;
-        endsAt: Date | string;
-        reason: string;
-        policy: 'refundable' | 'late';
-      } | null;
     } = {
       cancelledProviderEventId: null,
       cancelledTeacherId: null,
-      email: null,
     };
     const result = await this.idem.execute(
       actor,
@@ -112,8 +98,14 @@ export class LessonStateService {
           policyConfig,
         );
         const updated = await this.lessons.cancel(tx, row, input.reason, kind, now, actor.id);
-        const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind);
+        const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind, now);
         await cancelLessonReminders(tx, row.id);
+        await tx.query(
+          `UPDATE lesson_substitute_requests
+           SET status = 'cancelled', version = version + 1
+           WHERE lesson_id = $1 AND status IN ('open', 'accepted_by_teacher')`,
+          [row.id],
+        );
         if (actor.id !== row.teacher_id) {
           await deliverNotificationAndEmail(tx, {
             userId: row.teacher_id,
@@ -146,16 +138,6 @@ export class LessonStateService {
           reason: input.reason,
           policy: kind === 'release' ? 'refundable' : 'late',
         });
-        if (isTransactionalEmailEnabled(this.config)) {
-          postCommit.email = {
-            lessonId: row.id,
-            participants: await this.lessons.lessonParticipants(tx, row.id),
-            startsAt: row.starts_at,
-            endsAt: row.ends_at,
-            reason: input.reason,
-            policy: kind === 'release' ? 'refundable' : 'late',
-          };
-        }
         return { status: 200, body: { ...updated, credits } };
       },
       async (tx) => {
@@ -174,9 +156,6 @@ export class LessonStateService {
         postCommit.cancelledProviderEventId,
         postCommit.cancelledTeacherId ?? undefined,
       );
-    }
-    if (postCommit.email && isTransactionalEmailEnabled(this.config)) {
-      await dispatchLessonCancelledEmails(this.config.env, postCommit.email);
     }
     return result;
   }
@@ -203,7 +182,7 @@ export class LessonStateService {
           policyConfig,
         );
         const updated = await this.lessons.complete(tx, row, input.attendance, now);
-        const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume');
+        const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume', now);
         await cancelLessonReminders(
           tx,
           row.id,
@@ -396,7 +375,7 @@ export class LessonStateService {
            JOIN enrollments e ON e.id = l.enrollment_id
            JOIN teacher_availabilities a ON a.id = l.availability_id
            WHERE l.id = ANY($1::uuid[])
-             AND a.teacher_id = $2
+             AND COALESCE(l.substitute_teacher_id, a.teacher_id) = $2
              AND e.student_id <> $2
            ORDER BY l.id
            FOR UPDATE OF l`,

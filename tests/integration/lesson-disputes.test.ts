@@ -496,7 +496,7 @@ test('F04: teacher-no-show endpoint window, credit release, and grant_bonus_cred
     409,
   );
 
-  // Inside [starts_at + 15m, starts_at + 15m + 24h] -> 200 teacher_no_show + reserved released!
+  // Inside [starts_at + 15m, starts_at + 15m + 24h] -> 200 creates an OPEN dispute pending admin review (no unilateral student auto-refund per M-P0-01 / BS-01)
   ctx.clock.instant = new Date('2026-10-25T08:20:00.000Z');
   const noShowKey = randomUUID();
   const noShowRes = await sNow.request(
@@ -510,11 +510,33 @@ test('F04: teacher-no-show endpoint window, credit release, and grant_bonus_cred
     .object({
       status: z.string(),
       credits: z.object({ available: z.number(), reserved: z.number(), consumed: z.number() }),
+      dispute: z.object({ id: z.uuid(), status: z.string(), resolved_by: z.string().nullable() }),
     })
     .parse(noShowRes.body);
-  assert.equal(noShowBody.status, 'teacher_no_show');
-  // 4 granted - 3 booked (3 reserved) + 1 released = 2 available, 2 reserved, 0 consumed
-  assert.deepEqual(noShowBody.credits, { available: 2, reserved: 2, consumed: 0 });
+  assert.equal(noShowBody.status, 'scheduled');
+  assert.equal(noShowBody.dispute.status, 'open');
+  assert.equal(noShowBody.dispute.resolved_by, null);
+  // 4 granted - 3 booked (3 reserved) = 1 available, 3 reserved, 0 consumed (unchanged until admin resolves)
+  assert.deepEqual(noShowBody.credits, { available: 1, reserved: 3, consumed: 0 });
+
+  // Admin reviews and approves refund_credit -> transitions L1 to teacher_no_show and releases 1 credit
+  const saAtNoShow = await ctx.client(superAdmin);
+  const resolveL1Res = await saAtNoShow.request(
+    'POST',
+    `/api/v1/admin/lesson-disputes/${noShowBody.dispute.id}/resolve`,
+    { outcome: 'refund_credit', resolution_note: 'Confirmed teacher absence' },
+    { 'Idempotency-Key': randomUUID() },
+  );
+  assert.equal(resolveL1Res.status, 200);
+  const resolveL1Body = z
+    .object({
+      lesson: z.object({ status: z.string() }),
+      credits: z.object({ available: z.number(), reserved: z.number(), consumed: z.number() }),
+    })
+    .parse(resolveL1Res.body);
+  assert.equal(resolveL1Body.lesson.status, 'teacher_no_show');
+  // 4 granted - 3 booked + 1 refunded = 2 available, 2 reserved, 0 consumed
+  assert.deepEqual(resolveL1Body.credits, { available: 2, reserved: 2, consumed: 0 });
 
   // Complete L2 and L3
   ctx.clock.instant = new Date('2026-10-27T10:00:00.000Z');

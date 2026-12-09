@@ -232,13 +232,16 @@ test('GET /teacher/schedule.ics enforces auth, 90-day range, RFC 5545 formatting
     endsAt: '2026-11-12T03:00:00Z',
     status: 'cancelled',
   });
-  const selfLessonId = await seedLesson({
-    enrollmentId: selfEnrollmentId,
-    teacherId: teacher.id,
-    startsAt: '2026-11-13T02:00:00Z',
-    endsAt: '2026-11-13T03:00:00Z',
-    status: 'scheduled',
-  });
+  await assert.rejects(
+    seedLesson({
+      enrollmentId: selfEnrollmentId,
+      teacherId: teacher.id,
+      startsAt: '2026-11-13T02:00:00Z',
+      endsAt: '2026-11-13T03:00:00Z',
+      status: 'scheduled',
+    }),
+    /Lesson student and teacher cannot match/,
+  );
   const otherLessonId = await seedLesson({
     enrollmentId: otherEnrollmentId,
     teacherId: otherTeacher.id,
@@ -305,7 +308,6 @@ test('GET /teacher/schedule.ics enforces auth, 90-day range, RFC 5545 formatting
   assert.ok(unfolded.includes(`UID:lesson-${scheduledId}@fluentduo.local`));
   assert.ok(unfolded.includes(`UID:lesson-${completedId}@fluentduo.local`));
   assert.ok(!unfolded.includes(cancelledId), 'Cancelled lesson must be excluded');
-  assert.ok(!unfolded.includes(selfLessonId), 'Self-student lesson must be excluded');
   assert.ok(!unfolded.includes(otherLessonId), 'Other teacher lesson must be excluded');
   assert.ok(!unfolded.includes(outOfRangeId), 'Out-of-range lesson must be excluded');
   assert.ok(unfolded.includes('LOCATION:https://meet.google.com/abc-defg-hij'));
@@ -434,14 +436,17 @@ test('GET /teacher/teaching-summary enforces Vietnam UTC+7 month boundaries and 
     status: 'completed',
     withNotes: false,
   });
-  // Excluded: self-student & other teacher in 2026-11
-  await seedLesson({
-    enrollmentId: selfEnrollmentId,
-    teacherId: teacher.id,
-    startsAt: '2026-11-08T02:00:00Z',
-    endsAt: '2026-11-08T03:00:00Z',
-    status: 'completed',
-  });
+  // Excluded: self-student (rejected by guard_lesson_schedule) & other teacher in 2026-11
+  await assert.rejects(
+    seedLesson({
+      enrollmentId: selfEnrollmentId,
+      teacherId: teacher.id,
+      startsAt: '2026-11-08T02:00:00Z',
+      endsAt: '2026-11-08T03:00:00Z',
+      status: 'completed',
+    }),
+    /Lesson student and teacher cannot match/,
+  );
   await seedLesson({
     enrollmentId: otherEnrollmentId,
     teacherId: otherTeacher.id,

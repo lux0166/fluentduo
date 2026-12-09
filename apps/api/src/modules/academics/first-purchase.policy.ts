@@ -2,7 +2,11 @@ import type { SqlClient } from '../../shared/database/database';
 import { AppError } from '../../shared/errors/app-error';
 import type { Enrollment } from './academics.public';
 import type { AvailabilityRepository } from '../scheduling/availability.repository';
-import { bookingWindow, MINUTE_MS } from '../scheduling/scheduling.policy';
+import {
+  bookingWindow,
+  MINUTE_MS,
+  type SchedulingPolicyConfig,
+} from '../scheduling/scheduling.policy';
 
 export async function firstPurchaseBooking(sql: SqlClient, enrollmentId: string) {
   const result = await sql.query<{ mentor_required: boolean; paid: boolean }>(
@@ -42,7 +46,7 @@ export async function requireFirstPurchaseTeacher(
   const teacher = (
     await sql.query<{ default_meeting_url: string | null }>(
       `SELECT p.default_meeting_url FROM users u JOIN teacher_profiles p ON p.user_id=u.id WHERE u.id=$1
-     AND u.status='active' AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND role='teacher')
+     AND u.status='active' AND p.profile_review_status='approved' AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND role='teacher')
      ${lock ? 'FOR SHARE OF p' : ''}`,
       [teacherId],
     )
@@ -60,8 +64,9 @@ export async function requireFirstPurchaseSlots(
   teacherId: string,
   now: Date,
   durationMinutes = 60,
+  policyConfig?: SchedulingPolicyConfig,
 ) {
-  const { earliest, latest } = bookingWindow(now);
+  const { earliest, latest } = bookingWindow(now, policyConfig);
   const slots = await availability.slots(
     sql,
     studentId,
@@ -84,17 +89,27 @@ export async function checkFirstPurchaseOrder(
   purchase: Awaited<ReturnType<typeof firstPurchaseBooking>>,
   creating = false,
   autoProvisionMeeting = false,
+  policyConfig?: SchedulingPolicyConfig,
 ) {
   if (!purchase || purchase.paid) return false;
   if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
   if (creating) await checkFirstPurchaseSelectionChange(sql, enrollment.id, now);
   await requireFirstPurchaseTeacher(sql, enrollment.mentor_id, creating, autoProvisionMeeting);
+  const courseDuration =
+    (
+      await sql.query<{ lesson_duration_minutes: number }>(
+        'SELECT lesson_duration_minutes FROM courses WHERE id=$1',
+        [enrollment.course_id],
+      )
+    ).rows[0]?.lesson_duration_minutes ?? 60;
   await requireFirstPurchaseSlots(
     sql,
     availability,
     enrollment.student_id,
     enrollment.mentor_id,
     now,
+    courseDuration,
+    policyConfig,
   );
   return true;
 }

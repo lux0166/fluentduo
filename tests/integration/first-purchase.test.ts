@@ -70,7 +70,7 @@ test('self-serve checkout matches the selected package and requires a ready clas
   assert.ok(beforeRoom.items.every((item) => item.id !== teacher.id));
   const meetingUrl = 'https://meet.google.com/test-room-url';
   await ctx.fixtures.query(
-    'UPDATE teacher_profiles SET default_meeting_url=$1 WHERE user_id IN ($2,$3)',
+    'UPDATE teacher_profiles SET default_meeting_url=$1, is_listed_publicly=TRUE WHERE user_id IN ($2,$3)',
     [meetingUrl, teacher.id, alternate.id],
   );
   const afterRoom = (await learner.request('GET', firstTeacherList)).body as {

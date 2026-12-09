@@ -16,6 +16,8 @@ import {
   LESSON_REASON_MAX_LENGTH,
   MAX_BATCH_HORIZON_MS,
   MAX_BATCH_SLOTS,
+  SERIES_DEFAULT_WEEKS,
+  SERIES_MAX_ITEMS,
   SERIES_MIN_WEEKS,
   SERIES_MAX_WEEKS,
 } from './scheduling.policy';
@@ -160,6 +162,38 @@ export const lessonQuery = pageInput
   })
   .strict();
 export const teacherIcsQuery = z.object({ from: instant, to: instant }).strict();
+export const publicTeacherAvailabilityPreviewQuery = z
+  .object({
+    days: z.coerce.number().int().min(1).max(14).default(7),
+    duration_minutes: lessonDurationInput.optional(),
+  })
+  .strict();
+export const publicTeacherAvailabilityPreviewOutput = z
+  .object({
+    teacher_id: id,
+    timezone: z.string(),
+    duration_minutes: z.number().int().positive(),
+    window_starts_at: instant,
+    window_ends_at: instant,
+    slots: z.array(
+      z
+        .object({
+          starts_at: instant,
+          ends_at: instant,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export const studentCalendarFeedTokenOutput = z
+  .object({
+    token: z.string(),
+    feed_url: z.string(),
+    webcal_url: z.string(),
+    created_at: instant,
+    rotated_at: instant,
+  })
+  .strict();
 export const rescheduleInput = z
   .object({
     availability_id: id,
@@ -168,17 +202,25 @@ export const rescheduleInput = z
     reason: text(LESSON_REASON_MAX_LENGTH),
   })
   .strict();
+const seriesWeekdaysInput = z.array(z.number().int().min(0).max(6)).min(1).max(7).optional();
+
 export const seriesPreviewInput = z
   .object({
     enrollment_id: id,
     teacher_id: id,
     anchor_starts_at: instant,
-    weeks: z.number().int().min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS).default(SERIES_MAX_WEEKS),
+    weeks: z
+      .number()
+      .int()
+      .min(SERIES_MIN_WEEKS)
+      .max(SERIES_MAX_WEEKS)
+      .default(SERIES_DEFAULT_WEEKS),
+    weekdays: seriesWeekdaysInput,
   })
   .strict();
 export const seriesItemInput = z
   .object({
-    week_index: z.number().int().min(1).max(SERIES_MAX_WEEKS),
+    week_index: z.number().int().min(1).max(SERIES_MAX_ITEMS),
     availability_id: id,
     starts_at: instant,
   })
@@ -189,7 +231,49 @@ export const seriesBookInput = z
     teacher_id: id,
     anchor_starts_at: instant,
     weeks_requested: z.number().int().min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
-    items: z.array(seriesItemInput).min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
+    weekdays: seriesWeekdaysInput,
+    items: z.array(seriesItemInput).min(SERIES_MIN_WEEKS).max(SERIES_MAX_ITEMS),
+  })
+  .strict();
+
+export const seriesSlotPreviewDtoOutput = z
+  .object({
+    week_index: z.number().int().min(1).max(SERIES_MAX_ITEMS),
+    starts_at: instant,
+    ends_at: instant,
+    availability_id: id.nullable(),
+    status: z.enum(['available', 'conflict', 'outside_availability', 'outside_window']),
+    conflict_reason: z.string().nullable(),
+  })
+  .strict();
+export const seriesPreviewDtoOutput = z
+  .object({
+    enrollment_id: id,
+    teacher_id: id,
+    anchor_starts_at: instant,
+    weekday: z.number().int().min(0).max(6),
+    weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
+    credits_available: z.number().int().min(0),
+    max_bookable_items: z.number().int().min(0),
+    onboarding_status: z.enum(['not_required', 'pending_diagnostic', 'completed']),
+    onboarding_blocked: z.boolean(),
+    slots: z.array(seriesSlotPreviewDtoOutput),
+  })
+  .strict();
+export const seriesDtoOutput = z
+  .object({
+    id,
+    enrollment_id: id,
+    teacher_id: id,
+    weekday: z.number().int().min(0).max(6),
+    weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+    local_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weeks_requested: z.number().int().min(SERIES_MIN_WEEKS).max(SERIES_MAX_WEEKS),
+    created_at: instant,
+    lessons: z.array(lessonOutput),
+    credits: creditsOutput,
   })
   .strict();
 

@@ -1,12 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
-import { appendAudit } from '../audit/audit.public';
 import { deliverNotificationAndEmail } from '../notifications/notifications.public';
-import { detailedCreditBalance } from './billing.public';
+import { expirePastDueCreditLotsInTx } from './billing.public';
 import { RefundsRepository } from './refunds.repository';
 
 const DAY_MS = 86_400_000;
@@ -24,14 +22,16 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
     @Inject(Database) private readonly db: Database,
     @Optional()
     @Inject(RefundsRepository)
-    private readonly refundsRepo: RefundsRepository = new RefundsRepository(),
+    private readonly _refundsRepo: RefundsRepository = new RefundsRepository(),
     @Optional()
     @Inject(Clock)
     private readonly clock: Clock = new Clock(),
     @Optional()
     @Inject(AppConfig)
     private readonly config?: AppConfig,
-  ) {}
+  ) {
+    void this._refundsRepo;
+  }
 
   onModuleInit(): void {
     if (
@@ -105,6 +105,7 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
          FROM payment_credit_lots l
          JOIN enrollments e ON e.id = l.enrollment_id
          WHERE l.expires_at IS NOT NULL
+           AND e.status <> 'paused'
            AND l.expires_at > $1
            AND l.expires_at <= $2
            AND l.remaining_units > 0
@@ -178,14 +179,16 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
       });
     }
 
-    // 2. Expire past-due lots (allocating consumed/reserved lessons FIFO first)
+    // 2. Expire past-due lots (allocating consumed/reserved lessons FIFO first; skip paused enrollments)
     const dueEnrollments = (
       await this.db.query<{ enrollment_id: string }>(
-        `SELECT DISTINCT enrollment_id
-         FROM payment_credit_lots
-         WHERE expires_at IS NOT NULL
-           AND expires_at <= $1
-           AND remaining_units > 0
+        `SELECT DISTINCT l.enrollment_id
+         FROM payment_credit_lots l
+         JOIN enrollments e ON e.id = l.enrollment_id
+         WHERE l.expires_at IS NOT NULL
+           AND l.expires_at <= $1
+           AND l.remaining_units > 0
+           AND e.status <> 'paused'
          LIMIT 100`,
         [now],
       )
@@ -194,68 +197,7 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
     for (const row of dueEnrollments) {
       if (this.destroyed) break;
       await this.db.transaction(async (tx) => {
-        const enrollmentRow = (
-          await tx.query<{ id: string; student_id: string; course_title_snapshot: string }>(
-            `SELECT id, student_id, course_title_snapshot
-             FROM enrollments
-             WHERE id = $1
-             FOR UPDATE`,
-            [row.enrollment_id],
-          )
-        ).rows[0];
-        if (!enrollmentRow) return;
-
-        const lots = await this.refundsRepo.listLotsForEnrollment(tx, enrollmentRow.id, true);
-        const balance = await detailedCreditBalance(tx, enrollmentRow.id);
-        let remainingLessonUse = Math.max(0, balance.consumed + balance.lesson_reserved);
-        let remainingAvailable = balance.available;
-
-        for (const lot of lots) {
-          const lessonUsedInLot = Math.min(lot.remaining_units, remainingLessonUse);
-          remainingLessonUse -= lessonUsedInLot;
-          const unusedUnits = Math.max(0, lot.remaining_units - lessonUsedInLot);
-          if (!lot.expires_at) continue;
-          const expiresAt = new Date(lot.expires_at);
-          if (expiresAt > now) continue;
-
-          if (unusedUnits > 0 && remainingAvailable >= unusedUnits) {
-            remainingAvailable -= unusedUnits;
-            const expiryId = randomUUID();
-            await tx.query(
-              `INSERT INTO credit_lot_expiries (id, lot_id, enrollment_id, units, expired_at)
-               VALUES ($1,$2,$3,$4,$5)`,
-              [expiryId, lot.id, enrollmentRow.id, unusedUnits, now],
-            );
-            await tx.query(
-              `UPDATE payment_credit_lots
-               SET remaining_units = remaining_units - $2,
-                   expired_units = expired_units + $2
-               WHERE id = $1`,
-              [lot.id, unusedUnits],
-            );
-            await tx.query(
-              `INSERT INTO credit_movements (id, expiry_id, actor_id, created_at)
-               VALUES ($1,$2,NULL,$3)`,
-              [randomUUID(), expiryId, now],
-            );
-            await appendAudit(tx, null, 'credit.expired', 'payment_credit_lot', lot.id, {
-              enrollment_id: enrollmentRow.id,
-              units: unusedUnits,
-              expires_at: expiresAt.toISOString(),
-            });
-            await deliverNotificationAndEmail(tx, {
-              userId: enrollmentRow.student_id,
-              dedupeKey: `credit_lot:${lot.id}:expired:${enrollmentRow.student_id}`,
-              title: 'Gói buổi học đã hết hạn',
-              body: `${unusedUnits} buổi học chưa sử dụng của khóa "${enrollmentRow.course_title_snapshot}" đã hết hạn sử dụng.`,
-              templateKey: 'credit.expired',
-              category: 'billing',
-              payload: { lot_id: lot.id, expired_units: unusedUnits },
-              now,
-            });
-            expiredLots += 1;
-          }
-        }
+        expiredLots += await expirePastDueCreditLotsInTx(tx, row.enrollment_id, now);
       });
     }
 

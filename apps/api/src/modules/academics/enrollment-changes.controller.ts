@@ -20,7 +20,9 @@ import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
   adminEnrollmentChangeQuery,
   createEnrollmentChangeRequestInput,
+  createHandoffNoteInput,
   enrollmentChangeRequestOutput,
+  handoffNoteOutput,
   reviewEnrollmentChangeRequestInput,
   withdrawEnrollmentChangeRequestInput,
 } from './enrollment-changes.dto';
@@ -123,5 +125,35 @@ export class EnrollmentChangesController {
         key,
       )
     ).body;
+  }
+
+  @Get('enrollments/:id/handoff-notes')
+  @ApiParam(idParam)
+  @ApiQueryInput(pageInput)
+  @ApiOutput(pageOf(handoffNoteOutput))
+  listHandoffNotes(@Req() req: AuthRequest, @Param('id') rawId: string, @Query() query: unknown) {
+    return this.service.listHandoffNotes(actorFrom(req), parse(id, rawId), parse(pageInput, query));
+  }
+
+  @Post('enrollments/:id/handoff-notes')
+  @Idempotent()
+  @ApiParam(idParam)
+  @ApiInput(createHandoffNoteInput)
+  @ApiOutput(handoffNoteOutput, 201)
+  async createHandoffNote(
+    @Req() req: AuthRequest,
+    @Param('id') rawId: string,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const out = await this.service.createHandoffNote(
+      actorFrom(req),
+      parse(id, rawId),
+      parse(createHandoffNoteInput, body),
+      key,
+    );
+    res.status(out.status);
+    return out.body;
   }
 }
