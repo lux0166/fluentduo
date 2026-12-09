@@ -3946,7 +3946,7 @@ test('OnboardingBlueprint guides awaiting_diagnostic/awaiting_plan and JourneyPa
   await expect(page).toHaveURL(new RegExp(`/student/lo-trinh`));
 
   // 2. OnboardingBlueprint awaiting_diagnostic with available credits
-  await expect(page.getByText('Khung lộ trình cá nhân hóa', { exact: true })).toBeVisible();
+  await expect(page.getByText('Khung lộ trình học', { exact: true })).toBeVisible();
   await expect(page.getByText('Bước 1: Đánh giá đầu vào', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /Đặt buổi đánh giá đầu vào/ })).toBeVisible();
   await page.screenshot({
@@ -4517,7 +4517,7 @@ test('LearnerProgressView renders 4 Efficacy KPIs, Dumbbell, ScoreTrend, EffortB
   const kpiStrip = page.getByRole('group', { name: 'Chỉ số hiệu quả lộ trình', exact: true });
   await expect(kpiStrip).toBeVisible();
   await expect(kpiStrip.getByText('Tăng trưởng thực', { exact: true })).toBeVisible();
-  await expect(kpiStrip.getByText('Kỹ năng bứt phá', { exact: true })).toBeVisible();
+  await expect(kpiStrip.getByText('Kỹ năng tiến bộ rõ nhất', { exact: true })).toBeVisible();
   await expect(kpiStrip.getByText('Chuyên cần & Bài tập', { exact: true })).toBeVisible();
   await expect(kpiStrip.getByText('Mục tiêu lộ trình', { exact: true })).toBeVisible();
   await expect(kpiStrip.getByText('1/2 mục tiêu', { exact: true })).toBeVisible();
@@ -5543,14 +5543,14 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
 
   await folderTabs.getByText('Bảng học', { exact: true }).click();
   await expect(page).toHaveURL(/\/student\/bang-hoc/);
-  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Trợ lý học tập' })).toBeVisible();
 
   await railLinks.nth(4).click();
   await expect(page).toHaveURL(/\/student\/tu-luyen/);
-  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Trợ lý học tập' })).toBeVisible();
 
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Trợ lý học tập' })).toHaveCount(0);
   await page.goto('/student');
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
@@ -6363,7 +6363,7 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
   try {
     await coachInput.fill('Nháp giữ nguyên khi đổi màn hình');
     await page.getByTestId('learner-ai-close').click();
-    await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Trợ lý học tập' })).toHaveCount(0);
     await page.getByTestId('learner-ai-fab').click();
     await expect(coachInput).toHaveValue('Nháp giữ nguyên khi đổi màn hình');
     await expect(liveReplies).toContainText('Phản hồi trực tiếp từ máy chủ AI');
@@ -6464,7 +6464,7 @@ test('Learner Fleet Ctrl+K palette, 3-mode theme, contextual AI coach, dictation
     });
   });
   await page.goto('/student/lo-trinh');
-  const defaultCoach = page.getByRole('region', { name: 'Gia sư AI' });
+  const defaultCoach = page.getByRole('region', { name: 'Trợ lý học tập' });
   await expect(defaultCoach).toBeVisible();
   await defaultCoach.getByRole('tab', { name: /Gợi ý/ }).click();
   await expect(defaultCoach.getByRole('link', { name: 'Mở Sổ từ' })).toHaveAttribute(
@@ -7430,7 +7430,7 @@ test('Alex AI drawer survives enrollments-changed event, mid-stream close+naviga
   await expect(page.getByTestId('learner-coach-listening')).toBeVisible();
   await page.locator('#learner-fleet-coach-input').focus();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Trợ lý học tập' })).toHaveCount(0);
   const abortCountAfterClose = await page.evaluate(
     () => (window as unknown as { __speechAbortCount?: number }).__speechAbortCount ?? 0,
   );
@@ -7451,7 +7451,7 @@ test('Alex AI drawer survives enrollments-changed event, mid-stream close+naviga
 
   // Close Alex mid-stream and SPA-navigate to /student/lich-hoc
   await page.getByTestId('learner-ai-close').click();
-  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Trợ lý học tập' })).toHaveCount(0);
   await page
     .locator('.learner-fleet-rail nav.nav-dock')
     .getByRole('link', { name: 'Lịch học 1-1', exact: true })
@@ -7482,9 +7482,7 @@ test('Alex AI drawer survives enrollments-changed event, mid-stream close+naviga
   await expect(page).toHaveURL(new RegExp(`ho-so=${secondEnrollmentId}`));
   await expect(coachInput).toHaveValue('');
   await expect(liveReplies).toHaveCount(0);
-  await expect(page.getByLabel('Chọn hội thoại gần đây với Alex')).toContainText(
-    'Hội thoại Công sở',
-  );
+  await expect(page.getByLabel('Chọn hội thoại gần đây')).toContainText('Hội thoại Công sở');
   await expect(page.getByTestId('learner-ai-popup')).toContainText('Thuyết trình báo cáo tuần');
   expect(
     recRequestsByEnrollment[secondEnrollmentId],

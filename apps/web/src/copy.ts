@@ -197,7 +197,7 @@ const errors: Record<string, string> = {
     'Phản hồi AI không đạt kiểm tra cấu trúc hoặc trích dẫn nguyên văn nên đã bị chặn.',
   AI_PROVIDER_ERROR: 'Dịch vụ AI tạm thời gặp lỗi kết nối. Bạn vẫn có thể thao tác thủ công.',
   AI_STREAM_INTERRUPTED:
-    'Kết nối với Alex bị gián đoạn trước khi hoàn tất câu trả lời. Bạn hãy thử gửi lại.',
+    'Trợ lý tạm thời mất kết nối trước khi hoàn tất câu trả lời. Bạn hãy thử gửi lại.',
   INVALID_AI_ENDPOINT: 'URL endpoint AI phải là đường dẫn HTTPS công khai hợp lệ.',
   INVALID_AI_CONFIGURATION: 'Chế độ Trực tiếp không thể sử dụng nhà cung cấp Mô phỏng kiểm thử.',
   AI_API_KEY_REQUIRED: 'Cần có khóa API khi bật chế độ thực thi Trực tiếp.',
@@ -212,7 +212,7 @@ const errors: Record<string, string> = {
   SUBMISSION_ASSIGNMENT_MISMATCH: 'Bài nộp không thuộc bài tập đã chọn.',
   PLAN_NOT_CURRENT: 'Cần có lộ trình đang áp dụng để thực hiện thao tác này.',
   ONBOARDING_REQUIRED:
-    'Hồ sơ cần hoàn tất buổi đánh giá đầu vào và công bố lộ trình trước khi mở chế độ tự luyện cá nhân hóa. Bạn có thể dùng chế độ Khởi động chẩn đoán.',
+    'Hồ sơ cần hoàn tất buổi đánh giá đầu vào và công bố lộ trình trước khi mở đầy đủ chế độ tự luyện. Bạn có thể dùng chế độ Khởi động chẩn đoán.',
   MAX_ATTEMPTS_REACHED:
     'Phiên luyện tập này đã đạt tối đa 3 lần thử. Hãy tạo phiên luyện tập mới để tiếp tục.',
   RATE_LIMITED: 'Bạn thao tác quá nhanh. Hãy đợi một lát rồi thử lại.',

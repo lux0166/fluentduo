@@ -497,8 +497,8 @@ function LearnerShellInner({
                   <button
                     type="button"
                     data-testid="learner-ai-toggle"
-                    data-tip={isAiVisible ? 'Ẩn Alex · Gia sư AI' : 'Mở Alex · Gia sư AI'}
-                    aria-label={isAiVisible ? 'Ẩn Alex · Gia sư AI' : 'Mở Alex · Gia sư AI'}
+                    data-tip={isAiVisible ? 'Ẩn Trợ lý học tập' : 'Mở Trợ lý học tập'}
+                    aria-label={isAiVisible ? 'Ẩn Trợ lý học tập' : 'Mở Trợ lý học tập'}
                     aria-pressed={isAiVisible}
                     aria-expanded={isAiVisible}
                     onClick={onToggleAi}
@@ -597,7 +597,7 @@ function LearnerShellInner({
                     ref={!isDesktop ? aiHeaderToggleRef : undefined}
                     type="button"
                     data-testid="learner-ai-toggle"
-                    aria-label={isAiVisible ? 'Ẩn Alex · Gia sư AI' : 'Mở Alex · Gia sư AI'}
+                    aria-label={isAiVisible ? 'Ẩn Trợ lý học tập' : 'Mở Trợ lý học tập'}
                     aria-pressed={isAiVisible}
                     aria-expanded={isAiVisible}
                     onClick={onToggleAi}
@@ -664,7 +664,7 @@ function LearnerShellInner({
         <div
           ref={aiPopupRef}
           role="region"
-          aria-label="Alex · Gia sư AI"
+          aria-label="Trợ lý học tập"
           aria-hidden={!isAiVisible || undefined}
           data-testid="learner-ai-popup"
           className={cn(
@@ -688,9 +688,9 @@ function LearnerShellInner({
             variant="outline"
             size="icon"
             data-testid="learner-ai-fab"
-            aria-label="Ẩn Alex · Gia sư AI"
+            aria-label="Ẩn Trợ lý học tập"
             aria-expanded={true}
-            title="Ẩn Alex · Gia sư AI"
+            title="Ẩn Trợ lý học tập"
             onClick={onToggleAi}
             className="fixed right-5 bottom-5 z-40 size-11 min-h-11 min-w-11 rounded-full bg-card shadow-md"
           >
@@ -702,14 +702,14 @@ function LearnerShellInner({
             type="button"
             variant="default"
             data-testid="learner-ai-fab"
-            aria-label="Mở Alex · Gia sư AI"
+            aria-label="Mở Trợ lý học tập"
             aria-expanded={false}
-            title="Mở Alex · Gia sư AI"
+            title="Mở Trợ lý học tập"
             onClick={onToggleAi}
             className="fixed right-5 bottom-5 z-40 min-h-11 rounded-full px-4 text-xs font-semibold shadow-md"
           >
             <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
-            <span>Alex · Gia sư AI</span>
+            <span>Trợ lý học tập</span>
           </Button>
         ))}
 

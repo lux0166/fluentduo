@@ -130655,7 +130655,8 @@
                         "quick-check-v5",
                         "quick-check-v6",
                         "deep-placement-v1",
-                        "ai-placement-v1"
+                        "ai-placement-v1",
+                        "ai-placement-v2"
                       ]
                     },
                     "ai_assessment_available": {
@@ -131124,7 +131125,8 @@
                         "version": {
                           "type": "string",
                           "enum": [
-                            "ai-placement-v1"
+                            "ai-placement-v1",
+                            "ai-placement-v2"
                           ]
                         },
                         "generation_id": {
@@ -131156,6 +131158,49 @@
                           "minimum": 1,
                           "maximum": 9007199254740991
                         },
+                        "passages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "cloze",
+                                  "single",
+                                  "double_a",
+                                  "double_b"
+                                ]
+                              },
+                              "group_key": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "heading": {
+                                "type": "string"
+                              },
+                              "body": {
+                                "type": "string"
+                              },
+                              "translation_vi": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "label",
+                              "heading",
+                              "body"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "reading_passage": {
                           "type": "object",
                           "properties": {
@@ -131186,19 +131231,22 @@
                             "properties": {
                               "id": {
                                 "type": "string",
-                                "pattern": "^q(?:[1-9]|10)$"
+                                "pattern": "^q(?:[1-9]|[12][0-9]|30)$"
                               },
                               "order_index": {
                                 "type": "integer",
                                 "minimum": 1,
-                                "maximum": 10
+                                "maximum": 30
                               },
                               "section": {
                                 "type": "string",
                                 "enum": [
                                   "grammar_vocab",
-                                  "reading",
-                                  "pragmatics"
+                                  "cloze",
+                                  "reading_single",
+                                  "reading_double",
+                                  "pragmatics",
+                                  "reading"
                                 ]
                               },
                               "cefr": {
@@ -131210,6 +131258,9 @@
                                   "B2",
                                   "C1"
                                 ]
+                              },
+                              "passage_id": {
+                                "type": "string"
                               },
                               "context_line": {
                                 "type": "string"
@@ -131292,9 +131343,93 @@
                             "additionalProperties": false
                           }
                         },
+                        "writing_tasks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "enum": [
+                                  "task1",
+                                  "task2"
+                                ]
+                              },
+                              "weight": {
+                                "type": "number",
+                                "minimum": 0.1,
+                                "maximum": 1
+                              },
+                              "title_vi": {
+                                "type": "string",
+                                "minLength": 4,
+                                "maxLength": 180
+                              },
+                              "scenario_context_vi": {
+                                "type": "string",
+                                "minLength": 10,
+                                "maxLength": 500
+                              },
+                              "prompt_en": {
+                                "type": "string",
+                                "minLength": 15,
+                                "maxLength": 600
+                              },
+                              "instruction_vi": {
+                                "type": "string",
+                                "minLength": 10,
+                                "maxLength": 450
+                              },
+                              "min_words": {
+                                "type": "integer",
+                                "minimum": 15,
+                                "maximum": 200
+                              },
+                              "max_words": {
+                                "type": "integer",
+                                "minimum": 40,
+                                "maximum": 400
+                              },
+                              "rubric_focus": {
+                                "minItems": 2,
+                                "maxItems": 4,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 3,
+                                  "maxLength": 160
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "weight",
+                              "title_vi",
+                              "scenario_context_vi",
+                              "prompt_en",
+                              "instruction_vi",
+                              "min_words",
+                              "max_words",
+                              "rubric_focus"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "writing_task": {
                           "type": "object",
                           "properties": {
+                            "id": {
+                              "type": "string",
+                              "enum": [
+                                "task1",
+                                "task2"
+                              ]
+                            },
+                            "weight": {
+                              "type": "number",
+                              "minimum": 0.1,
+                              "maximum": 1
+                            },
                             "title_vi": {
                               "type": "string",
                               "minLength": 4,
@@ -131308,22 +131443,22 @@
                             "prompt_en": {
                               "type": "string",
                               "minLength": 15,
-                              "maxLength": 500
+                              "maxLength": 600
                             },
                             "instruction_vi": {
                               "type": "string",
                               "minLength": 10,
-                              "maxLength": 400
+                              "maxLength": 450
                             },
                             "min_words": {
                               "type": "integer",
                               "minimum": 15,
-                              "maximum": 120
+                              "maximum": 200
                             },
                             "max_words": {
                               "type": "integer",
                               "minimum": 40,
-                              "maximum": 300
+                              "maximum": 400
                             },
                             "rubric_focus": {
                               "minItems": 2,
@@ -131332,7 +131467,7 @@
                               "items": {
                                 "type": "string",
                                 "minLength": 3,
-                                "maxLength": 140
+                                "maxLength": 160
                               }
                             }
                           },
@@ -131357,8 +131492,10 @@
                         "theme_label",
                         "recommended_minutes",
                         "total_questions",
+                        "passages",
                         "reading_passage",
                         "questions",
+                        "writing_tasks",
                         "writing_task"
                       ],
                       "additionalProperties": false
@@ -131771,6 +131908,22 @@
                         "writing_draft": {
                           "type": "string"
                         },
+                        "writing_drafts": {
+                          "type": "object",
+                          "properties": {
+                            "task1": {
+                              "type": "string"
+                            },
+                            "task2": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "task1",
+                            "task2"
+                          ],
+                          "additionalProperties": false
+                        },
                         "ai_evaluation": {
                           "nullable": true,
                           "type": "object",
@@ -131778,7 +131931,8 @@
                             "version": {
                               "type": "string",
                               "enum": [
-                                "ai-placement-v1"
+                                "ai-placement-v1",
+                                "ai-placement-v2"
                               ]
                             },
                             "provenance": {
@@ -131812,12 +131966,12 @@
                             "total_correct": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 10
+                              "maximum": 30
                             },
                             "total_questions": {
                               "type": "integer",
                               "minimum": 1,
-                              "maximum": 10
+                              "maximum": 30
                             },
                             "total_percent": {
                               "type": "integer",
@@ -131833,8 +131987,11 @@
                                     "type": "string",
                                     "enum": [
                                       "grammar_vocab",
-                                      "reading",
-                                      "pragmatics"
+                                      "cloze",
+                                      "reading_single",
+                                      "reading_double",
+                                      "pragmatics",
+                                      "reading"
                                     ]
                                   },
                                   "label": {
@@ -131843,12 +132000,12 @@
                                   "correct": {
                                     "type": "integer",
                                     "minimum": 0,
-                                    "maximum": 10
+                                    "maximum": 30
                                   },
                                   "total": {
                                     "type": "integer",
                                     "minimum": 0,
-                                    "maximum": 10
+                                    "maximum": 30
                                   },
                                   "percent": {
                                     "type": "integer",
@@ -131883,12 +132040,12 @@
                                   "correct": {
                                     "type": "integer",
                                     "minimum": 0,
-                                    "maximum": 10
+                                    "maximum": 30
                                   },
                                   "total": {
                                     "type": "integer",
                                     "minimum": 0,
-                                    "maximum": 10
+                                    "maximum": 30
                                   },
                                   "percent": {
                                     "type": "integer",
@@ -131920,7 +132077,7 @@
                                 "word_count": {
                                   "type": "integer",
                                   "minimum": 0,
-                                  "maximum": 2000
+                                  "maximum": 4000
                                 },
                                 "score": {
                                   "nullable": true,
@@ -132033,12 +132190,187 @@
                                   ],
                                   "additionalProperties": false
                                 },
-                                "corrections": {
-                                  "maxItems": 5,
+                                "tasks": {
+                                  "maxItems": 2,
                                   "type": "array",
                                   "items": {
                                     "type": "object",
                                     "properties": {
+                                      "task_id": {
+                                        "type": "string",
+                                        "enum": [
+                                          "task1",
+                                          "task2"
+                                        ]
+                                      },
+                                      "title_vi": {
+                                        "type": "string",
+                                        "minLength": 2,
+                                        "maxLength": 180
+                                      },
+                                      "weight": {
+                                        "type": "number",
+                                        "minimum": 0.1,
+                                        "maximum": 1
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "enum": [
+                                          "scored",
+                                          "insufficient",
+                                          "not_attempted",
+                                          "pending_ai_retry"
+                                        ]
+                                      },
+                                      "word_count": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 2000
+                                      },
+                                      "score": {
+                                        "nullable": true,
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 100
+                                      },
+                                      "cefr": {
+                                        "nullable": true,
+                                        "type": "string",
+                                        "enum": [
+                                          "A1",
+                                          "A2",
+                                          "B1",
+                                          "B2",
+                                          "C1",
+                                          null
+                                        ]
+                                      },
+                                      "criteria": {
+                                        "nullable": true,
+                                        "type": "object",
+                                        "properties": {
+                                          "task_achievement": {
+                                            "type": "object",
+                                            "properties": {
+                                              "score": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 100
+                                              },
+                                              "note_vi": {
+                                                "type": "string",
+                                                "minLength": 4,
+                                                "maxLength": 240
+                                              }
+                                            },
+                                            "required": [
+                                              "score",
+                                              "note_vi"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "coherence": {
+                                            "type": "object",
+                                            "properties": {
+                                              "score": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 100
+                                              },
+                                              "note_vi": {
+                                                "type": "string",
+                                                "minLength": 4,
+                                                "maxLength": 240
+                                              }
+                                            },
+                                            "required": [
+                                              "score",
+                                              "note_vi"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "lexical_resource": {
+                                            "type": "object",
+                                            "properties": {
+                                              "score": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 100
+                                              },
+                                              "note_vi": {
+                                                "type": "string",
+                                                "minLength": 4,
+                                                "maxLength": 240
+                                              }
+                                            },
+                                            "required": [
+                                              "score",
+                                              "note_vi"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "grammar_accuracy": {
+                                            "type": "object",
+                                            "properties": {
+                                              "score": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 100
+                                              },
+                                              "note_vi": {
+                                                "type": "string",
+                                                "minLength": 4,
+                                                "maxLength": 240
+                                              }
+                                            },
+                                            "required": [
+                                              "score",
+                                              "note_vi"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "required": [
+                                          "task_achievement",
+                                          "coherence",
+                                          "lexical_resource",
+                                          "grammar_accuracy"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "feedback_vi": {
+                                        "type": "string",
+                                        "minLength": 4,
+                                        "maxLength": 600
+                                      }
+                                    },
+                                    "required": [
+                                      "task_id",
+                                      "title_vi",
+                                      "weight",
+                                      "status",
+                                      "word_count",
+                                      "score",
+                                      "cefr",
+                                      "criteria",
+                                      "feedback_vi"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "corrections": {
+                                  "maxItems": 6,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "task_id": {
+                                        "type": "string",
+                                        "enum": [
+                                          "task1",
+                                          "task2"
+                                        ]
+                                      },
                                       "original": {
                                         "type": "string",
                                         "minLength": 1,
@@ -132066,7 +132398,7 @@
                                 "feedback_vi": {
                                   "type": "string",
                                   "minLength": 4,
-                                  "maxLength": 600
+                                  "maxLength": 800
                                 }
                               },
                               "required": [
@@ -132094,6 +132426,21 @@
                               "type": "object",
                               "properties": {
                                 "grammar_vocab": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                "cloze": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                "reading_single": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                "reading_double": {
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 100
@@ -132275,6 +132622,7 @@
                         "flagged_questions",
                         "diagnostic_result",
                         "writing_draft",
+                        "writing_drafts",
                         "ai_evaluation",
                         "started_at",
                         "submitted_at",
@@ -132634,12 +132982,26 @@
                         "type": "string",
                         "maxLength": 4000
                       },
+                      "writing_drafts": {
+                        "type": "object",
+                        "properties": {
+                          "task1": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "task2": {
+                            "type": "string",
+                            "maxLength": 4000
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "flagged": {
-                        "maxItems": 10,
+                        "maxItems": 30,
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "pattern": "^q(?:[1-9]|10)$"
+                          "pattern": "^q(?:[1-9]|[12][0-9]|30)$"
                         }
                       }
                     },
@@ -132679,6 +133041,20 @@
                       "writing_draft": {
                         "type": "string",
                         "maxLength": 4000
+                      },
+                      "writing_drafts": {
+                        "type": "object",
+                        "properties": {
+                          "task1": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "task2": {
+                            "type": "string",
+                            "maxLength": 4000
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "elapsed_seconds": {
                         "type": "integer",

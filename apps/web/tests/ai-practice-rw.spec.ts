@@ -86,7 +86,7 @@ test('student enters Tự luyện AI via 6th nav tab and /student/lo-trinh CTA, 
       student.getByRole('heading', { level: 1, name: 'Tự luyện AI', exact: true }),
     ).toBeVisible();
     await expect(student.getByTestId('practice-warmup-banner')).toContainText(
-      'Khởi động chẩn đoán (chưa cá nhân hóa trước đánh giá đầu vào)',
+      'Bài luyện khởi động (trước khi kiểm tra đầu vào)',
     );
     await expect(student.locator('[aria-label="Kỹ năng nên ưu tiên"]')).toHaveCount(0);
 

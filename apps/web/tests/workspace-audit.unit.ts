@@ -279,3 +279,72 @@ test('in-scope workspace Button icons use data-icon without redundant size props
   assert.deepEqual(violations, []);
   assert.ok(dataIconCount >= 80, `Expected >= 80 Button data-icon usages, saw ${dataIconCount}`);
 });
+
+export const ANTI_SLOP_STUDENT_FILES: readonly string[] = [
+  'first-conversation.tsx',
+  'components/ai-typewriter-utils.ts',
+  'pce/student-roadmap-view.tsx',
+  'assessment/deep-results-view.tsx',
+  'components/shell/learner-shell.tsx',
+  'components/shell/learner-fleet-aside.tsx',
+  'components/shell/learner-guided-tour.tsx',
+  'components/shell/learner-coach-engine.ts',
+  'copy.ts',
+  'student.tsx',
+  'learner-progress.tsx',
+  'learner-roadmap.tsx',
+  'ai-practice.tsx',
+  'trial-lesson.tsx',
+  'public-catalog.tsx',
+  'exams/exam-generator-page.tsx',
+  'exams/exam-runner.tsx',
+  'quick-check.tsx',
+  'assessment/ai-assessment-workspace.tsx',
+  'assessment/ai-results-view.tsx',
+];
+
+export const FORBIDDEN_AI_SLOP_PHRASES: readonly string[] = [
+  'độc nhất',
+  'AI tự sinh',
+  'Không trùng đề',
+  'văn bản nguyên bản',
+  'Phân tích AI cá nhân hóa',
+  'Đề xuất cá nhân hóa',
+  'Khung lộ trình cá nhân hóa',
+  'Giáo trình cá nhân hóa',
+  'Sẵn sàng tạo đề cá nhân hóa',
+  'Lộ trình cá nhân hóa',
+  'Alex · Gia sư AI',
+  'Chào bạn, mình là Alex',
+  'Kỹ năng bứt phá',
+  'tự động lồng ghép',
+  'Đề được tạo bởi Alex AI',
+  'Alex chữa đề này',
+  'chống trùng lặp',
+  'tầng CEFR',
+  'Trung cao cấp độc lập',
+];
+
+test('student-facing UI files contain zero forbidden AI writing slop phrases or raw evaluation.model leaks', () => {
+  const candidate = path.join(process.cwd(), 'apps', 'web', 'src');
+  const srcDir = existsSync(candidate) ? candidate : path.join(process.cwd(), 'src');
+  const violations: string[] = [];
+
+  for (const rel of ANTI_SLOP_STUDENT_FILES) {
+    const fullPath = path.join(srcDir, rel);
+    assert.ok(existsSync(fullPath), `Expected student UI file to exist: ${rel}`);
+    const content = readFileSync(fullPath, 'utf8');
+    const lowered = content.toLocaleLowerCase('vi');
+
+    for (const phrase of FORBIDDEN_AI_SLOP_PHRASES) {
+      if (lowered.includes(phrase.toLocaleLowerCase('vi'))) {
+        violations.push(`${rel}: forbidden phrase "${phrase}"`);
+      }
+    }
+    if (/\bevaluation\.model\b/.test(content)) {
+      violations.push(`${rel}: leaks raw evaluation.model onto student UI`);
+    }
+  }
+
+  assert.deepEqual(violations, []);
+});

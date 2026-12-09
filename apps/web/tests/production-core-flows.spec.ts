@@ -516,7 +516,7 @@ test('hard-gates /student and /student/* until onboarding interview and initial 
   await page.goto('/student');
   await expect(page).toHaveURL(/\/student\/bat-dau$/);
   await expect(page.locator('.learner-fleet-rail')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Gia sư AI' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Trợ lý học tập' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Lưu và làm sau' })).toHaveCount(0);
 
   await page.goto('/student/khoa-hoc');
@@ -621,7 +621,7 @@ test('1-click email verification activates without password and opens /student/b
   await expect(page.getByRole('list', { name: 'Tiến trình cuộc trò chuyện' })).toBeVisible();
 });
 
-test('learner can open and dismiss floating Gia sư AI popup without shifting main width and preference persists', async ({
+test('learner can open and dismiss floating Trợ lý học tập popup without shifting main width and preference persists', async ({
   page,
 }) => {
   const activeEnrollment = {
@@ -658,7 +658,7 @@ test('learner can open and dismiss floating Gia sư AI popup without shifting ma
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student');
 
-  const aiPanel = page.getByRole('region', { name: 'Gia sư AI' });
+  const aiPanel = page.getByRole('region', { name: 'Trợ lý học tập' });
   const headerToggle = page.getByTestId('learner-ai-toggle');
   const floatingFab = page.getByTestId('learner-ai-fab');
 
@@ -862,7 +862,7 @@ test('Quick Assessment workspace renders focused 2-skill layout, single-question
   await expect(page.getByText('Nói chưa đánh giá.')).toBeVisible();
   const quickAiSummary = page.getByTestId('quick-ai-summary');
   await expect(quickAiSummary).toBeVisible();
-  await expect(quickAiSummary).toContainText('Alex · Gia sư AI');
+  await expect(quickAiSummary).toContainText('Nhận xét kết quả');
   await expect(quickAiSummary).toContainText('3/4');
   const quickShellNavyLeaks = await page.evaluate(() => {
     const nodes = Array.from(document.querySelectorAll('.aw-shell, .aw-shell *'));
@@ -1881,7 +1881,7 @@ test('deep assessment results surface real ai_live commentary and upgrade determ
 
   await retryBtn.click();
   await expect.poll(() => generateCalls).toBe(1);
-  await expect(deepSummary).toContainText('Phân tích AI cá nhân hóa');
+  await expect(deepSummary).toContainText('Đã cập nhật từ bài kiểm tra');
   await expect(deepSummary).toContainText(
     'AI nhận thấy bạn mạnh ở Part 1–2 (80%+) nhưng hụt tốc độ đọc hiểu Part 7 (50%).',
   );

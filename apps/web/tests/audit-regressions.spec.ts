@@ -1753,7 +1753,7 @@ test('BUG-03, BUG-05 & BUG-26: Alex AI drawer does not pin ghost thread_id after
           contentType: 'text/event-stream; charset=utf-8',
           body:
             `event: meta\ndata: ${JSON.stringify({ type: 'meta', thread_id: ghostThreadId, entity_label: null })}\n\n` +
-            `event: error\ndata: ${JSON.stringify({ type: 'error', code: 'AI_PROVIDER_ERROR', message: 'Alex tạm thời gặp sự cố kết nối.' })}\n\n`,
+            `event: error\ndata: ${JSON.stringify({ type: 'error', code: 'AI_PROVIDER_ERROR', message: 'Trợ lý tạm thời mất kết nối.' })}\n\n`,
         });
       }
       // Turn 2: simulates reverse-proxy / old server returning 200 text/html instead of SSE
@@ -1803,7 +1803,7 @@ test('BUG-03, BUG-05 & BUG-26: Alex AI drawer does not pin ghost thread_id after
   });
 
   await page.goto('/student/de-thi?ho-so=' + enrollment.id);
-  const fab = page.locator('button[aria-label="Mở Alex · Gia sư AI"]:visible').first();
+  const fab = page.locator('button[aria-label="Mở Trợ lý học tập"]:visible').first();
   await fab.click();
 
   const input = page.locator('#learner-fleet-coach-input');
@@ -1815,7 +1815,7 @@ test('BUG-03, BUG-05 & BUG-26: Alex AI drawer does not pin ghost thread_id after
   await input.fill(longQuestion);
   await input.press('Enter');
   await expect(page.getByTestId('learner-coach-error')).toContainText(
-    'Alex tạm thời gặp sự cố kết nối.',
+    'Trợ lý tạm thời mất kết nối.',
   );
 
   // Turn 2: retries; hits non-SSE 200 text/html -> falls back to /coach-ask WITHOUT ghost thread_id!

@@ -40036,7 +40036,7 @@ export interface operations {
                         onboarding_step: "portrait" | "proposal" | "completed";
                         onboarding_version: number;
                         /** @enum {string} */
-                        blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1" | "ai-placement-v1";
+                        blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1" | "ai-placement-v1" | "ai-placement-v2";
                         ai_assessment_available: boolean;
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
@@ -40112,7 +40112,7 @@ export interface operations {
                         } | null;
                         ai_exam: {
                             /** @enum {string} */
-                            version: "ai-placement-v1";
+                            version: "ai-placement-v1" | "ai-placement-v2";
                             generation_id: string;
                             generated_at: string;
                             /** @enum {string} */
@@ -40121,6 +40121,16 @@ export interface operations {
                             theme_label: string;
                             recommended_minutes: number;
                             total_questions: number;
+                            passages: {
+                                id: string;
+                                /** @enum {string} */
+                                kind: "cloze" | "single" | "double_a" | "double_b";
+                                group_key?: string;
+                                label: string;
+                                heading: string;
+                                body: string;
+                                translation_vi?: string;
+                            }[];
                             reading_passage: {
                                 label: string;
                                 heading: string;
@@ -40131,9 +40141,10 @@ export interface operations {
                                 id: string;
                                 order_index: number;
                                 /** @enum {string} */
-                                section: "grammar_vocab" | "reading" | "pragmatics";
+                                section: "grammar_vocab" | "cloze" | "reading_single" | "reading_double" | "pragmatics" | "reading";
                                 /** @enum {string} */
                                 cefr: "A1" | "A2" | "B1" | "B2" | "C1";
+                                passage_id?: string;
                                 context_line?: string;
                                 prompt: string;
                                 options: {
@@ -40150,7 +40161,22 @@ export interface operations {
                                     explanation_vi: string;
                                 };
                             }[];
+                            writing_tasks: {
+                                /** @enum {string} */
+                                id: "task1" | "task2";
+                                weight: number;
+                                title_vi: string;
+                                scenario_context_vi: string;
+                                prompt_en: string;
+                                instruction_vi: string;
+                                min_words: number;
+                                max_words: number;
+                                rubric_focus: string[];
+                            }[];
                             writing_task: {
+                                /** @enum {string} */
+                                id?: "task1" | "task2";
+                                weight?: number;
                                 title_vi: string;
                                 scenario_context_vi: string;
                                 prompt_en: string;
@@ -40217,9 +40243,13 @@ export interface operations {
                                 priority_gaps: (1 | 2 | 3 | 4 | 5 | 6 | 7)[];
                             } | null;
                             writing_draft: string;
+                            writing_drafts: {
+                                task1: string;
+                                task2: string;
+                            };
                             ai_evaluation: {
                                 /** @enum {string} */
-                                version: "ai-placement-v1";
+                                version: "ai-placement-v1" | "ai-placement-v2";
                                 /** @enum {string} */
                                 provenance: "ai_live" | "fixture" | "objective_only_fallback";
                                 provider: string;
@@ -40233,7 +40263,7 @@ export interface operations {
                                 total_percent: number;
                                 section_breakdown: {
                                     /** @enum {string} */
-                                    section: "grammar_vocab" | "reading" | "pragmatics";
+                                    section: "grammar_vocab" | "cloze" | "reading_single" | "reading_double" | "pragmatics" | "reading";
                                     label: string;
                                     correct: number;
                                     total: number;
@@ -40271,7 +40301,40 @@ export interface operations {
                                             note_vi: string;
                                         };
                                     } | null;
+                                    tasks?: {
+                                        /** @enum {string} */
+                                        task_id: "task1" | "task2";
+                                        title_vi: string;
+                                        weight: number;
+                                        /** @enum {string} */
+                                        status: "scored" | "insufficient" | "not_attempted" | "pending_ai_retry";
+                                        word_count: number;
+                                        score: number | null;
+                                        /** @enum {string|null} */
+                                        cefr: "A1" | "A2" | "B1" | "B2" | "C1" | null;
+                                        criteria: {
+                                            task_achievement: {
+                                                score: number;
+                                                note_vi: string;
+                                            };
+                                            coherence: {
+                                                score: number;
+                                                note_vi: string;
+                                            };
+                                            lexical_resource: {
+                                                score: number;
+                                                note_vi: string;
+                                            };
+                                            grammar_accuracy: {
+                                                score: number;
+                                                note_vi: string;
+                                            };
+                                        } | null;
+                                        feedback_vi: string;
+                                    }[];
                                     corrections: {
+                                        /** @enum {string} */
+                                        task_id?: "task1" | "task2";
                                         original: string;
                                         improved: string;
                                         reason_vi: string;
@@ -40282,6 +40345,9 @@ export interface operations {
                                 indicative_band: "A1" | "A2" | "B1" | "B2" | "C1";
                                 skill_scores: {
                                     grammar_vocab: number;
+                                    cloze?: number;
+                                    reading_single?: number;
+                                    reading_double?: number;
                                     reading: number;
                                     pragmatics: number;
                                     writing: number | null;
@@ -40398,6 +40464,10 @@ export interface operations {
                         [key: string]: "a" | "b" | "c" | "d";
                     };
                     writing_draft?: string;
+                    writing_drafts?: {
+                        task1?: string;
+                        task2?: string;
+                    };
                     flagged?: string[];
                 } | {
                     /** @enum {string} */
@@ -40407,6 +40477,10 @@ export interface operations {
                         [key: string]: "a" | "b" | "c" | "d";
                     };
                     writing_draft?: string;
+                    writing_drafts?: {
+                        task1?: string;
+                        task2?: string;
+                    };
                     elapsed_seconds?: number;
                 } | {
                     /** @enum {string} */

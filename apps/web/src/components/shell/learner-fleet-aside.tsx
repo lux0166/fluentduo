@@ -394,7 +394,7 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
     onBeforeSend?.();
     if (!enrollmentId) {
       setCoachError({
-        message: 'Chưa có hồ sơ học đang hoạt động để hỏi Alex.',
+        message: 'Chưa có hồ sơ học đang hoạt động để đặt câu hỏi.',
         needsConsent: false,
       });
       return false;
@@ -444,7 +444,7 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
           } else if (ev.type === 'error') {
             receivedStreamError = true;
             setCoachError({
-              message: ev.message || 'Alex tạm thời gặp sự cố kết nối.',
+              message: ev.message || 'Trợ lý tạm thời mất kết nối.',
               needsConsent: ev.code === 'AI_CONSENT_REQUIRED',
             });
           }
@@ -468,7 +468,7 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
       } else if (!receivedStreamError) {
         setCoachError({
           message:
-            'Kết nối với Alex bị gián đoạn trước khi hoàn tất câu trả lời. Bạn hãy thử gửi lại.',
+            'Trợ lý tạm thời mất kết nối trước khi hoàn tất câu trả lời. Bạn hãy thử gửi lại.',
           needsConsent: false,
         });
       }
@@ -490,7 +490,7 @@ export function useLearnerCoachChat(enrollmentId: string | undefined, pathname: 
     }
   }
 
-  // Automatically trigger prompt queued via openCoachWithContext (e.g., "Alex chữa đề này")
+  // Automatically trigger prompt queued via openCoachWithContext (e.g., "Xem giải thích chi tiết")
   const pendingNonce = asideCtx?.pendingCoachPrompt?.nonce;
   useEffect(() => {
     const pending = asideCtx?.pendingCoachPrompt;
@@ -647,7 +647,7 @@ export function LearnerCoachThreadFeed({
       {coachChat.threadsSupported && (
         <div className="flex items-center gap-1.5">
           <NativeSelect
-            aria-label="Chọn hội thoại gần đây với Alex"
+            aria-label="Chọn hội thoại gần đây"
             value={coachChat.activeThreadId ?? ''}
             onChange={(e) => void coachChat.selectThread(e.target.value)}
             className="min-h-11 flex-1 text-xs"
@@ -663,8 +663,8 @@ export function LearnerCoachThreadFeed({
             type="button"
             variant="outline"
             size="icon"
-            aria-label="Tạo hội thoại Alex mới"
-            title="Tạo hội thoại Alex mới"
+            aria-label="Tạo hội thoại mới"
+            title="Tạo hội thoại mới"
             onClick={coachChat.startNewThread}
             className="size-11 min-h-11 min-w-11 shrink-0 rounded-full"
           >
@@ -721,7 +721,7 @@ export function LearnerCoachThreadFeed({
             </div>
           )}
           <CoachToolResultsList results={coachChat.streaming.toolResults} />
-          <CoachMarkdownText text={coachChat.streaming.answer || 'Alex đang trả lời…'} />
+          <CoachMarkdownText text={coachChat.streaming.answer || 'Đang xử lý câu hỏi…'} />
         </div>
       )}
 
@@ -769,7 +769,7 @@ export function LearnerCoachInlineReplies({
           role="status"
           data-testid="learner-coach-asking"
         >
-          Alex đang phân tích dữ liệu học của bạn…
+          Đang xử lý câu hỏi…
         </div>
       )}
       {error && (
@@ -1039,14 +1039,14 @@ export function LearnerCoachComposer({
       )}
 
       <label htmlFor={inputId} className="sr-only">
-        Hỏi Alex (Gia sư AI) điều gì...
+        Hỏi trợ lý học tập…
       </label>
       <input
         id={inputId}
         type="text"
         value={value}
         onChange={(ev) => onChange(ev.target.value)}
-        placeholder="Hỏi Alex (Gia sư AI) điều gì..."
+        placeholder="Hỏi trợ lý học tập…"
         className="min-h-11 w-full border-0 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-2">
@@ -1079,7 +1079,7 @@ export function LearnerCoachComposer({
             disabled={busy}
             className={cn('min-h-11 min-w-11 rounded-full')}
             aria-label={
-              busy ? 'Đang gửi câu hỏi cho Alex (Gia sư AI)' : 'Đặt câu hỏi cho Alex (Gia sư AI)'
+              busy ? 'Đang gửi câu hỏi cho Trợ lý học tập' : 'Đặt câu hỏi cho Trợ lý học tập'
             }
           >
             <IconArrowUp aria-hidden="true" />
@@ -1456,8 +1456,8 @@ export function LearnerDefaultCoachPanel() {
     <button
       type="button"
       data-testid="learner-ai-close"
-      aria-label="Ẩn Alex · Gia sư AI"
-      title="Ẩn Alex · Gia sư AI"
+      aria-label="Ẩn Trợ lý học tập"
+      title="Ẩn Trợ lý học tập"
       onClick={() => asideCtx.setAiOpen(false)}
       className="inline-flex size-11 min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
@@ -1477,7 +1477,7 @@ export function LearnerDefaultCoachPanel() {
               <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
             </span>
             <h2 className="text-base font-semibold tracking-tight text-foreground">
-              Alex · Gia sư AI
+              Trợ lý học tập
             </h2>
           </div>
           {closeButton}
@@ -1500,7 +1500,7 @@ export function LearnerDefaultCoachPanel() {
               <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
             </span>
             <h2 className="text-base font-semibold tracking-tight text-foreground">
-              Alex · Gia sư AI
+              Trợ lý học tập
             </h2>
           </div>
           {closeButton}
@@ -1517,13 +1517,13 @@ export function LearnerDefaultCoachPanel() {
             </h3>
             <p className="text-xs leading-relaxed text-muted-foreground">
               Kích hoạt 1 buổi học thử 1–1 miễn phí (0 ₫) hoặc chọn gói học để mở toàn bộ không gian
-              học tập, lịch học 1–1 và trợ lý Alex · Gia sư AI theo hồ sơ của bạn.
+              học tập, lịch học 1–1 và Trợ lý học tập theo hồ sơ của bạn.
             </p>
           </div>
 
           <div className="flex flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3.5">
             <span className="text-xs font-semibold text-foreground">
-              Alex hỗ trợ gì khi bạn bắt đầu học?
+              Trợ lý học tập hỗ trợ gì khi bạn bắt đầu học?
             </span>
             <ul className="m-0 flex list-none flex-col gap-2 p-0 text-xs text-muted-foreground">
               {[
@@ -1592,13 +1592,13 @@ export function LearnerDefaultCoachPanel() {
                 <IconMessageChatbot size={17} stroke={1.8} aria-hidden="true" />
               </span>
               <h2 className="text-base font-semibold tracking-tight text-foreground">
-                Alex · Gia sư AI
+                Trợ lý học tập
               </h2>
             </div>
             {closeButton}
           </div>
 
-          <TabsList aria-label="Chế độ Alex · Gia sư AI" className="w-full">
+          <TabsList aria-label="Chế độ Trợ lý học tập" className="w-full">
             <TabsTrigger value="chat" className="min-h-11 flex-1">
               Chat
             </TabsTrigger>

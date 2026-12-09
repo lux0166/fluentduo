@@ -807,7 +807,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               data-testid="practice-warmup-banner"
             >
               <strong className="block font-semibold">
-                Khởi động chẩn đoán (chưa cá nhân hóa trước đánh giá đầu vào)
+                Bài luyện khởi động (trước khi kiểm tra đầu vào)
               </strong>
               <span className="mt-1 block text-xs leading-relaxed">
                 Bạn có thể luyện bài khởi động chung; gợi ý theo điểm yếu sẽ mở sau khi giáo viên

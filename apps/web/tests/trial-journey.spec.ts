@@ -427,7 +427,7 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 1-unit tria
   ).toBeVisible();
   await expect(page.getByTestId('pce-ai-summary')).toBeVisible();
   await expect(
-    page.getByTestId('pce-ai-summary').getByText('Alex · Gia sư AI', { exact: true }),
+    page.getByTestId('pce-ai-summary').getByText('Nhận xét kết quả', { exact: true }),
   ).toBeVisible();
   await expect(
     roadmap.getByText('Chưa đo · GV xác nhận buổi 1', { exact: true }).first(),

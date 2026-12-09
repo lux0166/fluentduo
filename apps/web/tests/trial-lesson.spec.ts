@@ -77,7 +77,7 @@ test('unauthenticated visitor completes interactive 4-skill trial lesson and car
 
   // Post-test Registration Popup with Google 1-click signup + dismiss to preview personalized curriculum
   const signupDialog = page.getByRole('dialog', {
-    name: /Mở khóa giáo trình cá nhân hóa/,
+    name: /Mở khóa lộ trình học/,
   });
   await expect(signupDialog).toBeVisible();
   await expect(

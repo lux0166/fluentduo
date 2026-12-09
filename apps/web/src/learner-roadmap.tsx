@@ -160,7 +160,7 @@ function OnboardingBlueprint({
     {
       step: 2,
       title: 'Chốt lộ trình',
-      caption: planActive ? 'Chờ giáo viên công bố' : 'Cá nhân hóa',
+      caption: planActive ? 'Chờ giáo viên công bố' : 'Theo mục tiêu',
       status: planActive ? 'active' : 'upcoming',
       icon: <IconMap2 size={18} stroke={1.85} aria-hidden="true" />,
     },
@@ -201,7 +201,7 @@ function OnboardingBlueprint({
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-1">
                 <h2 className="text-lg font-semibold tracking-tight text-foreground">
-                  Khung lộ trình cá nhân hóa
+                  Khung lộ trình học
                 </h2>
                 <InfoTip label="Quy trình xây dựng lộ trình">
                   Lộ trình chỉ được chốt sau buổi đánh giá đầu vào với giáo viên phụ trách để mọi

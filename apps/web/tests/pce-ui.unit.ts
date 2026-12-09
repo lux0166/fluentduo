@@ -483,7 +483,8 @@ test('StudentRoadmapContent renders compact topbar, learner-friendly labels, 2x2
     }),
   );
   assert.ok(proposalHtml.includes('pce-ai-summary'));
-  assert.ok(proposalHtml.includes('Alex · Gia sư AI'));
+  assert.ok(proposalHtml.includes('Nhận xét kết quả'));
+  assert.equal(proposalHtml.includes('Alex · Gia sư AI'), false);
 });
 
 test('TeacherReviewCard renders 4-pill check strip, crisp 2-word labels, R2 citations, and HITL actions cleanly', () => {
@@ -1594,7 +1595,8 @@ test('StudentRoadmapContent renders real ai_live evaluation card on bento, opt-i
     ),
   );
   assert.ok(bentoHtml.includes('data-testid="pce-ai-evaluation-card"'));
-  assert.ok(bentoHtml.includes('Phân tích AI cá nhân hóa'));
+  assert.ok(bentoHtml.includes('Đã cập nhật từ bài kiểm tra'));
+  assert.equal(bentoHtml.includes('Phân tích AI cá nhân hóa'), false);
   assert.ok(bentoHtml.includes(liveSummary.assessment_commentary));
   assert.ok(bentoHtml.includes(liveSummary.recommended_focus));
   assert.equal(bentoHtml.includes('data-testid="pce-competency-radar"'), false);
@@ -1691,7 +1693,7 @@ test('StudentRoadmapContent renders real ai_live evaluation card on bento, opt-i
   );
   assert.ok(mismatchedHtml.includes('Phân tích lại bằng AI'));
   assert.equal(mismatchedHtml.includes(liveSummary.assessment_commentary), false);
-  assert.equal(mismatchedHtml.includes('Phân tích AI cá nhân hóa'), false);
+  assert.equal(mismatchedHtml.includes('Đã cập nhật từ bài kiểm tra'), false);
 
   // Empty ai_live framework (no summary, no ai_profile_summary) must NOT show live AI badge on hardcoded fallback copy
   const emptyLiveFramework = {
@@ -1716,7 +1718,7 @@ test('StudentRoadmapContent renders real ai_live evaluation card on bento, opt-i
       }),
     ),
   );
-  assert.equal(emptyLiveHtml.includes('Phân tích AI cá nhân hóa'), false);
+  assert.equal(emptyLiveHtml.includes('Đã cập nhật từ bài kiểm tra'), false);
 
   // Architectural hairline grid verification (no left-border AI slop box or rounded pill-soup tags on bento / opt-in workspace)
   assert.ok(bentoHtml.includes('pce-hairline-frame'));

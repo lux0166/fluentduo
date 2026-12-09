@@ -185,7 +185,7 @@ export function PublicCoursesPage() {
                   </div>
                   <h2 className="catalog-card-title">{course.title}</h2>
                   <p className="text-sm text-[var(--lp-text-muted)]">
-                    {course.description || 'Lộ trình cá nhân hóa 1 kèm 1 cùng giáo viên.'}
+                    {course.description || 'Lộ trình học 1 kèm 1 cùng giáo viên.'}
                   </p>
                   <div className="catalog-meta">
                     <span className="inline-flex items-center gap-1">

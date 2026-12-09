@@ -1,5 +1,5 @@
-export const AI_TUTOR_NAME = 'Alex';
-export const AI_TUTOR_LABEL = 'Alex · Gia sư AI';
+export const AI_TUTOR_NAME = 'Trợ lý học tập';
+export const AI_TUTOR_LABEL = 'Nhận xét kết quả';
 
 export function splitTypewriterChunks(text: string, wordsPerChunk = 2): string[] {
   const normalized = text.trim();
@@ -35,20 +35,20 @@ export interface DeepResultAiSummaryInput {
 }
 
 export function buildDeepResultAiSummary(input: DeepResultAiSummaryInput): string {
-  const lead = `Chào bạn, mình là ${AI_TUTOR_NAME}. Dựa trên ${input.totalCorrect}/${input.totalQuestions} câu Nghe–Đọc (Nghe ${input.listeningCorrect}/${input.listeningTotal}, Đọc ${input.readingCorrect}/${input.readingTotal}), trình độ sơ bộ của bạn là ${input.indicativeBand}.`;
+  const lead = `Kết quả ${input.totalCorrect}/${input.totalQuestions} câu Nghe–Đọc (Nghe ${input.listeningCorrect}/${input.listeningTotal}, Đọc ${input.readingCorrect}/${input.readingTotal}), trình độ ước lượng hiện tại là ${input.indicativeBand}.`;
 
   const strengthText =
     input.strengthLabels.length > 0
-      ? ` Điểm mạnh nổi bật ở ${input.strengthLabels.slice(0, 2).join(' và ')}.`
+      ? ` Phần làm tốt hơn nằm ở ${input.strengthLabels.slice(0, 2).join(' và ')}.`
       : '';
   const gapText =
     input.gapLabels.length > 0
-      ? ` Chặng đầu sẽ ưu tiên củng cố ${input.gapLabels.slice(0, 2).join(' và ')}.`
-      : ' Chặng đầu sẽ củng cố đồng đều phản xạ Nghe–Đọc theo mục tiêu của bạn.';
+      ? ` Chặng đầu nên tập trung củng cố ${input.gapLabels.slice(0, 2).join(' và ')}.`
+      : ' Chặng đầu sẽ củng cố đồng đều kỹ năng Nghe–Đọc theo mục tiêu của bạn.';
 
   const unmeasuredNote = input.hasSpeakingScore
-    ? ' Riêng kỹ năng Viết chưa đo trực tiếp trong bài test và sẽ được giáo viên xác nhận ở buổi học thử 1–1.'
-    : ' Hai kỹ năng Nói và Viết chưa đo trực tiếp trong bài test và sẽ được giáo viên xác nhận ở buổi học thử 1–1.';
+    ? ' Riêng kỹ năng Viết chưa đo trực tiếp trong bài kiểm tra và sẽ được giáo viên xác nhận ở buổi học thử 1–1.'
+    : ' Hai kỹ năng Nói và Viết chưa đo trực tiếp trong bài kiểm tra và sẽ được giáo viên xác nhận ở buổi học thử 1–1.';
 
   return `${lead}${strengthText}${gapText}${unmeasuredNote}`;
 }
@@ -73,14 +73,14 @@ export function buildProposalAiSummary(input: ProposalAiSummaryInput): string {
   }
   const cadenceSuffix = cadenceParts.length > 0 ? ` (${cadenceParts.join(', ')})` : '';
 
-  const lead = `Chào bạn, mình là ${AI_TUTOR_NAME} — mình đã dựng lộ trình cá nhân ${input.entryCefr} → ${input.targetCefr}${cadenceSuffix}.`;
+  const lead = `Lộ trình đề xuất ${input.entryCefr} → ${input.targetCefr}${cadenceSuffix}.`;
   const focusText =
     input.priorityGapLabels.length > 0
-      ? ` Trọng tâm đầu tiên tập trung vào ${input.priorityGapLabels.slice(0, 2).join(' và ')}.`
+      ? ` Chặng đầu ưu tiên ${input.priorityGapLabels.slice(0, 2).join(' và ')}.`
       : '';
   const estimatedText =
     input.estimatedSkillLabels.length > 0
-      ? ` Các kỹ năng ${input.estimatedSkillLabels.join(', ')} hiện đang ở mức ước lượng và sẽ được giáo viên xác nhận lại khi học thử 1–1.`
+      ? ` Các kỹ năng ${input.estimatedSkillLabels.join(', ')} hiện ở mức ước lượng và sẽ được giáo viên xác nhận lại trong buổi học thử 1–1.`
       : ' Giáo viên sẽ rà soát và xác nhận chi tiết từng chặng học cùng bạn.';
 
   return `${lead}${focusText}${estimatedText}`;
@@ -133,9 +133,9 @@ export interface QuickResultFallbackInput {
 }
 
 export function buildQuickResultFallbackSummary(input: QuickResultFallbackInput): string {
-  const lead = `Bạn đã trả lời đúng ${input.correct}/${input.total} câu phần Nghe nhanh (Hiểu ý chính ${input.mainIdea}/2, Nắm chi tiết ${input.details}/2).`;
+  const lead = `Kết quả phần Nghe nhanh: đúng ${input.correct}/${input.total} câu (Hiểu ý chính ${input.mainIdea}/2, Nắm chi tiết ${input.details}/2).`;
   const unmeasured = input.hasSpeakingScore
-    ? ' Các kỹ năng Đọc và Viết chưa đo trực tiếp và sẽ được giáo viên xác nhận ở buổi học thử 1–1.'
-    : ' Các kỹ năng Nói, Đọc và Viết chưa đo trực tiếp và sẽ được giáo viên xác nhận ở buổi học thử 1–1.';
+    ? ' Kỹ năng Đọc và Viết chưa đo trực tiếp và sẽ được giáo viên xác nhận ở buổi học thử 1–1.'
+    : ' Kỹ năng Nói, Đọc và Viết chưa đo trực tiếp và sẽ được giáo viên xác nhận ở buổi học thử 1–1.';
   return `${lead}${unmeasured}`;
 }

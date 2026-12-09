@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { version } from '../../bootstrap/input';
 import {
-  AI_PLACEMENT_BLUEPRINT_ID,
+  AI_PLACEMENT_V1_BLUEPRINT_ID,
+  AI_PLACEMENT_V2_BLUEPRINT_ID,
   aiEvaluationResultSchema,
   aiExamViewSchema,
   aiFlaggedSchema,
   aiResponsesSchema,
+  aiWritingDraftsSchema,
+  aiWritingDraftsViewSchema,
 } from './ai-assessment.types';
 
 export const quickCheckBlueprintIds = [
@@ -22,7 +25,8 @@ export type QuickCheckBlueprint = z.infer<typeof quickCheckBlueprint>;
 export const assessmentBlueprintIds = [
   ...quickCheckBlueprintIds,
   'deep-placement-v1',
-  AI_PLACEMENT_BLUEPRINT_ID,
+  AI_PLACEMENT_V1_BLUEPRINT_ID,
+  AI_PLACEMENT_V2_BLUEPRINT_ID,
 ] as const;
 export const assessmentBlueprint = z.enum(assessmentBlueprintIds);
 export type AssessmentBlueprint = z.infer<typeof assessmentBlueprint>;
@@ -75,6 +79,7 @@ export const assessmentInput = z.discriminatedUnion('action', [
     version,
     responses: aiResponsesSchema,
     writing_draft: z.string().max(4000).optional(),
+    writing_drafts: aiWritingDraftsSchema.optional(),
     flagged: aiFlaggedSchema.optional(),
   }),
   z.strictObject({
@@ -82,6 +87,7 @@ export const assessmentInput = z.discriminatedUnion('action', [
     version,
     responses: aiResponsesSchema,
     writing_draft: z.string().max(4000).optional(),
+    writing_drafts: aiWritingDraftsSchema.optional(),
     elapsed_seconds: deepElapsedSeconds.optional(),
   }),
   z.strictObject({
@@ -259,6 +265,7 @@ const assessmentSession = z.strictObject({
   flagged_questions: z.array(z.string()),
   diagnostic_result: deepDiagnosticResultSchema.nullable(),
   writing_draft: z.string(),
+  writing_drafts: aiWritingDraftsViewSchema,
   ai_evaluation: aiEvaluationResultSchema.nullable(),
   started_at: z.string().nullable(),
   submitted_at: z.string().nullable(),

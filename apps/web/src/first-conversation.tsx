@@ -76,9 +76,9 @@ function ConversationStep({
   const satisfied = isAssessmentSatisfied(session);
   const assessmentLabel =
     proposal?.basis?.mode === 'ai_placement_speaking'
-      ? 'Đề xuất theo bài đánh giá AI độc nhất và phần Nói'
+      ? 'Dựa trên bài kiểm tra đầu vào và phần Nói'
       : proposal?.basis?.mode === 'ai_placement'
-        ? 'Đề xuất theo bài đánh giá AI độc nhất (chưa có phần Nói)'
+        ? 'Dựa trên bài kiểm tra đầu vào (chưa có phần Nói)'
         : proposal?.basis?.mode === 'deep_diagnostic_speaking'
           ? 'Đề xuất theo kết quả bài kiểm tra đầu vào và phần Nói'
           : proposal?.basis?.mode === 'deep_diagnostic'
@@ -431,10 +431,8 @@ function ConversationStep({
                             onChange={() => setAssessmentMode('ai_unique')}
                           />
                           <span className="pce-mode-copy">
-                            <span className="pce-mode-title">Đánh giá AI độc nhất</span>
-                            <span className="pce-mode-meta">
-                              10 câu + 1 bài Viết, ~10 phút, đề riêng
-                            </span>
+                            <span className="pce-mode-title">Kiểm tra năng lực đầu vào</span>
+                            <span className="pce-mode-meta">30 câu + 2 bài Viết · ~25 phút</span>
                           </span>
                         </label>
                       )}
@@ -475,7 +473,7 @@ function ConversationStep({
                         to={firstConversationAssessmentPath}
                       >
                         {assessmentMode === 'ai_unique'
-                          ? 'Bắt đầu đánh giá AI độc nhất'
+                          ? 'Bắt đầu kiểm tra đầu vào'
                           : 'Chọn đánh giá đầu vào'}{' '}
                         <span aria-hidden="true">→</span>
                       </Link>
@@ -492,7 +490,7 @@ function ConversationStep({
                         }
                       >
                         {assessmentMode === 'ai_unique'
-                          ? 'Bắt đầu đánh giá AI độc nhất'
+                          ? 'Bắt đầu kiểm tra đầu vào'
                           : assessmentMode === 'quick'
                             ? 'Bắt đầu Quick'
                             : 'Chọn đánh giá đầu vào'}{' '}

@@ -1256,7 +1256,7 @@ export function StudentArea({ user }: { user: User }) {
               scope="student:plan"
               heading={{
                 title: 'Lộ trình học',
-                description: 'Lộ trình cá nhân: AI đề xuất, giáo viên duyệt.',
+                description: 'Lộ trình theo mục tiêu, giáo viên duyệt trước khi học.',
               }}
               resetParamsOnEnrollmentChange={['lo-trinh']}
             >
@@ -1371,7 +1371,7 @@ export function StudentArea({ user }: { user: User }) {
               scope="student:exam-generator"
               heading={{
                 title: 'Tạo đề thi',
-                description: 'Tạo đề thi thử cá nhân hóa từ kho đề chuẩn hóa hoặc Alex AI.',
+                description: 'Tạo đề luyện tập theo kỹ năng còn yếu từ ngân hàng đề.',
               }}
             >
               {(enrollment) => <ExamGeneratorPage key={enrollment.id} enrollment={enrollment} />}

@@ -43,8 +43,8 @@ export const LEARNER_TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'ai-coach',
     selector: '[data-testid="learner-ai-popup"]:not(.hidden), [data-testid="learner-ai-fab"]',
-    title: 'Trợ lý Alex · Gia sư AI theo ngữ cảnh',
-    body: 'Mở Alex ở góc dưới phải để đặt câu hỏi bằng chữ hoặc micro, giữ nguyên mạch hội thoại khi bạn chuyển màn hình.',
+    title: 'Trợ lý học tập theo ngữ cảnh',
+    body: 'Mở Trợ lý học tập ở góc dưới phải để đặt câu hỏi bằng chữ hoặc micro, giữ nguyên mạch hội thoại khi bạn chuyển màn hình.',
   },
 ];
 

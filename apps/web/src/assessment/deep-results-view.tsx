@@ -333,7 +333,7 @@ export function DeepResultsView({
                         role="status"
                         aria-live="polite"
                       >
-                        Đang tải nhận xét AI…
+                        Đang tải nhận xét…
                       </p>
                     </div>
                   ) : (
@@ -347,7 +347,7 @@ export function DeepResultsView({
                           {isAiLive && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-[color:var(--aw-border)] bg-[color:var(--aw-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--aw-text)]">
                               <IconCheck size={12} stroke={2} aria-hidden="true" />
-                              <span>Phân tích AI cá nhân hóa</span>
+                              <span>Đã cập nhật từ bài kiểm tra</span>
                             </span>
                           )}
                         </div>

@@ -24,7 +24,24 @@ import {
   type QuickCheckUpdate,
   type QuickCheckView,
 } from '../first-conversation-data';
-import { countAiEnglishWords, formatAiExamShortCode } from './ai-assessment-state';
+import {
+  AI_SECTION_LABELS_VI,
+  combineWritingDraftsForCompat,
+  countAiEnglishWords,
+  countCompletedWritingTasks,
+  describeAiWritingReadiness,
+  extractClozeBlankNumber,
+  formatAiExamShortCode,
+  getAiExamParts,
+  initWritingDrafts,
+  mergeWritingDraftsLocalWins,
+  resolvePartForQuestionSection,
+  resolvePassagesForQuestion,
+  splitClozePassageBody,
+  type AiExamPartDescriptor,
+  type AiWritingDraftsState,
+  type AiWritingTaskId,
+} from './ai-assessment-state';
 import {
   clampSubmittedElapsedSeconds,
   computeInitialElapsedSeconds,
@@ -38,29 +55,12 @@ import {
 export type AiExamData = NonNullable<QuickCheckView['ai_exam']>;
 export type AiExamQuestion = AiExamData['questions'][number];
 export type AiOptionKey = 'a' | 'b' | 'c' | 'd';
-export type AiSectionId = 'grammar_vocab' | 'reading' | 'pragmatics' | 'writing';
 
 type Session = NonNullable<QuickCheckView['session']>;
+type DoubleDocView = 'both' | 'doc1' | 'doc2';
 
 const AI_SUBMIT_TIMEOUT_MS = 120_000;
 const OPTION_LETTERS: Record<AiOptionKey, string> = { a: 'A', b: 'B', c: 'C', d: 'D' };
-
-const SECTION_META: ReadonlyArray<{
-  id: AiSectionId;
-  partLabel: string;
-  label: string;
-}> = [
-  { id: 'grammar_vocab', partLabel: 'Part 1', label: 'Ngữ pháp & Từ vựng' },
-  { id: 'reading', partLabel: 'Part 2', label: 'Đọc hiểu' },
-  { id: 'pragmatics', partLabel: 'Part 3', label: 'Giao tiếp' },
-  { id: 'writing', partLabel: 'Part 4', label: 'Viết' },
-];
-
-const SUBMIT_STEPS = [
-  'Đang chấm 10 câu trắc nghiệm theo mã đề',
-  'Đang đánh giá bài Viết theo 4 tiêu chí',
-  'Đang tổng hợp kết quả CEFR và lộ trình học',
-] as const;
 
 function formatElapsed(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -95,9 +95,29 @@ async function sendAssessmentPatch(body: QuickCheckUpdate, timeoutMs?: number): 
 
 type DraftSnapshot = {
   responses: Record<string, AiOptionKey>;
-  writing_draft: string;
+  writing_drafts: AiWritingDraftsState;
   flagged: string[];
 };
+
+function renderClozeBody(body: string, activeBlankNumber: number | null) {
+  const segments = splitClozePassageBody(body);
+  return segments.map((seg, index) => {
+    if (seg.type === 'text') {
+      return <span key={`txt-${index}`}>{seg.text}</span>;
+    }
+    const isActive = activeBlankNumber !== null && seg.number === activeBlankNumber;
+    return (
+      <span
+        key={`blank-${seg.number}-${index}`}
+        className="aw-cbt-blank"
+        data-active={isActive ? 'true' : undefined}
+        data-testid={isActive ? 'ai-cloze-active-blank' : undefined}
+      >
+        [{seg.number}]
+      </span>
+    );
+  });
+}
 
 export function AiAssessmentWorkspace({
   exam,
@@ -112,19 +132,40 @@ export function AiAssessmentWorkspace({
   onSaveStateChange: (state: SaveSyncState) => void;
   onSubmitted: () => void;
 }) {
+  const isV2 = exam.version === 'ai-placement-v2';
+  const fallbackWritingTask = useMemo(
+    () => ({
+      ...exam.writing_task,
+      id: 'task1' as const,
+      weight: 1,
+    }),
+    [exam.writing_task],
+  );
+  const writingTasks = useMemo(() => {
+    if (Array.isArray(exam.writing_tasks) && exam.writing_tasks.length > 0) {
+      return exam.writing_tasks;
+    }
+    return [fallbackWritingTask];
+  }, [exam.writing_tasks, fallbackWritingTask]);
+  const hasDualWriting = writingTasks.length >= 2;
+  const minRequiredWritingWords = isV2 ? 15 : 10;
+
+  const initialDrafts = useMemo(() => initWritingDrafts(session), [session]);
+
   const [answers, setAnswers] = useState<Record<string, AiOptionKey>>(() =>
     toAiOptionRecord(session.responses),
   );
-  const [writingDraft, setWritingDraft] = useState<string>(() => session.writing_draft ?? '');
+  const [writingDrafts, setWritingDrafts] = useState<AiWritingDraftsState>(() => initialDrafts);
   const [flagged, setFlagged] = useState<Set<string>>(() => new Set(session.flagged_questions));
   const [activeSlot, setActiveSlot] = useState<string>(() => {
     const firstUnanswered = exam.questions.find((q) => !session.responses[q.id]);
-    return (
-      firstUnanswered?.id ??
-      (session.writing_draft?.trim() ? (exam.questions[0]?.id ?? 'writing') : 'writing')
-    );
+    if (firstUnanswered) return firstUnanswered.id;
+    if (!initialDrafts.task1.trim()) return 'writing:task1';
+    if (hasDualWriting && !initialDrafts.task2.trim()) return 'writing:task2';
+    return exam.questions[0]?.id ?? 'writing:task1';
   });
   const [mobileReadingPane, setMobileReadingPane] = useState<'passage' | 'questions'>('passage');
+  const [doubleDocView, setDoubleDocView] = useState<DoubleDocView>('both');
   const [mobileMatrixOpen, setMobileMatrixOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -136,8 +177,8 @@ export function AiAssessmentWorkspace({
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
-  const writingRef = useRef(writingDraft);
-  writingRef.current = writingDraft;
+  const writingDraftsRef = useRef(writingDrafts);
+  writingDraftsRef.current = writingDrafts;
   const flaggedRef = useRef(flagged);
   flaggedRef.current = flagged;
   const versionRef = useRef(session.version);
@@ -148,6 +189,17 @@ export function AiAssessmentWorkspace({
   onSaveStateRef.current = onSaveStateChange;
   const onSubmittedRef = useRef(onSubmitted);
   onSubmittedRef.current = onSubmitted;
+
+  const submitSteps = useMemo(
+    () => [
+      `Đang chấm ${exam.total_questions} câu trắc nghiệm theo mã đề`,
+      hasDualWriting
+        ? 'Đang đánh giá 2 bài Viết theo 4 tiêu chí'
+        : 'Đang đánh giá bài Viết theo 4 tiêu chí',
+      'Đang tổng hợp kết quả CEFR và lộ trình học',
+    ],
+    [exam.total_questions, hasDualWriting],
+  );
 
   useEffect(() => {
     if (!flushingRef.current && session.version > versionRef.current) {
@@ -168,91 +220,104 @@ export function AiAssessmentWorkspace({
       return;
     }
     const id = window.setInterval(() => {
-      setSubmitStepIndex((prev) => (prev < SUBMIT_STEPS.length - 1 ? prev + 1 : prev));
+      setSubmitStepIndex((prev) => (prev < submitSteps.length - 1 ? prev + 1 : prev));
     }, 3_800);
     return () => window.clearInterval(id);
-  }, [submitting]);
+  }, [submitting, submitSteps.length]);
 
-  const flushDraft = useCallback(async (force = false) => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (force) {
-      pendingDraftRef.current = {
-        responses: { ...answersRef.current },
-        writing_draft: writingRef.current,
-        flagged: [...flaggedRef.current],
-      };
-    }
-    if (flushingRef.current || !pendingDraftRef.current) return;
-    flushingRef.current = true;
-    onSaveStateRef.current('saving');
-    try {
-      while (pendingDraftRef.current) {
-        const snapshot = pendingDraftRef.current;
-        pendingDraftRef.current = null;
-        try {
-          await sendAssessmentPatch({
-            action: 'save_ai_draft',
-            version: versionRef.current,
-            responses: snapshot.responses,
-            writing_draft: snapshot.writing_draft,
-            flagged: snapshot.flagged,
-          });
-          versionRef.current += 1;
-        } catch (err) {
-          if (isInvalidStateError(err)) {
-            const fresh = await loadQuickCheck(new AbortController().signal).catch(() => null);
-            if (fresh?.session?.submitted_at || fresh?.session?.ai_evaluation) {
-              onSaveStateRef.current('saved');
-              onSubmittedRef.current();
-              return;
-            }
-            throw err;
-          }
-          if (isVersionConflictError(err)) {
-            const fresh = await loadQuickCheck(new AbortController().signal);
-            const serverVersion = fresh.session?.version;
-            if (!serverVersion) throw err;
-            versionRef.current = serverVersion;
-            const mergedResponses = mergeResponsesLocalWins(
-              toAiOptionRecord(fresh.session?.responses ?? {}),
-              answersRef.current,
-            );
-            const mergedWriting =
-              writingRef.current.length > 0
-                ? writingRef.current
-                : (fresh.session?.writing_draft ?? '');
-            const mergedFlagged = Array.from(
-              new Set([...(fresh.session?.flagged_questions ?? []), ...flaggedRef.current]),
-            );
-            answersRef.current = mergedResponses;
-            writingRef.current = mergedWriting;
-            flaggedRef.current = new Set(mergedFlagged);
-            setAnswers(mergedResponses);
-            setWritingDraft(mergedWriting);
-            setFlagged(new Set(mergedFlagged));
+  const flushDraft = useCallback(
+    async (force = false) => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (force) {
+        pendingDraftRef.current = {
+          responses: { ...answersRef.current },
+          writing_drafts: { ...writingDraftsRef.current },
+          flagged: [...flaggedRef.current],
+        };
+      }
+      if (flushingRef.current || !pendingDraftRef.current) return;
+      flushingRef.current = true;
+      onSaveStateRef.current('saving');
+      try {
+        while (pendingDraftRef.current) {
+          const snapshot = pendingDraftRef.current;
+          pendingDraftRef.current = null;
+          const combinedDraft = combineWritingDraftsForCompat(snapshot.writing_drafts, isV2);
+          try {
             await sendAssessmentPatch({
               action: 'save_ai_draft',
               version: versionRef.current,
-              responses: mergedResponses,
-              writing_draft: mergedWriting,
-              flagged: mergedFlagged,
+              responses: snapshot.responses,
+              writing_draft: combinedDraft,
+              writing_drafts: {
+                task1: snapshot.writing_drafts.task1,
+                task2: snapshot.writing_drafts.task2,
+              },
+              flagged: snapshot.flagged,
             });
             versionRef.current += 1;
-          } else {
-            throw err;
+          } catch (err) {
+            if (isInvalidStateError(err)) {
+              const fresh = await loadQuickCheck(new AbortController().signal).catch(() => null);
+              if (fresh?.session?.submitted_at || fresh?.session?.ai_evaluation) {
+                onSaveStateRef.current('saved');
+                onSubmittedRef.current();
+                return;
+              }
+              throw err;
+            }
+            if (isVersionConflictError(err)) {
+              const fresh = await loadQuickCheck(new AbortController().signal);
+              const serverVersion = fresh.session?.version;
+              if (!serverVersion) throw err;
+              versionRef.current = serverVersion;
+              const mergedResponses = mergeResponsesLocalWins(
+                toAiOptionRecord(fresh.session?.responses ?? {}),
+                answersRef.current,
+              );
+              const serverDrafts = initWritingDrafts(fresh.session ?? {});
+              const mergedDrafts = mergeWritingDraftsLocalWins(
+                serverDrafts,
+                writingDraftsRef.current,
+              );
+              const mergedFlagged = Array.from(
+                new Set([...(fresh.session?.flagged_questions ?? []), ...flaggedRef.current]),
+              );
+              answersRef.current = mergedResponses;
+              writingDraftsRef.current = mergedDrafts;
+              flaggedRef.current = new Set(mergedFlagged);
+              setAnswers(mergedResponses);
+              setWritingDrafts(mergedDrafts);
+              setFlagged(new Set(mergedFlagged));
+              await sendAssessmentPatch({
+                action: 'save_ai_draft',
+                version: versionRef.current,
+                responses: mergedResponses,
+                writing_draft: combineWritingDraftsForCompat(mergedDrafts, isV2),
+                writing_drafts: {
+                  task1: mergedDrafts.task1,
+                  task2: mergedDrafts.task2,
+                },
+                flagged: mergedFlagged,
+              });
+              versionRef.current += 1;
+            } else {
+              throw err;
+            }
           }
         }
+        onSaveStateRef.current('saved');
+      } catch {
+        onSaveStateRef.current('error');
+      } finally {
+        flushingRef.current = false;
       }
-      onSaveStateRef.current('saved');
-    } catch {
-      onSaveStateRef.current('error');
-    } finally {
-      flushingRef.current = false;
-    }
-  }, []);
+    },
+    [isV2],
+  );
 
   const scheduleDraftSave = useCallback(
     (nextSnapshot: DraftSnapshot) => {
@@ -295,7 +360,18 @@ export function AiAssessmentWorkspace({
     };
   }, [saveNowRef, flushDraft]);
 
-  const isWritingActive = activeSlot === 'writing';
+  const examParts = useMemo(() => getAiExamParts(exam.version), [exam.version]);
+  const isWritingActive = activeSlot === 'writing' || activeSlot.startsWith('writing:');
+  const activeWritingTaskId: AiWritingTaskId =
+    hasDualWriting && activeSlot === 'writing:task2' ? 'task2' : 'task1';
+  const activeWritingTask = useMemo(
+    () =>
+      writingTasks.find((t) => t.id === activeWritingTaskId) ??
+      writingTasks[0] ??
+      fallbackWritingTask,
+    [writingTasks, activeWritingTaskId, fallbackWritingTask],
+  );
+
   const activeQuestion = useMemo(
     () =>
       isWritingActive
@@ -303,32 +379,89 @@ export function AiAssessmentWorkspace({
         : (exam.questions.find((q) => q.id === activeSlot) ?? exam.questions[0] ?? null),
     [exam.questions, activeSlot, isWritingActive],
   );
-  const activeSection: AiSectionId = isWritingActive
-    ? 'writing'
-    : (activeQuestion?.section ?? 'grammar_vocab');
+
+  const activePart: AiExamPartDescriptor = useMemo(() => {
+    if (isWritingActive) {
+      return (
+        examParts.find((part) => part.isWriting) ??
+        examParts[examParts.length - 1] ?? {
+          id: 'part5',
+          partLabel: isV2 ? 'Part 5' : 'Part 4',
+          label: 'Viết',
+          sections: [],
+          isWriting: true,
+        }
+      );
+    }
+    return resolvePartForQuestionSection(exam.version, activeQuestion?.section ?? 'grammar_vocab');
+  }, [exam.version, examParts, isWritingActive, activeQuestion, isV2]);
 
   const answeredCount = useMemo(
     () => exam.questions.filter((q) => Boolean(answers[q.id])).length,
     [exam.questions, answers],
   );
   const unansweredCount = exam.questions.length - answeredCount;
-  const writingWordCount = useMemo(() => countAiEnglishWords(writingDraft), [writingDraft]);
 
-  const sectionCounts = useMemo(() => {
-    const stats: Record<
-      'grammar_vocab' | 'reading' | 'pragmatics',
-      { answered: number; total: number }
-    > = {
-      grammar_vocab: { answered: 0, total: 0 },
-      reading: { answered: 0, total: 0 },
-      pragmatics: { answered: 0, total: 0 },
-    };
-    for (const q of exam.questions) {
-      stats[q.section].total += 1;
-      if (answers[q.id]) stats[q.section].answered += 1;
+  const task1WordCount = useMemo(
+    () => countAiEnglishWords(writingDrafts.task1),
+    [writingDrafts.task1],
+  );
+  const task2WordCount = useMemo(
+    () => countAiEnglishWords(writingDrafts.task2),
+    [writingDrafts.task2],
+  );
+  const activeWritingDraft = writingDrafts[activeWritingTaskId];
+  const activeWritingWordCount = activeWritingTaskId === 'task2' ? task2WordCount : task1WordCount;
+  const completedWritingTaskCount = useMemo(
+    () => countCompletedWritingTasks(writingDrafts, minRequiredWritingWords),
+    [writingDrafts, minRequiredWritingWords],
+  );
+
+  const partCounts = useMemo(() => {
+    const map = new Map<string, { answered: number; total: number }>();
+    for (const part of examParts) {
+      if (part.isWriting) continue;
+      let total = 0;
+      let answered = 0;
+      for (const q of exam.questions) {
+        if (part.sections.includes(q.section)) {
+          total += 1;
+          if (answers[q.id]) answered += 1;
+        }
+      }
+      map.set(part.id, { answered, total });
     }
-    return stats;
-  }, [exam.questions, answers]);
+    return map;
+  }, [examParts, exam.questions, answers]);
+
+  const slotSequence = useMemo(() => {
+    const questionSlots = exam.questions.map((q) => q.id);
+    const writingSlots = hasDualWriting ? ['writing:task1', 'writing:task2'] : ['writing:task1'];
+    return [...questionSlots, ...writingSlots];
+  }, [exam.questions, hasDualWriting]);
+
+  const activeSlotIndex = slotSequence.indexOf(
+    activeSlot === 'writing' ? 'writing:task1' : activeSlot,
+  );
+  const prevSlot = activeSlotIndex > 0 ? (slotSequence[activeSlotIndex - 1] ?? null) : null;
+  const nextSlot =
+    activeSlotIndex >= 0 && activeSlotIndex < slotSequence.length - 1
+      ? (slotSequence[activeSlotIndex + 1] ?? null)
+      : null;
+
+  const activePassages = useMemo(() => {
+    if (!activeQuestion) return [];
+    return resolvePassagesForQuestion(exam, activeQuestion);
+  }, [exam, activeQuestion]);
+
+  const activeClozeBlankNumber = useMemo(() => {
+    if (!activeQuestion || activeQuestion.section !== 'cloze') return null;
+    const siblings = exam.questions.filter(
+      (q) => q.section === 'cloze' && q.passage_id === activeQuestion.passage_id,
+    );
+    const idxWithin = siblings.findIndex((q) => q.id === activeQuestion.id);
+    return extractClozeBlankNumber(activeQuestion.prompt, idxWithin >= 0 ? idxWithin : undefined);
+  }, [exam.questions, activeQuestion]);
 
   const handleSelectAnswer = useCallback(
     (questionId: string, choice: AiOptionKey) => {
@@ -337,7 +470,7 @@ export function AiAssessmentWorkspace({
       setAnswers(nextAnswers);
       scheduleDraftSave({
         responses: nextAnswers,
-        writing_draft: writingRef.current,
+        writing_drafts: writingDraftsRef.current,
         flagged: [...flaggedRef.current],
       });
     },
@@ -345,13 +478,17 @@ export function AiAssessmentWorkspace({
   );
 
   const handleWritingChange = useCallback(
-    (nextText: string) => {
+    (taskId: AiWritingTaskId, nextText: string) => {
       const capped = nextText.slice(0, 4000);
-      writingRef.current = capped;
-      setWritingDraft(capped);
+      const nextDrafts: AiWritingDraftsState = {
+        ...writingDraftsRef.current,
+        [taskId]: capped,
+      };
+      writingDraftsRef.current = nextDrafts;
+      setWritingDrafts(nextDrafts);
       scheduleDraftSave({
         responses: answersRef.current,
-        writing_draft: capped,
+        writing_drafts: nextDrafts,
         flagged: [...flaggedRef.current],
       });
     },
@@ -367,7 +504,7 @@ export function AiAssessmentWorkspace({
       setFlagged(nextFlagged);
       scheduleDraftSave({
         responses: answersRef.current,
-        writing_draft: writingRef.current,
+        writing_drafts: writingDraftsRef.current,
         flagged: [...nextFlagged],
       });
     },
@@ -381,32 +518,20 @@ export function AiAssessmentWorkspace({
     }
   }, []);
 
-  const handleSelectSection = useCallback(
-    (sectionId: AiSectionId) => {
-      if (sectionId === 'writing') {
-        jumpToSlot('writing');
+  const handleSelectPart = useCallback(
+    (part: AiExamPartDescriptor) => {
+      if (part.isWriting) {
+        jumpToSlot(
+          activeWritingTaskId === 'task2' && hasDualWriting ? 'writing:task2' : 'writing:task1',
+        );
       } else {
-        const firstInSection = exam.questions.find((q) => q.section === sectionId);
-        if (firstInSection) jumpToSlot(firstInSection.id);
+        const firstInPart = exam.questions.find((q) => part.sections.includes(q.section));
+        if (firstInPart) jumpToSlot(firstInPart.id);
       }
       void flushDraft(false);
     },
-    [exam.questions, jumpToSlot, flushDraft],
+    [activeWritingTaskId, hasDualWriting, exam.questions, jumpToSlot, flushDraft],
   );
-
-  const activeQuestionIndex = activeQuestion
-    ? exam.questions.findIndex((q) => q.id === activeQuestion.id)
-    : -1;
-  const prevSlot = isWritingActive
-    ? (exam.questions[exam.questions.length - 1]?.id ?? null)
-    : activeQuestionIndex > 0
-      ? (exam.questions[activeQuestionIndex - 1]?.id ?? null)
-      : null;
-  const nextSlot = isWritingActive
-    ? null
-    : activeQuestionIndex >= 0 && activeQuestionIndex < exam.questions.length - 1
-      ? (exam.questions[activeQuestionIndex + 1]?.id ?? null)
-      : 'writing';
 
   // Keyboard shortcuts for MCQ items (never hijacks textarea typing)
   useEffect(() => {
@@ -472,21 +597,25 @@ export function AiAssessmentWorkspace({
       const submitPayload = (
         version: number,
         responses: Record<string, AiOptionKey>,
-        draftText: string,
+        drafts: AiWritingDraftsState,
       ) =>
         sendAssessmentPatch(
           {
             action: 'submit_ai_assessment',
             version,
             responses,
-            writing_draft: draftText,
+            writing_draft: combineWritingDraftsForCompat(drafts, isV2),
+            writing_drafts: {
+              task1: drafts.task1,
+              task2: drafts.task2,
+            },
             elapsed_seconds: boundedElapsed,
           },
           AI_SUBMIT_TIMEOUT_MS,
         );
 
       try {
-        await submitPayload(versionRef.current, answersRef.current, writingRef.current);
+        await submitPayload(versionRef.current, answersRef.current, writingDraftsRef.current);
       } catch (err) {
         const timeoutErr = isAssessmentTimeoutError(err);
         if (!isVersionConflictError(err) && !isInvalidStateError(err) && !timeoutErr) throw err;
@@ -505,13 +634,15 @@ export function AiAssessmentWorkspace({
           toAiOptionRecord(fresh.session?.responses ?? {}),
           answersRef.current,
         );
-        const mergedWriting =
-          writingRef.current.length > 0 ? writingRef.current : (fresh.session?.writing_draft ?? '');
+        const mergedDrafts = mergeWritingDraftsLocalWins(
+          initWritingDrafts(fresh.session ?? {}),
+          writingDraftsRef.current,
+        );
         answersRef.current = mergedResponses;
-        writingRef.current = mergedWriting;
+        writingDraftsRef.current = mergedDrafts;
         setAnswers(mergedResponses);
-        setWritingDraft(mergedWriting);
-        await submitPayload(refreshedVersion, mergedResponses, mergedWriting);
+        setWritingDrafts(mergedDrafts);
+        await submitPayload(refreshedVersion, mergedResponses, mergedDrafts);
       }
 
       setConfirmOpen(false);
@@ -527,11 +658,35 @@ export function AiAssessmentWorkspace({
 
   const shortCode = formatAiExamShortCode(exam.generation_id);
   const overRecommended = elapsedSeconds > exam.recommended_minutes * 60;
-  const writingWordTarget = exam.writing_task.min_words;
+  const writingWordTarget = activeWritingTask.min_words;
   const writingProgressPct = Math.min(
     100,
-    Math.round((writingWordCount / writingWordTarget) * 100),
+    Math.round((activeWritingWordCount / Math.max(1, writingWordTarget)) * 100),
   );
+  const activeWritingReadiness = describeAiWritingReadiness(
+    activeWritingWordCount,
+    writingWordTarget,
+    minRequiredWritingWords,
+  );
+  const writingPartLabel = isV2 ? 'Part 5' : 'Part 4';
+  const lastQuestion = exam.questions[exam.questions.length - 1];
+
+  const isSplitReadingQuestion = Boolean(
+    activeQuestion &&
+    (activeQuestion.section === 'cloze' ||
+      activeQuestion.section === 'reading_single' ||
+      activeQuestion.section === 'reading_double' ||
+      activeQuestion.section === 'reading'),
+  );
+  const isDoublePassageQuestion = activeQuestion?.section === 'reading_double';
+  const isClozeQuestion = activeQuestion?.section === 'cloze';
+
+  const visibleDoublePassages = useMemo(() => {
+    if (!isDoublePassageQuestion) return activePassages;
+    if (doubleDocView === 'doc1') return activePassages.slice(0, 1);
+    if (doubleDocView === 'doc2') return activePassages.slice(1, 2);
+    return activePassages;
+  }, [isDoublePassageQuestion, activePassages, doubleDocView]);
 
   const navigatorCard = (
     <aside className="aw-omr-card" aria-label="Phiếu trả lời bài thi">
@@ -542,11 +697,17 @@ export function AiAssessmentWorkspace({
         </span>
       </div>
 
-      <div className="aw-omr-grid" role="navigation" aria-label="Danh sách 10 câu trắc nghiệm">
+      <div
+        className="aw-omr-grid"
+        data-density={exam.total_questions > 10 ? 'v2' : 'v1'}
+        role="navigation"
+        aria-label={`Danh sách ${exam.total_questions} câu trắc nghiệm`}
+      >
         {exam.questions.map((q) => {
           const isAnswered = Boolean(answers[q.id]);
           const isFlagged = flagged.has(q.id);
           const isActive = !isWritingActive && activeQuestion?.id === q.id;
+          const qPart = resolvePartForQuestionSection(exam.version, q.section);
           return (
             <button
               key={q.id}
@@ -555,7 +716,8 @@ export function AiAssessmentWorkspace({
               data-state={isAnswered ? 'answered' : 'unanswered'}
               data-flagged={isFlagged ? 'true' : undefined}
               aria-current={isActive ? 'step' : undefined}
-              aria-label={`Câu ${q.order_index}${isAnswered ? ' (đã chọn)' : ' (chưa chọn)'}${isFlagged ? ' (đánh dấu xem lại)' : ''}`}
+              title={`Câu ${q.order_index} · ${qPart.partLabel}: ${AI_SECTION_LABELS_VI[q.section]}`}
+              aria-label={`Câu ${q.order_index} (${qPart.partLabel})${isAnswered ? ' (đã chọn)' : ' (chưa chọn)'}${isFlagged ? ' (đánh dấu xem lại)' : ''}`}
               onClick={() => {
                 jumpToSlot(q.id);
                 setMobileMatrixOpen(false);
@@ -567,21 +729,56 @@ export function AiAssessmentWorkspace({
         })}
       </div>
 
-      <button
-        type="button"
-        className="aw-omr-writing-btn"
-        data-active={isWritingActive ? 'true' : undefined}
-        data-done={writingWordCount >= 10 ? 'true' : undefined}
-        onClick={() => {
-          jumpToSlot('writing');
-          setMobileMatrixOpen(false);
-        }}
-      >
-        <span>Part 4: Viết</span>
-        <span className="tabular-nums">
-          {writingWordCount > 0 ? `${writingWordCount} từ` : 'Chưa làm'}
-        </span>
-      </button>
+      {hasDualWriting ? (
+        <div className="aw-omr-writing-group" role="group" aria-label="Phần Viết">
+          <button
+            type="button"
+            className="aw-omr-writing-btn"
+            data-active={isWritingActive && activeWritingTaskId === 'task1' ? 'true' : undefined}
+            data-done={task1WordCount >= minRequiredWritingWords ? 'true' : undefined}
+            onClick={() => {
+              jumpToSlot('writing:task1');
+              setMobileMatrixOpen(false);
+            }}
+          >
+            <span>Part 5 · Task 1</span>
+            <span className="tabular-nums">
+              {task1WordCount > 0 ? `${task1WordCount} từ` : 'Chưa làm'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="aw-omr-writing-btn"
+            data-active={isWritingActive && activeWritingTaskId === 'task2' ? 'true' : undefined}
+            data-done={task2WordCount >= minRequiredWritingWords ? 'true' : undefined}
+            onClick={() => {
+              jumpToSlot('writing:task2');
+              setMobileMatrixOpen(false);
+            }}
+          >
+            <span>Part 5 · Task 2</span>
+            <span className="tabular-nums">
+              {task2WordCount > 0 ? `${task2WordCount} từ` : 'Chưa làm'}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="aw-omr-writing-btn"
+          data-active={isWritingActive ? 'true' : undefined}
+          data-done={task1WordCount >= minRequiredWritingWords ? 'true' : undefined}
+          onClick={() => {
+            jumpToSlot('writing:task1');
+            setMobileMatrixOpen(false);
+          }}
+        >
+          <span>Part 4: Viết</span>
+          <span className="tabular-nums">
+            {task1WordCount > 0 ? `${task1WordCount} từ` : 'Chưa làm'}
+          </span>
+        </button>
+      )}
 
       <div className="aw-omr-legend" aria-hidden="true">
         <span className="aw-omr-legend-item">
@@ -614,37 +811,40 @@ export function AiAssessmentWorkspace({
     </aside>
   );
 
-  const activeSectionMeta = SECTION_META.find((sec) => sec.id === activeSection) ?? SECTION_META[0];
-
   return (
     <div className="flex flex-col gap-3" data-testid="ai-assessment-workspace">
       <div className="aw-cbt-bar" role="region" aria-label="Điều hướng phần thi và đồng hồ">
         <div className="aw-cbt-part-tabs" role="navigation" aria-label="Các phần bài thi">
-          {SECTION_META.map((sec) => {
-            const active = activeSection === sec.id;
-            const stat = sec.id === 'writing' ? null : sectionCounts[sec.id];
-            const complete =
-              sec.id === 'writing'
-                ? writingWordCount >= exam.writing_task.min_words
-                : Boolean(stat && stat.total > 0 && stat.answered === stat.total);
+          {examParts.map((part) => {
+            const active = activePart.id === part.id;
+            const stat = part.isWriting ? null : (partCounts.get(part.id) ?? null);
+            const complete = part.isWriting
+              ? hasDualWriting
+                ? writingTasks.every(
+                    (task) =>
+                      (task.id === 'task2' ? task2WordCount : task1WordCount) >= task.min_words,
+                  )
+                : task1WordCount >= (writingTasks[0]?.min_words ?? 30)
+              : Boolean(stat && stat.total > 0 && stat.answered === stat.total);
+            const countLabel = part.isWriting
+              ? hasDualWriting
+                ? `${completedWritingTaskCount}/${writingTasks.length} bài`
+                : `${task1WordCount} từ`
+              : `${stat?.answered ?? 0}/${stat?.total ?? 0}`;
             return (
               <button
-                key={sec.id}
+                key={part.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 data-active={active ? 'true' : undefined}
                 data-complete={complete ? 'true' : undefined}
                 className="aw-cbt-part-tab"
-                onClick={() => handleSelectSection(sec.id)}
+                onClick={() => handleSelectPart(part)}
               >
                 <span>
-                  {sec.partLabel}: {sec.label}
+                  {part.partLabel}: {part.label}
                 </span>
-                <span className="aw-cbt-part-count">
-                  {sec.id === 'writing'
-                    ? `${writingWordCount} từ`
-                    : `${stat?.answered ?? 0}/${stat?.total ?? 0}`}
-                </span>
+                <span className="aw-cbt-part-count">{countLabel}</span>
               </button>
             );
           })}
@@ -676,7 +876,9 @@ export function AiAssessmentWorkspace({
 
       <div className="aw-mobile-matrix-bar">
         <span className="text-xs font-semibold text-[color:var(--aw-text)] tabular-nums">
-          {answeredCount}/{exam.total_questions} câu, Viết: {writingWordCount} từ
+          {hasDualWriting
+            ? `${answeredCount}/${exam.total_questions} câu · Viết: ${completedWritingTaskCount}/2 bài`
+            : `${answeredCount}/${exam.total_questions} câu, Viết: ${task1WordCount} từ`}
         </span>
         <button
           type="button"
@@ -704,7 +906,7 @@ export function AiAssessmentWorkspace({
                     Câu {activeQuestion.order_index} / {exam.total_questions}
                   </span>
                   <span className="aw-cbt-q-part">
-                    {activeSectionMeta?.partLabel}: {activeSectionMeta?.label}
+                    {activePart.partLabel}: {AI_SECTION_LABELS_VI[activeQuestion.section]}
                   </span>
                 </div>
                 <button
@@ -723,7 +925,7 @@ export function AiAssessmentWorkspace({
                 </button>
               </div>
 
-              {activeQuestion.section === 'reading' ? (
+              {isSplitReadingQuestion ? (
                 <>
                   <div className="aw-mobile-split-tabs">
                     <button
@@ -732,7 +934,11 @@ export function AiAssessmentWorkspace({
                       data-active={mobileReadingPane === 'passage' ? 'true' : undefined}
                       onClick={() => setMobileReadingPane('passage')}
                     >
-                      Bài đọc
+                      {isDoublePassageQuestion
+                        ? 'Văn bản đối chiếu'
+                        : isClozeQuestion
+                          ? 'Đoạn văn'
+                          : 'Bài đọc'}
                     </button>
                     <button
                       type="button"
@@ -745,19 +951,85 @@ export function AiAssessmentWorkspace({
                   </div>
 
                   <div className="aw-split-pane" data-mobile-pane={mobileReadingPane}>
-                    <article
-                      className="aw-passage-pane aw-cbt-passage"
-                      aria-label="Bài đọc hiểu"
+                    <div
+                      className="aw-passage-pane aw-cbt-passage flex flex-col gap-3"
+                      aria-label={
+                        isDoublePassageQuestion
+                          ? 'Cặp văn bản đọc đối chiếu'
+                          : isClozeQuestion
+                            ? 'Đoạn văn điền từ'
+                            : 'Bài đọc hiểu'
+                      }
                       data-testid="ai-reading-passage"
+                      data-passage-kind={activePassages[0]?.kind ?? 'single'}
                     >
-                      <span className="aw-cbt-passage-meta">{exam.reading_passage.label}</span>
-                      <h2 className="aw-cbt-passage-heading" lang="en">
-                        {exam.reading_passage.heading}
-                      </h2>
-                      <p className="aw-cbt-passage-body" lang="en">
-                        {exam.reading_passage.body}
-                      </p>
-                    </article>
+                      {isDoublePassageQuestion && activePassages.length >= 2 && (
+                        <div
+                          className="aw-double-doc-tabs"
+                          role="tablist"
+                          aria-label="Chọn văn bản đối chiếu"
+                          data-testid="ai-double-passage-tabs"
+                        >
+                          {(
+                            [
+                              { id: 'both', label: 'Xem cả 2' },
+                              { id: 'doc1', label: 'Văn bản 1' },
+                              { id: 'doc2', label: 'Văn bản 2' },
+                            ] as const
+                          ).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={doubleDocView === tab.id}
+                              data-active={doubleDocView === tab.id ? 'true' : undefined}
+                              className="aw-double-doc-tab"
+                              onClick={() => setDoubleDocView(tab.id)}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {isDoublePassageQuestion ? (
+                        <div className="aw-double-doc-stack">
+                          {visibleDoublePassages.map((doc) => {
+                            const docNumber = doc.kind === 'double_b' ? 2 : 1;
+                            return (
+                              <article
+                                key={doc.id}
+                                className="aw-double-doc-item"
+                                data-testid={`ai-double-doc-${docNumber}`}
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="aw-double-doc-badge">Văn bản {docNumber}</span>
+                                  <span className="aw-cbt-passage-meta">{doc.label}</span>
+                                </div>
+                                <h2 className="aw-cbt-passage-heading" lang="en">
+                                  {doc.heading}
+                                </h2>
+                                <p className="aw-cbt-passage-body" lang="en">
+                                  {doc.body}
+                                </p>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      ) : activePassages[0] ? (
+                        <article data-passage-id={activePassages[0].id}>
+                          <span className="aw-cbt-passage-meta">{activePassages[0].label}</span>
+                          <h2 className="aw-cbt-passage-heading" lang="en">
+                            {activePassages[0].heading}
+                          </h2>
+                          <p className="aw-cbt-passage-body" lang="en">
+                            {isClozeQuestion
+                              ? renderClozeBody(activePassages[0].body, activeClozeBlankNumber)
+                              : activePassages[0].body}
+                          </p>
+                        </article>
+                      ) : null}
+                    </div>
 
                     <div className="aw-questions-pane flex flex-col gap-3">
                       <fieldset disabled={submitting} className="aw-cbt-fieldset">
@@ -795,7 +1067,11 @@ export function AiAssessmentWorkspace({
               ) : (
                 <div className="flex flex-col gap-4">
                   {activeQuestion.context_line && (
-                    <blockquote className="aw-cbt-dialogue" lang="en">
+                    <blockquote
+                      className="aw-cbt-dialogue"
+                      lang="en"
+                      data-testid="ai-pragmatics-context"
+                    >
                       {activeQuestion.context_line}
                     </blockquote>
                   )}
@@ -845,14 +1121,14 @@ export function AiAssessmentWorkspace({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {nextSlot === 'writing' ? (
+                  {nextSlot?.startsWith('writing:') ? (
                     <button
                       type="button"
                       className="journey-button button-primary"
                       disabled={submitting}
-                      onClick={() => jumpToSlot('writing')}
+                      onClick={() => jumpToSlot(nextSlot)}
                     >
-                      <span>Sang Part 4: Viết</span>
+                      <span>Sang {writingPartLabel}: Viết</span>
                       <IconArrowRight size={16} stroke={1.8} aria-hidden="true" />
                     </button>
                   ) : nextSlot ? (
@@ -877,10 +1153,45 @@ export function AiAssessmentWorkspace({
               aria-labelledby="ai-writing-heading"
               data-testid="ai-writing-card"
             >
+              {hasDualWriting && (
+                <div
+                  className="aw-writing-task-tabs"
+                  role="tablist"
+                  aria-label="Chọn bài Viết"
+                  data-testid="ai-writing-task-tabs"
+                >
+                  {writingTasks.map((task) => {
+                    const selected = activeWritingTaskId === task.id;
+                    const count = task.id === 'task2' ? task2WordCount : task1WordCount;
+                    const isReady = count >= minRequiredWritingWords;
+                    const shortLabel =
+                      task.id === 'task1' ? 'Task 1: Phản hồi tình huống' : 'Task 2: Nêu quan điểm';
+                    return (
+                      <button
+                        key={task.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        data-active={selected ? 'true' : undefined}
+                        data-ready={isReady ? 'true' : undefined}
+                        data-testid={`ai-writing-tab-${task.id}`}
+                        className="aw-writing-task-tab"
+                        onClick={() => jumpToSlot(`writing:${task.id}`)}
+                      >
+                        <span className="aw-writing-task-tab-label">{shortLabel}</span>
+                        <span className="aw-writing-task-tab-meta tabular-nums">
+                          {count} từ · {Math.round(task.weight * 100)}%
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="aw-cbt-q-header">
                 <div className="aw-cbt-q-title">
                   <h2 id="ai-writing-heading" className="m-0 text-base font-semibold">
-                    Part 4: {exam.writing_task.title_vi}
+                    {writingPartLabel}: {activeWritingTask.title_vi}
                   </h2>
                 </div>
                 <span
@@ -888,36 +1199,39 @@ export function AiAssessmentWorkspace({
                   data-testid="ai-writing-word-count"
                   style={{
                     color:
-                      writingWordCount >= writingWordTarget
+                      activeWritingReadiness === 'target_met'
                         ? 'var(--aw-success)'
-                        : writingWordCount >= 10
+                        : activeWritingReadiness === 'minimum_met'
                           ? 'var(--aw-text)'
                           : 'var(--aw-muted)',
                   }}
                 >
-                  {writingWordCount} từ (mục tiêu {exam.writing_task.min_words}–
-                  {exam.writing_task.max_words})
+                  {activeWritingWordCount} từ (mục tiêu {activeWritingTask.min_words}–
+                  {activeWritingTask.max_words})
                 </span>
               </div>
 
               <div className="aw-writing-split">
                 <div className="aw-writing-prompt-pane">
                   <p className="m-0 text-sm leading-relaxed text-[color:var(--aw-muted)]">
-                    {exam.writing_task.scenario_context_vi}
+                    {activeWritingTask.scenario_context_vi}
                   </p>
                   <blockquote
                     className="m-0 border-l-2 border-[color:var(--aw-border-strong)] pl-3 text-sm leading-relaxed font-medium text-[color:var(--aw-text)]"
                     lang="en"
                     data-testid="ai-writing-prompt"
                   >
-                    {exam.writing_task.prompt_en}
+                    {activeWritingTask.prompt_en}
                   </blockquote>
+                  <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-muted)]">
+                    {activeWritingTask.instruction_vi}
+                  </p>
                   <div className="flex flex-col gap-1.5 border-t border-[color:var(--aw-border)] pt-3 text-xs text-[color:var(--aw-muted)]">
                     <span className="font-semibold text-[color:var(--aw-text)]">
                       Tiêu chí đánh giá
                     </span>
                     <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
-                      {exam.writing_task.rubric_focus.map((bullet) => (
+                      {activeWritingTask.rubric_focus.map((bullet) => (
                         <li key={bullet}>{bullet}</li>
                       ))}
                     </ul>
@@ -926,23 +1240,43 @@ export function AiAssessmentWorkspace({
 
                 <div className="aw-writing-editor-pane">
                   <label
-                    htmlFor="ai-writing-input"
+                    htmlFor={
+                      hasDualWriting
+                        ? `ai-writing-input-${activeWritingTask.id}`
+                        : 'ai-writing-input'
+                    }
                     className="text-sm font-medium text-[color:var(--aw-text)]"
                   >
-                    Bài làm tiếng Anh
+                    {hasDualWriting
+                      ? `Bài làm tiếng Anh (${activeWritingTask.id === 'task1' ? 'Task 1' : 'Task 2'})`
+                      : 'Bài làm tiếng Anh'}
                   </label>
 
                   <textarea
-                    id="ai-writing-input"
-                    data-testid="ai-writing-textarea"
+                    id={
+                      hasDualWriting
+                        ? `ai-writing-input-${activeWritingTask.id}`
+                        : 'ai-writing-input'
+                    }
+                    data-testid={
+                      hasDualWriting
+                        ? `ai-writing-textarea-${activeWritingTask.id}`
+                        : 'ai-writing-textarea'
+                    }
                     lang="en"
                     rows={10}
                     maxLength={4000}
                     disabled={submitting}
                     className="aw-ai-writing-textarea"
-                    placeholder="Write 3–6 sentences in English..."
-                    value={writingDraft}
-                    onChange={(event) => handleWritingChange(event.target.value)}
+                    placeholder={
+                      activeWritingTask.id === 'task2'
+                        ? 'Write a well-structured paragraph (100–220 words) in English...'
+                        : 'Write your response in English...'
+                    }
+                    value={activeWritingDraft}
+                    onChange={(event) =>
+                      handleWritingChange(activeWritingTaskId, event.target.value)
+                    }
                   />
 
                   <div className="aw-writing-meter-bar" aria-hidden="true">
@@ -951,7 +1285,7 @@ export function AiAssessmentWorkspace({
                       style={{
                         transform: `scaleX(${writingProgressPct / 100})`,
                         background:
-                          writingWordCount >= writingWordTarget
+                          activeWritingWordCount >= writingWordTarget
                             ? 'var(--aw-success)'
                             : 'var(--aw-coral)',
                       }}
@@ -959,12 +1293,12 @@ export function AiAssessmentWorkspace({
                   </div>
 
                   <p className="m-0 text-xs text-[color:var(--aw-muted)]">
-                    {writingWordCount === 0
-                      ? 'Không bắt buộc viết ngay. Nếu để trống, kỹ năng Viết không bị tính 0 điểm.'
-                      : writingWordCount < 10
-                        ? `Cần thêm tối thiểu ${10 - writingWordCount} từ tiếng Anh để đủ dữ liệu chấm 4 tiêu chí.`
-                        : writingWordCount < writingWordTarget
-                          ? `Đã đủ mức tối thiểu để chấm. Có thể viết thêm khoảng ${writingWordTarget - writingWordCount} từ để đánh giá sát hơn.`
+                    {activeWritingReadiness === 'empty'
+                      ? 'Không bắt buộc viết ngay. Nếu để trống, phần này không bị tính 0 điểm.'
+                      : activeWritingReadiness === 'too_short'
+                        ? `Cần thêm tối thiểu ${minRequiredWritingWords - activeWritingWordCount} từ tiếng Anh để đủ dữ liệu chấm 4 tiêu chí.`
+                        : activeWritingReadiness === 'minimum_met'
+                          ? `Đã đủ mức tối thiểu để chấm. Có thể viết thêm khoảng ${writingWordTarget - activeWritingWordCount} từ để đánh giá sát hơn.`
                           : 'Đã đạt độ dài mục tiêu.'}
                   </p>
                 </div>
@@ -975,22 +1309,45 @@ export function AiAssessmentWorkspace({
                   type="button"
                   className="journey-button button-outline"
                   disabled={submitting}
-                  onClick={() => jumpToSlot(exam.questions[exam.questions.length - 1]?.id ?? 'q10')}
+                  onClick={() =>
+                    jumpToSlot(
+                      hasDualWriting && activeWritingTaskId === 'task2'
+                        ? 'writing:task1'
+                        : (lastQuestion?.id ?? 'q1'),
+                    )
+                  }
                 >
                   <IconArrowLeft size={16} stroke={1.8} aria-hidden="true" />
-                  <span>Quay lại Câu 10</span>
+                  <span>
+                    {hasDualWriting && activeWritingTaskId === 'task2'
+                      ? 'Quay lại Task 1'
+                      : `Quay lại Câu ${lastQuestion?.order_index ?? exam.total_questions}`}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  className="journey-button button-primary"
-                  disabled={submitting}
-                  onClick={() => {
-                    setSubmitError('');
-                    setConfirmOpen(true);
-                  }}
-                >
-                  Nộp bài thi
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasDualWriting && activeWritingTaskId === 'task1' && (
+                    <button
+                      type="button"
+                      className="journey-button button-outline"
+                      disabled={submitting}
+                      onClick={() => jumpToSlot('writing:task2')}
+                    >
+                      <span>Sang Task 2</span>
+                      <IconArrowRight size={16} stroke={1.8} aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="journey-button button-primary"
+                    disabled={submitting}
+                    onClick={() => {
+                      setSubmitError('');
+                      setConfirmOpen(true);
+                    }}
+                  >
+                    Nộp bài thi
+                  </button>
+                </div>
               </div>
             </section>
           )}
@@ -1013,6 +1370,17 @@ export function AiAssessmentWorkspace({
             <AlertDialogDescription>
               {submitting ? (
                 'Hệ thống đang chấm điểm và tổng hợp phiếu kết quả (khoảng 10–30 giây). Vui lòng giữ nguyên trang này.'
+              ) : hasDualWriting ? (
+                <>
+                  Bạn đã chọn{' '}
+                  <strong>
+                    {answeredCount}/{exam.total_questions} câu trắc nghiệm
+                  </strong>
+                  {unansweredCount > 0 ? ` (còn ${unansweredCount} câu bỏ trống)` : ''}, bài Viết{' '}
+                  <strong>Task 1: {task1WordCount} từ</strong> và{' '}
+                  <strong>Task 2: {task2WordCount} từ</strong>. Sau khi nộp, bạn không thể sửa bài
+                  và sẽ xem ngay phiếu kết quả kèm đáp án chi tiết.
+                </>
               ) : (
                 <>
                   Bạn đã chọn{' '}
@@ -1020,8 +1388,8 @@ export function AiAssessmentWorkspace({
                     {answeredCount}/{exam.total_questions} câu trắc nghiệm
                   </strong>
                   {unansweredCount > 0 ? ` (còn ${unansweredCount} câu bỏ trống)` : ''} và viết{' '}
-                  <strong>{writingWordCount} từ tiếng Anh</strong>. Sau khi nộp, bạn không thể sửa
-                  bài và sẽ xem ngay phiếu kết quả kèm đáp án chi tiết.
+                  <strong>{task1WordCount} từ tiếng Anh</strong>. Sau khi nộp, bạn không thể sửa bài
+                  và sẽ xem ngay phiếu kết quả kèm đáp án chi tiết.
                 </>
               )}
             </AlertDialogDescription>
@@ -1036,7 +1404,7 @@ export function AiAssessmentWorkspace({
                 />
               </div>
               <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
-                {SUBMIT_STEPS.map((label, idx) => (
+                {submitSteps.map((label, idx) => (
                   <li
                     key={label}
                     className="aw-ai-gen-step"

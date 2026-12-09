@@ -981,7 +981,7 @@ export function TrialLessonPage() {
                         aria-hidden="true"
                         className="inline-block align-text-bottom mr-1"
                       />
-                      Giáo trình cá nhân hóa đề xuất cho bạn
+                      Giáo trình đề xuất cho bạn
                     </span>
                     <h3 id="trial-curriculum-heading" className="text-lg font-bold">
                       Lộ trình {curriculum.level} → {curriculum.targetLevel} ·{' '}
@@ -1032,8 +1032,8 @@ export function TrialLessonPage() {
             <div className="trial-summary-cta">
               <h3>Muốn lưu giáo trình này và nhận 1 buổi học thử 1-1 miễn phí?</h3>
               <p>
-                Đăng ký nhanh bằng Google để giữ nguyên kết quả 4 kỹ năng, giáo trình cá nhân hóa và
-                chọn lịch học 1-1 cùng giáo viên ngay.
+                Đăng ký nhanh bằng Google để giữ nguyên kết quả 4 kỹ năng, lộ trình đề xuất và chọn
+                lịch học 1-1 cùng giáo viên ngay.
               </p>
               <div className="trial-actions">
                 <a
@@ -1088,7 +1088,7 @@ export function TrialLessonPage() {
                     </button>
                   </div>
                   <h2 id="trial-signup-modal-title">
-                    Mở khóa giáo trình cá nhân hóa &amp; 1 buổi học thử 1-1 miễn phí
+                    Mở khóa lộ trình học &amp; 1 buổi học thử 1–1 miễn phí
                   </h2>
                   <p className="text-sm text-[var(--lp-text-muted)]">
                     Bạn vừa hoàn thành bài kiểm tra nhanh. Đăng ký tài khoản để lưu lộ trình{' '}

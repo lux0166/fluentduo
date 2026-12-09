@@ -42,7 +42,8 @@ test('buildDeepResultAiSummary summarizes band, Listening/Reading counts, priori
     hasSpeakingScore: false,
   });
 
-  assert.ok(withoutSpeaking.includes('Chào bạn, mình là Alex'));
+  assert.equal(withoutSpeaking.includes('Chào bạn, mình là'), false);
+  assert.equal(withoutSpeaking.includes('Alex'), false);
   assert.ok(withoutSpeaking.includes('A2'));
   assert.ok(withoutSpeaking.includes('16/40'));
   assert.ok(withoutSpeaking.includes('Nghe 9/20'));
@@ -79,7 +80,9 @@ test('buildProposalAiSummary summarizes CEFR target, cadence, priority focus, an
     estimatedSkillLabels: ['Nói', 'Viết'],
   });
 
-  assert.ok(summary.includes('Chào bạn, mình là Alex'));
+  assert.equal(summary.includes('Chào bạn, mình là'), false);
+  assert.equal(summary.includes('Alex'), false);
+  assert.equal(summary.includes('lộ trình cá nhân'), false);
   assert.ok(summary.includes('A2 → B1'));
   assert.ok(summary.includes('12 tuần'));
   assert.ok(summary.includes('Ngữ pháp'));

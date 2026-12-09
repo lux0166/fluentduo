@@ -190,7 +190,7 @@ export function StudentRoadmapContent({
     liveAiText ??
     (fallbackEvalParts.length > 0
       ? fallbackEvalParts.join(' ')
-      : `Lộ trình ${framework.entry_cefr} → ${framework.target_cefr} được dựng từ kết quả đánh giá đầu vào và mục tiêu cá nhân của bạn.`);
+      : `Lộ trình ${framework.entry_cefr} → ${framework.target_cefr} được xây dựng từ kết quả kiểm tra đầu vào và mục tiêu học của bạn.`);
   const evaluationGoals = isAiLive ? (resolvedAiSummary?.goals ?? []).slice(0, 2) : [];
   const evaluationBarriers = isAiLive ? (resolvedAiSummary?.barriers ?? []).slice(0, 2) : [];
   const showEvaluationCard =
@@ -227,7 +227,7 @@ export function StudentRoadmapContent({
             {isAiLive && (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
                 <IconCheck size={13} stroke={2} aria-hidden="true" />
-                <span>Phân tích AI cá nhân hóa</span>
+                <span>Đã cập nhật từ bài kiểm tra</span>
               </span>
             )}
           </div>
@@ -341,7 +341,7 @@ export function StudentRoadmapContent({
         className="pce-roadmap"
         data-variant="bento"
         data-testid="pce-student-roadmap"
-        aria-label="Lộ trình cá nhân đề xuất"
+        aria-label="Lộ trình đề xuất"
       >
         <div className="pce-hairline-frame">
           <div className="pce-hairline-hero" data-pricing-cols={resolvedPricingCols}>
@@ -349,7 +349,7 @@ export function StudentRoadmapContent({
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    Đề xuất cá nhân hóa
+                    Lộ trình đề xuất
                   </span>
                   {headerActions && (
                     <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
@@ -490,7 +490,7 @@ export function StudentRoadmapContent({
       className="pce-roadmap"
       data-variant={variant}
       data-testid="pce-student-roadmap"
-      aria-label="Lộ trình cá nhân"
+      aria-label="Lộ trình học"
     >
       <span id={newTabHintId} className="sr-only">
         Mở trong tab mới

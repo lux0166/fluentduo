@@ -256,7 +256,7 @@ export function buildContextualPrompts(
         },
         {
           label: 'Chọn chủ đề luyện 1-1 sát mục tiêu nhất',
-          query: 'Nên luyện kỹ năng và chủ đề nào với Alex hôm nay?',
+          query: 'Nên luyện kỹ năng và chủ đề nào hôm nay?',
         },
       ];
     case 'schedule':
@@ -434,7 +434,7 @@ export function mapCoachMessagesToReplies(res: CoachMessageListResponse): CoachR
       replies.push({
         id: msg.id,
         threadId: msg.thread_id,
-        question: pendingUserQuestion || 'Câu hỏi với Alex',
+        question: pendingUserQuestion || 'Câu hỏi gần đây',
         thoughtSummary: msg.thought_summary ?? 'Đã phản hồi',
         answer: msg.content,
         ...(msg.provider_name ? { providerName: msg.provider_name } : {}),

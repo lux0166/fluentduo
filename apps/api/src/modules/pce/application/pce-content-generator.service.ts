@@ -93,7 +93,8 @@ const TOPIC_VI: Readonly<Record<string, string>> = {
   listening_natural_speed: 'Nghe tốc độ tự nhiên',
   reading_grammar_collocations: 'Ngữ pháp & từ loại',
   reading_text_cohesion: 'Liên kết đoạn văn',
-  reading_comprehension_cross_doc: 'Đọc hiểu văn bản',
+  reading_single_comprehension: 'Đọc hiểu văn bản đơn',
+  reading_comprehension_cross_doc: 'Đọc hiểu văn bản kép',
   cefr_a1_a2_foundation: 'Nền tảng từ vựng A1–A2',
   speaking_task_response: 'Trả lời nói đúng trọng tâm',
   speaking_idea_organization: 'Bố cục ý khi nói',
@@ -1184,6 +1185,7 @@ export class PceContentGeneratorService {
           '- milestones[].title & module_outlines[].title <= 6 từ, TUYỆT ĐỐI KHÔNG thêm tiền tố "Module 1:" hay "Module 1 ·".',
           '- Mỗi module_outlines[].learning_objectives chỉ 1-2 gạch đầu dòng <= 10 từ, KHÔNG viết câu khuôn mẫu "Hoàn thành X buổi học...".',
           '- Bước nhảy CEFR giữa các milestone liên tiếp <= 1 bậc. Không tự bịa URL, tên giáo trình bản quyền hay văn bản mẫu.',
+          '- Viết giọng văn giáo vụ trực diện, súc tích; TUYỆT ĐỐI KHÔNG dùng từ sáo rỗng hoặc quảng cáo AI: "độc nhất", "văn bản nguyên bản", "cá nhân hóa", "tầng CEFR", "Trung cao cấp độc lập", "nền tảng vững chắc", "ấn tượng", "bứt phá", "vượt trội", "hành trình", "tối ưu hóa", "Alex", "Gia sư AI".',
           `- Giữ nguyên roadmap.disclaimer đúng chuỗi: "${STAGE1_PREVIEW_DISCLAIMER}".`,
         ].join('\n'),
         user: JSON.stringify({
@@ -1203,12 +1205,27 @@ export class PceContentGeneratorService {
             : params.aiEvaluation
               ? {
                   scores: params.profile.skill_scores,
-                  ai_unique_placement: {
+                  entry_placement: {
+                    version: params.aiEvaluation.version,
                     theme: params.aiEvaluation.theme_label,
                     mcq_score: `${params.aiEvaluation.total_correct}/${params.aiEvaluation.total_questions}`,
+                    section_breakdown: params.aiEvaluation.section_breakdown.map((s) => ({
+                      label: s.label,
+                      score: `${s.correct}/${s.total} (${s.percent}%)`,
+                    })),
                     writing_score: params.aiEvaluation.writing.score,
                     writing_status: params.aiEvaluation.writing.status,
-                    ai_gaps: params.aiEvaluation.priority_gaps_vi.slice(0, 2),
+                    ...(params.aiEvaluation.writing.tasks
+                      ? {
+                          writing_tasks: params.aiEvaluation.writing.tasks.map((t) => ({
+                            task_id: t.task_id,
+                            status: t.status,
+                            score: t.score,
+                            cefr: t.cefr,
+                          })),
+                        }
+                      : {}),
+                    priority_gaps: params.aiEvaluation.priority_gaps_vi.slice(0, 3),
                   },
                 }
               : {

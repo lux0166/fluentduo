@@ -17,12 +17,17 @@ import { AiProviderRegistry } from '../ai/infrastructure/ai-provider';
 import { inspectAudioBuffer } from '../ai/domain/audio-inspector';
 import {
   AI_PLACEMENT_BLUEPRINT_ID,
+  AI_PLACEMENT_V1_BLUEPRINT_ID,
+  AI_PLACEMENT_V2_BLUEPRINT_ID,
+  isAiPlacementBlueprint,
   type AiEvaluationResult,
   type AiExamSnapshot,
   type AiOptionKey,
+  type AiWritingDrafts,
 } from './ai-assessment.types';
 import {
   extractSnapshotStems,
+  normalizeWritingDrafts,
   presentAiExamForLearner,
   scoreAiObjectiveAnswers,
 } from './ai-assessment.policy';
@@ -94,6 +99,7 @@ type AssessmentRow = {
   ai_exam_snapshot?: AiExamSnapshot | null;
   ai_evaluation?: AiEvaluationResult | null;
   writing_draft?: string | null;
+  writing_drafts?: AiWritingDrafts | null;
   responses: Record<string, DeepOptionKey>;
   flagged_questions: string[];
   diagnostic_result: DeepDiagnosticResult | null;
@@ -305,7 +311,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     return (
       await sql.query<AssessmentRow>(
         `SELECT blueprint,version,evidence_revision,listening_answers,listening_result,
-              exam_snapshot,ai_exam_snapshot,ai_evaluation,writing_draft,
+              exam_snapshot,ai_exam_snapshot,ai_evaluation,writing_draft,writing_drafts,
               responses,flagged_questions,diagnostic_result,started_at,submitted_at,
               consent_at IS NOT NULL AS consent,consent_mode,
               speaking_status,speaking_result,uploads
@@ -322,12 +328,12 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     const res = await this.db.query<{ ai_exam_snapshot: AiExamSnapshot }>(
       `SELECT ai_exam_snapshot
        FROM first_conversation_assessments
-       WHERE blueprint = $1
+       WHERE blueprint IN ($1, $2)
          AND ai_exam_snapshot IS NOT NULL
-         AND student_id <> $2
+         AND student_id <> $3
        ORDER BY started_at DESC NULLS LAST
        LIMIT 25`,
-      [AI_PLACEMENT_BLUEPRINT_ID, excludeStudentId],
+      [AI_PLACEMENT_V1_BLUEPRINT_ID, AI_PLACEMENT_V2_BLUEPRINT_ID, excludeStudentId],
     );
     const recentThemeKeys: string[] = [];
     const recentStems: string[] = [];
@@ -365,7 +371,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     ]);
 
     const resolvedMode: AssessmentOutput['mode'] = row
-      ? row.blueprint === AI_PLACEMENT_BLUEPRINT_ID
+      ? isAiPlacementBlueprint(row.blueprint)
         ? 'ai_unique'
         : row.blueprint === DEEP_BLUEPRINT_ID
           ? 'deep'
@@ -379,7 +385,9 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     const isAi = resolvedMode === 'ai_unique';
     const isDeep = resolvedMode === 'deep';
     const blueprint: AssessmentBlueprint = isAi
-      ? AI_PLACEMENT_BLUEPRINT_ID
+      ? row && isAiPlacementBlueprint(row.blueprint)
+        ? row.blueprint
+        : AI_PLACEMENT_BLUEPRINT_ID
       : isDeep
         ? DEEP_BLUEPRINT_ID
         : row
@@ -430,27 +438,38 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
           : speakingForm.speakingPrompt,
       speaking_mode: capability.mode,
       session: row
-        ? {
-            version: row.version,
-            evidence_revision: row.evidence_revision,
-            listening_answers: row.listening_answers,
-            listening_result: row.listening_result,
-            responses: row.responses ?? {},
-            flagged_questions: row.flagged_questions ?? [],
-            diagnostic_result: row.diagnostic_result ?? null,
-            writing_draft: row.writing_draft ?? '',
-            ai_evaluation: row.ai_evaluation ?? null,
-            started_at: toIso(row.started_at),
-            submitted_at: toIso(row.submitted_at),
-            consent: row.consent,
-            consent_matches_mode: row.consent_mode === capability.mode,
-            speaking_status: row.speaking_status,
-            speaking_result: row.speaking_result,
-            can_upload:
-              capability.mode !== 'unavailable' &&
-              row.consent_mode === capability.mode &&
-              this.canUpload(row),
-          }
+        ? (() => {
+            const resolvedDrafts = normalizeWritingDrafts({
+              existingDraft: row.writing_draft,
+              existingDrafts: row.writing_drafts,
+              isV2: row.blueprint === AI_PLACEMENT_V2_BLUEPRINT_ID,
+            });
+            return {
+              version: row.version,
+              evidence_revision: row.evidence_revision,
+              listening_answers: row.listening_answers,
+              listening_result: row.listening_result,
+              responses: row.responses ?? {},
+              flagged_questions: row.flagged_questions ?? [],
+              diagnostic_result: row.diagnostic_result ?? null,
+              writing_draft: row.writing_draft ?? '',
+              writing_drafts: {
+                task1: resolvedDrafts.task1,
+                task2: resolvedDrafts.task2,
+              },
+              ai_evaluation: row.ai_evaluation ?? null,
+              started_at: toIso(row.started_at),
+              submitted_at: toIso(row.submitted_at),
+              consent: row.consent,
+              consent_matches_mode: row.consent_mode === capability.mode,
+              speaking_status: row.speaking_status,
+              speaking_result: row.speaking_result,
+              can_upload:
+                capability.mode !== 'unavailable' &&
+                row.consent_mode === capability.mode &&
+                this.canUpload(row),
+            };
+          })()
         : null,
     };
   }
@@ -493,7 +512,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
           !existingPre.submitted_at &&
           !existingPre.listening_result &&
           existingPre.evidence_revision === 0 &&
-          existingPre.blueprint !== AI_PLACEMENT_BLUEPRINT_ID;
+          !isAiPlacementBlueprint(existingPre.blueprint);
         if (!existingPre || canSwitchPre) {
           if (!this.aiGenerator) {
             throw new AppError(503, 'AI_ASSESSMENT_UNAVAILABLE');
@@ -511,7 +530,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       const existingPre = required(await this.find(this.db, actor.id));
       checkVersion(existingPre.version, input.version);
       if (
-        existingPre.blueprint !== AI_PLACEMENT_BLUEPRINT_ID ||
+        !isAiPlacementBlueprint(existingPre.blueprint) ||
         existingPre.submitted_at ||
         !existingPre.ai_exam_snapshot
       ) {
@@ -528,7 +547,14 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
           )
         : 0;
       const elapsed = input.elapsed_seconds ?? derivedElapsed;
-      const writingDraft = input.writing_draft ?? existingPre.writing_draft ?? '';
+      const isV2 = existingPre.ai_exam_snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID;
+      const resolvedDrafts = normalizeWritingDrafts({
+        writingDraft: input.writing_draft,
+        writingDrafts: input.writing_drafts,
+        existingDraft: existingPre.writing_draft,
+        existingDrafts: existingPre.writing_drafts,
+        isV2,
+      });
       const objective = scoreAiObjectiveAnswers(
         existingPre.ai_exam_snapshot,
         actor.id,
@@ -541,14 +567,15 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
         snapshot: existingPre.ai_exam_snapshot,
         answers: parseOnboardingAnswers(preOnboarding.answers),
         objective,
-        writingDraft,
+        writingDraft: resolvedDrafts.combined,
+        writingDrafts: { task1: resolvedDrafts.task1, task2: resolvedDrafts.task2 },
         elapsedSeconds: elapsed,
       });
     } else if (!hasReplay && input.action === 'retry_ai_grading') {
       const existingPre = required(await this.find(this.db, actor.id));
       checkVersion(existingPre.version, input.version);
       if (
-        existingPre.blueprint !== AI_PLACEMENT_BLUEPRINT_ID ||
+        !isAiPlacementBlueprint(existingPre.blueprint) ||
         !existingPre.submitted_at ||
         !existingPre.ai_exam_snapshot ||
         !existingPre.ai_evaluation ||
@@ -559,6 +586,12 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       if (!this.aiGenerator) {
         throw new AppError(503, 'AI_ASSESSMENT_UNAVAILABLE');
       }
+      const isV2 = existingPre.ai_exam_snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID;
+      const resolvedDrafts = normalizeWritingDrafts({
+        existingDraft: existingPre.writing_draft,
+        existingDrafts: existingPre.writing_drafts,
+        isV2,
+      });
       const objective = scoreAiObjectiveAnswers(
         existingPre.ai_exam_snapshot,
         actor.id,
@@ -568,7 +601,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
         snapshot: existingPre.ai_exam_snapshot,
         answers: parseOnboardingAnswers(preOnboarding.answers),
         objective,
-        writingDraft: existingPre.writing_draft ?? '',
+        writingDraft: resolvedDrafts.combined,
+        writingDrafts: { task1: resolvedDrafts.task1, task2: resolvedDrafts.task2 },
         elapsedSeconds: existingPre.ai_evaluation.elapsed_seconds,
       });
       if (preRetryAiEvaluation.provenance === 'objective_only_fallback') {
@@ -599,7 +633,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
                 ? 'quick'
                 : 'deep');
           const existingMode: 'ai_unique' | 'deep' | 'quick' | null = existing
-            ? existing.blueprint === AI_PLACEMENT_BLUEPRINT_ID
+            ? isAiPlacementBlueprint(existing.blueprint)
               ? 'ai_unique'
               : existing.blueprint === DEEP_BLUEPRINT_ID
                 ? 'deep'
@@ -622,7 +656,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
                   `UPDATE first_conversation_assessments
                    SET blueprint=$2, exam_snapshot=NULL, ai_exam_snapshot=$3,
                        ai_generation_fingerprint=$4, ai_evaluation=NULL,
-                       writing_draft='', writing_status='not_started', writing_result=NULL,
+                       writing_draft='', writing_drafts='{}'::jsonb,
+                       writing_status='not_started', writing_result=NULL,
                        started_at=CURRENT_TIMESTAMP,
                        listening_answers='{}'::jsonb, listening_result=NULL,
                        responses='{}'::jsonb, flagged_questions='{}'::text[],
@@ -690,7 +725,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
                   `UPDATE first_conversation_assessments
                    SET blueprint=$2, exam_snapshot=$3, ai_exam_snapshot=NULL,
                        ai_generation_fingerprint=NULL, ai_evaluation=NULL,
-                       writing_draft='', writing_status='not_started', writing_result=NULL,
+                       writing_draft='', writing_drafts='{}'::jsonb,
+                       writing_status='not_started', writing_result=NULL,
                        started_at=CURRENT_TIMESTAMP,
                        listening_answers='{}'::jsonb, listening_result=NULL,
                        responses='{}'::jsonb, flagged_questions='{}'::text[],
@@ -713,9 +749,9 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
               }>(
                 `SELECT blueprint, COUNT(*)::int AS count
                  FROM first_conversation_assessments
-                 WHERE blueprint NOT IN ($1, $2)
+                 WHERE blueprint NOT IN ($1, $2, $3)
                  GROUP BY blueprint`,
-                [DEEP_BLUEPRINT_ID, AI_PLACEMENT_BLUEPRINT_ID],
+                [DEEP_BLUEPRINT_ID, AI_PLACEMENT_V1_BLUEPRINT_ID, AI_PLACEMENT_V2_BLUEPRINT_ID],
               );
               const usageCounts = new Map<QuickCheckBlueprint, number>(
                 countsResult.rows.map((item) => [item.blueprint, Number(item.count)]),
@@ -726,7 +762,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
                   `UPDATE first_conversation_assessments
                    SET blueprint=$2, exam_snapshot=NULL, ai_exam_snapshot=NULL,
                        ai_generation_fingerprint=NULL, ai_evaluation=NULL,
-                       writing_draft='', writing_status='not_started', writing_result=NULL,
+                       writing_draft='', writing_drafts='{}'::jsonb,
+                       writing_status='not_started', writing_result=NULL,
                        started_at=NULL,
                        responses='{}'::jsonb, flagged_questions='{}'::text[],
                        listening_answers='{}'::jsonb, listening_result=NULL,
@@ -805,30 +842,39 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
           );
           submittedTrigger = 'submit_assessment';
         } else if (input.action === 'save_ai_draft') {
-          if (
-            row.blueprint !== AI_PLACEMENT_BLUEPRINT_ID ||
-            row.submitted_at ||
-            !row.ai_exam_snapshot
-          ) {
+          if (!isAiPlacementBlueprint(row.blueprint) || row.submitted_at || !row.ai_exam_snapshot) {
             throw new AppError(409, 'INVALID_STATE');
           }
           validateAiItemIds(row.ai_exam_snapshot, input.responses, input.flagged);
           const dedupedFlagged =
             input.flagged !== undefined ? Array.from(new Set(input.flagged)) : null;
-          const nextWritingDraft =
-            input.writing_draft !== undefined ? input.writing_draft : (row.writing_draft ?? '');
+          const isV2 = row.ai_exam_snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID;
+          const resolvedDrafts = normalizeWritingDrafts({
+            writingDraft: input.writing_draft,
+            writingDrafts: input.writing_drafts,
+            existingDraft: row.writing_draft,
+            existingDrafts: row.writing_drafts,
+            isV2,
+          });
           await tx.query(
             `UPDATE first_conversation_assessments
              SET responses=$2,
                  writing_draft=$3,
-                 flagged_questions=COALESCE($4, flagged_questions),
+                 writing_drafts=$4,
+                 flagged_questions=COALESCE($5, flagged_questions),
                  version=version+1
              WHERE student_id=$1`,
-            [actor.id, JSON.stringify(input.responses), nextWritingDraft, dedupedFlagged],
+            [
+              actor.id,
+              JSON.stringify(input.responses),
+              resolvedDrafts.combined,
+              JSON.stringify({ task1: resolvedDrafts.task1, task2: resolvedDrafts.task2 }),
+              dedupedFlagged,
+            ],
           );
         } else if (input.action === 'submit_ai_assessment') {
           if (
-            row.blueprint !== AI_PLACEMENT_BLUEPRINT_ID ||
+            !isAiPlacementBlueprint(row.blueprint) ||
             row.submitted_at ||
             !row.ai_exam_snapshot ||
             !preGradedAiEvaluation
@@ -836,16 +882,23 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
             throw new AppError(409, 'INVALID_STATE');
           }
           validateAiItemIds(row.ai_exam_snapshot, input.responses);
-          const nextWritingDraft =
-            input.writing_draft !== undefined ? input.writing_draft : (row.writing_draft ?? '');
+          const isV2 = row.ai_exam_snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID;
+          const resolvedDrafts = normalizeWritingDrafts({
+            writingDraft: input.writing_draft,
+            writingDrafts: input.writing_drafts,
+            existingDraft: row.writing_draft,
+            existingDrafts: row.writing_drafts,
+            isV2,
+          });
           const writingStatus = deriveWritingDbStatus(preGradedAiEvaluation);
           await tx.query(
             `UPDATE first_conversation_assessments
              SET responses=$2,
                  writing_draft=$3,
-                 writing_status=$4,
-                 writing_result=$5,
-                 ai_evaluation=$6,
+                 writing_drafts=$4,
+                 writing_status=$5,
+                 writing_result=$6,
+                 ai_evaluation=$7,
                  submitted_at=CURRENT_TIMESTAMP,
                  version=version+1,
                  evidence_revision=evidence_revision+1
@@ -853,7 +906,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
             [
               actor.id,
               JSON.stringify(input.responses),
-              nextWritingDraft,
+              resolvedDrafts.combined,
+              JSON.stringify({ task1: resolvedDrafts.task1, task2: resolvedDrafts.task2 }),
               writingStatus,
               JSON.stringify(preGradedAiEvaluation.writing),
               JSON.stringify(preGradedAiEvaluation),
@@ -862,7 +916,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
           submittedTrigger = 'submit_ai_assessment';
         } else if (input.action === 'retry_ai_grading') {
           if (
-            row.blueprint !== AI_PLACEMENT_BLUEPRINT_ID ||
+            !isAiPlacementBlueprint(row.blueprint) ||
             !row.submitted_at ||
             !row.ai_exam_snapshot ||
             !row.ai_evaluation ||
@@ -891,7 +945,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
         } else {
           if (
             row.blueprint === DEEP_BLUEPRINT_ID ||
-            row.blueprint === AI_PLACEMENT_BLUEPRINT_ID ||
+            isAiPlacementBlueprint(row.blueprint) ||
             row.listening_result
           )
             throw new AppError(409, 'INVALID_STATE');

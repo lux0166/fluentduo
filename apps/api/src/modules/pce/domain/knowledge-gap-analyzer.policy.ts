@@ -1,3 +1,4 @@
+import type { AiSectionKey } from '../../first-conversation/ai-assessment.types';
 import type { DeepPartNumber } from '../../first-conversation/deep-assessment.types';
 import {
   SKILLS,
@@ -318,9 +319,22 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
   if ((input.assessment_mode === 'ai_unique' || Boolean(aiEval)) && aiEval) {
     entryCefr = aiEval.indicative_band;
     confidence = aiEval.writing.status === 'scored' ? 'high' : 'moderate';
-    const readingComposite = clampScore(
-      Math.round(aiEval.skill_scores.reading * 0.6 + aiEval.skill_scores.grammar_vocab * 0.4),
-    );
+    const isV2Scores =
+      aiEval.skill_scores.cloze !== undefined &&
+      aiEval.skill_scores.reading_single !== undefined &&
+      aiEval.skill_scores.reading_double !== undefined;
+    const readingComposite = isV2Scores
+      ? clampScore(
+          Math.round(
+            aiEval.skill_scores.grammar_vocab * 0.2 +
+              (aiEval.skill_scores.cloze ?? 0) * 0.2 +
+              (aiEval.skill_scores.reading_single ?? 0) * 0.35 +
+              (aiEval.skill_scores.reading_double ?? 0) * 0.25,
+          ),
+        )
+      : clampScore(
+          Math.round(aiEval.skill_scores.reading * 0.6 + aiEval.skill_scores.grammar_vocab * 0.4),
+        );
     measuredSkills.add('reading');
     skillScores.reading = readingComposite;
 
@@ -338,15 +352,27 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     }
 
     const sectionSkillMap: Readonly<
-      Record<
-        'grammar_vocab' | 'reading' | 'pragmatics',
-        { skill: Skill; topic: string; category: string }
-      >
+      Record<AiSectionKey, { skill: Skill; topic: string; category: string }>
     > = {
       grammar_vocab: {
         skill: 'reading',
         topic: 'reading_grammar_collocations',
         category: 'grammar',
+      },
+      cloze: {
+        skill: 'reading',
+        topic: 'reading_text_cohesion',
+        category: 'coherence',
+      },
+      reading_single: {
+        skill: 'reading',
+        topic: 'reading_single_comprehension',
+        category: 'comprehension',
+      },
+      reading_double: {
+        skill: 'reading',
+        topic: 'reading_comprehension_cross_doc',
+        category: 'comprehension',
       },
       reading: {
         skill: 'reading',
@@ -362,6 +388,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
 
     for (const sec of aiEval.section_breakdown) {
       const meta = sectionSkillMap[sec.section];
+      if (!meta) continue;
       if (sec.percent < 75) {
         const severity: LearnerPriorityGap['severity'] = sec.percent < 50 ? 'high' : 'medium';
         gaps.push({
@@ -403,7 +430,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
           id: 'ai_writing_expression',
           skill: 'writing',
           topic: 'discourse_organization',
-          label: `Viết phản hồi tình huống (${aiEval.writing.score}/100)`,
+          label: `Viết tiếng Anh (${aiEval.writing.score}/100)`,
           severity: aiEval.writing.score < 50 ? 'high' : 'medium',
           score: clampScore(aiEval.writing.score),
           source: 'ai_placement',
@@ -413,12 +440,44 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
         node_key: 'seed:ai:writing',
         skill: 'writing',
         category: 'coherence',
-        label: 'Viết phản hồi tình huống bằng tiếng Anh',
+        label: 'Viết phản hồi & lập luận bằng tiếng Anh',
         mastery_state: masteryStateForScore(aiEval.writing.score),
         mastery_score: clampScore(aiEval.writing.score),
         priority: aiEval.writing.score < 60 ? 1 : 3,
         evidence_source: 'ai_placement',
       });
+    }
+
+    if (aiEval.writing.tasks && aiEval.writing.tasks.length > 0) {
+      for (const task of aiEval.writing.tasks) {
+        if (task.status !== 'scored' || task.score === null) continue;
+        const isTask1 = task.task_id === 'task1';
+        const topic = isTask1 ? 'work_email' : 'discourse_organization';
+        const label = isTask1
+          ? `Viết phản hồi tình huống · Task 1 (${task.score}/100)`
+          : `Viết đoạn nêu quan điểm · Task 2 (${task.score}/100)`;
+        if (task.score < 70) {
+          gaps.push({
+            id: `ai_writing_${task.task_id}`,
+            skill: 'writing',
+            topic,
+            label,
+            severity: task.score < 50 ? 'high' : 'medium',
+            score: clampScore(task.score),
+            source: 'ai_placement',
+          });
+        }
+        leafSeedNodes.push({
+          node_key: `seed:ai:writing_${task.task_id}`,
+          skill: 'writing',
+          category: isTask1 ? 'vocabulary' : 'coherence',
+          label: isTask1 ? 'Viết email & thông báo tình huống' : 'Lập luận & bố cục đoạn văn',
+          mastery_state: masteryStateForScore(task.score),
+          mastery_score: clampScore(task.score),
+          priority: task.score < 60 ? 1 : 4,
+          evidence_source: 'ai_placement',
+        });
+      }
     }
   } else if (input.assessment_mode === 'full' && deep) {
     entryCefr = deep.indicative_band;

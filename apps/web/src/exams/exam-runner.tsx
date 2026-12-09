@@ -1137,7 +1137,7 @@ export function ExamRunner() {
                 }}
               >
                 <IconSparkles data-icon="inline-start" aria-hidden="true" />
-                Alex chữa đề này
+                Xem giải thích chi tiết
               </Button>
               {wrongQuestionsCount > 0 && (
                 <Button
@@ -1306,7 +1306,7 @@ export function ExamRunner() {
       : paper.learning_package?.provenance === 'hybrid'
         ? `Đề kết hợp kho chuẩn (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
         : paper.source_type === 'ai'
-          ? 'Đề được tạo bởi Alex AI'
+          ? 'Đề luyện tập tạo mới'
           : 'Đề luyện tập FluentDuo';
 
   function goPrevQuestion() {
@@ -1897,8 +1897,7 @@ export function ExamRunner() {
                     <AlertDialogTitle>Xác nhận nộp bài?</AlertDialogTitle>
                     <AlertDialogDescription>
                       Bạn đã trả lời {progress.answeredCount}/{progress.totalCount} câu. Sau khi nộp
-                      bài, hệ thống sẽ chấm điểm tự động và hiển thị giải thích chi tiết (Alex cũng
-                      sẽ đọc được kết quả bài thi này).
+                      bài, hệ thống sẽ chấm điểm tự động và hiển thị giải thích chi tiết.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

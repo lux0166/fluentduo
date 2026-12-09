@@ -11,14 +11,34 @@ import type { QuickCheckUpdate, QuickCheckView } from '../first-conversation-dat
 import type { PceRoadmapResponse } from '../pce/pce-data';
 import { StudentRoadmapContent } from '../pce/student-roadmap-view';
 import { QuickCheckRecording } from '../quick-check-recording';
-import { formatAiExamShortCode } from './ai-assessment-state';
+import {
+  AI_SECTION_LABELS_VI,
+  countAiEnglishWords,
+  formatAiExamShortCode,
+  getReviewSectionFilterLabel,
+  initWritingDrafts,
+  splitClozePassageBody,
+  type AiPassageItemLike,
+  type AiQuestionSection,
+} from './ai-assessment-state';
 import type { AiExamData } from './ai-assessment-workspace';
 
 type Session = NonNullable<QuickCheckView['session']>;
 type AiEvaluation = NonNullable<Session['ai_evaluation']>;
 type ConsentMode = Extract<QuickCheckUpdate, { action: 'set_consent' }>['mode'];
+type ReviewFilter = 'all' | 'wrong' | AiQuestionSection;
+type WritingViewTab = 'overview' | 'task1' | 'task2';
 
 const OPTION_LETTERS = { a: 'A', b: 'B', c: 'C', d: 'D' } as const;
+
+const CANONICAL_SECTION_ORDER: readonly AiQuestionSection[] = [
+  'grammar_vocab',
+  'cloze',
+  'reading_single',
+  'reading_double',
+  'reading',
+  'pragmatics',
+];
 
 const CEFR_BAND_NAMES: Record<AiEvaluation['indicative_band'], string> = {
   A1: 'Sơ cấp',
@@ -63,6 +83,32 @@ const SPEAKING_SKILL_TIPS = {
   intelligibility: 'Nói theo cụm ngắn và ngắt nghỉ giữa các ý.',
 };
 
+function shortPassageTabLabel(passage: AiPassageItemLike, indexInKind: number): string {
+  switch (passage.kind) {
+    case 'cloze':
+      return `Điền đoạn ${indexInKind}`;
+    case 'single':
+      return `Đọc đơn ${indexInKind}`;
+    case 'double_a':
+      return 'Đọc kép 1';
+    case 'double_b':
+      return 'Đọc kép 2';
+  }
+}
+
+function renderReviewPassageBody(passage: AiPassageItemLike) {
+  if (passage.kind !== 'cloze') return passage.body;
+  return splitClozePassageBody(passage.body).map((seg, idx) =>
+    seg.type === 'text' ? (
+      <span key={`rt-${idx}`}>{seg.text}</span>
+    ) : (
+      <span key={`rb-${seg.number}-${idx}`} className="aw-cbt-blank">
+        [{seg.number}]
+      </span>
+    ),
+  );
+}
+
 export function AiResultsView({
   view,
   exam,
@@ -102,9 +148,10 @@ export function AiResultsView({
   onUpload: (blob: Blob, fingerprint: string) => void;
   onOpenProposal: () => void;
 }) {
-  const [reviewFilter, setReviewFilter] = useState<
-    'all' | 'wrong' | 'grammar_vocab' | 'reading' | 'pragmatics'
-  >('all');
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
+  const [writingViewTab, setWritingViewTab] = useState<WritingViewTab>('overview');
+  const [passagesOpen, setPassagesOpen] = useState(true);
+  const [selectedPassageId, setSelectedPassageId] = useState<string>('all');
   const [showTranslation, setShowTranslation] = useState(false);
   const [showDraft, setShowDraft] = useState(false);
 
@@ -113,6 +160,83 @@ export function AiResultsView({
   const isFallbackGrading = evaluation.provenance === 'objective_only_fallback';
   const framework = roadmap?.framework ?? null;
   const isRoadmapFallback = framework?.provenance === 'deterministic_fallback';
+
+  const writingTasksEval = useMemo(
+    () => evaluation.writing.tasks ?? [],
+    [evaluation.writing.tasks],
+  );
+  const hasDualWritingResults = writingTasksEval.length >= 2;
+  const submittedDrafts = useMemo(() => initWritingDrafts(session), [session]);
+  const hasAnyDraft =
+    submittedDrafts.task1.trim().length > 0 || submittedDrafts.task2.trim().length > 0;
+
+  const activeWritingTaskEval = useMemo(() => {
+    if (!hasDualWritingResults || writingViewTab === 'overview') return null;
+    return writingTasksEval.find((t) => t.task_id === writingViewTab) ?? null;
+  }, [hasDualWritingResults, writingTasksEval, writingViewTab]);
+
+  const displayedWritingCriteria = activeWritingTaskEval
+    ? activeWritingTaskEval.criteria
+    : evaluation.writing.criteria;
+  const displayedWritingStatus = activeWritingTaskEval
+    ? activeWritingTaskEval.status
+    : evaluation.writing.status;
+  const displayedWritingFeedback = activeWritingTaskEval
+    ? activeWritingTaskEval.feedback_vi
+    : evaluation.writing.feedback_vi;
+  const displayedCorrections = useMemo(() => {
+    if (!hasDualWritingResults || writingViewTab === 'overview') {
+      return evaluation.writing.corrections;
+    }
+    return evaluation.writing.corrections.filter((item) => item.task_id === writingViewTab);
+  }, [hasDualWritingResults, writingViewTab, evaluation.writing.corrections]);
+
+  const allPassages = useMemo<AiPassageItemLike[]>(() => {
+    if (Array.isArray(exam.passages) && exam.passages.length > 0) {
+      return exam.passages;
+    }
+    return [
+      {
+        id: 'p_v1_reading',
+        kind: 'single',
+        label: exam.reading_passage.label,
+        heading: exam.reading_passage.heading,
+        body: exam.reading_passage.body,
+        ...(exam.reading_passage.translation_vi !== undefined
+          ? { translation_vi: exam.reading_passage.translation_vi }
+          : {}),
+      },
+    ];
+  }, [exam.passages, exam.reading_passage]);
+
+  const passageById = useMemo(() => new Map(allPassages.map((p) => [p.id, p])), [allPassages]);
+
+  const passageTabs = useMemo(() => {
+    const kindCounters: Record<AiPassageItemLike['kind'], number> = {
+      cloze: 0,
+      single: 0,
+      double_a: 0,
+      double_b: 0,
+    };
+    return allPassages.map((p) => {
+      kindCounters[p.kind] += 1;
+      return {
+        id: p.id,
+        label: shortPassageTabLabel(p, kindCounters[p.kind]),
+      };
+    });
+  }, [allPassages]);
+
+  const hasAnyTranslation = useMemo(
+    () => allPassages.some((p) => Boolean(p.translation_vi)),
+    [allPassages],
+  );
+
+  const visibleReviewPassages = useMemo(() => {
+    if (allPassages.length <= 1 || selectedPassageId === 'all') return allPassages;
+    const found = allPassages.find((p) => p.id === selectedPassageId);
+    return found ? [found] : allPassages;
+  }, [allPassages, selectedPassageId]);
 
   const pending = session.speaking_status === 'queued' || session.speaking_status === 'grading';
   const grade = session.speaking_result;
@@ -131,12 +255,35 @@ export function AiResultsView({
     [exam.questions],
   );
 
+  const availableSectionFilters = useMemo(() => {
+    const present = new Set(exam.questions.map((q) => q.section));
+    return CANONICAL_SECTION_ORDER.filter((sec) => present.has(sec)).map((sec) => ({
+      id: sec,
+      label: getReviewSectionFilterLabel(exam.version, sec),
+    }));
+  }, [exam.questions, exam.version]);
+
   const filteredQuestions = useMemo(() => {
     if (reviewFilter === 'all') return exam.questions;
     if (reviewFilter === 'wrong')
       return exam.questions.filter((q) => q.review && !q.review.is_correct);
     return exam.questions.filter((q) => q.section === reviewFilter);
   }, [exam.questions, reviewFilter]);
+
+  function jumpToSectionReview(section: AiQuestionSection) {
+    setReviewFilter(section);
+    if (section === 'cloze') {
+      const firstCloze = allPassages.find((p) => p.kind === 'cloze');
+      if (firstCloze) setSelectedPassageId(firstCloze.id);
+    } else if (section === 'reading_single' || section === 'reading') {
+      const firstSingle = allPassages.find((p) => p.kind === 'single');
+      if (firstSingle) setSelectedPassageId(firstSingle.id);
+    } else if (section === 'reading_double') {
+      const firstDouble = allPassages.find((p) => p.kind === 'double_a');
+      if (firstDouble) setSelectedPassageId(firstDouble.id);
+    }
+    onTabChange('review');
+  }
 
   return (
     <div className="flex flex-col gap-4" data-testid="ai-results-view">
@@ -187,9 +334,9 @@ export function AiResultsView({
                   data-testid="ai-grading-provenance"
                 >
                   {isAiLive
-                    ? `Chấm trực tiếp (${evaluation.model})`
+                    ? 'Đã chấm xong'
                     : isFallbackGrading
-                      ? 'Tạm chấm trắc nghiệm'
+                      ? 'Đã chấm trắc nghiệm · Chờ chấm bài Viết'
                       : 'Chế độ kiểm thử'}
                 </span>
               </div>
@@ -212,7 +359,9 @@ export function AiResultsView({
                 </span>
                 <span className="aw-trf-kpi-sub">
                   {evaluation.writing.status === 'scored'
-                    ? `${evaluation.writing.cefr ?? evaluation.indicative_band}, ${evaluation.writing.word_count} từ`
+                    ? hasDualWritingResults
+                      ? `${evaluation.writing.word_count} từ · Task 1 + Task 2`
+                      : `${evaluation.writing.cefr ?? evaluation.indicative_band}, ${evaluation.writing.word_count} từ`
                     : evaluation.writing.status === 'pending_ai_retry'
                       ? 'Chờ chấm lại'
                       : 'Chưa chấm'}
@@ -310,7 +459,7 @@ export function AiResultsView({
               <section className="aw-trf-panel" aria-label="Phân tích theo khung CEFR và từng phần">
                 <div className="flex flex-col gap-2.5">
                   <h3 className="aw-trf-section-title">Kết quả theo bậc CEFR</h3>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     {evaluation.cefr_breakdown.map((row) => (
                       <div
                         key={row.band}
@@ -346,7 +495,7 @@ export function AiResultsView({
                       className="link-button text-xs font-medium"
                       onClick={() => onTabChange('review')}
                     >
-                      Xem chi tiết 10 câu →
+                      Xem chi tiết {exam.questions.length} câu →
                     </button>
                   </div>
                   {evaluation.section_breakdown.map((sec) => {
@@ -357,10 +506,7 @@ export function AiResultsView({
                         key={sec.section}
                         type="button"
                         className="aw-part-bar-row aw-part-bar-btn"
-                        onClick={() => {
-                          setReviewFilter(sec.section);
-                          onTabChange('review');
-                        }}
+                        onClick={() => jumpToSectionReview(sec.section)}
                       >
                         <span className="text-left text-xs font-medium text-[color:var(--aw-text)]">
                           {sec.label}
@@ -480,30 +626,95 @@ export function AiResultsView({
               data-testid="ai-writing-evaluation-card"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[color:var(--aw-border)] pb-3">
-                <div className="flex flex-col gap-0.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
                   <h3 className="aw-trf-section-title">Đánh giá bài Viết</h3>
                   <span className="text-xs text-[color:var(--aw-muted)]">
-                    {exam.writing_task.title_vi}
+                    {activeWritingTaskEval
+                      ? `${activeWritingTaskEval.title_vi} (${Math.round(activeWritingTaskEval.weight * 100)}%)`
+                      : hasDualWritingResults
+                        ? 'Tổng hợp Task 1 (40%) và Task 2 (60%)'
+                        : exam.writing_task.title_vi}
                   </span>
                 </div>
                 {evaluation.writing.status === 'scored' && evaluation.writing.score !== null && (
                   <span
-                    className="text-sm font-semibold text-[color:var(--aw-text)] tabular-nums"
+                    className="shrink-0 text-sm font-semibold text-[color:var(--aw-text)] tabular-nums"
                     data-testid="ai-writing-score-badge"
                   >
-                    {evaluation.writing.score}/100 ·{' '}
-                    {evaluation.writing.cefr ?? evaluation.indicative_band}
+                    {activeWritingTaskEval
+                      ? activeWritingTaskEval.status === 'scored' &&
+                        activeWritingTaskEval.score !== null
+                        ? `${activeWritingTaskEval.score}/100 · ${activeWritingTaskEval.cefr ?? evaluation.indicative_band}`
+                        : 'Chưa đủ dữ liệu'
+                      : `${evaluation.writing.score}/100 · ${evaluation.writing.cefr ?? evaluation.indicative_band}`}
                   </span>
                 )}
               </div>
 
-              {evaluation.writing.status === 'scored' && evaluation.writing.criteria ? (
+              {hasDualWritingResults && (
+                <div
+                  className="aw-trf-task-tabs"
+                  role="tablist"
+                  aria-label="Chọn bài Viết để xem chi tiết"
+                  data-testid="ai-writing-result-tabs"
+                >
+                  {(
+                    [
+                      { id: 'overview', label: 'Tổng hợp' },
+                      { id: 'task1', label: 'Task 1 (40%)' },
+                      { id: 'task2', label: 'Task 2 (60%)' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={writingViewTab === tab.id}
+                      data-active={writingViewTab === tab.id ? 'true' : undefined}
+                      className="aw-trf-task-tab"
+                      onClick={() => setWritingViewTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {hasDualWritingResults && writingViewTab === 'overview' && (
+                <div className="aw-trf-task-summary-grid" data-testid="ai-writing-task-summary">
+                  {writingTasksEval.map((task) => (
+                    <button
+                      key={task.task_id}
+                      type="button"
+                      className="aw-trf-task-summary-card"
+                      onClick={() => setWritingViewTab(task.task_id)}
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-semibold text-[color:var(--aw-text)]">
+                          {task.task_id === 'task1' ? 'Task 1' : 'Task 2'} (
+                          {Math.round(task.weight * 100)}%)
+                        </span>
+                        <span className="text-xs font-semibold text-[color:var(--aw-text)] tabular-nums">
+                          {task.status === 'scored' && task.score !== null
+                            ? `${task.score}/100 · ${task.cefr ?? evaluation.indicative_band}`
+                            : task.status === 'pending_ai_retry'
+                              ? 'Chờ chấm'
+                              : 'Chưa chấm'}
+                        </span>
+                      </div>
+                      <span className="text-left text-xs text-[color:var(--aw-muted)] tabular-nums">
+                        {task.word_count} từ · Xem 4 tiêu chí →
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {displayedWritingStatus === 'scored' && displayedWritingCriteria ? (
                 <>
                   <div className="flex flex-col">
                     {WRITING_CRITERIA_LABELS.map(({ key, label }) => {
-                      const criteriaObj = evaluation.writing.criteria;
-                      if (!criteriaObj) return null;
-                      const crit = criteriaObj[key];
+                      const crit = displayedWritingCriteria[key];
                       const tone =
                         crit.score >= 75 ? 'strength' : crit.score >= 55 ? 'neutral' : 'gap';
                       return (
@@ -532,18 +743,23 @@ export function AiResultsView({
                   </div>
 
                   <p className="m-0 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3 py-2.5 text-xs leading-relaxed text-[color:var(--aw-text)]">
-                    {evaluation.writing.feedback_vi}
+                    {displayedWritingFeedback}
                   </p>
 
-                  {evaluation.writing.corrections.length > 0 && (
+                  {displayedCorrections.length > 0 && (
                     <div className="flex flex-col gap-2" data-testid="ai-writing-corrections">
                       <h4 className="m-0 text-xs font-semibold text-[color:var(--aw-text)]">
                         Gợi ý chỉnh sửa
                       </h4>
                       <div className="flex flex-col gap-2">
-                        {evaluation.writing.corrections.map((item, idx) => (
+                        {displayedCorrections.map((item, idx) => (
                           <div key={`${item.original}-${idx}`} className="aw-ai-correction-item">
                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              {item.task_id && (
+                                <span className="aw-trf-task-tag">
+                                  {item.task_id === 'task1' ? 'Task 1' : 'Task 2'}
+                                </span>
+                              )}
                               <span className="aw-ai-correction-orig" lang="en">
                                 {item.original}
                               </span>
@@ -569,9 +785,9 @@ export function AiResultsView({
               ) : (
                 <div className="flex flex-col gap-3 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-3">
                   <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-text)]">
-                    {evaluation.writing.feedback_vi}
+                    {displayedWritingFeedback}
                   </p>
-                  {evaluation.writing.status === 'pending_ai_retry' && onRetryGrading && (
+                  {displayedWritingStatus === 'pending_ai_retry' && onRetryGrading && (
                     <button
                       type="button"
                       className="journey-button button-outline quick-check-fit"
@@ -587,7 +803,7 @@ export function AiResultsView({
                 </div>
               )}
 
-              {session.writing_draft.trim().length > 0 && (
+              {hasAnyDraft && (
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
@@ -604,14 +820,44 @@ export function AiResultsView({
                       aria-hidden="true"
                     />
                   </button>
-                  {showDraft && (
-                    <p
-                      className="m-0 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[color:var(--aw-text)]"
-                      lang="en"
-                    >
-                      {session.writing_draft}
-                    </p>
-                  )}
+                  {showDraft &&
+                    (hasDualWritingResults || submittedDrafts.task2.trim().length > 0 ? (
+                      <div className="flex flex-col gap-2.5" data-testid="ai-submitted-drafts">
+                        {submittedDrafts.task1.trim().length > 0 && (
+                          <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] p-3">
+                            <div className="mb-1.5 text-xs font-semibold text-[color:var(--aw-text)] tabular-nums">
+                              Task 1 ({countAiEnglishWords(submittedDrafts.task1)} từ)
+                            </div>
+                            <p
+                              className="m-0 text-xs leading-relaxed whitespace-pre-wrap text-[color:var(--aw-text)]"
+                              lang="en"
+                            >
+                              {submittedDrafts.task1}
+                            </p>
+                          </div>
+                        )}
+                        {submittedDrafts.task2.trim().length > 0 && (
+                          <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] p-3">
+                            <div className="mb-1.5 text-xs font-semibold text-[color:var(--aw-text)] tabular-nums">
+                              Task 2 ({countAiEnglishWords(submittedDrafts.task2)} từ)
+                            </div>
+                            <p
+                              className="m-0 text-xs leading-relaxed whitespace-pre-wrap text-[color:var(--aw-text)]"
+                              lang="en"
+                            >
+                              {submittedDrafts.task2}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p
+                        className="m-0 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[color:var(--aw-text)]"
+                        lang="en"
+                      >
+                        {submittedDrafts.task1}
+                      </p>
+                    ))}
                 </div>
               )}
 
@@ -638,7 +884,7 @@ export function AiResultsView({
                     className="journey-button button-outline"
                     onClick={() => onTabChange('review')}
                   >
-                    Xem đáp án 10 câu
+                    Xem đáp án {exam.questions.length} câu
                   </button>
                 </div>
                 <span className="text-xs text-[color:var(--aw-muted)]">
@@ -657,59 +903,159 @@ export function AiResultsView({
         </div>
       ) : (
         <div className="flex flex-col gap-4" data-testid="ai-review-workspace">
-          <article className="aw-trf-panel">
+          <section
+            className="aw-trf-panel"
+            aria-label="Văn bản tham chiếu trong bài thi"
+            data-testid="ai-review-passages"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-col gap-0.5">
-                <span className="text-xs text-[color:var(--aw-muted)]">
-                  Bài đọc hiểu ({exam.reading_passage.label})
-                </span>
-                <h2 className="m-0 text-base font-semibold text-[color:var(--aw-text)]" lang="en">
-                  {exam.reading_passage.heading}
+                <h2 className="aw-trf-section-title">
+                  {allPassages.length > 1
+                    ? `Văn bản trong bài thi (${allPassages.length} văn bản)`
+                    : `Bài đọc hiểu (${allPassages[0]?.label ?? ''})`}
                 </h2>
-              </div>
-              {exam.reading_passage.translation_vi && (
-                <button
-                  type="button"
-                  className="aw-cbt-flag-btn"
-                  aria-expanded={showTranslation}
-                  onClick={() => setShowTranslation((open) => !open)}
-                >
-                  <span>
-                    {showTranslation ? 'Ẩn bản dịch tiếng Việt' : 'Hiện bản dịch tiếng Việt'}
+                {allPassages.length === 1 && allPassages[0] && (
+                  <span className="text-sm font-semibold text-[color:var(--aw-text)]" lang="en">
+                    {allPassages[0].heading}
                   </span>
-                  <IconChevronDown
-                    size={14}
-                    stroke={1.8}
-                    className="aw-replay-chevron"
-                    data-open={showTranslation ? 'true' : 'false'}
-                    aria-hidden="true"
-                  />
-                </button>
-              )}
-            </div>
-            <p className="aw-cbt-passage-body" data-wide="true" lang="en">
-              {exam.reading_passage.body}
-            </p>
-            {showTranslation && exam.reading_passage.translation_vi && (
-              <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-3.5 py-2.5 text-xs leading-relaxed text-[color:var(--aw-muted)]">
-                <strong className="mb-1 block font-semibold text-[color:var(--aw-text)]">
-                  Bản dịch tiếng Việt:
-                </strong>
-                {exam.reading_passage.translation_vi}
+                )}
               </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {hasAnyTranslation && (
+                  <button
+                    type="button"
+                    className="aw-cbt-flag-btn"
+                    aria-expanded={showTranslation}
+                    onClick={() => {
+                      setPassagesOpen(true);
+                      setShowTranslation((open) => !open);
+                    }}
+                  >
+                    <span>
+                      {showTranslation ? 'Ẩn bản dịch tiếng Việt' : 'Hiện bản dịch tiếng Việt'}
+                    </span>
+                    <IconChevronDown
+                      size={14}
+                      stroke={1.8}
+                      className="aw-replay-chevron"
+                      data-open={showTranslation ? 'true' : 'false'}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+
+                {allPassages.length > 1 && (
+                  <button
+                    type="button"
+                    className="aw-cbt-flag-btn"
+                    aria-expanded={passagesOpen}
+                    onClick={() => setPassagesOpen((open) => !open)}
+                  >
+                    <span>{passagesOpen ? 'Thu gọn văn bản' : 'Mở văn bản'}</span>
+                    <IconChevronDown
+                      size={14}
+                      stroke={1.8}
+                      className="aw-replay-chevron"
+                      data-open={passagesOpen ? 'true' : 'false'}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {passagesOpen && (
+              <>
+                {allPassages.length > 1 && (
+                  <div
+                    className="aw-review-passage-tabs"
+                    role="group"
+                    aria-label="Chọn văn bản xem lại"
+                  >
+                    <button
+                      type="button"
+                      className="aw-review-passage-tab"
+                      data-active={selectedPassageId === 'all' ? 'true' : undefined}
+                      onClick={() => setSelectedPassageId('all')}
+                    >
+                      Tất cả ({allPassages.length})
+                    </button>
+                    {passageTabs.map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className="aw-review-passage-tab"
+                        data-active={selectedPassageId === tab.id ? 'true' : undefined}
+                        onClick={() => setSelectedPassageId(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-3">
+                  {visibleReviewPassages.map((passage) => (
+                    <article
+                      key={passage.id}
+                      className={
+                        allPassages.length > 1
+                          ? 'flex flex-col gap-2 rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] p-3.5'
+                          : 'flex flex-col gap-2'
+                      }
+                      data-testid={`ai-review-passage-${passage.id}`}
+                    >
+                      {allPassages.length > 1 && (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-xs text-[color:var(--aw-muted)]">
+                            {passage.label}
+                          </span>
+                          <h3
+                            className="m-0 text-sm font-semibold text-[color:var(--aw-text)]"
+                            lang="en"
+                          >
+                            {passage.heading}
+                          </h3>
+                        </div>
+                      )}
+                      <p className="aw-cbt-passage-body" data-wide="true" lang="en">
+                        {renderReviewPassageBody(passage)}
+                      </p>
+                      {showTranslation && passage.translation_vi && (
+                        <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[color:var(--aw-muted)]">
+                          <strong className="mb-1 block font-semibold text-[color:var(--aw-text)]">
+                            Bản dịch tiếng Việt:
+                          </strong>
+                          {passage.translation_vi}
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </>
             )}
-          </article>
+          </section>
 
           <div className="aw-review-filter-bar" role="group" aria-label="Lọc câu hỏi xem lại">
-            {(
-              [
-                { id: 'all', label: `Tất cả (${exam.questions.length})` },
-                { id: 'wrong', label: `Câu sai (${wrongCount})` },
-                { id: 'grammar_vocab', label: 'Part 1: Ngữ pháp' },
-                { id: 'reading', label: 'Part 2: Đọc hiểu' },
-                { id: 'pragmatics', label: 'Part 3: Giao tiếp' },
-              ] as const
-            ).map((tab) => (
+            <button
+              type="button"
+              className="aw-review-filter-btn"
+              data-active={reviewFilter === 'all' ? 'true' : undefined}
+              onClick={() => setReviewFilter('all')}
+            >
+              Tất cả ({exam.questions.length})
+            </button>
+            <button
+              type="button"
+              className="aw-review-filter-btn"
+              data-active={reviewFilter === 'wrong' ? 'true' : undefined}
+              onClick={() => setReviewFilter('wrong')}
+            >
+              Câu sai ({wrongCount})
+            </button>
+            {availableSectionFilters.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -731,6 +1077,7 @@ export function AiResultsView({
               filteredQuestions.map((q) => {
                 const review = q.review;
                 const isCorrect = Boolean(review?.is_correct);
+                const linkedPassage = q.passage_id ? passageById.get(q.passage_id) : undefined;
                 return (
                   <article
                     key={q.id}
@@ -746,12 +1093,13 @@ export function AiResultsView({
                           {q.cefr}
                         </span>
                         <span className="text-[color:var(--aw-muted)]">
-                          {q.section === 'grammar_vocab'
-                            ? 'Ngữ pháp & Từ vựng'
-                            : q.section === 'reading'
-                              ? 'Đọc hiểu'
-                              : 'Giao tiếp'}
+                          {AI_SECTION_LABELS_VI[q.section]}
                         </span>
+                        {linkedPassage && allPassages.length > 1 && (
+                          <span className="text-[color:var(--aw-muted)]">
+                            · {linkedPassage.heading}
+                          </span>
+                        )}
                       </div>
                       {review && (
                         <span

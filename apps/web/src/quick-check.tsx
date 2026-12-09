@@ -607,7 +607,7 @@ function Results({
                 {isAiLive && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-[color:var(--aw-border)] bg-[color:var(--aw-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--aw-text)]">
                     <IconCheck size={12} stroke={2} aria-hidden="true" />
-                    <span>Phân tích AI cá nhân hóa</span>
+                    <span>Đã cập nhật từ bài kiểm tra</span>
                   </span>
                 )}
               </div>
@@ -667,9 +667,9 @@ function Results({
 }
 
 const AI_GEN_STEPS = [
-  'Đang đối chiếu hồ sơ mục tiêu và chọn chủ đề riêng',
-  'Đang biên soạn 10 câu trắc nghiệm, bài đọc hiểu và đề Viết',
-  'Đang kiểm định chống trùng lặp và chuẩn bị phòng thi',
+  'Đang chuẩn bị phần Ngữ pháp và Điền đoạn',
+  'Đang soạn bài Đọc hiểu và tình huống giao tiếp',
+  'Đang hoàn tất đề Viết và mở phòng thi',
 ] as const;
 
 const AI_PLACEMENT_TIMEOUT_MS = 120_000;
@@ -1094,9 +1094,9 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             data-testid="ai-unique-gateway"
           >
             <div className="aw-cbt-intro-meta">
-              <span>10 câu trắc nghiệm</span>
-              <span>1 bài Viết ngắn (30–150 từ)</span>
-              <span>Thời lượng gợi ý: 10 phút</span>
+              <span>30 câu trắc nghiệm</span>
+              <span>2 bài Viết (Task 1 &amp; Task 2)</span>
+              <span>Thời lượng gợi ý: 25 phút</span>
               <span>Đề riêng theo hồ sơ</span>
             </div>
 
@@ -1114,22 +1114,27 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                 <tr>
                   <td className="aw-cbt-table-part">Part 1</td>
                   <td>Ngữ pháp và Từ vựng trong ngữ cảnh (A2–C1)</td>
-                  <td className="aw-cbt-table-count">4 câu</td>
+                  <td className="aw-cbt-table-count">8 câu</td>
                 </tr>
                 <tr>
                   <td className="aw-cbt-table-part">Part 2</td>
-                  <td>Đọc hiểu văn bản nguyên bản</td>
-                  <td className="aw-cbt-table-count">3 câu</td>
+                  <td>Điền đoạn văn theo ngữ cảnh (2 đoạn)</td>
+                  <td className="aw-cbt-table-count">6 câu</td>
                 </tr>
                 <tr>
                   <td className="aw-cbt-table-part">Part 3</td>
-                  <td>Phản xạ giao tiếp tình huống</td>
-                  <td className="aw-cbt-table-count">3 câu</td>
+                  <td>Đọc hiểu văn bản đơn (2 bài đọc)</td>
+                  <td className="aw-cbt-table-count">8 câu</td>
                 </tr>
                 <tr>
                   <td className="aw-cbt-table-part">Part 4</td>
-                  <td>Viết ngắn tiếng Anh theo 4 tiêu chí</td>
-                  <td className="aw-cbt-table-count">1 bài</td>
+                  <td>Đọc đối chiếu văn bản kép &amp; Giao tiếp tình huống</td>
+                  <td className="aw-cbt-table-count">8 câu</td>
+                </tr>
+                <tr>
+                  <td className="aw-cbt-table-part">Part 5</td>
+                  <td>Viết phản hồi tình huống &amp; Viết đoạn nêu quan điểm</td>
+                  <td className="aw-cbt-table-count">2 bài</td>
                 </tr>
               </tbody>
             </table>

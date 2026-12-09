@@ -552,7 +552,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                         {
                           value: 'generate_only',
                           title: 'AI tạo mới hoàn toàn',
-                          desc: 'Alex AI biên soạn mới theo đúng bối cảnh & chủ đề bạn nhập.',
+                          desc: 'Tạo bộ câu hỏi mới theo chủ đề bạn chọn.',
                         },
                       ] as const
                     ).map((opt) => (
@@ -684,7 +684,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
             <Card className="border-border bg-card shadow-xs">
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="text-lg">Sẵn sàng tạo đề cá nhân hóa</CardTitle>
+                  <CardTitle className="text-lg">Sẵn sàng tạo đề luyện tập</CardTitle>
                   <Badge variant="secondary">
                     {generationMode === 'retrieval_only'
                       ? 'Kho đề chuẩn hóa'
@@ -703,9 +703,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
                 {kgFocusTopics.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/45 px-3.5 py-2.5 text-xs">
                     <IconTargetArrow className="size-4 text-primary" aria-hidden="true" />
-                    <span className="font-semibold text-foreground">
-                      Alex tự động lồng ghép điểm yếu:
-                    </span>
+                    <span className="font-semibold text-foreground">Nội dung ưu tiên ôn tập:</span>
                     {kgFocusTopics.slice(0, 4).map((topic) => (
                       <Badge key={topic} variant="secondary">
                         {topic}

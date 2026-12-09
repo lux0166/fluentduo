@@ -243,7 +243,7 @@ export function LearnerProgressView({
                 <div className="flex flex-col justify-between gap-2 bg-card p-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-muted-foreground">
-                      Kỹ năng bứt phá
+                      Kỹ năng tiến bộ rõ nhất
                     </span>
                     <IconFlame
                       size={16}
