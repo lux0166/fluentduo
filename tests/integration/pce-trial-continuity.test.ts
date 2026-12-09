@@ -30,7 +30,8 @@ test('trial-to-paid PCE transfer waits for payment settlement, migrates framewor
     `UPDATE teacher_profiles
      SET default_meeting_url = $1,
          headline = $2,
-         specialties = $3
+         specialties = $3,
+         is_listed_publicly = TRUE
      WHERE user_id = $4`,
     [
       'https://meet.google.com/pce-trial-continuity',

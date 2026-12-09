@@ -9,6 +9,7 @@ import { AppConfig } from '../../shared/config/app-config';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { validateMeetingUrl } from '../../shared/validation/meeting-url';
 import { Idempotency } from '../../shared/idempotency/idempotency';
+import { onLessonCompletedProgressSync } from '../academics/academics.public';
 import { settleCredit } from '../billing/billing.public';
 import { appendAudit } from '../audit/audit.public';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
@@ -17,6 +18,10 @@ import {
   deliverNotification,
   deliverNotificationAndEmail,
 } from '../notifications/notifications.public';
+import {
+  PCE_STAGE4_TRIGGER,
+  type Stage4RemedialTrigger,
+} from '../learning/application/lesson-notes.service';
 import { LessonNotesService } from '../learning/learning.public';
 import { AvailabilityRepository } from './availability.repository';
 import { LessonRepository } from './lesson.repository';
@@ -46,6 +51,9 @@ export class LessonStateService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional()
+    @Inject(PCE_STAGE4_TRIGGER)
+    private readonly stage4Trigger?: Stage4RemedialTrigger,
   ) {}
   private async lock(
     tx: Transaction,
@@ -163,63 +171,82 @@ export class LessonStateService {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {
       throw new AppError(403, 'FORBIDDEN');
     }
-    return this.idem.execute(
-      actor,
-      `POST /lessons/${id}/completions`,
-      key,
-      input,
-      async (tx) => {
-        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
-        const row = await this.lock(tx, actor, id, 'manage');
-        checkVersion(row.version, input.version);
-        if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
-        const now = this.clock.now();
-        checkCompletionTime(
-          input.attendance,
-          new Date(row.starts_at),
-          new Date(row.ends_at),
-          now,
-          policyConfig,
-        );
-        const updated = await this.lessons.complete(tx, row, input.attendance, now);
-        const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume', now);
-        await cancelLessonReminders(
-          tx,
-          row.id,
-          updated.status === 'completed' ? 'reminder' : 'all',
-        );
-        await this.notes.complete(tx, actor, id, input.summary, updated);
-        await deliverNotification(tx, {
-          userId: row.student_id,
-          lessonId: row.id,
-          dedupeKey: `lesson:${row.id}:completed:${row.student_id}`,
-          title:
-            input.attendance === 'attended'
-              ? 'Buổi học đã hoàn thành'
-              : 'Cập nhật điểm danh buổi học',
-          body:
-            input.attendance === 'attended'
-              ? 'Giáo viên đã xác nhận hoàn thành buổi học và lưu tổng kết cho bạn.'
-              : 'Giáo viên đã ghi nhận vắng mặt cho buổi học này.',
-          now,
-        });
-        await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
-          previous_version: row.version,
-          version: updated.version,
-          attendance: input.attendance,
-        });
-        return { status: 200, body: { ...updated, credits } };
-      },
-      async (tx) => {
-        if (
-          !isAdminWithPermission(actor, 'scheduling.manage') &&
-          !actor.roles.includes('teacher')
-        ) {
-          throw new AppError(403, 'FORBIDDEN');
-        }
-        await this.lock(tx, actor, id, 'manage');
-      },
-    );
+    return (async () => {
+      let stage4LessonId: string | null = null;
+      const result = await this.idem.execute(
+        actor,
+        `POST /lessons/${id}/completions`,
+        key,
+        input,
+        async (tx) => {
+          const policyConfig = await this.platformSettings?.getSchedulingPolicy();
+          const row = await this.lock(tx, actor, id, 'manage');
+          checkVersion(row.version, input.version);
+          if (row.status !== 'scheduled') throw new AppError(409, 'INVALID_STATE');
+          const now = this.clock.now();
+          checkCompletionTime(
+            input.attendance,
+            new Date(row.starts_at),
+            new Date(row.ends_at),
+            now,
+            policyConfig,
+          );
+          const updated = await this.lessons.complete(tx, row, input.attendance, now);
+          const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, 'consume', now);
+          await cancelLessonReminders(
+            tx,
+            row.id,
+            updated.status === 'completed' ? 'reminder' : 'all',
+          );
+          await this.notes.complete(tx, actor, id, input.summary, updated);
+          await onLessonCompletedProgressSync(tx, {
+            lessonId: row.id,
+            enrollmentId: row.enrollment_id,
+            attendance: input.attendance,
+            summary: input.summary,
+            completedBy: actor.id,
+            now,
+            recordAutoGoalEvidence: false,
+          });
+          if (input.attendance === 'attended' && input.summary && input.summary.trim().length > 0) {
+            stage4LessonId = row.id;
+          }
+          await deliverNotification(tx, {
+            userId: row.student_id,
+            lessonId: row.id,
+            dedupeKey: `lesson:${row.id}:completed:${row.student_id}`,
+            title:
+              input.attendance === 'attended'
+                ? 'Buổi học đã hoàn thành'
+                : 'Cập nhật điểm danh buổi học',
+            body:
+              input.attendance === 'attended'
+                ? 'Giáo viên đã xác nhận hoàn thành buổi học và lưu tổng kết cho bạn.'
+                : 'Giáo viên đã ghi nhận vắng mặt cho buổi học này.',
+            now,
+          });
+          await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
+            previous_version: row.version,
+            version: updated.version,
+            attendance: input.attendance,
+          });
+          return { status: 200, body: { ...updated, credits } };
+        },
+        async (tx) => {
+          if (
+            !isAdminWithPermission(actor, 'scheduling.manage') &&
+            !actor.roles.includes('teacher')
+          ) {
+            throw new AppError(403, 'FORBIDDEN');
+          }
+          await this.lock(tx, actor, id, 'manage');
+        },
+      );
+      if (stage4LessonId && this.stage4Trigger) {
+        await this.stage4Trigger.triggerStage4Remedial(stage4LessonId).catch(() => undefined);
+      }
+      return result;
+    })();
   }
   meeting(actor: Actor, id: string, input: z.infer<typeof meetingInput>) {
     if (!isAdminWithPermission(actor, 'scheduling.manage') && !actor.roles.includes('teacher')) {

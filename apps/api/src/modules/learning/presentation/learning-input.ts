@@ -140,7 +140,14 @@ export const submissionInput = z
     version: z.number().int().min(0).max(2147483647),
   })
   .strict();
-export const reviewInput = z.object({ score, feedback: text(5000), version }).strict();
+export const reviewInput = z
+  .object({
+    score,
+    feedback: text(5000),
+    version,
+    error_tags: z.array(text(180)).max(10).optional(),
+  })
+  .strict();
 export const SUBMISSION_STATES = [
   'not_submitted',
   'submitted',

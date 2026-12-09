@@ -7,7 +7,7 @@ import { Pagination } from '../../../shared/database/pagination';
 import type { SqlClient } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
-import { enrollmentFor } from '../../academics/academics.public';
+import { enrollmentFor, onSubmissionReviewedProgressSync } from '../../academics/academics.public';
 import { lessonFor, lessonInEnrollment } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
 import {
@@ -474,15 +474,29 @@ export class AssignmentsService {
         ? await this.contentStore.prepareSubmissionFeedback(assignment.id, id, input.feedback)
         : { inlineText: input.feedback, r2Key: null, sha256: null };
       try {
+        const now = this.clock.now();
         await this.repo.review(
           tx,
           id,
           actor.id,
           input.score,
           prepared.inlineText,
-          this.clock.now(),
+          now,
           prepared.r2Key,
         );
+        await onSubmissionReviewedProgressSync(tx, {
+          submissionId: id,
+          assignmentId: assignment.id,
+          enrollmentId: assignment.enrollment_id,
+          studentId: enrollment.student_id,
+          score: input.score,
+          maxScore: 100,
+          feedback: input.feedback,
+          errorTags: input.error_tags,
+          reviewedBy: actor.id,
+          now,
+          recordAutoGoalEvidence: false,
+        });
         await appendAudit(tx, actor, 'submission.reviewed', 'submission', id, {
           previous_version: current.version,
           version: current.version + 1,
@@ -502,7 +516,7 @@ export class AssignmentsService {
             submission_id: id,
             score: input.score,
           },
-          now: this.clock.now(),
+          now,
         });
         const updated = required(await this.repo.submission(tx, assignment.id));
         return this.hydrateSubmission({

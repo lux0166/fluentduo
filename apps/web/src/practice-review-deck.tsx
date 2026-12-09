@@ -61,6 +61,7 @@ const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
   learner_saved: 'Tự lưu',
   teacher_pushed: 'Giảng viên gửi',
   exam_error: 'Lỗi bài thi thử',
+  homework_error: 'Lỗi bài tập về nhà',
 };
 
 const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
@@ -556,6 +557,7 @@ export function PracticeReviewDeck({
               <option value="">Tất cả nguồn</option>
               <option value="learner_saved">Tự lưu</option>
               <option value="exam_error">Lỗi bài thi thử</option>
+              <option value="homework_error">Lỗi bài tập về nhà</option>
               <option value="lesson_error">Lỗi buổi học</option>
               <option value="lesson_takeaway">Cụm từ buổi học</option>
               <option value="ai_practice_error">Lỗi tự luyện AI</option>

@@ -19,7 +19,8 @@ export interface FsrsReviewCardLike {
     | 'ai_practice_error'
     | 'learner_saved'
     | 'teacher_pushed'
-    | 'exam_error';
+    | 'exam_error'
+    | 'homework_error';
   skill: Skill;
   category: string;
   prompt_front: string;
@@ -243,5 +244,7 @@ export function fsrsSourceTypeLabel(sourceType: FsrsReviewCardLike['source_type'
       return 'Giảng viên gửi';
     case 'exam_error':
       return 'Lỗi bài thi thử';
+    case 'homework_error':
+      return 'Lỗi bài tập về nhà';
   }
 }

@@ -10,6 +10,7 @@ import { Database } from '../../../shared/database/database';
 import { Pagination } from '../../../shared/database/pagination';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, required } from '../../../shared/errors/app-error';
+import { applyContentFitCalibration } from '../../academics/academics.public';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
 import { sendLowQualityAlerts } from '../../notifications/notifications.public';
@@ -112,6 +113,12 @@ export class QualityService {
         ),
       );
       await this.repo.syncTeacherRating(tx, lesson.teacher_id);
+      await applyContentFitCalibration(tx, {
+        enrollmentId: lesson.enrollment_id,
+        lessonId,
+        contentFit: input.content_fit,
+        now,
+      });
       if (input.content_fit <= 2 || input.satisfaction <= 2) {
         await sendLowQualityAlerts(
           tx,

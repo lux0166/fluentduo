@@ -21,6 +21,10 @@ async function fixture(useMentorForLesson = false) {
     student = await ctx.actor('student');
   const mentor = await ctx.actor('teacher');
   const teacher = useMentorForLesson ? mentor : await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [teacher.id],
+  );
   const academics = ctx.app.get(AcademicsService);
   const course = await academics.createCourse(admin, {
     code: randomUUID(),
@@ -196,11 +200,23 @@ test('historical self-taught lessons cannot receive feedback or influence qualit
     ends_at: '2026-10-25T12:00:00Z',
   });
   const lessonId = randomUUID();
-  await ctx.fixtures.query(
-    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,ended_at)
-     VALUES($1,$2,$3,'2026-10-25T08:00:00Z','completed','2026-10-25T09:00:00Z')`,
-    [lessonId, f.enrollment.id, availability.id],
-  );
+  const seedConn = await ctx.fixtures.connect();
+  try {
+    await seedConn.query('BEGIN');
+    await seedConn.query('ALTER TABLE lessons DISABLE TRIGGER lesson_schedule_guard');
+    await seedConn.query(
+      `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,ended_at)
+       VALUES($1,$2,$3,'2026-10-25T08:00:00Z','completed','2026-10-25T09:00:00Z')`,
+      [lessonId, f.enrollment.id, availability.id],
+    );
+    await seedConn.query('ALTER TABLE lessons ENABLE TRIGGER lesson_schedule_guard');
+    await seedConn.query('COMMIT');
+  } catch (err) {
+    await seedConn.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    seedConn.release();
+  }
   ctx.clock.instant = new Date('2026-10-25T10:00:00Z');
   const student = await ctx.client(f.student);
   const response = await student.request('POST', `/api/v1/lessons/${lessonId}/feedback`, {
@@ -317,6 +333,10 @@ test('revoking teacher role excludes user from directory, enrollments, handover,
   try {
     const f = await fixture();
     const extraTeacher = await ctx.actor('teacher');
+    await ctx.fixtures.query(
+      'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+      [extraTeacher.id],
+    );
     const adminClient = await ctx.client(f.admin);
     const studentClient = await ctx.client(f.student);
     const course = await ctx.app.get(AcademicsService).createCourse(f.admin, {
@@ -464,10 +484,22 @@ test('historical self-taught lesson cancelled within 12 hours enforces late stud
       ends_at: '2026-10-25T12:00:00Z',
     });
     const lessonId = randomUUID();
-    await ctx.fixtures.query(
-      `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,'2026-10-25T08:00:00Z')`,
-      [lessonId, f.enrollment.id, availability.id],
-    );
+    const seedConn = await ctx.fixtures.connect();
+    try {
+      await seedConn.query('BEGIN');
+      await seedConn.query('ALTER TABLE lessons DISABLE TRIGGER lesson_schedule_guard');
+      await seedConn.query(
+        `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) VALUES($1,$2,$3,'2026-10-25T08:00:00Z')`,
+        [lessonId, f.enrollment.id, availability.id],
+      );
+      await seedConn.query('ALTER TABLE lessons ENABLE TRIGGER lesson_schedule_guard');
+      await seedConn.query('COMMIT');
+    } catch (err) {
+      await seedConn.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      seedConn.release();
+    }
     await ctx.fixtures.query(
       'INSERT INTO credit_movements(id,lesson_id,actor_id) VALUES($1,$2,$3)',
       [randomUUID(), lessonId, f.student.id],

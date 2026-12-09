@@ -111,10 +111,12 @@ export class NotificationsRepository {
     ).rows;
   }
   async lockLesson(sql: SqlClient, id: string) {
+    // FOR SHARE serializes with lesson state mutations (FOR UPDATE / UPDATE) while remaining
+    // compatible with PostgreSQL FOR KEY SHARE FK locks from concurrent child writes (e.g. async PCE jobs).
     return (
       (
         await sql.query<{ status: string; starts_at: Date; enrollment_status: string }>(
-          'SELECT l.status,l.starts_at,e.status AS enrollment_status FROM lessons l JOIN enrollments e ON e.id=l.enrollment_id WHERE l.id=$1 FOR UPDATE OF l SKIP LOCKED',
+          'SELECT l.status,l.starts_at,e.status AS enrollment_status FROM lessons l JOIN enrollments e ON e.id=l.enrollment_id WHERE l.id=$1 FOR SHARE OF l SKIP LOCKED',
           [id],
         )
       ).rows[0] ?? null

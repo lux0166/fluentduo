@@ -21,6 +21,10 @@ async function fixture() {
     student = await ctx.actor('student'),
     mentor = await ctx.actor('teacher'),
     teacher = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [teacher.id],
+  );
   const academics = ctx.app.get(AcademicsService);
   await academics.patchStudent(student, student.id, {
     version: 1,

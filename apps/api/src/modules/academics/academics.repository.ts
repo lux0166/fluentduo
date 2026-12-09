@@ -508,7 +508,7 @@ export class AcademicsRepository {
       ).rows[0];
       allowed = Boolean(relationship);
       mentor = relationship?.mentor ?? false;
-      activeSubstitute = relationship?.active_substitute ?? true;
+      activeSubstitute = relationship?.active_substitute ?? false;
     }
     if (!allowed) throw new AppError(404, 'NOT_FOUND');
     const row = required(

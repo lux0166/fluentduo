@@ -24,6 +24,10 @@ async function fixture(baseInstant: string) {
     mentor = await ctx.actor('teacher'),
     teacher = await ctx.actor('teacher'),
     outsider = await ctx.actor('teacher');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = $1',
+    [teacher.id],
+  );
   const academics = ctx.app.get(AcademicsService);
   const course = await academics.createCourse(admin, {
     code: randomUUID(),

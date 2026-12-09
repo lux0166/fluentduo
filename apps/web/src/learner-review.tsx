@@ -22,6 +22,7 @@ function parseSourceFilter(
   | 'learner_saved'
   | 'teacher_pushed'
   | 'exam_error'
+  | 'homework_error'
   | '' {
   if (
     value === 'lesson_error' ||
@@ -29,7 +30,8 @@ function parseSourceFilter(
     value === 'ai_practice_error' ||
     value === 'learner_saved' ||
     value === 'teacher_pushed' ||
-    value === 'exam_error'
+    value === 'exam_error' ||
+    value === 'homework_error'
   ) {
     return value;
   }

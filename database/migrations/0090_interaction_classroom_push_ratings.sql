@@ -168,8 +168,6 @@ CREATE INDEX IF NOT EXISTS lesson_feedback_public_idx
     ON lesson_feedback (created_at DESC, lesson_id DESC)
     WHERE is_public = TRUE AND moderation_status = 'published';
 
-GRANT UPDATE ON lesson_feedback TO app_writer;
-
 WITH teacher_stats AS (
     SELECT ld.teacher_id,
            ROUND(AVG(f.satisfaction)::numeric, 2) AS avg_rating,

@@ -656,6 +656,10 @@ test('rescheduling a lesson to another teacher notifies previous teacher of canc
   const teacherA = await ctx.actor('teacher');
   const teacherB = await ctx.actor('teacher');
   const student = await ctx.actor('student');
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = ANY($1::uuid[])',
+    [[teacherA.id, teacherB.id]],
+  );
   const a = await ctx.client(admin);
   const tA = await ctx.client(teacherA);
   const tB = await ctx.client(teacherB);

@@ -11,7 +11,6 @@ import {
   kanbanSubtaskOutput,
   moveKanbanCardOutput,
 } from '../../apps/api/src/modules/learning/presentation/kanban.contract';
-import { AvailabilityService } from '../../apps/api/src/modules/scheduling/availability.service';
 import { objectBody, testApp, valueId } from '../helpers/test-app';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
@@ -488,17 +487,18 @@ test('AI sync, dismiss, session completion, personal CRUD, subtasks, sparse reba
     },
   ]);
 
-  // Seed a lesson + error item so FSRS due count > 0 and error_drill recommendation spawns
-  const avail = await ctx.app.get(AvailabilityService).create(f.mentor, {
-    teacher_id: f.mentor.id,
-    starts_at: '2026-11-18T08:00:00Z',
-    ends_at: '2026-11-18T10:00:00Z',
-  });
+  // Seed a historical lesson + error item so FSRS due count > 0 and error_drill recommendation spawns
+  const availId = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at)
+     VALUES($1,$2,'2026-11-18T08:00:00Z','2026-11-18T10:00:00Z')`,
+    [availId, f.mentor.id],
+  );
   const lessonId = randomUUID();
   await ctx.fixtures.query(
     `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status,lesson_kind,ended_at)
      VALUES($1,$2,$3,'2026-11-18T08:00:00Z','completed','regular','2026-11-18T09:00:00Z')`,
-    [lessonId, f.enrollment.id, avail.id],
+    [lessonId, f.enrollment.id, availId],
   );
   await ctx.fixtures.query(
     `INSERT INTO lesson_notes(lesson_id,summary) VALUES($1,'Buổi học đọc hiểu')`,

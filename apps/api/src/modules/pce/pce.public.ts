@@ -78,6 +78,7 @@ export interface LessonCompletedProgressSyncInput {
   summary?: string | null | undefined;
   completedBy?: string | null | undefined;
   now?: Date | undefined;
+  recordAutoGoalEvidence?: boolean | undefined;
   triggerStage4Async?: ((lessonId: string) => Promise<unknown> | void) | undefined;
   triggerStage5Async?: ((moduleId: string) => Promise<unknown> | void) | undefined;
 }
@@ -156,27 +157,30 @@ export async function onLessonCompletedProgressSync(
 
   const deliveredModuleId = deliveredRows[0]?.module_id ?? null;
 
-  // Record idempotent learning_goal_evidence for goals linked to this completed lesson.
+  // Record idempotent learning_goal_evidence for goals linked to this completed lesson when requested.
   let goalEvidenceRecorded = 0;
-  const linkedGoals = (
-    await client.query<{
-      item_id: string;
-      note_version: number;
-      summary: string;
-    }>(
-      `SELECT llg.item_id,
-              n.version AS note_version,
-              n.summary
-       FROM lesson_learning_goals llg
-       JOIN lessons l ON l.id = llg.lesson_id
-       JOIN lesson_notes n ON n.lesson_id = l.id
-       WHERE llg.lesson_id = $1
-         AND l.status = 'completed'`,
-      [input.lessonId],
-    )
-  ).rows;
+  const linkedGoals =
+    input.recordAutoGoalEvidence === false
+      ? []
+      : (
+          await client.query<{
+            item_id: string;
+            note_version: number;
+            summary: string;
+          }>(
+            `SELECT llg.item_id,
+                    n.version AS note_version,
+                    n.summary
+             FROM lesson_learning_goals llg
+             JOIN lessons l ON l.id = llg.lesson_id
+             JOIN lesson_notes n ON n.lesson_id = l.id
+             WHERE llg.lesson_id = $1
+               AND l.status = 'completed'`,
+            [input.lessonId],
+          )
+        ).rows;
 
-  if (linkedGoals.length > 0) {
+  if (linkedGoals.length > 0 && input.recordAutoGoalEvidence !== false) {
     const teacherId = await resolveTeacherProfileId(
       client,
       [input.completedBy],
@@ -357,6 +361,7 @@ export interface SubmissionReviewedProgressSyncInput {
   errorTags?: readonly string[] | undefined;
   reviewedBy?: string | null | undefined;
   now?: Date | undefined;
+  recordAutoGoalEvidence?: boolean | undefined;
 }
 
 export interface SubmissionReviewedProgressSyncResult {
@@ -446,7 +451,7 @@ export async function onSubmissionReviewedProgressSync(
   ).rows;
   const firstGoalItemId = linkedGoals[0]?.item_id ?? null;
 
-  if (linkedGoals.length > 0) {
+  if (linkedGoals.length > 0 && input.recordAutoGoalEvidence !== false) {
     const subRow = (
       await client.query<{ version: number }>('SELECT version FROM submissions WHERE id = $1', [
         input.submissionId,
