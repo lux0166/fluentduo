@@ -60,19 +60,36 @@ export function timeoutSignal(ms = REQUEST_TIMEOUT_MS) {
 let csrf: string | undefined;
 let pendingToken: Promise<string> | undefined;
 let logoutInProgress = false;
+let logoutTransitionActive = false;
+let sessionGeneration = 0;
 const sessionCacheClearers = new Set<() => void>();
 const preLogoutHooks = new Set<() => void | Promise<void>>();
+const inFlightSessionRequests = new Set<Promise<void>>();
 
 export function isSessionLogoutInProgress(): boolean {
   return logoutInProgress;
 }
 
+export function isSessionLogoutTransitionActive(): boolean {
+  return logoutTransitionActive;
+}
+
 export function beginSessionLogout(): void {
   logoutInProgress = true;
+  logoutTransitionActive = true;
+  sessionGeneration += 1;
+}
+
+export function finishSessionLogoutTransition(): void {
+  logoutTransitionActive = false;
 }
 
 export function endSessionLogout(): void {
+  if (logoutInProgress || logoutTransitionActive) {
+    sessionGeneration += 1;
+  }
   logoutInProgress = false;
+  logoutTransitionActive = false;
 }
 
 export function registerPreLogoutHook(hook: () => void | Promise<void>): () => void {
@@ -94,6 +111,50 @@ export async function runPreLogoutHooks(timeoutMs = 1500): Promise<void> {
   try {
     await Promise.race([
       runAll,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function shouldTrackSessionRequest(path: string): boolean {
+  return (
+    path !== '/auth/sessions/current' &&
+    path !== '/auth/csrf' &&
+    path !== '/auth/sessions' &&
+    path !== '/auth/me' &&
+    !path.startsWith('/public/')
+  );
+}
+
+function trackSessionRequest<T>(path: string, work: Promise<T>): Promise<T> {
+  if (!shouldTrackSessionRequest(path)) return work;
+  const settled = work.then(
+    () => undefined,
+    () => undefined,
+  );
+  inFlightSessionRequests.add(settled);
+  void settled.finally(() => {
+    inFlightSessionRequests.delete(settled);
+  });
+  return work;
+}
+
+export async function waitForInFlightRequests(timeoutMs = 600): Promise<void> {
+  const active = [...inFlightSessionRequests];
+  if (active.length === 0) return;
+  const drainAll = Promise.allSettled(active);
+  if (timeoutMs <= 0) {
+    await drainAll;
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      drainAll,
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, timeoutMs);
       }),
@@ -129,71 +190,85 @@ function requestSignal(signal: AbortSignal | undefined, timeoutMs: number) {
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
 
-export async function request<T>(path: string, options: Options = {}): Promise<T> {
-  const headers = new Headers({ Accept: 'application/json, application/problem+json' });
-  if (options.method) headers.set('X-CSRF-Token', await sessionToken());
-  if (options.body) headers.set('Content-Type', 'application/json');
-  if (options.key) headers.set('Idempotency-Key', options.key);
+export function request<T>(path: string, options: Options = {}): Promise<T> {
+  const requestGeneration = sessionGeneration;
+  const run = async (): Promise<T> => {
+    const headers = new Headers({ Accept: 'application/json, application/problem+json' });
+    if (options.method) headers.set('X-CSRF-Token', await sessionToken());
+    if (options.body) headers.set('Content-Type', 'application/json');
+    if (options.key) headers.set('Idempotency-Key', options.key);
 
-  const signal = requestSignal(options.signal, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
-  const response = await fetch('/api/v1' + path, {
-    headers,
-    credentials: 'same-origin',
-    ...(options.method && { method: options.method }),
-    ...(options.body && { body: JSON.stringify(options.body) }),
-    ...(options.keepalive && { keepalive: true }),
-    signal,
-  });
-  if (!response.ok) {
-    const problem: Partial<Problem> | null = await response.json().catch(() => null);
-    const code =
-      problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
-    if (code === 'CSRF_FAILED') clearSessionToken();
-    if (
-      code === 'UNAUTHENTICATED' &&
-      !logoutInProgress &&
-      path !== '/auth/me' &&
-      path !== '/auth/sessions/current' &&
-      !signal.aborted
-    ) {
-      clearSessionToken();
-      window.dispatchEvent(new Event('fluentduo:expired'));
+    const signal = requestSignal(options.signal, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const response = await fetch('/api/v1' + path, {
+      headers,
+      credentials: 'same-origin',
+      ...(options.method && { method: options.method }),
+      ...(options.body && { body: JSON.stringify(options.body) }),
+      ...(options.keepalive && { keepalive: true }),
+      signal,
+    });
+    if (!response.ok) {
+      const problem: Partial<Problem> | null = await response.json().catch(() => null);
+      const code =
+        problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
+      if (code === 'CSRF_FAILED' && requestGeneration === sessionGeneration) clearSessionToken();
+      if (
+        code === 'UNAUTHENTICATED' &&
+        !logoutInProgress &&
+        requestGeneration === sessionGeneration &&
+        path !== '/auth/me' &&
+        path !== '/auth/sessions/current' &&
+        !signal.aborted
+      ) {
+        clearSessionToken();
+        window.dispatchEvent(new Event('fluentduo:expired'));
+      }
+      throw new ApiError(code, response.status, problem?.errors ?? []);
     }
-    throw new ApiError(code, response.status, problem?.errors ?? []);
-  }
-  if (options.method && path === '/auth/password-changes') clearSessionToken();
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+    if (options.method && path === '/auth/password-changes') clearSessionToken();
+    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  };
+  return trackSessionRequest(path, run());
 }
 
-export async function requestFormData<T>(
+export function requestFormData<T>(
   path: string,
   formData: FormData,
   options: { key?: string; signal?: AbortSignal } = {},
 ): Promise<T> {
-  const headers = new Headers({ Accept: 'application/json, application/problem+json' });
-  headers.set('X-CSRF-Token', await sessionToken());
-  if (options.key) headers.set('Idempotency-Key', options.key);
+  const requestGeneration = sessionGeneration;
+  const run = async (): Promise<T> => {
+    const headers = new Headers({ Accept: 'application/json, application/problem+json' });
+    headers.set('X-CSRF-Token', await sessionToken());
+    if (options.key) headers.set('Idempotency-Key', options.key);
 
-  const signal = requestSignal(options.signal, UPLOAD_TIMEOUT_MS);
-  const response = await fetch('/api/v1' + path, {
-    method: 'POST',
-    headers,
-    credentials: 'same-origin',
-    body: formData,
-    signal,
-  });
-  if (!response.ok) {
-    const problem: Partial<Problem> | null = await response.json().catch(() => null);
-    const code =
-      problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
-    if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && !logoutInProgress && !signal.aborted) {
-      clearSessionToken();
-      window.dispatchEvent(new Event('fluentduo:expired'));
+    const signal = requestSignal(options.signal, UPLOAD_TIMEOUT_MS);
+    const response = await fetch('/api/v1' + path, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: formData,
+      signal,
+    });
+    if (!response.ok) {
+      const problem: Partial<Problem> | null = await response.json().catch(() => null);
+      const code =
+        problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
+      if (code === 'CSRF_FAILED' && requestGeneration === sessionGeneration) clearSessionToken();
+      if (
+        code === 'UNAUTHENTICATED' &&
+        !logoutInProgress &&
+        requestGeneration === sessionGeneration &&
+        !signal.aborted
+      ) {
+        clearSessionToken();
+        window.dispatchEvent(new Event('fluentduo:expired'));
+      }
+      throw new ApiError(code, response.status, problem?.errors ?? []);
     }
-    throw new ApiError(code, response.status, problem?.errors ?? []);
-  }
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  };
+  return trackSessionRequest(path, run());
 }
 
 export interface SseFrame {
@@ -211,6 +286,7 @@ export async function requestEventStream(
     onEvent: (frame: SseFrame) => void;
   },
 ): Promise<void> {
+  const requestGeneration = sessionGeneration;
   const method = options.method ?? 'POST';
   const headers = new Headers({ Accept: 'text/event-stream, application/problem+json' });
   if (method !== 'GET') headers.set('X-CSRF-Token', await sessionToken());
@@ -229,8 +305,13 @@ export async function requestEventStream(
     const problem: Partial<Problem> | null = await response.json().catch(() => null);
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
-    if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && !logoutInProgress && !signal.aborted) {
+    if (code === 'CSRF_FAILED' && requestGeneration === sessionGeneration) clearSessionToken();
+    if (
+      code === 'UNAUTHENTICATED' &&
+      !logoutInProgress &&
+      requestGeneration === sessionGeneration &&
+      !signal.aborted
+    ) {
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }
@@ -303,6 +384,7 @@ export async function downloadTextFile(
   fallbackFilename: string,
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<string> {
+  const requestGeneration = sessionGeneration;
   const signal = timeoutSignal(timeoutMs);
   const response = await fetch('/api/v1' + path, {
     headers: { Accept: accept },
@@ -313,8 +395,14 @@ export async function downloadTextFile(
     const problem: Partial<Problem> | null = await response.json().catch(() => null);
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
-    if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && !logoutInProgress && path !== '/auth/me' && !signal.aborted) {
+    if (code === 'CSRF_FAILED' && requestGeneration === sessionGeneration) clearSessionToken();
+    if (
+      code === 'UNAUTHENTICATED' &&
+      !logoutInProgress &&
+      requestGeneration === sessionGeneration &&
+      path !== '/auth/me' &&
+      !signal.aborted
+    ) {
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }
@@ -360,8 +448,10 @@ export async function login(body: Input<'/api/v1/auth/sessions'>) {
     method: 'POST',
     body,
   });
+  sessionGeneration += 1;
   csrf = result.csrf_token;
-  endSessionLogout();
+  logoutInProgress = false;
+  logoutTransitionActive = false;
   return result.user;
 }
 
@@ -371,8 +461,10 @@ export async function verifySignupEmail(token: string) {
     '/admissions/verify-email',
     { method: 'POST', body: { token } },
   );
+  sessionGeneration += 1;
   csrf = result.csrf_token;
-  endSessionLogout();
+  logoutInProgress = false;
+  logoutTransitionActive = false;
   return result;
 }
 
@@ -394,7 +486,7 @@ export async function collectPages<T>(
   let cursor: string | undefined;
   let pages = 0;
   do {
-    if (pages >= maxPages) break;
+    if (pages >= maxPages || isSessionLogoutTransitionActive()) break;
     const page: { items: T[]; next_cursor: string | null } = await request(
       listPath(path, { ...params, cursor }),
       { signal },
@@ -578,14 +670,16 @@ export function useLoad<T>(
   const [entry, setEntry] = useState<{ key: string; revision: number; result: Result<T> }>();
 
   useEffect(() => {
+    const isSessionKey = key.startsWith('session:');
+    if (!isSessionKey && isSessionLogoutTransitionActive()) return;
     const controller = new AbortController();
     void run(controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted && (isSessionKey || !isSessionLogoutTransitionActive()))
           setEntry({ key, revision, result: { state: 'ready', data } });
       },
       (error: unknown) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted && (isSessionKey || !isSessionLogoutTransitionActive()))
           setEntry({ key, revision, result: { state: 'error', message: errorMessage(error) } });
       },
     );

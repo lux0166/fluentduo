@@ -11,7 +11,7 @@ import {
   IconSend,
   IconX,
 } from '@tabler/icons-react';
-import { request, useAction, useLoad } from './api';
+import { isSessionLogoutInProgress, request, useAction, useLoad } from './api';
 import type { Output, User } from './api';
 import { uploadChatAttachment, type LearningAttachmentView } from './classroom-booking-api';
 import { errorCode, errorMessage } from './copy';
@@ -310,6 +310,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
   useEffect(() => {
     if (sseConnected) return;
     const timer = window.setInterval(() => {
+      if (isSessionLogoutInProgress()) return;
       reloadThreads();
       if (selectedId) {
         reloadMessages();

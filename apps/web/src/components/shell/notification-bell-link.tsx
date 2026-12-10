@@ -19,7 +19,7 @@ export function useUnreadNotificationsCount(
   const notifications = useLoad(
     overrideCount === undefined && userId ? 'unread-notifications:' + userId : '',
     (signal) =>
-      overrideCount === undefined && userId
+      overrideCount === undefined && userId && !isSessionLogoutInProgress()
         ? request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
             signal,
           })

@@ -143,7 +143,7 @@ function openConnection() {
     source.onopen = () => {
       if (activeSource !== source) return;
       reconnectAttempt = 0;
-      notifyStatus(true);
+      notifyStatus(true, logoutSuspended);
     };
 
     source.onerror = () => {

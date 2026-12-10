@@ -190,6 +190,8 @@ export class ClassroomWebRtcController {
   private ignoreOffer = false;
   private destroyed = false;
   private hasJoined = false;
+  private pendingPresence: Promise<void> | null = null;
+  private disconnectPromise: Promise<void> | null = null;
   private peerConnected: boolean;
   private localMedia: PeerMediaState = { audio: false, video: false, screen: false };
 
@@ -304,6 +306,21 @@ export class ClassroomWebRtcController {
     return pc;
   }
 
+  isJoined(): boolean {
+    return this.hasJoined;
+  }
+
+  private trackPresence(task: Promise<void>): Promise<void> {
+    const tracked = task.catch(() => undefined);
+    this.pendingPresence = tracked;
+    void tracked.finally(() => {
+      if (this.pendingPresence === tracked) {
+        this.pendingPresence = null;
+      }
+    });
+    return task;
+  }
+
   async connect(localStream?: MediaStream | null): Promise<void> {
     if (this.destroyed) return;
     if (localStream) {
@@ -312,8 +329,12 @@ export class ClassroomWebRtcController {
     this.ensurePeerConnection();
     this.emitStatus(this.peerConnected ? 'connecting' : 'waiting_peer');
 
-    this.hasJoined = true;
-    await this.sendPresence('join', this.getLocalMediaState());
+    const joinTask = Promise.resolve()
+      .then(() => this.sendPresence('join', this.getLocalMediaState()))
+      .then(() => {
+        this.hasJoined = true;
+      });
+    await this.trackPresence(joinTask);
     if (this.destroyed) return;
     this.startHeartbeat();
 
@@ -326,7 +347,9 @@ export class ClassroomWebRtcController {
     this.stopHeartbeat();
     const timer = setInterval(() => {
       if (this.destroyed) return;
-      void this.sendPresence('heartbeat', this.getLocalMediaState()).catch(() => undefined);
+      void this.trackPresence(
+        Promise.resolve().then(() => this.sendPresence('heartbeat', this.getLocalMediaState())),
+      ).catch(() => undefined);
     }, this.heartbeatIntervalMs);
     if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
       (timer as { unref?: () => void }).unref?.();
@@ -410,7 +433,10 @@ export class ClassroomWebRtcController {
   async reconnect(): Promise<void> {
     if (this.destroyed) return;
     this.emitStatus('reconnecting');
-    await this.sendPresence('heartbeat', this.getLocalMediaState()).catch(() => undefined);
+    await this.trackPresence(
+      Promise.resolve().then(() => this.sendPresence('heartbeat', this.getLocalMediaState())),
+    ).catch(() => undefined);
+    if (this.destroyed) return;
     if (shouldInitiateOffer(this.role)) {
       await this.initiateOffer(true);
     } else {
@@ -542,6 +568,10 @@ export class ClassroomWebRtcController {
         ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
         : null);
     if (!displayStream) return null;
+    if (this.destroyed) {
+      displayStream.getTracks().forEach((t) => t.stop());
+      return null;
+    }
 
     const screenTrack = displayStream.getVideoTracks()[0];
     if (!screenTrack) {
@@ -561,6 +591,16 @@ export class ClassroomWebRtcController {
       if (this.peerConnected) {
         await this.requestRenegotiation();
       }
+    }
+    if (this.destroyed) {
+      if (this.screenStream === displayStream) {
+        this.screenStream = null;
+      }
+      displayStream.getTracks().forEach((t) => {
+        t.onended = null;
+        t.stop();
+      });
+      return null;
     }
 
     screenTrack.onended = () => {
@@ -599,27 +639,38 @@ export class ClassroomWebRtcController {
   }
 
   async disconnect(options?: { skipPresence?: boolean }): Promise<void> {
-    if (this.destroyed) return;
+    if (this.destroyed) {
+      if (options?.skipPresence) return;
+      await this.disconnectPromise;
+      return;
+    }
     this.destroyed = true;
     this.stopHeartbeat();
-    const shouldSendLeave = !options?.skipPresence && this.hasJoined;
-    this.hasJoined = false;
-    await this.stopScreenShare().catch(() => undefined);
-    if (shouldSendLeave) {
-      await this.sendPresence('leave', { audio: false, video: false, screen: false }).catch(
-        () => undefined,
-      );
-    }
-    if (this.pc) {
-      this.pc.onicecandidate = null;
-      this.pc.ontrack = null;
-      this.pc.onconnectionstatechange = null;
-      this.pc.oniceconnectionstatechange = null;
-      this.pc.close();
-      this.pc = null;
-    }
-    this.remoteStream = null;
-    this.pendingIce = [];
-    this.emitStatus('disconnected');
+    const run = (async () => {
+      await this.stopScreenShare().catch(() => undefined);
+      if (!options?.skipPresence && this.pendingPresence) {
+        await this.pendingPresence;
+      }
+      const shouldSendLeave = !options?.skipPresence && this.hasJoined;
+      this.hasJoined = false;
+      if (shouldSendLeave) {
+        await this.sendPresence('leave', { audio: false, video: false, screen: false }).catch(
+          () => undefined,
+        );
+      }
+      if (this.pc) {
+        this.pc.onicecandidate = null;
+        this.pc.ontrack = null;
+        this.pc.onconnectionstatechange = null;
+        this.pc.oniceconnectionstatechange = null;
+        this.pc.close();
+        this.pc = null;
+      }
+      this.remoteStream = null;
+      this.pendingIce = [];
+      this.emitStatus('disconnected');
+    })();
+    this.disconnectPromise = run;
+    await run;
   }
 }

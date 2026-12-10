@@ -206,7 +206,7 @@ function useUnreadChatCount(userId?: string | undefined): number {
   const unreadLoad = useLoad(
     userId ? `unread-chat-count:${userId}` : '',
     async (signal) => {
-      if (!userId) return null;
+      if (!userId || isSessionLogoutInProgress()) return null;
       try {
         return await getChatUnreadCount(signal);
       } catch (caught) {

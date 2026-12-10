@@ -308,7 +308,10 @@ function QuickLessonChat({
 
   const threadsLoad = useLoad(
     `classroom-chat-threads:${user.id}:${enrollmentId}:${lessonTeacherId}`,
-    (signal) => request<ThreadsPage>('/chat/threads?limit=50', { signal }),
+    (signal) =>
+      isSessionLogoutInProgress()
+        ? Promise.resolve({ items: [], next_cursor: null } satisfies ThreadsPage)
+        : request<ThreadsPage>('/chat/threads?limit=50', { signal }),
     { retainOnReload: true },
   );
 
@@ -323,7 +326,8 @@ function QuickLessonChat({
   const messagesLoad = useLoad(
     thread ? `classroom-chat-messages:${thread.id}` : 'classroom-chat-messages:none',
     async (signal) => {
-      if (!thread) return { items: [], next_cursor: null } satisfies MessagesPage;
+      if (!thread || isSessionLogoutInProgress())
+        return { items: [], next_cursor: null } satisfies MessagesPage;
       return request<MessagesPage>(
         `/chat/threads/${encodeURIComponent(thread.id)}/messages?limit=30`,
         { signal },
@@ -337,12 +341,14 @@ function QuickLessonChat({
   useRealtimeStream(
     {
       'chat.message': (payload) => {
+        if (isSessionLogoutInProgress()) return;
         if (!thread || payload.thread_id === thread.id) {
           reloadMessages();
           reloadThreads();
         }
       },
       'chat.read': (payload) => {
+        if (isSessionLogoutInProgress()) return;
         if (thread && payload.thread_id === thread.id) {
           reloadMessages();
         }
@@ -501,6 +507,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const lessonLoad = useLoad(`classroom-lesson:${lessonId}`, async (signal) => {
     const lesson = await request<Lesson>(`/lessons/${encodeURIComponent(lessonId)}`, { signal });
+    if (isSessionLogoutInProgress()) return { lesson, enrollment: null };
     const enrollment = await request<Enrollment>(
       `/enrollments/${encodeURIComponent(lesson.enrollment_id)}`,
       { signal },
@@ -523,7 +530,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const tokenLoad = useLoad(
     `classroom-token:${lessonId}:${windowState?.state ?? 'pending'}`,
     async (signal) => {
-      if (!loadedLesson || !windowState) {
+      if (!loadedLesson || !windowState || isSessionLogoutInProgress()) {
         return { state: 'pending' as const };
       }
       if (windowState.state === 'too_early') {
@@ -571,6 +578,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const attendanceLoad = useLoad(
     `classroom-attendance:${lessonId}`,
     async (signal) => {
+      if (isSessionLogoutInProgress()) return null;
       try {
         const data: Partial<ClassroomAttendanceLogResponse> = await getLessonAttendanceLog(
           lessonId,
@@ -607,7 +615,12 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   // Connect real WebRTC P2P + presence heartbeat when token is ready
   useEffect(() => {
     mountedRef.current = true;
-    if (!readyToken || !loadedLesson || connectionMode !== 'webrtc_p2p') {
+    if (
+      !readyToken ||
+      !loadedLesson ||
+      connectionMode !== 'webrtc_p2p' ||
+      isSessionLogoutInProgress()
+    ) {
       return () => {
         mountedRef.current = false;
       };
@@ -667,7 +680,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
       ) {
         try {
           initialStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          if (cancelled || !mountedRef.current) {
+          if (cancelled || !mountedRef.current || isSessionLogoutInProgress()) {
             initialStream.getTracks().forEach((t) => t.stop());
             return;
           }
@@ -675,7 +688,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
           setLocalStream(initialStream);
           setMicEnabled(true);
         } catch {
-          if (mountedRef.current) {
+          if (mountedRef.current && !cancelled && !isSessionLogoutInProgress()) {
             setMicEnabled(false);
             setMediaNotice(
               'Chưa cấp quyền micro. Bạn vẫn có thể nghe và bật micro/camera sau khi cấp quyền.',
@@ -698,12 +711,28 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
       await ctrl.disconnect();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
+      if (mountedRef.current) {
+        setLocalStream(null);
+        setRemoteStream(null);
+        setCamEnabled(false);
+        setMicEnabled(false);
+        setScreenSharing(false);
+      }
     });
 
     void bootMediaAndConnect();
 
+    let pageHideSent = false;
     const handlePageHide = () => {
-      if (isSessionLogoutInProgress() || controllerRef.current !== ctrl) return;
+      if (
+        pageHideSent ||
+        isSessionLogoutInProgress() ||
+        controllerRef.current !== ctrl ||
+        !ctrl.isJoined()
+      ) {
+        return;
+      }
+      pageHideSent = true;
       void recordClassroomPresence(loadedLesson.id, {
         action: 'leave',
         media: { audio: false, video: false, screen: false },
@@ -746,7 +775,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   );
 
   async function toggleMic() {
-    if (mediaBusy) return;
+    if (mediaBusy || isSessionLogoutInProgress()) return;
     setMediaNotice('');
     const nextEnabled = !micEnabled;
     const currentStream = localStreamRef.current;
@@ -787,7 +816,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
     try {
       const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const newTracks = audioStream.getAudioTracks();
-      if (!mountedRef.current) {
+      if (!mountedRef.current || isSessionLogoutInProgress()) {
         newTracks.forEach((track) => track.stop());
         return;
       }
@@ -812,7 +841,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   }
 
   async function toggleCamera() {
-    if (mediaBusy) return;
+    if (mediaBusy || isSessionLogoutInProgress()) return;
     setMediaNotice('');
     const currentStream = localStreamRef.current;
 
@@ -838,7 +867,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         video: true,
         audio: !currentStream && micEnabled,
       });
-      if (!mountedRef.current) {
+      if (!mountedRef.current || isSessionLogoutInProgress()) {
         videoStream.getTracks().forEach((track) => track.stop());
         return;
       }

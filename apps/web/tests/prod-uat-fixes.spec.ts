@@ -1066,3 +1066,374 @@ test('Bug 10 classroom direct logout (Student & Teacher): cleanly leaves room be
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
   }
 });
+
+test('Bug 10 adversarial classroom logout: drains in-flight chat/attendance requests, prevents cascade 401s, handles 503 logout rollback + retry, keeps SPA public /khoa-hoc working after logout, and handles genuine remote expiry inside classroom without doomed 401 leave', async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Expected Playwright baseURL');
+  const upstream = new URL(baseURL);
+  const liveLesson = makeLiveLesson();
+  const threadId = '00000000-0000-4000-8000-000000009777';
+
+  let loggedOut = false;
+  let failNextDeleteWith503 = false;
+  let forceNextScratchpad401 = false;
+  let delayThreadsMs = 0;
+  let delayAttendanceMs = 0;
+  const openStreams = new Set<http.ServerResponse>();
+  const postLogoutRequests: Array<{ method: string; path: string; body?: string }> = [];
+  const presenceActions: string[] = [];
+  let publicCoursesCalls = 0;
+
+  const proxyServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const p = reqUrl.pathname;
+
+    if (p.startsWith('/api/v1/')) {
+      const apiPath = p.slice('/api/v1'.length);
+      const sendJson = (status: number, body: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+
+      if (apiPath === '/public/courses') {
+        publicCoursesCalls += 1;
+        return sendJson(200, {
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000009500',
+              code: 'COMM-1V1-12',
+              title: 'Giao tiếp 1-1 thực chiến',
+              description: 'Khóa luyện giao tiếp 1 kèm 1',
+              cover_image_url: null,
+              cefr_from: 'A2',
+              cefr_to: 'B2',
+              package_units: 12,
+              price_vnd: 3600000,
+              lesson_duration_minutes: 60,
+              credit_validity_days: 90,
+              is_trial_eligible: true,
+              onboarding_policy: 'flexible',
+              syllabus_json: [],
+            },
+          ],
+          next_cursor: null,
+        });
+      }
+      if (apiPath === '/realtime/stream') {
+        if (loggedOut) return sendJson(401, { code: 'UNAUTHENTICATED' });
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+        });
+        res.write('retry: 3000\n: connected\n\n');
+        openStreams.add(res);
+        req.on('close', () => openStreams.delete(res));
+        return;
+      }
+      if (apiPath === '/auth/csrf') {
+        return sendJson(200, { csrf_token: loggedOut ? 'prelogin-csrf' : 'session-csrf' });
+      }
+      if (apiPath === '/auth/sessions/current' && req.method === 'DELETE') {
+        if (failNextDeleteWith503) {
+          failNextDeleteWith503 = false;
+          return sendJson(503, { code: 'SERVICE_UNAVAILABLE' });
+        }
+        loggedOut = true;
+        const active = [...openStreams];
+        setTimeout(() => {
+          for (const stream of active) {
+            if (!stream.writableEnded) stream.end('event: session.ended\ndata: {}\n\n');
+          }
+        }, 40);
+        setTimeout(() => {
+          res.writeHead(204);
+          res.end();
+        }, 30);
+        return;
+      }
+      if (apiPath === '/auth/sessions' && req.method === 'POST') {
+        loggedOut = false;
+        return sendJson(201, { user: studentUser, csrf_token: 'session-csrf-2' });
+      }
+      if (loggedOut) {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          postLogoutRequests.push({
+            method: req.method ?? 'GET',
+            path: reqUrl.pathname + reqUrl.search,
+            ...(chunks.length > 0 ? { body: Buffer.concat(chunks).toString('utf8') } : {}),
+          });
+          sendJson(401, { code: 'UNAUTHENTICATED' });
+        });
+        return;
+      }
+      if (apiPath === '/auth/me') return sendJson(200, studentUser);
+      if (apiPath === '/student/first-conversation') return sendJson(200, { available: false });
+      if (apiPath === '/enrollments')
+        return sendJson(200, { items: [enrollment], next_cursor: null });
+      if (apiPath === `/enrollments/${enrollmentId}`) return sendJson(200, enrollment);
+      if (apiPath === `/lessons/${lessonId}`) return sendJson(200, liveLesson);
+      if (apiPath === `/lessons/${lessonId}/classroom/token`) {
+        return sendJson(200, {
+          mode: 'webrtc_p2p',
+          provider: 'webrtc_p2p',
+          session_id: '00000000-0000-4000-8000-000000009188',
+          room_id: `lesson:${lessonId}`,
+          participant_role: 'student',
+          peer_connected: false,
+          room_url: null,
+          token: null,
+          ice_servers: [],
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        });
+      }
+      if (apiPath === `/lessons/${lessonId}/classroom/presence`) {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as {
+            action?: string;
+          };
+          presenceActions.push(parsed.action ?? 'unknown');
+          sendJson(200, { ok: true, peer_connected: false });
+        });
+        return;
+      }
+      if (apiPath === `/lessons/${lessonId}/classroom/scratchpad`) {
+        if (forceNextScratchpad401) {
+          forceNextScratchpad401 = false;
+          loggedOut = true;
+          return sendJson(401, { code: 'UNAUTHENTICATED' });
+        }
+        return sendJson(200, {
+          lesson_id: lessonId,
+          shared_notes: '',
+          vocab_items: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
+        });
+      }
+      if (apiPath === `/lessons/${lessonId}/attendance-log`) {
+        const reply = () =>
+          sendJson(200, {
+            lesson_id: lessonId,
+            events: [],
+            summary: {
+              teacher: { total_present_seconds: 0 },
+              student: { total_present_seconds: 0 },
+            },
+          });
+        if (delayAttendanceMs > 0) {
+          const d = delayAttendanceMs;
+          delayAttendanceMs = 0;
+          setTimeout(reply, d);
+        } else {
+          reply();
+        }
+        return;
+      }
+      if (apiPath === '/chat/threads') {
+        const reply = () =>
+          sendJson(200, {
+            items: [
+              {
+                id: threadId,
+                enrollment_id: enrollmentId,
+                student_id: studentId,
+                teacher_id: teacherId,
+                student_name: studentUser.display_name,
+                teacher_name: teacherUser.display_name,
+                course_title: enrollment.course_title_snapshot,
+                unread_count: 1,
+                last_message_at: new Date().toISOString(),
+                created_at: '2026-10-01T00:00:00Z',
+              },
+            ],
+            next_cursor: null,
+          });
+        if (delayThreadsMs > 0) {
+          const d = delayThreadsMs;
+          delayThreadsMs = 0;
+          setTimeout(reply, d);
+        } else {
+          reply();
+        }
+        return;
+      }
+      if (apiPath === `/chat/threads/${threadId}/messages`) {
+        return sendJson(200, { items: [], next_cursor: null });
+      }
+      if (apiPath === `/chat/threads/${threadId}/reads`) {
+        return sendJson(200, { ok: true });
+      }
+      if (apiPath === '/notifications') {
+        return sendJson(200, { items: [], next_cursor: null, unread_count: 0 });
+      }
+      if (apiPath === '/chat/unread-count') {
+        return sendJson(200, { unread_chat_count: 0, unread_threads_count: 0 });
+      }
+      return sendJson(200, { items: [], next_cursor: null });
+    }
+
+    const proxyReq = http.request(
+      {
+        hostname: upstream.hostname,
+        port: upstream.port,
+        path: req.url,
+        method: req.method,
+        headers: { ...req.headers, host: upstream.host },
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode ?? 200, proxyRes.headers);
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on('error', () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+    req.pipe(proxyReq);
+  });
+
+  await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const proxyOrigin = `http://127.0.0.1:${(proxyServer.address() as AddressInfo).port}`;
+
+  try {
+    // Part A: In-flight QuickLessonChat threads + slow attendance drained cleanly, zero cascade 401s,
+    // and pure SPA navigation to public /khoa-hoc works without page reload after logout
+    {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Network.enable');
+
+      const seenRequests = new Map<string, { url: string; method: string }>();
+      const cdpFailures: Array<{ url: string; method: string; errorText: string }> = [];
+      const http4xxResponses: Array<{ url: string; method: string; status: number }> = [];
+      cdp.on('Network.requestWillBeSent', (event) => {
+        seenRequests.set(event.requestId, { url: event.request.url, method: event.request.method });
+      });
+      cdp.on('Network.responseReceived', (event) => {
+        const reqInfo = seenRequests.get(event.requestId);
+        if (reqInfo && event.response.status >= 400) {
+          http4xxResponses.push({ ...reqInfo, status: event.response.status });
+        }
+      });
+      cdp.on('Network.loadingFailed', (event) => {
+        const reqInfo = seenRequests.get(event.requestId);
+        if (reqInfo) cdpFailures.push({ ...reqInfo, errorText: event.errorText });
+      });
+
+      try {
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.goto(`${proxyOrigin}/student/lop-hoc/${lessonId}`);
+        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect.poll(() => openStreams.size).toBe(1);
+        await expect.poll(() => presenceActions.includes('join')).toBe(true);
+
+        // Open Chat tab with slow GET /chat/threads (140ms) and immediately click Đăng xuất
+        // while /chat/threads is in flight; /chat/threads must drain as 200 and MUST NOT
+        // cascade into GET /chat/threads/:id/messages or POST .../reads -> 401
+        delayThreadsMs = 140;
+        await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+        await page.locator('.account-trigger').click();
+        await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+
+        await expect(page).toHaveURL(/\/dang-nhap/);
+        await expect.poll(() => openStreams.size).toBe(0);
+        await page.waitForTimeout(250);
+
+        expect(postLogoutRequests).toEqual([]);
+        expect(http4xxResponses).toEqual([]);
+        expect(cdpFailures).toEqual([]);
+        await expect(page.getByText(/Phiên đăng nhập đã hết hạn/)).toHaveCount(0);
+
+        // Pure client-side SPA navigation from /dang-nhap -> / -> /khoa-hoc (no page reload)
+        // proves finishSessionLogoutTransition() allows public useLoad hooks to run cleanly
+        await page.locator('a.brand-link').click();
+        await expect(page).toHaveURL(
+          new RegExp(`^${proxyOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/$`),
+        );
+        await page
+          .locator('nav.desktop-nav')
+          .getByRole('link', { name: 'Khóa học', exact: true })
+          .click();
+        await expect(page).toHaveURL(/\/khoa-hoc/);
+        await expect(page.getByText('Giao tiếp 1-1 thực chiến')).toBeVisible();
+        expect(publicCoursesCalls).toBeGreaterThanOrEqual(1);
+      } finally {
+        await context.close();
+      }
+    }
+
+    // Part B: Failed 503 logout rollback + retry, then re-login & genuine remote 401 expiry inside classroom
+    {
+      loggedOut = false;
+      presenceActions.length = 0;
+      postLogoutRequests.length = 0;
+
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      try {
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.goto(`${proxyOrigin}/student/lop-hoc/${lessonId}`);
+        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect.poll(() => openStreams.size).toBe(1);
+        await expect.poll(() => presenceActions.includes('join')).toBe(true);
+
+        // First logout attempt fails with 503 -> stays in classroom, rolls back, SSE resumes
+        failNextDeleteWith503 = true;
+        await page.locator('.account-trigger').click();
+        await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/student/lop-hoc/${lessonId}`));
+        await expect(page.getByRole('alert')).toBeVisible();
+
+        // Second logout attempt succeeds cleanly with zero post-logout 401s
+        await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+        await expect(page).toHaveURL(/\/dang-nhap/);
+        await expect.poll(() => openStreams.size).toBe(0);
+        await page.waitForTimeout(200);
+        expect(postLogoutRequests).toEqual([]);
+        await expect(page.getByText(/Phiên đăng nhập đã hết hạn/)).toHaveCount(0);
+
+        // Re-login into Live Classroom, then simulate genuine remote revocation on attendance refresh
+        await page.getByLabel('Email', { exact: true }).fill('student@example.invalid');
+        await page.getByLabel('Mật khẩu', { exact: true }).fill('Password123!');
+        await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+        await expect(page).toHaveURL(/\/student/);
+
+        presenceActions.length = 0;
+        postLogoutRequests.length = 0;
+        await page.goto(`${proxyOrigin}/student/lop-hoc/${lessonId}`);
+        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect.poll(() => presenceActions.includes('join')).toBe(true);
+
+        // Trigger genuine 401 inside Live Classroom via opening Bảng chung (GET /classroom/scratchpad)
+        forceNextScratchpad401 = true;
+        await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
+        await expect(page).toHaveURL(/\/dang-nhap/);
+        await expect(
+          page.getByText('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.', {
+            exact: true,
+          }),
+        ).toBeVisible();
+        await page.waitForTimeout(200);
+
+        // Unmounting Live Classroom after genuine expiry MUST NOT send a doomed 401 leave!
+        expect(postLogoutRequests).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    for (const stream of [...openStreams]) {
+      if (!stream.writableEnded) stream.end();
+    }
+    await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+  }
+});

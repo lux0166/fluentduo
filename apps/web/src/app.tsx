@@ -6,12 +6,14 @@ import {
   beginSessionLogout,
   clearSessionToken,
   endSessionLogout,
+  finishSessionLogoutTransition,
   isSessionLogoutInProgress,
   request,
   runPreLogoutHooks,
   sessionGateState,
   useAction,
   useLoad,
+  waitForInFlightRequests,
 } from './api';
 import type { Output, User } from './api';
 import { roles } from './copy';
@@ -234,7 +236,7 @@ function Workspace({
       ? 'student-onboarding-gate:' + user.id
       : 'student-onboarding-gate:skip:' + user.id,
     async (signal) => {
-      if (!isStudentWorkspace) return { available: false } as const;
+      if (!isStudentWorkspace || isSessionLogoutInProgress()) return { available: false } as const;
       try {
         return await loadFirstConversation(signal);
       } catch (error) {
@@ -250,7 +252,7 @@ function Workspace({
   const notifications = useLoad(
     isAdminWorkspace ? 'unread-notifications:' + user.id : 'unread-notifications:skip:' + user.id,
     async (signal) =>
-      isAdminWorkspace
+      isAdminWorkspace && !isSessionLogoutInProgress()
         ? request<Output<'/api/v1/notifications'>>('/notifications?limit=1&include_unread=true', {
             signal,
           })
@@ -730,6 +732,11 @@ export function App() {
     publicTeacherDetail ||
     publicCertificate ||
     legalKind !== null;
+  useEffect(() => {
+    if (!session && (pathname === '/dang-nhap' || isPublic)) {
+      finishSessionLogoutTransition();
+    }
+  }, [pathname, session, isPublic]);
   const loaded = useLoad(isPublic ? 'session:public' : 'session:private', async (signal) => {
     if (isPublic) return null;
     try {
@@ -900,6 +907,7 @@ export function App() {
       beginSessionLogout();
       beginRealtimeLogout();
       await runPreLogoutHooks(1500);
+      await waitForInFlightRequests(600);
       try {
         await request<void>('/auth/sessions/current', { method: 'DELETE' });
       } catch (error) {

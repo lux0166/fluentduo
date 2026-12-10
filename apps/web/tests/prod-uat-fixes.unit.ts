@@ -8,11 +8,14 @@ import {
   beginSessionLogout,
   clearSessionToken,
   endSessionLogout,
+  finishSessionLogoutTransition,
   isSessionLogoutInProgress,
+  isSessionLogoutTransitionActive,
   login,
   registerPreLogoutHook,
   request,
   runPreLogoutHooks,
+  waitForInFlightRequests,
 } from '../src/api';
 import { ClassroomWebRtcController, type WebRtcPeerFactory } from '../src/classroom-webrtc';
 import { reconcileScratchpadLoad, type ScratchpadState } from '../src/classroom-scratchpad';
@@ -354,4 +357,299 @@ test('ClassroomWebRtcController disconnect is idempotent, skips leave when never
   await connectPromise;
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.deepEqual(midJoinActions, ['join']);
+});
+
+test('api session generation isolates stale Session-1 401s after fast Session-2 login, drains in-flight requests with timeout, and separates logout transition flag', async (t) => {
+  const events: string[] = [];
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: {
+      dispatchEvent(ev: Event) {
+        events.push(ev.type);
+        return true;
+      },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  });
+
+  let releaseStaleSession1: (() => void) | undefined;
+  let releaseDrainable: (() => void) | undefined;
+  let releaseHung: (() => void) | undefined;
+  let observedPostCsrf = '';
+
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/stale-session-1')) {
+      await new Promise<void>((resolve) => {
+        releaseStaleSession1 = resolve;
+      });
+      return new Response(JSON.stringify({ code: 'UNAUTHENTICATED' }), { status: 401 });
+    }
+    if (url.includes('/drainable-get')) {
+      await new Promise<void>((resolve) => {
+        releaseDrainable = resolve;
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    if (url.includes('/hung-get')) {
+      await new Promise<void>((resolve) => {
+        releaseHung = resolve;
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    if (url.endsWith('/auth/csrf')) {
+      return new Response(JSON.stringify({ csrf_token: 'csrf-prelogin' }), { status: 200 });
+    }
+    if (url.endsWith('/auth/sessions')) {
+      return new Response(
+        JSON.stringify({
+          csrf_token: 'csrf-session-2',
+          user: {
+            id: 'u-2',
+            display_name: 'Learner 2',
+            email: 'learner2@example.invalid',
+            status: 'active',
+            roles: ['student'],
+            permissions: [],
+            admin_roles: [],
+            must_change_password: false,
+            version: 1,
+            created_at: '2026-10-01T00:00:00Z',
+          },
+        }),
+        { status: 201 },
+      );
+    }
+    if (url.includes('/session-2-post')) {
+      observedPostCsrf = new Headers(init?.headers).get('X-CSRF-Token') ?? '';
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ code: 'UNAUTHENTICATED' }), { status: 401 });
+  });
+
+  try {
+    endSessionLogout();
+    assert.equal(isSessionLogoutInProgress(), false);
+    assert.equal(isSessionLogoutTransitionActive(), false);
+
+    // 1. Start a slow request in Session 1, then log out and quickly log into Session 2
+    const staleReq = request('/stale-session-1').catch((err) => err);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    beginSessionLogout();
+    assert.equal(isSessionLogoutInProgress(), true);
+    assert.equal(isSessionLogoutTransitionActive(), true);
+
+    finishSessionLogoutTransition();
+    assert.equal(isSessionLogoutInProgress(), true);
+    assert.equal(isSessionLogoutTransitionActive(), false);
+
+    await login({ email: 'learner2@example.invalid', password: 'ValidPassword123!' });
+    assert.equal(isSessionLogoutInProgress(), false);
+    assert.equal(isSessionLogoutTransitionActive(), false);
+
+    // Stale Session-1 401 arrives AFTER Session-2 login: MUST NOT fire expired or clear Session-2 CSRF
+    releaseStaleSession1?.();
+    await staleReq;
+    assert.deepEqual(events, []);
+
+    await request('/session-2-post', { method: 'POST', body: {} });
+    assert.equal(observedPostCsrf, 'csrf-session-2');
+
+    // Genuine Session-2 401 STILL fires fluentduo:expired
+    await assert.rejects(() => request('/session-2-expired'));
+    assert.deepEqual(events, ['fluentduo:expired']);
+
+    // 2. waitForInFlightRequests drains active session GETs cleanly before logout DELETE
+    let drained = false;
+    const drainable = request('/drainable-get').then(() => {
+      drained = true;
+    });
+    const waitPromise = waitForInFlightRequests(500);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(drained, false);
+    releaseDrainable?.();
+    await waitPromise;
+    await drainable;
+    assert.equal(drained, true);
+
+    // 3. Hung request respects waitForInFlightRequests timeout bound
+    const hung = request('/hung-get').catch(() => undefined);
+    const start = Date.now();
+    await waitForInFlightRequests(30);
+    assert.ok(Date.now() - start < 500);
+    releaseHung?.();
+    await hung;
+  } finally {
+    endSessionLogout();
+    clearSessionToken();
+    if (originalWindow) {
+      Object.defineProperty(globalThis, 'window', originalWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
+test('ClassroomWebRtcController serializes disconnect after in-flight join/heartbeat, skips orphan leave on failed join, and stops screen share if resolved after disconnect', async () => {
+  const makePeer = () =>
+    ({
+      signalingState: 'stable',
+      connectionState: 'new',
+      iceConnectionState: 'new',
+      localDescription: null,
+      remoteDescription: null,
+      getSenders: () => [],
+      addTrack: () => undefined,
+      close() {},
+    }) as unknown as RTCPeerConnection;
+
+  // 1. Disconnecting while join is in flight waits for join before sending leave
+  const joinOrder: string[] = [];
+  let releaseJoin: (() => void) | undefined;
+  const ctrlJoinRace = new ClassroomWebRtcController({
+    lessonId: 'lesson-1',
+    role: 'student',
+    iceServers: [],
+    sendSignal: async () => undefined,
+    sendPresence: async (action) => {
+      joinOrder.push(`${action}:start`);
+      if (action === 'join') {
+        await new Promise<void>((resolve) => {
+          releaseJoin = resolve;
+        });
+      }
+      joinOrder.push(`${action}:end`);
+    },
+    peerFactory: makePeer,
+    heartbeatIntervalMs: 15,
+  });
+  const connectP = ctrlJoinRace.connect();
+  await Promise.resolve();
+  const disconnectP = ctrlJoinRace.disconnect();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(joinOrder, ['join:start']);
+  releaseJoin?.();
+  await Promise.all([connectP, disconnectP]);
+  assert.deepEqual(joinOrder, ['join:start', 'join:end', 'leave:start', 'leave:end']);
+  assert.equal(ctrlJoinRace.isJoined(), false);
+
+  // 2. Failed join never marks isJoined=true and never sends orphan leave
+  const failedJoinActions: string[] = [];
+  const ctrlFailedJoin = new ClassroomWebRtcController({
+    lessonId: 'lesson-1',
+    role: 'teacher',
+    iceServers: [],
+    sendSignal: async () => undefined,
+    sendPresence: async (action) => {
+      failedJoinActions.push(action);
+      if (action === 'join') throw new Error('503');
+    },
+    peerFactory: makePeer,
+    heartbeatIntervalMs: 60_000,
+  });
+  await assert.rejects(() => ctrlFailedJoin.connect());
+  assert.equal(ctrlFailedJoin.isJoined(), false);
+  await ctrlFailedJoin.disconnect();
+  assert.deepEqual(failedJoinActions, ['join']);
+
+  // 3. In-flight heartbeat completes before disconnect sends leave
+  const hbOrder: string[] = [];
+  let releaseHb: (() => void) | undefined;
+  const ctrlHbRace = new ClassroomWebRtcController({
+    lessonId: 'lesson-1',
+    role: 'student',
+    iceServers: [],
+    sendSignal: async () => undefined,
+    sendPresence: async (action) => {
+      hbOrder.push(`${action}:start`);
+      if (action === 'heartbeat') {
+        await new Promise<void>((resolve) => {
+          releaseHb = resolve;
+        });
+      }
+      hbOrder.push(`${action}:end`);
+    },
+    peerFactory: makePeer,
+    heartbeatIntervalMs: 15,
+  });
+  await ctrlHbRace.connect();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.ok(releaseHb, 'Expected heartbeat to be in flight');
+  const disconnectHbP = ctrlHbRace.disconnect();
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.deepEqual(hbOrder, ['join:start', 'join:end', 'heartbeat:start']);
+  releaseHb();
+  await disconnectHbP;
+  assert.deepEqual(hbOrder, [
+    'join:start',
+    'join:end',
+    'heartbeat:start',
+    'heartbeat:end',
+    'leave:start',
+    'leave:end',
+  ]);
+
+  // 4. Screen share resolving after disconnect() stops tracks immediately and creates no peer/signal
+  let peerCreates = 0;
+  let signalCalls = 0;
+  let trackStopped = false;
+  let resolveDisplay: ((stream: MediaStream) => void) | undefined;
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getDisplayMedia: () =>
+          new Promise<MediaStream>((resolve) => {
+            resolveDisplay = resolve;
+          }),
+      },
+    },
+  });
+  try {
+    const ctrlShare = new ClassroomWebRtcController({
+      lessonId: 'lesson-1',
+      role: 'student',
+      iceServers: [],
+      sendSignal: async () => {
+        signalCalls += 1;
+      },
+      sendPresence: async () => undefined,
+      peerFactory: () => {
+        peerCreates += 1;
+        return makePeer();
+      },
+      heartbeatIntervalMs: 60_000,
+    });
+    const shareP = ctrlShare.startScreenShare();
+    await ctrlShare.disconnect();
+    const fakeTrack = {
+      kind: 'video',
+      readyState: 'live',
+      enabled: true,
+      onended: null,
+      stop() {
+        trackStopped = true;
+      },
+    } as unknown as MediaStreamTrack;
+    resolveDisplay?.({
+      getVideoTracks: () => [fakeTrack],
+      getTracks: () => [fakeTrack],
+    } as unknown as MediaStream);
+    const result = await shareP;
+    assert.equal(result, null);
+    assert.equal(trackStopped, true);
+    assert.equal(peerCreates, 0);
+    assert.equal(signalCalls, 0);
+  } finally {
+    if (originalNavigator) {
+      Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    } else {
+      Reflect.deleteProperty(globalThis, 'navigator');
+    }
+  }
 });

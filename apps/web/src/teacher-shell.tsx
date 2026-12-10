@@ -119,6 +119,7 @@ export function TeacherShell({
       setUnreadChatCount(0);
       return;
     }
+    if (isSessionLogoutInProgress()) return;
     const controller = new AbortController();
     void loadChatUnreadCount(controller.signal)
       .then((res) => {
