@@ -9,6 +9,7 @@ import {
   buildPdf14Document,
   extractPdfActualText,
   renderUnicodePdfLine,
+  wrapUnicodeLines,
 } from '../../shared/pdf/vietnamese-pdf';
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { appendAudit } from '../audit/audit.public';
@@ -130,17 +131,19 @@ export function buildInvoicePdfBuffer(data: InvoicePdfData): Buffer {
     }),
   );
   cursorY -= 20;
-  ops.push(
-    renderUnicodePdfLine({
-      text: `Họ và tên: ${data.buyerName}`,
-      x: 50,
-      y: cursorY,
-      fontSize: 12,
-      bold: true,
-      rgb: ink,
-    }),
-  );
-  cursorY -= 18;
+  for (const line of wrapUnicodeLines(`Họ và tên: ${data.buyerName}`, 495, 12, true, 2)) {
+    ops.push(
+      renderUnicodePdfLine({
+        text: line,
+        x: 50,
+        y: cursorY,
+        fontSize: 12,
+        bold: true,
+        rgb: ink,
+      }),
+    );
+    cursorY -= 18;
+  }
   if (data.buyerTaxId) {
     ops.push(
       renderUnicodePdfLine({
@@ -154,16 +157,18 @@ export function buildInvoicePdfBuffer(data: InvoicePdfData): Buffer {
     cursorY -= 17;
   }
   if (data.buyerAddress) {
-    ops.push(
-      renderUnicodePdfLine({
-        text: `Địa chỉ: ${data.buyerAddress}`,
-        x: 50,
-        y: cursorY,
-        fontSize: 10.5,
-        rgb: ink,
-      }),
-    );
-    cursorY -= 17;
+    for (const line of wrapUnicodeLines(`Địa chỉ: ${data.buyerAddress}`, 495, 10.5, false, 2)) {
+      ops.push(
+        renderUnicodePdfLine({
+          text: line,
+          x: 50,
+          y: cursorY,
+          fontSize: 10.5,
+          rgb: ink,
+        }),
+      );
+      cursorY -= 16;
+    }
   }
 
   cursorY -= 10;
@@ -190,6 +195,8 @@ export function buildInvoicePdfBuffer(data: InvoicePdfData): Buffer {
     ['Mã tham chiếu', data.paymentReference],
   ];
   for (const [label, value] of detailRows) {
+    const isCourse = label === 'Khóa học';
+    const wrappedValues = wrapUnicodeLines(value, 360, 10.5, isCourse, 2);
     ops.push(
       renderUnicodePdfLine({
         text: label,
@@ -199,17 +206,19 @@ export function buildInvoicePdfBuffer(data: InvoicePdfData): Buffer {
         rgb: muted,
       }),
     );
-    ops.push(
-      renderUnicodePdfLine({
-        text: value,
-        x: 185,
-        y: cursorY,
-        fontSize: 10.5,
-        bold: label === 'Khóa học',
-        rgb: ink,
-      }),
-    );
-    cursorY -= 20;
+    for (let i = 0; i < wrappedValues.length; i++) {
+      ops.push(
+        renderUnicodePdfLine({
+          text: wrappedValues[i] ?? '',
+          x: 185,
+          y: cursorY,
+          fontSize: 10.5,
+          bold: isCourse,
+          rgb: ink,
+        }),
+      );
+      cursorY -= i < wrappedValues.length - 1 ? 16 : 20;
+    }
   }
 
   cursorY -= 12;

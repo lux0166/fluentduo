@@ -450,7 +450,7 @@ export function AdminSupportPage({ user }: { user: User }) {
                   {canManage && (
                     <form
                       onSubmit={handleSaveMeta}
-                      className="grid gap-3 rounded-xl border border-border bg-muted/40 p-3 sm:grid-cols-4 sm:items-end"
+                      className="grid gap-3 rounded-xl border border-border bg-muted/40 p-3 sm:grid-cols-2 sm:items-end 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)_auto]"
                     >
                       <div className="flex flex-col gap-1">
                         <Label htmlFor="ticket-edit-status" className="text-xs">

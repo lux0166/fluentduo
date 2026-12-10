@@ -8,7 +8,7 @@ import { Label } from '@/admin/ui/label';
 import { Skeleton } from '@/admin/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/admin/ui/toggle-group';
 import { request, useLoad } from './api';
-import { dateKey, shiftDay } from './dates';
+import { calendarDate, dateKey, shiftDay } from './dates';
 import { DashboardCharts } from './admin/dashboard-charts';
 import { DashboardKpiStrip } from './admin/dashboard-kpi-strip';
 import { validateDashboardPeriod, type DashboardData } from './admin/dashboard-utils';
@@ -117,7 +117,7 @@ export function AdminDashboard() {
           <h1 className="text-2xl font-semibold tracking-tight">Tổng quan trung tâm</h1>
           {data && (
             <p className="text-sm text-muted-foreground tabular-nums">
-              {data.from} → {data.to}
+              {calendarDate(data.from)} → {calendarDate(data.to)}
             </p>
           )}
         </div>

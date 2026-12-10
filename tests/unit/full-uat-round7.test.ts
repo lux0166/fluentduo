@@ -5,7 +5,15 @@ import { buildDefaultRubricForQuestion } from '../../apps/api/src/modules/exams/
 import { validateRubricGradingOutput } from '../../apps/api/src/modules/exams/exam-feedback-loop.policy';
 import type { ExamQuestionRecord } from '../../apps/api/src/modules/exams/exams.policy';
 import { buildInvoicePdfBuffer } from '../../apps/api/src/modules/billing/invoices.service';
-import { extractCertificatePdfActualText } from '../../apps/api/src/modules/learning/application/certificates-pdf';
+import {
+  buildCertificatePdfBuffer,
+  extractCertificatePdfActualText,
+} from '../../apps/api/src/modules/learning/application/certificates-pdf';
+import {
+  fitUnicodeFontSize,
+  measureUnicodeLineWidth,
+  wrapUnicodeLines,
+} from '../../apps/api/src/shared/pdf/vietnamese-pdf';
 import { AdmissionsService } from '../../apps/api/src/modules/admissions/admissions.service';
 import { AuditRepository } from '../../apps/api/src/modules/audit/infrastructure/audit.repository';
 import { auditOutput } from '../../apps/api/src/bootstrap/output-schemas';
@@ -329,6 +337,46 @@ test('FULL-ISS-16: buildInvoicePdfBuffer preserves full Vietnamese Unicode diacr
   );
   assert.ok(joined.includes('Quận 1, TP. Hồ Chí Minh'));
   assert.ok(joined.includes('INV-20261210-66666666'));
+
+  // Exact Helvetica-Bold AFM metrics: bold digits keep regular advance width (556/1000 em), preventing right-align drift
+  assert.equal(
+    measureUnicodeLineWidth('4,320,000 VND', 12, true),
+    measureUnicodeLineWidth('4,800,000 VND', 12, false),
+  );
+  // Bold lowercase 'n' (611) > regular 'n' (556) and bold 'i' (278) > regular 'i' (222)
+  assert.ok(
+    measureUnicodeLineWidth('Nguyễn Thị Minh Phượng', 12, true) >
+      measureUnicodeLineWidth('Nguyễn Thị Minh Phượng', 12, false),
+  );
+
+  // Long Vietnamese names/addresses wrap cleanly and certificate CEFR auto-fits within its 158pt column
+  const wrapped = wrapUnicodeLines(
+    'Số 123 Đường Nguyễn Huệ, Phường Bến Nghé, Quận 1, Thành phố Hồ Chí Minh, Việt Nam',
+    300,
+    10.5,
+    false,
+    3,
+  );
+  assert.ok(wrapped.length >= 2);
+  for (const line of wrapped) {
+    assert.ok(measureUnicodeLineWidth(line, 10.5, false) <= 300.5);
+  }
+
+  const fittedCefr = fitUnicodeFontSize('B2 Upper-Intermediate', 158, 17, 10.5, true);
+  assert.ok(fittedCefr < 17);
+  assert.ok(measureUnicodeLineWidth('B2 Upper-Intermediate', fittedCefr, true) <= 158.5);
+
+  const certBuf = buildCertificatePdfBuffer({
+    certificateCode: 'CERT-2026-VN001',
+    studentName: 'Nguyễn Thị Minh Phượng · Đặng Vũ Hoàng Ẩn',
+    courseTitle: 'Tiếng Anh Giao Tiếp Ứng Dụng & Luyện Thi IELTS Chuyên Sâu 1-1',
+    cefrAchieved: 'B2 Upper-Intermediate',
+    issuedAt: '2026-12-11T02:30:00.000Z',
+    totalStudyHours: 36.5,
+  });
+  const certTexts = extractCertificatePdfActualText(certBuf).join('\n');
+  assert.ok(certTexts.includes('Nguyễn Thị Minh Phượng · Đặng Vũ Hoàng Ẩn'));
+  assert.ok(certTexts.includes('B2 Upper-Intermediate'));
 });
 
 test('FULL-ISS-18: validateRubricGradingOutput preserves >200-char corrections up to 400 chars and truncates cleanly at word boundary with ellipsis', () => {

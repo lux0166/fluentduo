@@ -173,7 +173,11 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
         >
           <CardHeader className="p-0">
             <CardTitle className="text-base font-semibold">
-              Tình hình buổi học &amp; đăng ký
+              {visibility.scheduling && visibility.admissions
+                ? 'Tình hình buổi học & đăng ký'
+                : visibility.scheduling
+                  ? 'Tình hình buổi học'
+                  : 'Tình hình đăng ký'}
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col gap-4 p-0">

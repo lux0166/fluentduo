@@ -158,7 +158,7 @@ export function AdminSubstitutesPage({ user }: { user: User }) {
           <div className="flex items-center gap-2">
             <label
               htmlFor="admin-substitute-status-filter"
-              className="text-xs text-muted-foreground"
+              className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
             >
               Trạng thái
             </label>

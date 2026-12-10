@@ -705,6 +705,28 @@ const CRAWLER_SUMMARY_PATTERN =
 const TECHNICAL_TITLE_SUFFIX_PATTERN =
   /\s*\((?:[a-z0-9]+(?:-[a-z0-9]+){2,}|Word Atlas CC-BY-4\.0|WAV\s*\+\s*WebVTT)\)\s*$/i;
 
+const DATASET_SPLIT_TAG_PATTERN = /\s*\((?:test|train|validation)\)(?=\s*(?:·|$))/gi;
+
+const CRAWLER_SUBTAG_LABELS: Record<string, string | null> = {
+  'ielts practice set': null,
+  'ielts academic': 'Học thuật',
+  'ielts vocabulary grammar': 'Từ vựng & Ngữ pháp',
+};
+
+function formatCrawlerSubtag(raw: string): string | null {
+  const normalized = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (Object.hasOwn(CRAWLER_SUBTAG_LABELS, normalized)) {
+    return CRAWLER_SUBTAG_LABELS[normalized] ?? null;
+  }
+  if (/^(?:a1|a2|b1|b2|c1|c2|band\s*\d+(?:\.\d+)?)$/i.test(normalized)) {
+    return raw
+      .trim()
+      .toUpperCase()
+      .replace(/^BAND\s*/, 'Band ');
+  }
+  return null;
+}
+
 export interface ExamPaperDisplayInfo {
   title: string;
   summary: string | null;
@@ -712,14 +734,18 @@ export interface ExamPaperDisplayInfo {
 }
 
 /**
- * Clean dataset-crawler technical slugs/licenses out of exam titles and localize English crawler summaries
+ * Clean dataset-crawler technical slugs/licenses/splits out of exam titles and localize English crawler summaries
  * while preserving legitimate CEFR/band indicators (e.g. `(B1–B2)`, `(Band 8)`).
  */
 export function formatExamPaperDisplay(
   rawTitle: string,
   rawSummary?: string | null,
 ): ExamPaperDisplayInfo {
-  let title = rawTitle.trim();
+  let title = rawTitle
+    .trim()
+    .replace(DATASET_SPLIT_TAG_PATTERN, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
   let attribution: string | null = null;
 
   const suffixMatch = title.match(TECHNICAL_TITLE_SUFFIX_PATTERN);
@@ -741,7 +767,14 @@ export function formatExamPaperDisplay(
       const [, track, skillEn, level, sourceName, license, questionCount] = crawlerMatch;
       const skillVi = ENGLISH_SKILL_TO_VI[(skillEn ?? '').toLowerCase()] ?? skillEn ?? '';
       const trackDisplay = (track ?? '').toLowerCase() === 'general' ? 'Tiếng Anh' : track;
-      summary = `Đề luyện ${trackDisplay} ${skillVi} (${level}) · ${questionCount} câu hỏi đã kiểm duyệt.`;
+      const subtag = formatCrawlerSubtag(level ?? '');
+      const scope =
+        subtag === 'Từ vựng & Ngữ pháp'
+          ? `${trackDisplay} ${subtag}`
+          : subtag
+            ? `${trackDisplay} ${skillVi} (${subtag})`
+            : `${trackDisplay} ${skillVi}`;
+      summary = `Đề luyện ${scope} · ${questionCount} câu hỏi đã kiểm duyệt.`;
       attribution = `${sourceName} (${license})`;
     }
   }

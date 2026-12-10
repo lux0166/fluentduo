@@ -20,7 +20,7 @@ import {
 
 test('admin navigation defines focused 4 core groups without duplicate routes or sub-page clutter', () => {
   assert.equal(ADMIN_NAV_GROUPS.length, 4);
-  assert.equal(ADMIN_NAV_ITEMS.length, 13);
+  assert.equal(ADMIN_NAV_ITEMS.length, 14);
   assert.equal(
     ADMIN_NAV_ITEMS.some((item) =>
       ['practice-bank', 'lesson-disputes', 'lesson-substitutes', 'analytics', 'payroll'].includes(
@@ -35,15 +35,17 @@ test('admin navigation defines focused 4 core groups without duplicate routes or
   assert.equal(new Set(commandPaths).size, commandPaths.length);
   assert.ok(commandPaths.includes('/admin/thanh-toan/cong-giang-vien'));
   assert.ok(commandPaths.includes('/admin/kiem-toan'));
+  assert.ok(commandPaths.includes('/admin/thong-bao/gui-hang-loat'));
   assert.equal(ADMIN_MOBILE_DOCK.length, 5);
 });
 
-test('isNavItemActive uses exact matching for /admin and supports /admin?ho-so= compat', () => {
+test('isNavItemActive uses exact matching for /admin and highlights parent sidebar items on sub-pages', () => {
   const dashboard = ADMIN_NAV_ITEMS.find((item) => item.id === 'dashboard');
   const enrollments = ADMIN_NAV_ITEMS.find((item) => item.id === 'enrollments');
   const schedule = ADMIN_NAV_ITEMS.find((item) => item.id === 'schedule');
+  const payments = ADMIN_NAV_ITEMS.find((item) => item.id === 'payments');
   const courses = ADMIN_NAV_ITEMS.find((item) => item.id === 'courses');
-  assert.ok(dashboard && enrollments && schedule && courses);
+  assert.ok(dashboard && enrollments && schedule && payments && courses);
 
   assert.equal(isNavItemActive(dashboard, '/admin'), true);
   assert.equal(isNavItemActive(dashboard, '/admin/'), true);
@@ -52,9 +54,10 @@ test('isNavItemActive uses exact matching for /admin and supports /admin?ho-so= 
   assert.equal(isNavItemActive(dashboard, '/admin/thanh-toan'), false);
 
   assert.equal(isNavItemActive(schedule, '/admin/lich-hoc'), true);
-  assert.equal(isNavItemActive(schedule, '/admin/lich-hoc/khieu-nai'), false);
-  assert.equal(isNavItemActive(schedule, '/admin/lich-hoc/day-thay'), false);
+  assert.equal(isNavItemActive(schedule, '/admin/lich-hoc/khieu-nai'), true);
+  assert.equal(isNavItemActive(schedule, '/admin/lich-hoc/day-thay'), true);
   assert.equal(isNavItemActive(schedule, '/admin/buoi-hoc/lesson-123'), true);
+  assert.equal(isNavItemActive(payments, '/admin/thanh-toan/cong-giang-vien'), true);
   assert.equal(isNavItemActive(courses, '/admin/khoa-hoc'), true);
 });
 
@@ -182,6 +185,10 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
     permissions: ['payroll.manage'],
   };
   assert.equal(firstAllowedAdminPath(payrollOnlyAdmin), '/admin/thanh-toan/cong-giang-vien');
+  assert.deepEqual(
+    filterAdminNavGroups(payrollOnlyAdmin).flatMap((g) => g.items.map((i) => i.to)),
+    ['/admin/thanh-toan/cong-giang-vien'],
+  );
 
   const zeroPermsUser = { permissions: [] };
   assert.equal(filterAdminNavGroups(zeroPermsUser).length, 0);
@@ -199,6 +206,15 @@ test('filterAdminNavGroups and firstAllowedAdminPath enforce RBAC permissions fa
   assert.equal(firstAllowedAdminPath(settingsOnlyAdmin), '/admin/cai-dat');
   const broadcastOnlyAdmin = { permissions: ['notifications.broadcast'] };
   assert.equal(firstAllowedAdminPath(broadcastOnlyAdmin), '/admin/thong-bao/gui-hang-loat');
+  assert.deepEqual(
+    filterAdminNavGroups(broadcastOnlyAdmin).flatMap((g) => g.items.map((i) => i.to)),
+    ['/admin/thong-bao/gui-hang-loat'],
+  );
+  const usersManageOnlyAdmin = { permissions: ['users.manage'] };
+  assert.deepEqual(
+    filterAdminNavGroups(usersManageOnlyAdmin).flatMap((g) => g.items.map((i) => i.to)),
+    ['/admin/tai-khoan', '/admin/email-outbox'],
+  );
 
   assert.equal(isPermissionSubset(['billing.view'], ['billing.view', 'billing.manage']), true);
   assert.equal(isPermissionSubset(['rbac.manage'], ['billing.view', 'billing.manage']), false);

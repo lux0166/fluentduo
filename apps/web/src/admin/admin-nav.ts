@@ -115,7 +115,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         group: 'operations',
         matchPrefixes: ['/admin/thanh-toan', '/admin/bao-cao-tai-chinh'],
         keywords: ['thanh toan', 'vietqr', 'so buoi', 'bien lai', 'hoc phi', 'hoan tien'],
-        requiredPermissions: ['billing.view', 'billing.manage', 'billing.refunds.approve'],
+        requiredPermissions: [
+          'billing.view',
+          'billing.manage',
+          'billing.refunds.approve',
+          'payroll.manage',
+        ],
       },
       {
         id: 'support',
@@ -169,13 +174,19 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         label: 'Nhật ký kiểm toán',
         shortLabel: 'Kiểm toán',
         group: 'system',
-        matchPrefixes: [
-          '/admin/kiem-toan',
-          '/admin/email-outbox',
-          '/admin/thong-bao/gui-hang-loat',
-        ],
+        matchPrefixes: ['/admin/kiem-toan', '/admin/email-outbox'],
         keywords: ['kiem toan', 'audit', 'nhat ky', 'lich su', 'outbox', 'email'],
-        requiredPermissions: ['audit.view'],
+        requiredPermissions: ['audit.view', 'users.manage'],
+      },
+      {
+        id: 'broadcasts',
+        to: '/admin/thong-bao/gui-hang-loat',
+        label: 'Thông báo hàng loạt',
+        shortLabel: 'Thông báo',
+        group: 'system',
+        matchPrefixes: ['/admin/thong-bao/gui-hang-loat'],
+        keywords: ['thong bao', 'broadcast', 'gui hang loat'],
+        requiredPermissions: ['notifications.broadcast'],
       },
       {
         id: 'settings',
@@ -201,7 +212,7 @@ const ADMIN_SUBPAGE_NAV_ITEMS: AdminNavItem[] = [
     shortLabel: 'Ngân hàng đề',
     group: 'academics',
     keywords: ['ngan hang', 'cau hoi', 'de thi', 'ielts', 'toeic', 'practice'],
-    requiredPermissions: ['academics.view', 'academics.manage'],
+    requiredPermissions: ['academics.manage'],
   },
   {
     id: 'rubrics',
@@ -317,15 +328,6 @@ const ADMIN_SUBPAGE_NAV_ITEMS: AdminNavItem[] = [
     keywords: ['email', 'outbox', 'gui lai', 'dead letter'],
     requiredPermissions: ['audit.view', 'users.manage'],
   },
-  {
-    id: 'broadcasts',
-    to: '/admin/thong-bao/gui-hang-loat',
-    label: 'Thông báo hàng loạt',
-    shortLabel: 'Gửi thông báo',
-    group: 'system',
-    keywords: ['thong bao', 'broadcast', 'gui hang loat'],
-    requiredPermissions: ['notifications.broadcast'],
-  },
 ];
 
 export const ADMIN_COMMAND_NAV_ITEMS: AdminNavItem[] = [
@@ -359,13 +361,48 @@ export function isAdminNavItemAllowed(
   return hasAnyAdminPermission(user, item.requiredPermissions);
 }
 
+/** Resolve role-appropriate destination for multi-permission sidebar items so narrow roles never hit 403. */
+function resolveAdminNavItemForUser(
+  item: AdminNavItem,
+  user: PermissionAwareUser | null | undefined,
+): AdminNavItem {
+  if (!user || !Array.isArray(user.permissions)) return item;
+  if (
+    item.id === 'payments' &&
+    !hasAnyAdminPermission(user, ['billing.view', 'billing.manage', 'billing.refunds.approve']) &&
+    hasAnyAdminPermission(user, ['payroll.manage'])
+  ) {
+    return {
+      ...item,
+      to: '/admin/thanh-toan/cong-giang-vien',
+      label: 'Thù lao GV',
+      shortLabel: 'Thù lao',
+    };
+  }
+  if (
+    item.id === 'audit' &&
+    !hasAnyAdminPermission(user, ['audit.view']) &&
+    hasAnyAdminPermission(user, ['users.manage'])
+  ) {
+    return {
+      ...item,
+      to: '/admin/email-outbox',
+      label: 'Hàng đợi Email',
+      shortLabel: 'Email',
+    };
+  }
+  return item;
+}
+
 /** Filter sidebar navigation groups by the user's granted admin permissions, dropping empty groups. */
 export function filterAdminNavGroups(
   user: PermissionAwareUser | null | undefined,
 ): AdminNavGroup[] {
   return ADMIN_NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => isAdminNavItemAllowed(item, user)),
+    items: group.items
+      .filter((item) => isAdminNavItemAllowed(item, user))
+      .map((item) => resolveAdminNavItemForUser(item, user)),
   })).filter((group) => group.items.length > 0);
 }
 
@@ -374,7 +411,9 @@ export function filterAdminNavItems(
   items: readonly AdminNavItem[],
   user: PermissionAwareUser | null | undefined,
 ): AdminNavItem[] {
-  return items.filter((item) => isAdminNavItemAllowed(item, user));
+  return items
+    .filter((item) => isAdminNavItemAllowed(item, user))
+    .map((item) => resolveAdminNavItemForUser(item, user));
 }
 
 /** Match the active admin nav item using exact or prefix rules. */
@@ -386,14 +425,6 @@ export function isNavItemActive(item: AdminNavItem, pathname: string, search = '
   }
   if (item.id === 'enrollments' && legacyFile) {
     return true;
-  }
-  if (
-    (item.id === 'schedule' &&
-      (normalized.startsWith('/admin/lich-hoc/khieu-nai') ||
-        normalized.startsWith('/admin/lich-hoc/day-thay'))) ||
-    (item.id === 'payments' && normalized.startsWith('/admin/thanh-toan/cong-giang-vien'))
-  ) {
-    return false;
   }
   if (item.exact) {
     return normalized === item.to;

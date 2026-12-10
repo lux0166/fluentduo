@@ -863,8 +863,9 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
               )}
               {lesson.status === 'scheduled' && lessonEnded && !lesson.dispute && (
                 <p className="border-t border-border pt-3 text-sm text-muted-foreground">
-                  Buổi học đã kết thúc nhưng giáo viên chưa chốt điểm danh. Bạn có thể gửi khiếu nại
-                  nếu buổi học chưa diễn ra.
+                  {lesson.actions?.can_open_dispute || lesson.actions?.can_report_teacher_no_show
+                    ? 'Buổi học đã kết thúc nhưng giáo viên chưa chốt điểm danh. Bạn có thể gửi khiếu nại nếu buổi học chưa diễn ra.'
+                    : 'Buổi học đã kết thúc và quá hạn khiếu nại 7 ngày. Vui lòng gửi yêu cầu hỗ trợ nếu cần đối chiếu.'}
                 </p>
               )}
               {lesson.status === 'scheduled' && (canReschedule || policy?.cancellation) && (

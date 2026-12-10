@@ -139,7 +139,7 @@ export function LessonDisputeActions({
     <>
       {feedback && <Notice>{feedback}</Notice>}
       {lesson.dispute && <LessonDisputeStatusBox dispute={lesson.dispute} />}
-      {(lesson.dispute || lesson.status !== 'scheduled' || canReportNoShow) && (
+      {(lesson.dispute || lesson.status !== 'scheduled' || canReportNoShow || canOpenDispute) && (
         <LessonAttendanceLogCard lessonId={lesson.id} compact />
       )}
 

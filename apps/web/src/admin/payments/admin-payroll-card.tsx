@@ -33,7 +33,7 @@ import { Label } from '@/admin/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { Textarea } from '@/admin/ui/textarea';
 import { LoadState } from '../../ui';
-import { hasAdminPermission, useAdminUser } from '../admin-permissions';
+import { hasAdminPermission, hasAnyAdminPermission, useAdminUser } from '../admin-permissions';
 import { AdminFinanceSubnav } from '../admin-subnav';
 
 type AdminPayrollSummary = Output<'/api/v1/admin/payroll/teaching-summary'>;
@@ -68,6 +68,12 @@ export function AdminPayrollPage() {
   const adminUser = useAdminUser();
   const canManagePayroll =
     adminUser === undefined || hasAdminPermission(adminUser, 'payroll.manage');
+  const canViewPayrollRuns =
+    adminUser === undefined ||
+    hasAnyAdminPermission(adminUser, ['payroll.manage', 'billing.view', 'billing.manage']);
+  const canViewBilling =
+    adminUser === undefined ||
+    hasAnyAdminPermission(adminUser, ['billing.view', 'billing.manage', 'billing.refunds.approve']);
 
   const [month, setMonth] = useState(() => dateKey().slice(0, 7));
   const [noShowPercent, setNoShowPercent] = useState('50');
@@ -89,16 +95,20 @@ export function AdminPayrollPage() {
 
   const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
 
-  const runsLoad = useLoad('admin:payroll-runs', (signal) =>
-    collectPages<PayrollRun>('/admin/payroll/runs', {}, signal),
+  const runsLoad = useLoad(`admin:payroll-runs:${canViewPayrollRuns}`, (signal) =>
+    canViewPayrollRuns
+      ? collectPages<PayrollRun>('/admin/payroll/runs', {}, signal)
+      : Promise.resolve<PayrollRun[]>([]),
   );
   const runs = runsLoad.result.state === 'ready' ? runsLoad.result.data : [];
   const activeRunId = selectedRunId || runs[0]?.id || '';
 
   const detailLoad = useLoad(
-    activeRunId ? `admin:payroll-run:${activeRunId}` : 'admin:payroll-run:none',
+    canViewPayrollRuns && activeRunId
+      ? `admin:payroll-run:${activeRunId}`
+      : 'admin:payroll-run:none',
     (signal) =>
-      activeRunId
+      canViewPayrollRuns && activeRunId
         ? request<PayrollRunDetail>(`/admin/payroll/runs/${activeRunId}`, { signal })
         : Promise.resolve(null),
   );
@@ -252,12 +262,14 @@ export function AdminPayrollPage() {
             Quản lý chu kỳ tính lương, điều chỉnh thưởng phạt, phê duyệt, chi trả và xuất bảng kê.
           </p>
         </div>
-        <Button asChild variant="outline" size="sm" className="self-start sm:self-auto">
-          <Link to="/admin/thanh-toan">
-            <IconArrowLeft data-icon="inline-start" />
-            Về quản lý thanh toán
-          </Link>
-        </Button>
+        {canViewBilling && (
+          <Button asChild variant="outline" size="sm" className="self-start sm:self-auto">
+            <Link to="/admin/thanh-toan">
+              <IconArrowLeft data-icon="inline-start" />
+              Về quản lý thanh toán
+            </Link>
+          </Button>
+        )}
       </div>
 
       {notice && (
@@ -333,57 +345,59 @@ export function AdminPayrollPage() {
         </Card>
       )}
 
-      <Card className="gap-0 py-0" aria-label="Danh sách kỳ lương">
-        <CardHeader className="border-b px-4 py-4">
-          <CardTitle className="text-base font-semibold">Các kỳ lương</CardTitle>
-          <CardDescription>
-            {runs.length > 0 ? `${runs.length} kỳ lương đã lập` : 'Chưa có kỳ lương nào'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-4">
-          {runsLoad.result.state !== 'ready' ? (
-            <LoadState
-              {...(runsLoad.result.state === 'error' && {
-                message: runsLoad.result.message,
-                retry: runsLoad.reload,
-              })}
-            />
-          ) : runs.length === 0 ? (
-            <Empty className="border border-dashed p-6">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <IconCashBanknote />
-                </EmptyMedia>
-                <EmptyTitle className="text-sm font-medium">Chưa có kỳ lương</EmptyTitle>
-                <EmptyDescription className="text-xs">
-                  Tạo bảng lương nháp theo tháng ở biểu mẫu phía trên để bắt đầu chốt công.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {runs.map((run) => {
-                const selected = run.id === activeRunId;
-                return (
-                  <Button
-                    key={run.id}
-                    type="button"
-                    variant={selected ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setSelectedRunId(run.id)}
-                  >
-                    <span>Kỳ {run.period_month}</span>
-                    <Badge variant={RUN_STATUS_VARIANTS[run.status]}>
-                      {RUN_STATUS_LABELS[run.status]}
-                    </Badge>
-                    <span className="tabular-nums">{formatVnd(run.total_payout_vnd)}</span>
-                  </Button>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {canViewPayrollRuns && (
+        <Card className="gap-0 py-0" aria-label="Danh sách kỳ lương">
+          <CardHeader className="border-b px-4 py-4">
+            <CardTitle className="text-base font-semibold">Các kỳ lương</CardTitle>
+            <CardDescription>
+              {runs.length > 0 ? `${runs.length} kỳ lương đã lập` : 'Chưa có kỳ lương nào'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-4">
+            {runsLoad.result.state !== 'ready' ? (
+              <LoadState
+                {...(runsLoad.result.state === 'error' && {
+                  message: runsLoad.result.message,
+                  retry: runsLoad.reload,
+                })}
+              />
+            ) : runs.length === 0 ? (
+              <Empty className="border border-dashed p-6">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <IconCashBanknote />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-sm font-medium">Chưa có kỳ lương</EmptyTitle>
+                  <EmptyDescription className="text-xs">
+                    Tạo bảng lương nháp theo tháng ở biểu mẫu phía trên để bắt đầu chốt công.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {runs.map((run) => {
+                  const selected = run.id === activeRunId;
+                  return (
+                    <Button
+                      key={run.id}
+                      type="button"
+                      variant={selected ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => setSelectedRunId(run.id)}
+                    >
+                      <span>Kỳ {run.period_month}</span>
+                      <Badge variant={RUN_STATUS_VARIANTS[run.status]}>
+                        {RUN_STATUS_LABELS[run.status]}
+                      </Badge>
+                      <span className="tabular-nums">{formatVnd(run.total_payout_vnd)}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {activeDetail && (
         <Card className="gap-0 py-0" aria-label={`Chi tiết kỳ lương ${activeDetail.period_month}`}>

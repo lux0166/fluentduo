@@ -35,7 +35,7 @@ test('FULL-ISS-01 & FULL-ISS-13: DialogContent is viewport-scrollable and disput
 
 test('FULL-ISS-02: Admin navigation restores RBAC-gated modules and full command palette without cluttering primary sidebar', () => {
   assert.equal(ADMIN_NAV_GROUPS.length, 4);
-  assert.equal(ADMIN_NAV_ITEMS.length, 13);
+  assert.equal(ADMIN_NAV_ITEMS.length, 14);
 
   const sidebarPaths = ADMIN_NAV_ITEMS.map((item) => item.to);
   assert.equal(new Set(sidebarPaths).size, sidebarPaths.length);
@@ -116,6 +116,64 @@ test('FULL-ISS-02: Admin navigation restores RBAC-gated modules and full command
   assert.ok(financeCmdPaths.includes('/admin/thanh-toan/doi-soat'));
   assert.ok(financeCmdPaths.includes('/admin/thanh-toan/khuyen-mai'));
   assert.equal(financeCmdPaths.includes('/admin/tai-khoan'), false);
+  assert.equal(financeCmdPaths.includes('/admin/ngan-hang-cau-hoi'), false);
+  assert.equal(auditorCmdPaths.includes('/admin/ngan-hang-cau-hoi'), false);
+
+  // Operations admin (built-in role) holds notifications.broadcast without audit.view and lacks academics.manage
+  const operationsAdmin = {
+    permissions: [
+      'dashboard.view',
+      'scheduling.view',
+      'scheduling.manage',
+      'academics.view',
+      'quality.view',
+      'admissions.view',
+      'admissions.manage',
+      'users.view',
+      'support.view',
+      'support.manage',
+      'notifications.broadcast',
+    ],
+  };
+  const opsSidebarPaths = filterAdminNavGroups(operationsAdmin).flatMap((g) =>
+    g.items.map((i) => i.to),
+  );
+  assert.ok(opsSidebarPaths.includes('/admin/thong-bao/gui-hang-loat'));
+  const opsCmdPaths = filterAdminNavItems(ADMIN_COMMAND_NAV_ITEMS, operationsAdmin).map(
+    (i) => i.to,
+  );
+  assert.equal(opsCmdPaths.includes('/admin/ngan-hang-cau-hoi'), false);
+
+  // Academic admin holds academics.manage -> sees practice-bank
+  const academicAdmin = {
+    permissions: [
+      'dashboard.view',
+      'academics.view',
+      'academics.manage',
+      'admissions.view',
+      'admissions.manage',
+      'scheduling.view',
+      'quality.view',
+      'users.view',
+    ],
+  };
+  const academicCmdPaths = filterAdminNavItems(ADMIN_COMMAND_NAV_ITEMS, academicAdmin).map(
+    (i) => i.to,
+  );
+  assert.ok(academicCmdPaths.includes('/admin/ngan-hang-cau-hoi'));
+
+  // Subnav practice-bank guard matches route/API guard (academics.manage only)
+  const subnavSrc = readWebSrc('admin/admin-subnav.tsx');
+  const practiceTabBlock = subnavSrc.slice(
+    subnavSrc.indexOf("id: 'practice-bank'"),
+    subnavSrc.indexOf("id: 'rubrics'"),
+  );
+  assert.match(practiceTabBlock, /requiredPermissions:\s*\['academics\.manage'\]/);
+  assert.match(subnavSrc, /flex-nowrap items-center gap-1 overflow-x-auto/);
+
+  // Payroll page guards payroll runs behind billing/payroll.manage so academic/operations admins don't hit 403
+  const payrollSrc = readWebSrc('admin/payments/admin-payroll-card.tsx');
+  assert.match(payrollSrc, /canViewPayrollRuns/);
 });
 
 test('FULL-ISS-03: Student past scheduled lesson hides live room actions and defaults dispute reason cleanly', () => {
@@ -220,6 +278,28 @@ test('FULL-ISS-11: formatExamPaperDisplay strips dataset slugs, preserves CEFR t
   const listening = formatExamPaperDisplay('Listening Practice Set 1 (WAV + WebVTT)', null);
   assert.equal(listening.title, 'Listening Practice Set 1');
   assert.equal(listening.summary, null);
+
+  // ML split labels and lowercase crawler subtags are stripped/localized cleanly
+  const readingSplit = formatExamPaperDisplay(
+    'IELTS Academic Reading (validation) · Behind the Wall',
+    'IELTS Reading (ielts practice set) from irfanhossainsust (MIT). 10 verified questions.',
+  );
+  assert.equal(readingSplit.title, 'IELTS Academic Reading · Behind the Wall');
+  assert.equal(readingSplit.summary, 'Đề luyện IELTS Đọc · 10 câu hỏi đã kiểm duyệt.');
+  assert.equal(readingSplit.attribution, 'irfanhossainsust (MIT)');
+
+  const academicSub = formatExamPaperDisplay(
+    'IELTS Speaking Full Test #12 · Advertisements',
+    'IELTS Speaking (ielts academic) from tya123233 (CC-BY-4.0). 4 verified questions.',
+  );
+  assert.equal(academicSub.summary, 'Đề luyện IELTS Nói (Học thuật) · 4 câu hỏi đã kiểm duyệt.');
+
+  const vocabSub = formatExamPaperDisplay(
+    'IELTS Academic Vocabulary Drill Set #1 (Word Atlas CC-BY-4.0)',
+    'IELTS Reading (ielts vocabulary grammar) from Word Atlas contributors (CC-BY-4.0). 10 verified questions.',
+  );
+  assert.equal(vocabSub.title, 'IELTS Academic Vocabulary Drill Set #1');
+  assert.equal(vocabSub.summary, 'Đề luyện IELTS Từ vựng & Ngữ pháp · 10 câu hỏi đã kiểm duyệt.');
 });
 
 test('FULL-ISS-12: DashboardWorkQueue sums server tab counts for Tất cả tab', () => {
@@ -288,4 +368,12 @@ test('FULL-ISS-19: AdmissionsAdmin uses server counts_by_status and Email Outbox
   assert.equal(outboxSrc.includes('Đang gửi (sending)'), false);
   assert.equal(outboxSrc.includes('Đã gửi (sent)'), false);
   assert.match(outboxSrc, /max-w-\[180px\]\s+truncate/);
+
+  // Support detail action row avoids clipping selects at 1280x720
+  const supportSrc = readWebSrc('admin/admin-support.tsx');
+  assert.match(supportSrc, /sm:grid-cols-2 sm:items-end 2xl:grid-cols-/);
+
+  // Past-scheduled >7d copy distinguishes expired dispute window
+  const studentSrc = readWebSrc('student.tsx');
+  assert.match(studentSrc, /quá hạn khiếu nại 7 ngày/);
 });

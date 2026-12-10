@@ -31,7 +31,7 @@ function AdminUnderlineSubnav({
   return (
     <nav
       aria-label={label}
-      className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border"
+      className="flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {visible.map((tab) => {
         const isActive = active === tab.id;
@@ -119,7 +119,7 @@ const CATALOG_TABS: readonly SubnavTab[] = [
     id: 'practice-bank',
     to: '/admin/ngan-hang-cau-hoi',
     label: 'Ngân hàng câu hỏi',
-    requiredPermissions: ['academics.view', 'academics.manage'],
+    requiredPermissions: ['academics.manage'],
   },
   {
     id: 'rubrics',

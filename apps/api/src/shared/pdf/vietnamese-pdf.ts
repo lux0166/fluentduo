@@ -161,6 +161,105 @@ const HELVETICA_WIDTHS: Readonly<Record<string, number>> = {
   '~': 584,
 };
 
+// Standard Adobe Helvetica Bold AFM advance widths (in 1/1000 em units) for ASCII 32..126.
+const HELVETICA_BOLD_WIDTHS: Readonly<Record<string, number>> = {
+  ' ': 278,
+  '!': 333,
+  '"': 474,
+  '#': 556,
+  $: 556,
+  '%': 889,
+  '&': 722,
+  "'": 238,
+  '(': 333,
+  ')': 333,
+  '*': 389,
+  '+': 584,
+  ',': 278,
+  '-': 333,
+  '.': 278,
+  '/': 278,
+  '0': 556,
+  '1': 556,
+  '2': 556,
+  '3': 556,
+  '4': 556,
+  '5': 556,
+  '6': 556,
+  '7': 556,
+  '8': 556,
+  '9': 556,
+  ':': 333,
+  ';': 333,
+  '<': 584,
+  '=': 584,
+  '>': 584,
+  '?': 611,
+  '@': 975,
+  A: 722,
+  B: 722,
+  C: 722,
+  D: 722,
+  E: 667,
+  F: 611,
+  G: 778,
+  H: 722,
+  I: 278,
+  J: 556,
+  K: 722,
+  L: 611,
+  M: 833,
+  N: 722,
+  O: 778,
+  P: 667,
+  Q: 778,
+  R: 722,
+  S: 667,
+  T: 611,
+  U: 722,
+  V: 667,
+  W: 944,
+  X: 667,
+  Y: 667,
+  Z: 611,
+  '[': 333,
+  '\\': 278,
+  ']': 333,
+  '^': 584,
+  _: 556,
+  '`': 333,
+  a: 556,
+  b: 611,
+  c: 556,
+  d: 611,
+  e: 556,
+  f: 333,
+  g: 611,
+  h: 611,
+  i: 278,
+  j: 278,
+  k: 556,
+  l: 278,
+  m: 889,
+  n: 611,
+  o: 611,
+  p: 611,
+  q: 611,
+  r: 389,
+  s: 556,
+  t: 333,
+  u: 611,
+  v: 556,
+  w: 778,
+  x: 556,
+  y: 556,
+  z: 500,
+  '{': 389,
+  '|': 280,
+  '}': 389,
+  '~': 584,
+};
+
 export function fmtPdfNumber(n: number): string {
   return (Math.round(n * 100) / 100).toString();
 }
@@ -219,9 +318,9 @@ function decomposeChar(ch: string): DecomposedChar {
 
 function charAdvance(ch: string, fontSize: number, bold: boolean): number {
   const dec = decomposeChar(ch);
-  const baseWidth = HELVETICA_WIDTHS[dec.base] ?? 556;
-  const boldFactor = bold ? 1.04 : 1.0;
-  return (baseWidth * boldFactor * fontSize) / 1000;
+  const table = bold ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
+  const baseWidth = table[dec.base] ?? 556;
+  return (baseWidth * fontSize) / 1000;
 }
 
 export function measureUnicodeLineWidth(text: string, fontSize: number, bold: boolean): number {
@@ -231,6 +330,60 @@ export function measureUnicodeLineWidth(text: string, fontSize: number, bold: bo
     total += charAdvance(ch, fontSize, bold);
   }
   return total;
+}
+
+/** Shrinks font size down to `minFontSize` so `text` fits within `maxWidth` points without overflow. */
+export function fitUnicodeFontSize(
+  text: string,
+  maxWidth: number,
+  maxFontSize: number,
+  minFontSize: number,
+  bold: boolean,
+): number {
+  const fullWidth = measureUnicodeLineWidth(text, maxFontSize, bold);
+  if (fullWidth <= maxWidth || fullWidth <= 0) return maxFontSize;
+  const scaled = (maxFontSize * maxWidth) / fullWidth;
+  return Math.max(minFontSize, Math.floor(scaled * 10) / 10);
+}
+
+/** Wraps Unicode text at word boundaries so every line stays within `maxWidth` points. */
+export function wrapUnicodeLines(
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+  bold: boolean,
+  maxLines = 3,
+): string[] {
+  const nfc = text.normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!nfc) return [''];
+  if (measureUnicodeLineWidth(nfc, fontSize, bold) <= maxWidth || maxLines <= 1) {
+    return [nfc];
+  }
+  const words = nfc.split(' ');
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (!current || measureUnicodeLineWidth(candidate, fontSize, bold) <= maxWidth) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      if (lines.length >= maxLines - 1) {
+        current = word;
+      } else {
+        current = word;
+      }
+    }
+  }
+  if (current) lines.push(current);
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines - 1);
+  let tail = lines.slice(maxLines - 1).join(' ');
+  while (tail.length > 1 && measureUnicodeLineWidth(`${tail}...`, fontSize, bold) > maxWidth) {
+    tail = tail.slice(0, -1).trimEnd();
+  }
+  kept.push(`${tail}...`);
+  return kept;
 }
 
 function drawDiacriticPaths(
@@ -246,9 +399,10 @@ function drawDiacriticPaths(
   if (!dec.shape && !dec.tone) return ops;
 
   const cx = x + width * 0.5;
-  const sw = Math.max(0.65, fontSize * (bold ? 0.085 : 0.068));
-  const baseTop = y + fontSize * (dec.uppercase ? 0.74 : 0.55);
-  let toneY = baseTop + fontSize * 0.12;
+  const sw = Math.max(0.65, fontSize * (bold ? 0.082 : 0.066));
+  const isLowerI = dec.base === 'i' && !dec.uppercase;
+  const baseTop = y + fontSize * (dec.uppercase ? 0.74 : isLowerI ? 0.72 : 0.55);
+  let toneY = baseTop + fontSize * (isLowerI ? 0.07 : 0.11);
   let toneX = cx;
 
   ops.push(`q ${rgbStroke} RG ${rgbStroke} rg ${fmtPdfNumber(sw)} w 1 J 1 j`);
@@ -257,40 +411,43 @@ function drawDiacriticPaths(
     if (dec.uppercase) {
       const barY = y + fontSize * 0.37;
       ops.push(
-        `${fmtPdfNumber(x - fontSize * 0.04)} ${fmtPdfNumber(barY)} m ${fmtPdfNumber(x + width * 0.48)} ${fmtPdfNumber(barY)} l S`,
+        `${fmtPdfNumber(x + width * 0.0)} ${fmtPdfNumber(barY)} m ${fmtPdfNumber(x + width * 0.44)} ${fmtPdfNumber(barY)} l S`,
       );
     } else {
       const barY = y + fontSize * 0.62;
       ops.push(
-        `${fmtPdfNumber(x + width * 0.34)} ${fmtPdfNumber(barY)} m ${fmtPdfNumber(x + width * 1.06)} ${fmtPdfNumber(barY)} l S`,
+        `${fmtPdfNumber(x + width * 0.44)} ${fmtPdfNumber(barY)} m ${fmtPdfNumber(x + width * 0.98)} ${fmtPdfNumber(barY)} l S`,
       );
     }
   } else if (dec.shape === 'circumflex') {
-    const halfW = fontSize * 0.16;
-    const h = fontSize * 0.13;
-    const by = baseTop + fontSize * 0.05;
+    const halfW = fontSize * 0.15;
+    const h = fontSize * 0.125;
+    const by = baseTop + fontSize * 0.04;
     ops.push(
       `${fmtPdfNumber(cx - halfW)} ${fmtPdfNumber(by)} m ${fmtPdfNumber(cx)} ${fmtPdfNumber(by + h)} l ${fmtPdfNumber(cx + halfW)} ${fmtPdfNumber(by)} l S`,
     );
-    toneY = by + h + fontSize * 0.06;
-    if (dec.tone === 'acute') toneX = cx + fontSize * 0.13;
-    else if (dec.tone === 'grave') toneX = cx - fontSize * 0.13;
+    toneY = by + h + fontSize * 0.055;
+    if (dec.tone === 'acute') toneX = cx + fontSize * 0.12;
+    else if (dec.tone === 'grave') toneX = cx - fontSize * 0.12;
   } else if (dec.shape === 'breve') {
-    const halfW = fontSize * 0.16;
-    const by = baseTop + fontSize * 0.16;
+    const halfW = fontSize * 0.15;
+    const by = baseTop + fontSize * 0.15;
     const dip = baseTop + fontSize * 0.03;
     ops.push(
       `${fmtPdfNumber(cx - halfW)} ${fmtPdfNumber(by)} m ${fmtPdfNumber(cx - halfW * 0.5)} ${fmtPdfNumber(dip)} ${fmtPdfNumber(cx + halfW * 0.5)} ${fmtPdfNumber(dip)} ${fmtPdfNumber(cx + halfW)} ${fmtPdfNumber(by)} c S`,
     );
-    toneY = by + fontSize * 0.06;
-    if (dec.tone === 'acute') toneX = cx + fontSize * 0.14;
-    else if (dec.tone === 'grave') toneX = cx - fontSize * 0.14;
+    toneY = by + fontSize * 0.055;
+    if (dec.tone === 'acute') toneX = cx + fontSize * 0.12;
+    else if (dec.tone === 'grave') toneX = cx - fontSize * 0.12;
   } else if (dec.shape === 'horn') {
-    const hx = x + width * 0.88;
-    const hy = baseTop - fontSize * 0.04;
+    const hx = x + width * (dec.uppercase ? 0.84 : 0.86);
+    const hy = baseTop - fontSize * 0.03;
     ops.push(
-      `${fmtPdfNumber(hx)} ${fmtPdfNumber(hy)} m ${fmtPdfNumber(hx + fontSize * 0.13)} ${fmtPdfNumber(hy + fontSize * 0.05)} ${fmtPdfNumber(hx + fontSize * 0.15)} ${fmtPdfNumber(hy + fontSize * 0.17)} ${fmtPdfNumber(hx + fontSize * 0.05)} ${fmtPdfNumber(hy + fontSize * 0.19)} c S`,
+      `${fmtPdfNumber(hx)} ${fmtPdfNumber(hy)} m ${fmtPdfNumber(hx + fontSize * 0.12)} ${fmtPdfNumber(hy + fontSize * 0.05)} ${fmtPdfNumber(hx + fontSize * 0.14)} ${fmtPdfNumber(hy + fontSize * 0.16)} ${fmtPdfNumber(hx + fontSize * 0.04)} ${fmtPdfNumber(hy + fontSize * 0.18)} c S`,
     );
+    if (dec.tone && dec.tone !== 'dot') {
+      toneX = cx - fontSize * 0.04;
+    }
   }
 
   if (dec.tone === 'acute') {
