@@ -375,7 +375,7 @@ export function ClassroomScratchpad({
       <Field id="classroom-shared-notes" label="Ghi chú trực tiếp trong buổi học">
         <Textarea
           id="classroom-shared-notes"
-          rows={5}
+          rows={4}
           maxLength={20000}
           disabled={readOnly || saveAction.busy}
           placeholder="Ghi mẫu câu, sửa phát âm hoặc dàn ý luyện nói trong buổi học..."
@@ -433,10 +433,10 @@ export function ClassroomScratchpad({
             className="flex flex-col gap-2 rounded-xl border border-border bg-muted/20 p-3"
             onSubmit={handleAddVocab}
           >
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
               <Input
                 aria-label="Từ hoặc cụm từ mới"
-                placeholder="Từ / cụm từ (ví dụ: break down)"
+                placeholder="Từ / cụm từ (vd: follow up)"
                 maxLength={200}
                 value={newTerm}
                 disabled={saveAction.busy}

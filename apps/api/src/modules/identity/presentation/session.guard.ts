@@ -6,6 +6,7 @@ import {
   MFA_FLOW,
   PASSWORD_FLOW,
   PUBLIC_ROUTE,
+  SESSION_PROBE,
 } from '../../../shared/authorization/route-metadata';
 import {
   AUTH_FAILURE_LIMIT,
@@ -44,12 +45,25 @@ export class SessionGuard implements CanActivate {
     const targets = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC_ROUTE, targets)) return true;
     const request = context.switchToHttp().getRequest<AuthRequest>();
+    const isSessionProbe =
+      Boolean(this.reflector.getAllAndOverride<boolean>(SESSION_PROBE, targets)) &&
+      request.method === 'GET' &&
+      typeof request.get === 'function' &&
+      request.get('x-session-probe') === '1';
+    const hasSessionCookie =
+      typeof this.sessions.sessionTokenHash === 'function'
+        ? Boolean(this.sessions.sessionTokenHash(request))
+        : false;
+    if (isSessionProbe && !hasSessionCookie) {
+      return true;
+    }
     const now = this.clock.now().getTime();
     const authFailKey = authFailureKey(request.ip ?? 'unknown');
     await this.authFailures.check(authFailKey, now);
     const actor = await this.sessions.resolve(request);
     if (!actor) {
       await this.authFailures.record(authFailKey, now);
+      if (isSessionProbe) return true;
       throw new AppError(401, 'UNAUTHENTICATED');
     }
     request.actor = actor;

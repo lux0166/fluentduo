@@ -1,4 +1,5 @@
 import type { Plan } from './api';
+import { extractFrameworkRoadmap, type PceRoadmapResponse } from './pce/pce-data';
 import { assessmentSkills, type Assessment, type Skill } from './assessment-data';
 import { calendarDate } from './dates';
 import {
@@ -231,4 +232,86 @@ export function extractPlanTargetMap(
     }
   }
   return targets;
+}
+
+export function resolveProgressRoadmapKpi(
+  metrics: {
+    overallDelta: number | null;
+    completedGoals: number;
+    totalGoals: number;
+    priorCompletedGoals: number;
+  },
+  pceRoadmap?: PceRoadmapResponse | null,
+): { value: string; subtitle: string } {
+  const trendSubtitle =
+    metrics.overallDelta !== null
+      ? metrics.overallDelta > 0
+        ? 'Đang đi đúng hướng'
+        : metrics.overallDelta < 0
+          ? 'Cần ôn tập thêm'
+          : 'Giữ vững phong độ'
+      : 'Theo dõi theo chặng';
+
+  if (metrics.totalGoals > 0) {
+    return {
+      value: `${metrics.completedGoals}/${metrics.totalGoals} mục tiêu`,
+      subtitle:
+        metrics.priorCompletedGoals > 0
+          ? `+${metrics.priorCompletedGoals} ở phiên bản trước`
+          : trendSubtitle,
+    };
+  }
+
+  const framework =
+    pceRoadmap && typeof pceRoadmap.framework === 'object' && pceRoadmap.framework !== null
+      ? pceRoadmap.framework
+      : null;
+  if (framework) {
+    const modules = Array.isArray(pceRoadmap?.modules) ? pceRoadmap.modules : [];
+    const activeModules = modules.filter(
+      (mod) => mod.status === 'approved' || mod.status === 'completed',
+    );
+    const allLessons = activeModules.flatMap((mod) =>
+      Array.isArray(mod.lessons) ? mod.lessons : [],
+    );
+    const deliveredLessons = allLessons.filter((lesson) => lesson.status === 'delivered').length;
+    const currentModule =
+      activeModules.find((mod) => mod.status !== 'completed') ??
+      activeModules[activeModules.length - 1] ??
+      modules[0];
+    const plan = extractFrameworkRoadmap(framework);
+    const outlineCount =
+      activeModules.length > 0
+        ? activeModules.length
+        : (plan?.module_outlines?.length ?? modules.length);
+    const cefrPair = `${framework.entry_cefr} → ${framework.target_cefr}`;
+    const value =
+      allLessons.length > 0
+        ? `Chặng ${currentModule?.module_index ?? 1} · ${deliveredLessons}/${allLessons.length} bài`
+        : outlineCount > 0
+          ? `${outlineCount} chặng · ${cefrPair}`
+          : `Lộ trình ${cefrPair}`;
+    const statusTail =
+      metrics.overallDelta !== null
+        ? trendSubtitle
+        : activeModules.length > 0
+          ? 'Đã duyệt'
+          : 'Chờ duyệt';
+    return {
+      value,
+      subtitle: `Lộ trình ${cefrPair} · ${statusTail}`,
+    };
+  }
+
+  if (metrics.priorCompletedGoals > 0) {
+    return {
+      value: `${metrics.priorCompletedGoals} mục tiêu trước`,
+      subtitle: trendSubtitle,
+    };
+  }
+
+  return {
+    value: 'Chưa có lộ trình',
+    subtitle: 'Chờ giáo viên thiết lập lộ trình',
+  };
 }

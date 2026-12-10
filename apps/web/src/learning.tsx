@@ -16,7 +16,15 @@ import { TeachingContext } from './teaching-context';
 import { RevisionControls, SubmissionHistory } from './submission-history';
 import { AiWritingReviewPanel } from './ai-assistant';
 import { errorCode, errorMessage } from './copy';
-import { dateKey, fullDay, timeLabel, vietnamDateTime } from './dates';
+import {
+  dateKey,
+  defaultFutureDueLocal,
+  fullDay,
+  getUserTimezone,
+  localDateTimeInTimezone,
+  timeLabel,
+  timezoneDisplayLabel,
+} from './dates';
 import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
 import { focusField, serverFields } from './setup-forms';
 import { Empty, Field, Heading, LoadState, Modal, Notice, TextLink } from './ui';
@@ -28,6 +36,16 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 
 export { PlanContent } from './plan-content';
+
+const COMMON_ERROR_TAGS = [
+  'Thì động từ',
+  'Mạo từ (a/an/the)',
+  'Giới từ',
+  'Cấu trúc câu',
+  'Từ vựng',
+  'Phát âm',
+  'Mạch lạc & liên kết',
+] as const;
 
 export function AssignForm({
   enrollmentId,
@@ -41,6 +59,8 @@ export function AssignForm({
   saved: (assignment: Assignment) => void;
 }) {
   const action = useAction();
+  const viewerTimezone = getUserTimezone();
+  const [defaultDue] = useState(() => defaultFutureDueLocal(3, 21, viewerTimezone));
   const [dueError, setDueError] = useState('');
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
   const [createdAssignment, setCreatedAssignment] = useState<Assignment | null>(null);
@@ -79,7 +99,7 @@ export function AssignForm({
             return;
           }
           const fields = new FormData(event.currentTarget);
-          const due = vietnamDateTime(String(fields.get('due')) + ':00');
+          const due = localDateTimeInTimezone(String(fields.get('due')) + ':00', viewerTimezone);
           if (!Number.isFinite(due) || due <= Date.now()) {
             setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
             return;
@@ -159,11 +179,17 @@ export function AssignForm({
             ))}
           </NativeSelect>
         </Field>
-        <Field id="task-due" label="Hạn nộp" help="Giờ Việt Nam." error={dueError}>
+        <Field
+          id="task-due"
+          label="Hạn nộp"
+          help={timezoneDisplayLabel(viewerTimezone)}
+          error={dueError}
+        >
           <TextInput
             id="task-due"
             name="due"
             type="datetime-local"
+            defaultValue={defaultDue}
             required
             disabled={Boolean(createdAssignment)}
             aria-invalid={Boolean(dueError)}
@@ -214,6 +240,7 @@ export function EditAssignmentModal({
   saved: (updated: Assignment) => void;
 }) {
   const action = useAction();
+  const viewerTimezone = getUserTimezone();
   const [title, setTitle] = useState(assignment.title);
   const [instructions, setInstructions] = useState(assignment.instructions);
   const [focusSkill, setFocusSkill] = useState<'' | Skill>(assignment.focus_skill ?? '');
@@ -228,7 +255,7 @@ export function EditAssignmentModal({
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          const due = vietnamDateTime(dueLocal + ':00');
+          const due = localDateTimeInTimezone(dueLocal + ':00', viewerTimezone);
           if (!Number.isFinite(due) || due <= Date.now()) {
             setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
             return;
@@ -285,7 +312,12 @@ export function EditAssignmentModal({
             ))}
           </NativeSelect>
         </Field>
-        <Field id="edit-task-due" label="Hạn nộp mới" help="Giờ Việt Nam." error={dueError}>
+        <Field
+          id="edit-task-due"
+          label="Hạn nộp mới"
+          help={timezoneDisplayLabel(viewerTimezone)}
+          error={dueError}
+        >
           <TextInput
             id="edit-task-due"
             type="datetime-local"
@@ -375,6 +407,8 @@ function SubmissionForm({
   const [answerUrlError, setAnswerUrlError] = useState('');
   const [score, setScore] = useState(initial?.score?.toString() ?? '');
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
+  const [errorTags, setErrorTags] = useState<string[]>([]);
+  const [customErrorTag, setCustomErrorTag] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [deadlinePassed, setDeadlinePassed] = useState(false);
   const [reviewPermission, setReviewPermission] = useState(initialCanReview);
@@ -581,6 +615,7 @@ function SubmissionForm({
                           score: Number(score),
                           feedback: feedback.trim(),
                           version: submission.version,
+                          ...(errorTags.length > 0 && { error_tags: errorTags }),
                         };
                         setSubmission(
                           await action.send<Submission>(
@@ -703,6 +738,123 @@ function SubmissionForm({
                         onChange={(event) => setFeedback(event.target.value)}
                       />
                     </Field>
+                    <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-muted/25 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">
+                          Nhãn lỗi cần khắc phục (không bắt buộc)
+                        </span>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {errorTags.length}/10 nhãn
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Các nhãn lỗi được gắn sẽ tự động tạo thẻ ôn tập cho học viên sau khi lưu
+                        điểm.
+                      </p>
+                      <div
+                        className="flex flex-wrap gap-1.5"
+                        role="group"
+                        aria-label="Nhãn lỗi phổ biến"
+                      >
+                        {COMMON_ERROR_TAGS.map((tag) => {
+                          const selected = errorTags.includes(tag);
+                          return (
+                            <Button
+                              key={tag}
+                              type="button"
+                              size="sm"
+                              variant={selected ? 'default' : 'outline'}
+                              aria-pressed={selected}
+                              disabled={action.busy || (!selected && errorTags.length >= 10)}
+                              onClick={() =>
+                                setErrorTags((prev) =>
+                                  prev.includes(tag)
+                                    ? prev.filter((item) => item !== tag)
+                                    : prev.length < 10
+                                      ? [...prev, tag]
+                                      : prev,
+                                )
+                              }
+                            >
+                              {tag}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                      {errorTags.some(
+                        (tag) => !(COMMON_ERROR_TAGS as readonly string[]).includes(tag),
+                      ) && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {errorTags
+                            .filter(
+                              (tag) => !(COMMON_ERROR_TAGS as readonly string[]).includes(tag),
+                            )
+                            .map((tag) => (
+                              <Badge key={tag} variant="secondary" className="gap-1.5 pr-1">
+                                <span>{tag}</span>
+                                <button
+                                  type="button"
+                                  className="cursor-pointer rounded px-1 text-xs hover:bg-muted"
+                                  aria-label={`Bỏ nhãn ${tag}`}
+                                  disabled={action.busy}
+                                  onClick={() =>
+                                    setErrorTags((prev) => prev.filter((item) => item !== tag))
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </Badge>
+                            ))}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <TextInput
+                          id="custom-error-tag"
+                          type="text"
+                          value={customErrorTag}
+                          maxLength={180}
+                          disabled={action.busy || errorTags.length >= 10}
+                          placeholder="Thêm nhãn lỗi cụ thể (vd: Dùng sai thì quá khứ đơn)…"
+                          aria-label="Thêm nhãn lỗi cụ thể"
+                          className="min-w-0 flex-1"
+                          onChange={(event) => setCustomErrorTag(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter') return;
+                            event.preventDefault();
+                            const trimmed = customErrorTag.trim();
+                            if (!trimmed || errorTags.length >= 10) return;
+                            if (
+                              !errorTags.some(
+                                (item) => item.toLowerCase() === trimmed.toLowerCase(),
+                              )
+                            ) {
+                              setErrorTags((prev) => [...prev, trimmed].slice(0, 10));
+                            }
+                            setCustomErrorTag('');
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={action.busy || !customErrorTag.trim() || errorTags.length >= 10}
+                          onClick={() => {
+                            const trimmed = customErrorTag.trim();
+                            if (!trimmed || errorTags.length >= 10) return;
+                            if (
+                              !errorTags.some(
+                                (item) => item.toLowerCase() === trimmed.toLowerCase(),
+                              )
+                            ) {
+                              setErrorTags((prev) => [...prev, trimmed].slice(0, 10));
+                            }
+                            setCustomErrorTag('');
+                          }}
+                        >
+                          Thêm nhãn
+                        </Button>
+                      </div>
+                    </div>
                   </>
                 )}
                 <div className="pt-1">

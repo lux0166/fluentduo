@@ -153,12 +153,22 @@ export class AssignmentsService {
           version: 1,
           ...(options?.templateId ? { template_id: options.templateId } : {}),
         });
-        await deliverNotification(tx, {
+        await deliverNotificationAndEmail(tx, {
           userId: enrollment.student_id,
           lessonId: input.lesson_id ?? null,
           dedupeKey: `assignment:${id}:created:${enrollment.student_id}`,
           title: 'Bài tập mới được giao',
-          body: 'Giáo viên vừa giao một bài tập mới cho bạn. Hãy kiểm tra mục Bài tập.',
+          body: `Giáo viên vừa giao bài tập "${input.title}". Hãy kiểm tra và hoàn thành trước hạn nộp.`,
+          templateKey: 'assignment.created',
+          category: 'learning',
+          actionUrl: `/student/bai-tap/${id}?ho-so=${input.enrollment_id}`,
+          entityType: 'assignment',
+          entityId: id,
+          payload: {
+            assignment_id: id,
+            enrollment_id: input.enrollment_id,
+            due_at: input.due_at,
+          },
           now,
         });
         await this.kanban?.syncEnrollmentAssignment(tx, input.enrollment_id, id);
@@ -231,6 +241,9 @@ export class AssignmentsService {
           dedupeKey: `assignment:${id}:updated:v${assignment.version + 1}:${enrollment.student_id}`,
           title: 'Bài tập đã được cập nhật',
           body: `Giáo viên vừa cập nhật bài tập "${nextTitle}".`,
+          actionUrl: `/student/bai-tap/${id}?ho-so=${assignment.enrollment_id}`,
+          entityType: 'assignment',
+          entityId: id,
           now,
         });
         const row = required(await this.repo.find(tx, id, false, now));
@@ -273,6 +286,9 @@ export class AssignmentsService {
         dedupeKey: `assignment:${id}:deleted:${enrollment.student_id}`,
         title: 'Bài tập đã được thu hồi',
         body: `Giáo viên đã thu hồi bài tập "${assignment.title}".`,
+        actionUrl: `/student/bai-tap?ho-so=${assignment.enrollment_id}`,
+        entityType: 'assignment',
+        entityId: id,
         now,
       });
     });
@@ -443,8 +459,11 @@ export class AssignmentsService {
           dedupeKey: `submission:${result.id}:v${result.version}:${assignment.teacher_id}`,
           title: revision ? 'Học viên đã nộp bản sửa bài' : 'Học viên đã nộp bài tập',
           body: revision
-            ? 'Học viên vừa nộp lại bài tập theo yêu cầu chỉnh sửa.'
-            : 'Học viên vừa nộp bài tập. Hãy vào chấm điểm và phản hồi.',
+            ? `Học viên vừa nộp lại bài "${assignment.title}" theo yêu cầu chỉnh sửa.`
+            : `Học viên vừa nộp bài "${assignment.title}". Hãy vào chấm điểm và phản hồi.`,
+          actionUrl: `/teacher/hoc-vien/bai-tap/${assignment.id}?ho-so=${assignment.enrollment_id}`,
+          entityType: 'assignment',
+          entityId: assignment.id,
           now: this.clock.now(),
         });
         return {
@@ -508,9 +527,12 @@ export class AssignmentsService {
           lessonId: assignment.lesson_id ?? null,
           dedupeKey: `submission:${id}:reviewed:v${current.version + 1}:${enrollment.student_id}`,
           title: 'Bài tập đã được chấm điểm',
-          body: 'Giáo viên đã chấm điểm và gửi nhận xét cho bài làm của bạn.',
+          body: `Giáo viên đã chấm điểm (${input.score}/100) và gửi nhận xét cho bài "${assignment.title}".`,
           templateKey: 'submission.reviewed',
           category: 'learning',
+          actionUrl: `/student/bai-tap/${assignment.id}?ho-so=${assignment.enrollment_id}`,
+          entityType: 'assignment',
+          entityId: assignment.id,
           payload: {
             assignment_id: assignment.id,
             submission_id: id,

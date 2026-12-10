@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { IconCalendarRepeat, IconCalendarTime, IconCircleCheck } from '@tabler/icons-react';
 import { ApiError, request, timeoutSignal, useAction, useLoad } from './api';
-import type { Enrollment, Input, Output, Slot } from './api';
+import type { Enrollment, Input, Lesson, Output, Slot } from './api';
 import { buildWeekSlotQueryWindow, countWeekSlotsByDay, WeekDayGrid } from './booking-calendar';
 import { copy, errorCode, errorMessage } from './copy';
 import {
@@ -71,6 +71,7 @@ export function LessonBooking({
   const previewRequest = useRef<{ scope: string; controller: AbortController }>(undefined);
   const [selectedWeeks, setSelectedWeeks] = useState<number[]>([]);
   const [confirmation, setConfirmation] = useState('');
+  const [bookedLessonId, setBookedLessonId] = useState<string | null>(null);
   const action = useAction();
   const teachers = useLoad(enrollment.id + ':booking-teachers', loadTeachers);
   const selectedTeacher =
@@ -193,6 +194,7 @@ export function LessonBooking({
   function openSeriesPreview(anchorSlot: Slot) {
     action.clearError();
     setConfirmation('');
+    setBookedLessonId(null);
     void action.run(async () => {
       const controller = new AbortController();
       previewRequest.current = { scope: previewScope, controller };
@@ -245,7 +247,34 @@ export function LessonBooking({
               : 'Chọn giáo viên, ngày và khung giờ còn trống.'
         }
       />
-      {confirmation && <Notice>{confirmation}</Notice>}
+      {confirmation && (
+        <Notice>
+          <div className="flex flex-col gap-2">
+            <span>{confirmation}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {role === 'student' && bookedLessonId && (
+                <Button asChild size="sm">
+                  <Link
+                    to={
+                      '/student/lich-hoc/' +
+                      encodeURIComponent(bookedLessonId) +
+                      '?ho-so=' +
+                      encodeURIComponent(enrollment.id)
+                    }
+                  >
+                    Xem buổi học vừa đặt
+                  </Link>
+                </Button>
+              )}
+              <Button asChild variant="outline" size="sm">
+                <Link to={schedulePath + '?ho-so=' + encodeURIComponent(enrollment.id)}>
+                  Xem lịch học
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </Notice>
+      )}
       {action.error && !slot && !seriesPreview && <Notice error>{action.error}</Notice>}
       {studentBlock ? (
         <Empty
@@ -367,6 +396,7 @@ export function LessonBooking({
                     setSeriesPreview(undefined);
                     action.clearError();
                     setConfirmation('');
+                    setBookedLessonId(null);
                     const next = new URLSearchParams(params);
                     next.set('giao-vien', event.target.value);
                     setParams(next, { replace: true });
@@ -629,8 +659,13 @@ export function LessonBooking({
                       availability_id: slot.availability_id,
                       starts_at: slot.starts_at,
                     };
-                    await action.send('/lessons', { method: 'POST', body }, true);
+                    const created = await action.send<Lesson>(
+                      '/lessons',
+                      { method: 'POST', body },
+                      true,
+                    );
                     setSlot(undefined);
+                    setBookedLessonId(created?.id ?? null);
                     setConfirmation('Đã đặt buổi học. Bạn có thể xem buổi này trong lịch học.');
                     await refreshEnrollment().catch(() => undefined);
                     reloadBooking();
@@ -803,6 +838,7 @@ export function LessonBooking({
                       true,
                     );
                     setSeriesPreview(undefined);
+                    setBookedLessonId(created.lessons[0]?.id ?? null);
                     setConfirmation(
                       `Đã đặt chuỗi ${created.lessons.length} buổi học hàng tuần (${created.local_time}).`,
                     );

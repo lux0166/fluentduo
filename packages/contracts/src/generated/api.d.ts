@@ -5786,6 +5786,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description No active session during silent session probe */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];

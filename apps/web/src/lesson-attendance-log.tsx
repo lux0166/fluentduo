@@ -73,7 +73,20 @@ export function LessonAttendanceLogCard({
     `lesson-attendance-log:${lessonId}`,
     async (signal) => {
       try {
-        return await getLessonAttendanceLog(lessonId, signal);
+        const res: Partial<LessonAttendanceLogResponse> = await getLessonAttendanceLog(
+          lessonId,
+          signal,
+        );
+        if (
+          !res ||
+          !res.summary ||
+          !res.summary.teacher ||
+          !res.summary.student ||
+          !Array.isArray(res.events)
+        ) {
+          return null;
+        }
+        return res as LessonAttendanceLogResponse;
       } catch (caught) {
         if (signal.aborted) throw caught;
         return null as LessonAttendanceLogResponse | null;

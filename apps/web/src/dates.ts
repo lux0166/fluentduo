@@ -246,6 +246,47 @@ export function vietnamDateTime(localIso: string) {
   return Date.parse(localIso + VIETNAM_OFFSET);
 }
 
+export function localDateTimeInTimezone(localIso: string, tz: string = getUserTimezone()): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(localIso.trim());
+  if (!match) return Number.NaN;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] ?? '0');
+  const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  let candidateMs = targetAsUtc;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const obs = getZonedParts(new Date(candidateMs), safeTz);
+    const observedAsUtc = Date.UTC(
+      obs.year,
+      obs.month - 1,
+      obs.day,
+      obs.hour,
+      obs.minute,
+      obs.second,
+    );
+    const diff = observedAsUtc - targetAsUtc;
+    if (diff === 0) break;
+    candidateMs -= diff;
+  }
+  return candidateMs;
+}
+
+export function defaultFutureDueLocal(
+  daysAhead = 3,
+  hour = 21,
+  tz: string = getUserTimezone(),
+  nowMs = Date.now(),
+): string {
+  const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
+  const targetDay = shiftDay(dateKeyInTimezone(new Date(nowMs), safeTz), daysAhead);
+  const hh = String(Math.max(0, Math.min(23, Math.trunc(hour)))).padStart(2, '0');
+  return `${targetDay}T${hh}:00`;
+}
+
 export function timeLabel(value: string) {
   return timeLabelInTimezone(value, getUserTimezone());
 }

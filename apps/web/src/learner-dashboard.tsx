@@ -41,7 +41,7 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Empty, LoadState, Notice } from './ui';
+import { Empty, isLessonInProgress, LoadState, Notice } from './ui';
 import {
   useLearnerAside,
   type LearnerDashboardAsideContext,
@@ -561,6 +561,7 @@ function UpcomingLessonList({
   return (
     <div className="flex flex-col">
       {lessons.map((lesson) => {
+        const inProgress = isLessonInProgress(lesson);
         const lessonTeacher = teacherNames?.get(lesson.teacher_id);
         const lessonTitle = `Tiếng Anh 1–1${lessonTeacher ? ` với ${lessonTeacher}` : ''}`;
         const detailHref = buildWithEnrollment('/student/lich-hoc/' + lesson.id, enrollment);
@@ -585,10 +586,10 @@ function UpcomingLessonList({
                 </div>
                 <div className="flex shrink-0 items-center gap-2.5">
                   <Badge
-                    variant={showBadge ? 'success' : 'info'}
+                    variant={inProgress || showBadge ? 'success' : 'info'}
                     className="min-w-[76px] justify-center px-2.5 py-0.5 text-[11px]"
                   >
-                    {showBadge ? 'Đã đặt' : 'Đã giữ chỗ'}
+                    {inProgress ? 'Đang diễn ra' : showBadge ? 'Đã đặt' : 'Đã giữ chỗ'}
                   </Badge>
                   <IconChevronRight
                     size={16}
@@ -805,7 +806,7 @@ export function LearnerDashboard({
               ? ` · ${formatDeltaWithUnit(prioritySkillEntry.delta, scale)}`
               : ''
           }`,
-          detail: 'Ưu tiên cải thiện',
+          detail: 'Cần cải thiện',
         }
       : {
           headline: creditsReadout,
@@ -1447,9 +1448,14 @@ export function LearnerDashboard({
 
                 {/* Bottom Heatmap Footer: Priority Readout + Heat Legend + Action CTA */}
                 {!(perfTab === 'schedule' && upcoming.result.state === 'error') && (
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/70 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
                     <p
-                      className="min-w-[min(100%,180px)] flex-1 truncate text-xs text-muted-foreground tabular-nums"
+                      className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums"
+                      title={
+                        selectedHeatmapCell
+                          ? undefined
+                          : `${priorityReadout.headline}${priorityReadout.detail ? ` · ${priorityReadout.detail}` : ''}`
+                      }
                       aria-live="polite"
                     >
                       {selectedHeatmapCell ? (
@@ -1474,19 +1480,19 @@ export function LearnerDashboard({
                       )}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2.5">
                       {perfTab === 'skills' && (
                         <div
                           className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:flex"
                           aria-hidden="true"
                         >
-                          <span>Ít hoạt động</span>
+                          <span>Ít</span>
                           <div className="flex items-center gap-1">
                             {HEATMAP_LEVEL_CLASSES.map((cls, idx) => (
                               <span key={idx} className={cn('size-2.5 rounded-[2px]', cls)} />
                             ))}
                           </div>
-                          <span>Hoạt động cao</span>
+                          <span>Nhiều</span>
                         </div>
                       )}
 

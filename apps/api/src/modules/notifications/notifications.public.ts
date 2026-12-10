@@ -308,6 +308,7 @@ export async function deliverNotification(
         notification_id: insertedId,
         lesson_id: input.lessonId ?? null,
         title: input.title,
+        body: input.body.slice(0, 240),
         action_url: link.actionUrl,
         entity_type: link.entityType,
         entity_id: link.entityId,

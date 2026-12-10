@@ -21,6 +21,7 @@ import {
   buildTrendSeries,
   computeEfficacyMetrics,
   extractPlanTargetMap,
+  resolveProgressRoadmapKpi,
 } from './learner-charts-utils';
 import type { ProgressTimelineOutput } from './progress-timeline-api';
 import { ProgressTimelineChart } from './progress-timeline-chart';
@@ -128,6 +129,7 @@ export function LearnerProgressView({
         : `/student/lo-trinh?ho-so=${encodeURIComponent(enrollment.id)}`;
   const roadmapLabel = role === 'student' ? 'Lộ trình' : 'Hồ sơ học viên';
   const metrics = computeEfficacyMetrics(progress, rubric, stageReport);
+  const roadmapKpi = resolveProgressRoadmapKpi(metrics, pceRoadmap);
   const trendPoints = buildTrendSeries(assessments, rubric);
   const targetMap = extractPlanTargetMap(activePlan, planRubricVersion, progress.rubric_version);
 
@@ -318,11 +320,13 @@ export function LearnerProgressView({
                   </div>
                   <div className="flex flex-col gap-1">
                     <strong className="text-lg font-bold tracking-tight text-foreground tabular-nums">
-                      {metrics.attendanceRate !== null
-                        ? `${formatNumberVi(metrics.attendanceRate)}%`
-                        : metrics.assignmentRate !== null
-                          ? `${formatNumberVi(metrics.assignmentRate)}%`
-                          : 'Chưa ghi nhận'}
+                      {metrics.attendanceRate !== null && metrics.assignmentRate !== null
+                        ? `${formatNumberVi(metrics.attendanceRate)}% / ${formatNumberVi(metrics.assignmentRate)}%`
+                        : metrics.attendanceRate !== null
+                          ? `${formatNumberVi(metrics.attendanceRate)}%`
+                          : metrics.assignmentRate !== null
+                            ? `${formatNumberVi(metrics.assignmentRate)}%`
+                            : 'Chưa ghi nhận'}
                     </strong>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {attendanceParts.length > 0
@@ -346,22 +350,10 @@ export function LearnerProgressView({
                   </div>
                   <div className="flex flex-col gap-1">
                     <strong className="text-lg font-bold tracking-tight text-foreground tabular-nums">
-                      {metrics.totalGoals > 0
-                        ? `${metrics.completedGoals}/${metrics.totalGoals} mục tiêu`
-                        : metrics.priorCompletedGoals > 0
-                          ? `${metrics.priorCompletedGoals} mục tiêu trước`
-                          : 'Chưa có lộ trình'}
+                      {roadmapKpi.value}
                     </strong>
                     <span className="text-xs text-muted-foreground tabular-nums">
-                      {metrics.priorCompletedGoals > 0 && metrics.totalGoals > 0
-                        ? `+${metrics.priorCompletedGoals} ở phiên bản trước`
-                        : metrics.overallDelta !== null
-                          ? metrics.overallDelta > 0
-                            ? 'Đang đi đúng hướng'
-                            : metrics.overallDelta < 0
-                              ? 'Cần ôn tập thêm'
-                              : 'Giữ vững phong độ'
-                          : 'Theo dõi theo chặng'}
+                      {roadmapKpi.subtitle}
                     </span>
                   </div>
                 </div>

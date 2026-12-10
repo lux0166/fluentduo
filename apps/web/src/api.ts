@@ -183,6 +183,7 @@ type Options = {
   signal?: AbortSignal;
   timeoutMs?: number;
   keepalive?: boolean;
+  headers?: Record<string, string>;
 };
 
 function requestSignal(signal: AbortSignal | undefined, timeoutMs: number) {
@@ -194,6 +195,11 @@ export function request<T>(path: string, options: Options = {}): Promise<T> {
   const requestGeneration = sessionGeneration;
   const run = async (): Promise<T> => {
     const headers = new Headers({ Accept: 'application/json, application/problem+json' });
+    if (options.headers) {
+      for (const [headerName, headerValue] of Object.entries(options.headers)) {
+        headers.set(headerName, headerValue);
+      }
+    }
     if (options.method) headers.set('X-CSRF-Token', await sessionToken());
     if (options.body) headers.set('Content-Type', 'application/json');
     if (options.key) headers.set('Idempotency-Key', options.key);

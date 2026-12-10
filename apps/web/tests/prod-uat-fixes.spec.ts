@@ -193,6 +193,51 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
     if (path === '/student/first-conversation') {
       return route.fulfill({ json: { available: false } });
     }
+    if (path === '/teacher/roster') {
+      return route.fulfill({
+        json: {
+          as_of: new Date().toISOString(),
+          counts: {
+            total: 1,
+            active: 1,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            pending_grading: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+          items: [
+            {
+              enrollment_id: enrollmentId,
+              student_id: studentId,
+              student_name: studentUser.display_name,
+              mentor_id: teacherId,
+              course_id: enrollment.course_id,
+              course_title: enrollment.course_title_snapshot,
+              package_units: enrollment.package_units_snapshot,
+              onboarding_policy: enrollment.onboarding_policy_snapshot,
+              onboarding_status: enrollment.onboarding_status,
+              status: enrollment.status,
+              version: enrollment.version,
+              available_lesson_units: 5,
+              booked_lesson_units: 1,
+              completed_lessons_count: 2,
+              last_completed_lesson_at: null,
+              next_scheduled_lesson_at: null,
+              days_since_last_lesson: null,
+              overdue_assignments_count: 0,
+              pending_grading_count: 0,
+              reassessment_due: false,
+              risk_flags: [],
+              created_at: enrollment.created_at,
+            },
+          ],
+        },
+      });
+    }
     if (path === '/enrollments') {
       return route.fulfill({ json: { items: [enrollment], next_cursor: null } });
     }
@@ -1434,6 +1479,769 @@ test('Bug 10 adversarial classroom logout: drains in-flight chat/attendance requ
     for (const stream of [...openStreams]) {
       if (!stream.writableEnded) stream.end();
     }
+    await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+  }
+});
+
+test('UAT-ISS-07: unauthenticated /dang-nhap sends X-Session-Probe: 1 and accepts 204 with zero console errors or HTTP >=400', async ({
+  page,
+}) => {
+  const probeHeaders: Array<string | undefined> = [];
+  const consoleErrors: string[] = [];
+  const badResponses: Array<{ url: string; status: number }> = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400) badResponses.push({ url: res.url(), status: res.status() });
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace(/^\/api\/v1/, '');
+    if (path === '/auth/me') {
+      const probe = req.headers()['x-session-probe'];
+      probeHeaders.push(probe);
+      if (probe === '1') {
+        return route.fulfill({ status: 204, headers: { 'cache-control': 'no-store' }, body: '' });
+      }
+      return route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/dang-nhap');
+  await expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
+  expect(probeHeaders).toContain('1');
+  expect(consoleErrors).toEqual([]);
+  expect(badResponses).toEqual([]);
+});
+
+test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance live counter, single-row classroom controls, and booking + homework error_tags flow', async ({
+  page,
+}) => {
+  const liveLesson = makeLiveLesson();
+  const futureStart = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  const futureEnd = new Date(Date.now() + 2 * 86_400_000 + 3600_000).toISOString();
+  const newBookedLessonId = '00000000-0000-4000-8000-000000009199';
+  const assignmentId = '00000000-0000-4000-8000-000000009177';
+  const submissionId = '00000000-0000-4000-8000-000000009178';
+  let currentRole: 'student' | 'teacher' = 'student';
+  const capturedReviewPayloads: Array<Record<string, unknown>> = [];
+  const capturedAssignPayloads: Array<Record<string, unknown>> = [];
+  let joinedAtIso: string | null = null;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+
+    if (path === '/realtime/stream') {
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+        body: 'retry: 3000\n: connected\n\n',
+      });
+    }
+    if (path === '/auth/me') {
+      return route.fulfill({ json: currentRole === 'student' ? studentUser : teacherUser });
+    }
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'csrf-round2' } });
+    if (path === '/student/first-conversation')
+      return route.fulfill({ json: { available: false } });
+    if (path === '/teachers' || path === '/public/teachers') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: teacherId,
+              display_name: teacherUser.display_name,
+              bio: 'IELTS Mentor',
+              timezone: 'Asia/Ho_Chi_Minh',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/teacher/roster') {
+      return route.fulfill({
+        json: {
+          as_of: new Date().toISOString(),
+          counts: {
+            total: 1,
+            active: 1,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            pending_grading: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+          items: [
+            {
+              enrollment_id: enrollmentId,
+              student_id: studentId,
+              student_name: studentUser.display_name,
+              mentor_id: teacherId,
+              course_id: enrollment.course_id,
+              course_title: enrollment.course_title_snapshot,
+              package_units: enrollment.package_units_snapshot,
+              onboarding_policy: enrollment.onboarding_policy_snapshot,
+              onboarding_status: enrollment.onboarding_status,
+              status: enrollment.status,
+              version: enrollment.version,
+              available_lesson_units: 5,
+              booked_lesson_units: 1,
+              completed_lessons_count: 2,
+              last_completed_lesson_at: null,
+              next_scheduled_lesson_at: null,
+              days_since_last_lesson: null,
+              overdue_assignments_count: 0,
+              pending_grading_count: 0,
+              reassessment_due: false,
+              risk_flags: [],
+              created_at: enrollment.created_at,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/enrollments') {
+      return route.fulfill({ json: { items: [enrollment], next_cursor: null } });
+    }
+    if (path === `/enrollments/${enrollmentId}`) return route.fulfill({ json: enrollment });
+    if (path === `/enrollments/${enrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: { items: [], next_cursor: null, totals: { available: 5, reserved: 1, consumed: 2 } },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/booking-options`) {
+      const earliest = new Date(Date.now() + 3600_000).toISOString();
+      const latest = new Date(Date.now() + 28 * 86_400_000).toISOString();
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          teacher_id: teacherId,
+          lesson_duration_minutes: 60,
+          lesson_kind: 'regular',
+          first_paid_lesson_mentor_only: false,
+          first_payment_confirmed: true,
+          earliest_slot: earliest,
+          latest_slot: latest,
+          min_weeks: 2,
+          max_weeks: 4,
+          default_weeks: 2,
+          week_options: [2, 3, 4],
+          credits: { available: 5, reserved: 1, consumed: 2 },
+          single_block: null,
+          series_block: null,
+        },
+      });
+    }
+    if (path === '/lesson-slots') {
+      return route.fulfill({
+        json: [
+          {
+            availability_id: '00000000-0000-4000-8000-000000009188',
+            teacher_id: teacherId,
+            starts_at: futureStart,
+            ends_at: futureEnd,
+          },
+        ],
+      });
+    }
+    if (path === '/lessons' && req.method() === 'POST') {
+      return route.fulfill({
+        status: 201,
+        json: {
+          ...liveLesson,
+          id: newBookedLessonId,
+          starts_at: futureStart,
+          ends_at: futureEnd,
+        },
+      });
+    }
+    if (path === '/lessons') {
+      return route.fulfill({ json: { items: [liveLesson], next_cursor: null } });
+    }
+    if (path === `/lessons/${lessonId}`) {
+      return route.fulfill({ json: liveLesson });
+    }
+    if (path === `/lessons/${lessonId}/classroom/token`) {
+      return route.fulfill({
+        json: {
+          mode: 'webrtc_p2p',
+          provider: 'webrtc_p2p',
+          session_id: '00000000-0000-4000-8000-000000009166',
+          room_id: `lesson:${lessonId}`,
+          participant_role: 'student',
+          peer_connected: false,
+          room_url: null,
+          token: null,
+          ice_servers: [],
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}/classroom/presence`) {
+      joinedAtIso ??= new Date(Date.now() - 5_000).toISOString();
+      return route.fulfill({ json: { ok: true, peer_connected: false } });
+    }
+    if (path === `/lessons/${lessonId}/attendance-log`) {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          events: joinedAtIso
+            ? [
+                {
+                  id: 'evt-join-1',
+                  user_id: studentId,
+                  role: 'student',
+                  event_type: 'joined',
+                  occurred_at: joinedAtIso,
+                },
+              ]
+            : [],
+          summary: {
+            teacher: { total_present_seconds: 0 },
+            student: { total_present_seconds: 0 },
+          },
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}/classroom/scratchpad`) {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          shared_notes: '',
+          vocab_items: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/progress`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          rubric_version: 'internal-v1',
+          comparison_available: true,
+          baseline: {
+            id: '00000000-0000-4000-8000-000000009111',
+            assessed_at: '2026-11-01T08:00:00Z',
+            rubric_version: 'internal-v1',
+            scores: [
+              { skill: 'speaking', score: 60 },
+              { skill: 'listening', score: 60 },
+              { skill: 'reading', score: 60 },
+              { skill: 'writing', score: 60 },
+            ],
+          },
+          latest: {
+            id: '00000000-0000-4000-8000-000000009112',
+            assessed_at: '2026-12-01T08:00:00Z',
+            rubric_version: 'internal-v1',
+            scores: [
+              { skill: 'speaking', score: 72 },
+              { skill: 'listening', score: 72 },
+              { skill: 'reading', score: 72 },
+              { skill: 'writing', score: 72 },
+            ],
+          },
+          skills: [
+            { skill: 'speaking', baseline: 60, latest: 72, delta: 12 },
+            { skill: 'listening', baseline: 60, latest: 72, delta: 12 },
+            { skill: 'reading', baseline: 60, latest: 72, delta: 12 },
+            { skill: 'writing', baseline: 60, latest: 72, delta: 12 },
+          ],
+          lessons: {
+            scheduled: 1,
+            completed: 2,
+            no_show: 0,
+            cancelled: 0,
+          },
+          assignments: {
+            assigned: 1,
+            submitted: 0,
+            reviewed: 0,
+            overdue: 0,
+          },
+        },
+      });
+    }
+    if (path === '/rubrics') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              version: 'internal-v1',
+              name: 'Thang 100 nội bộ',
+              scale_min: 0,
+              scale_max: 100,
+              scale_step: 1,
+              unit: 'điểm',
+              review_status: 'approved',
+            },
+          ],
+        },
+      });
+    }
+    if (path === `/students/${studentId}`) {
+      return route.fulfill({
+        json: {
+          user_id: studentId,
+          display_name: studentUser.display_name,
+          contact: null,
+          target_description: 'IELTS 7.0',
+          timezone: 'Asia/Ho_Chi_Minh',
+          version: 1,
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/progress/timeline`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          points: [],
+          homework_signals: [],
+          summary: {
+            total_points: 0,
+            latest_overall: null,
+            baseline_overall: null,
+            delta_overall: null,
+          },
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/stage-report`) {
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (path === `/enrollments/${enrollmentId}/assessments`) {
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
+    if (path === '/student/pce/roadmap') {
+      return route.fulfill({
+        json: {
+          framework: {
+            id: 'fw-1',
+            enrollment_id: enrollmentId,
+            entry_cefr: 'B1',
+            target_cefr: 'B2',
+            status: 'active',
+            roadmap: {
+              module_outlines: [
+                { module_index: 1, title: 'Giao tiếp công việc', target_cefr: 'B1' },
+              ],
+            },
+          },
+          modules: [
+            {
+              id: 'mod-1',
+              framework_id: 'fw-1',
+              module_index: 1,
+              title: 'Giao tiếp công việc',
+              target_cefr: 'B1',
+              learning_objectives: [],
+              topics: [],
+              status: 'approved',
+              lessons: [
+                {
+                  id: 'pl-1',
+                  lesson_index: 1,
+                  booked_lesson_id: null,
+                  title: 'Bài 1',
+                  plan: {},
+                  status: 'delivered',
+                },
+                {
+                  id: 'pl-2',
+                  lesson_index: 2,
+                  booked_lesson_id: null,
+                  title: 'Bài 2',
+                  plan: {},
+                  status: 'approved',
+                },
+                {
+                  id: 'pl-3',
+                  lesson_index: 3,
+                  booked_lesson_id: null,
+                  title: 'Bài 3',
+                  plan: {},
+                  status: 'outlined',
+                },
+              ],
+            },
+          ],
+          packages: [],
+        },
+      });
+    }
+    if (path === '/assignments' && req.method() === 'POST') {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      capturedAssignPayloads.push(payload);
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: assignmentId,
+          enrollment_id: enrollmentId,
+          lesson_id: null,
+          teacher_id: teacherId,
+          focus_skill: 'writing',
+          title: String(payload.title ?? ''),
+          instructions: String(payload.instructions ?? ''),
+          due_at: String(payload.due_at ?? ''),
+          action_due_at: String(payload.due_at ?? ''),
+          submission_state: 'not_submitted',
+          version: 1,
+          created_at: new Date().toISOString(),
+        },
+      });
+    }
+    if (path === '/assignments') {
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
+    if (path === `/assignments/${assignmentId}`) {
+      return route.fulfill({
+        json: {
+          id: assignmentId,
+          enrollment_id: enrollmentId,
+          lesson_id: null,
+          teacher_id: teacherId,
+          focus_skill: 'writing',
+          title: 'IELTS Writing Task 2',
+          instructions: 'Write 250 words.',
+          due_at: futureEnd,
+          action_due_at: futureEnd,
+          submission_state: 'submitted',
+          version: 1,
+          created_at: new Date().toISOString(),
+        },
+      });
+    }
+    if (path === `/assignments/${assignmentId}/submission`) {
+      return route.fulfill({
+        json: {
+          id: submissionId,
+          assignment_id: assignmentId,
+          answer_text: 'Sample essay paragraph.',
+          answer_url: null,
+          score: null,
+          feedback: null,
+          reviewed_by: null,
+          submitted_at: new Date().toISOString(),
+          reviewed_at: null,
+          revision_request_id: null,
+          revision_instructions: null,
+          revision_due_at: null,
+          version: 1,
+        },
+      });
+    }
+    if (path === `/assignments/${assignmentId}/submission-attempts`) {
+      return route.fulfill({ json: { items: [], next_cursor: null, can_review: true } });
+    }
+    if (path === `/submissions/${submissionId}/reviews` && req.method() === 'POST') {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      capturedReviewPayloads.push(payload);
+      return route.fulfill({
+        status: 200,
+        json: {
+          id: submissionId,
+          assignment_id: assignmentId,
+          answer_text: 'Sample essay paragraph.',
+          answer_url: null,
+          score: Number(payload.score ?? 85),
+          feedback: String(payload.feedback ?? ''),
+          reviewed_by: teacherId,
+          submitted_at: new Date().toISOString(),
+          reviewed_at: new Date().toISOString(),
+          revision_request_id: null,
+          revision_instructions: null,
+          revision_due_at: null,
+          version: 2,
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}/learning-goals`) {
+      return route.fulfill({
+        json: { items: [], available_items: [], can_edit: false, version: 1 },
+      });
+    }
+    if (
+      path.endsWith('/attachments') ||
+      path.includes('/goal-links') ||
+      path.includes('/learning-plans')
+    ) {
+      return route.fulfill({ json: { items: [], next_cursor: null, storage_enabled: false } });
+    }
+    if (path.startsWith('/notifications')) {
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
+    }
+    if (path.startsWith('/chat/threads')) {
+      return route.fulfill({ json: { items: [], next_cursor: null, unread_total: 0 } });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // 1. UAT-ISS-01: /student/lich-hoc shows "Đang diễn ra" for live scheduled lesson
+  await page.goto(`/student/lich-hoc?ho-so=${enrollmentId}`);
+  await expect(page.getByText('Đang diễn ra').first()).toBeVisible();
+
+  // 2. Booking confirmation renders direct "Xem buổi học vừa đặt" link
+  await page.goto(`/student/lich-hoc?ho-so=${enrollmentId}&dat=1`);
+  await page.locator('.time-grid button').first().click();
+  await page.getByRole('button', { name: 'Xác nhận đặt buổi', exact: true }).click();
+  const viewBookedLink = page.getByRole('link', { name: 'Xem buổi học vừa đặt', exact: true });
+  await expect(viewBookedLink).toBeVisible();
+  await expect(viewBookedLink).toHaveAttribute(
+    'href',
+    new RegExp(`/student/lich-hoc/${newBookedLessonId}\\?ho-so=${enrollmentId}`),
+  );
+
+  // 3. UAT-ISS-04 & UAT-ISS-06 #8: /student/tien-bo shows PCE stage progress + 100% / 0%
+  await page.goto(`/student/tien-bo?ho-so=${enrollmentId}`);
+  await expect(page.getByText('Chặng 1 · 1/3 bài')).toBeVisible();
+  await expect(page.getByText('Lộ trình B1 → B2 · Đang đi đúng hướng')).toBeVisible();
+  await expect(page.getByText('100% / 0%')).toBeVisible();
+  await expect(page.getByText('Chưa có lộ trình')).toHaveCount(0);
+
+  // 4. UAT-ISS-05 & UAT-ISS-06 #2/#3/#4: /student/lop-hoc/:id at 1280x720
+  await page.goto(`/student/lop-hoc/${lessonId}?ho-so=${enrollmentId}`);
+  await expect(page.getByText('Đang chờ giáo viên vào lớp')).toBeVisible();
+  await expect(page.getByText('(Đang trong lớp)')).toBeVisible();
+  await expect(page.getByText(/\b[1-9]\d*\s*giây/)).toBeVisible();
+  const micBox = await page
+    .getByRole('button', { name: /Micro đang bật|Đã tắt micro/ })
+    .boundingBox();
+  const leaveBox = await page.getByRole('button', { name: 'Rời phòng', exact: true }).boundingBox();
+  expect(micBox).not.toBeNull();
+  expect(leaveBox).not.toBeNull();
+  expect(Math.abs((micBox?.y ?? 0) - (leaveBox?.y ?? 0))).toBeLessThanOrEqual(8);
+  await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
+  await expect(page.getByPlaceholder('Từ / cụm từ (vd: follow up)')).toBeVisible();
+
+  // 5. Switch to teacher: UAT-ISS-01 on /teacher/buoi-hoc/:id + AssignForm default deadline + Grading with error_tags
+  currentRole = 'teacher';
+  await page.goto(`/teacher/buoi-hoc/${lessonId}`);
+  await expect(page.getByText('Đang diễn ra').first()).toBeVisible();
+  await expect(page.locator('.pill', { hasText: 'Đã đặt' })).toHaveCount(0);
+
+  // Teacher assigns homework from /teacher/bai-tap with prefilled future deadline
+  await page.goto('/teacher/bai-tap');
+  await page.getByRole('button', { name: 'Giao bài tập', exact: true }).click();
+  const dueVal = await page.getByLabel('Hạn nộp', { exact: true }).inputValue();
+  expect(dueVal).toMatch(/^\d{4}-\d{2}-\d{2}T21:00$/);
+  await page.getByLabel('Tên bài tập', { exact: true }).fill('IELTS Writing Task 2');
+  await page.getByLabel('Yêu cầu', { exact: true }).fill('Write 250 words about education.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Giao bài tập', exact: true }).click();
+  await expect.poll(() => capturedAssignPayloads.length).toBe(1);
+  expect(capturedAssignPayloads[0]?.title).toBe('IELTS Writing Task 2');
+
+  // Teacher grades submission with error_tags
+  await page.goto(`/teacher/hoc-vien/bai-tap/${assignmentId}?ho-so=${enrollmentId}`);
+  await page.getByLabel('Điểm (0–100)', { exact: true }).fill('86');
+  await page.getByLabel('Nhận xét', { exact: true }).fill('Good structure, review articles.');
+  await page.getByRole('button', { name: 'Mạo từ (a/an/the)', exact: true }).click();
+  await page.getByLabel('Thêm nhãn lỗi cụ thể', { exact: true }).fill('Dùng sai thì quá khứ đơn');
+  await page.getByRole('button', { name: 'Thêm nhãn', exact: true }).click();
+  await page.getByRole('button', { name: 'Gửi nhận xét', exact: true }).click();
+  await expect(page.getByText('Đã lưu điểm và gửi nhận xét cho học viên.')).toBeVisible();
+  expect(capturedReviewPayloads[0]?.error_tags).toEqual([
+    'Mạo từ (a/an/the)',
+    'Dùng sai thì quá khứ đơn',
+  ]);
+});
+
+test('UAT-ISS-03 & UAT-ISS-06 #1: chat send with SSE echo causes zero net::ERR_ABORTED and renders Vietnamese connection status', async ({
+  browser,
+  baseURL,
+}) => {
+  const upstreamOrigin = new URL(baseURL ?? 'http://127.0.0.1:4173');
+  const threadId = '00000000-0000-4000-8000-000000009501';
+  const openStreams = new Set<http.ServerResponse>();
+  const messages: Array<{
+    id: string;
+    thread_id: string;
+    sender_id: string;
+    sender_name: string;
+    sender_role: string;
+    body: string;
+    attachment_r2_key: string | null;
+    attachment_name: string | null;
+    created_at: string;
+  }> = [
+    {
+      id: '00000000-0000-4000-8000-000000009510',
+      thread_id: threadId,
+      sender_id: teacherId,
+      sender_name: teacherUser.display_name,
+      sender_role: 'teacher',
+      body: 'Chào em, hôm nay mình luyện Speaking nhé.',
+      attachment_r2_key: null,
+      attachment_name: null,
+      created_at: new Date(Date.now() - 60_000).toISOString(),
+    },
+  ];
+  let seq = 1;
+
+  const proxyServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const path = reqUrl.pathname;
+    if (path.startsWith('/api/v1/')) {
+      const apiPath = path.replace(/^\/api\/v1/, '');
+      if (apiPath === '/realtime/stream') {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+        });
+        res.write('retry: 3000\n: connected\n\n');
+        openStreams.add(res);
+        req.on('close', () => openStreams.delete(res));
+        return;
+      }
+      const sendJson = (status: number, body: unknown) => {
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(body));
+      };
+      if (apiPath === '/auth/me') return sendJson(200, studentUser);
+      if (apiPath === '/auth/csrf') return sendJson(200, { csrf_token: 'csrf-chat-echo' });
+      if (apiPath === '/enrollments')
+        return sendJson(200, { items: [enrollment], next_cursor: null });
+      if (apiPath === `/enrollments/${enrollmentId}`) return sendJson(200, enrollment);
+      if (apiPath === '/notifications')
+        return sendJson(200, { items: [], next_cursor: null, unread_count: 0 });
+      if (apiPath === '/chat/threads' && req.method === 'GET') {
+        return sendJson(200, {
+          items: [
+            {
+              id: threadId,
+              enrollment_id: enrollmentId,
+              counterpart_id: teacherId,
+              counterpart_name: teacherUser.display_name,
+              counterpart_role: 'teacher',
+              course_title: enrollment.course_title_snapshot,
+              last_message_preview: messages[messages.length - 1]?.body ?? null,
+              last_message_at: messages[messages.length - 1]?.created_at ?? null,
+              unread_count: 0,
+            },
+          ],
+          next_cursor: null,
+          unread_total: 0,
+        });
+      }
+      if (apiPath === `/chat/threads/${threadId}/messages` && req.method === 'GET') {
+        return sendJson(200, { items: messages, next_cursor: null });
+      }
+      if (apiPath === `/chat/threads/${threadId}/messages` && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { body?: string };
+          const msg = {
+            id: `00000000-0000-4000-8000-0000000095${String(10 + ++seq).padStart(2, '0')}`,
+            thread_id: threadId,
+            sender_id: studentId,
+            sender_name: studentUser.display_name,
+            sender_role: 'student',
+            body: String(parsed.body ?? ''),
+            attachment_r2_key: null,
+            attachment_name: null,
+            created_at: new Date().toISOString(),
+          };
+          messages.push(msg);
+          // Emit SSE echo immediately like production Postgres LISTEN/NOTIFY does
+          const sseData = JSON.stringify({
+            type: 'chat.message',
+            data: {
+              thread_id: threadId,
+              message_id: msg.id,
+              sender_id: studentId,
+              preview: msg.body,
+            },
+            emitted_at: msg.created_at,
+          });
+          for (const stream of openStreams) {
+            if (!stream.writableEnded) {
+              stream.write(`event: chat.message\ndata: ${sseData}\n\n`);
+            }
+          }
+          sendJson(201, msg);
+        });
+        return;
+      }
+      if (apiPath === `/chat/threads/${threadId}/reads` && req.method === 'POST') {
+        return sendJson(200, { ok: true, unread_count: 0 });
+      }
+      return sendJson(200, { items: [], next_cursor: null });
+    }
+
+    const proxyReq = http.request(
+      {
+        hostname: upstreamOrigin.hostname,
+        port: upstreamOrigin.port || 80,
+        path: req.url,
+        method: req.method,
+        headers: { ...req.headers, host: upstreamOrigin.host },
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode ?? 500, proxyRes.headers);
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on('error', () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+    req.pipe(proxyReq);
+  });
+
+  await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const proxyOrigin = `http://127.0.0.1:${(proxyServer.address() as AddressInfo).port}`;
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Network.enable');
+
+  const seenRequests = new Map<string, { url: string; method: string }>();
+  const abortedChatRequests: Array<{ url: string; method: string; errorText: string }> = [];
+  cdp.on('Network.requestWillBeSent', (event) => {
+    seenRequests.set(event.requestId, { url: event.request.url, method: event.request.method });
+  });
+  cdp.on('Network.loadingFailed', (event) => {
+    const info = seenRequests.get(event.requestId);
+    if (info && info.url.includes('/api/v1/chat/')) {
+      abortedChatRequests.push({ ...info, errorText: event.errorText });
+    }
+  });
+
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`${proxyOrigin}/student/tin-nhan?ho-so=${enrollmentId}`);
+    await expect(page.getByText('Đã kết nối trực tiếp')).toBeVisible();
+    await expect(page.getByText('Chào em, hôm nay mình luyện Speaking nhé.')).toBeVisible();
+
+    const composer = page.getByPlaceholder(/Nhập tin nhắn/i);
+    await composer.fill('Em đã sẵn sàng cho buổi học hôm nay ạ!');
+    await page.getByRole('button', { name: 'Gửi tin nhắn', exact: true }).click();
+    await expect(page.getByText('Em đã sẵn sàng cho buổi học hôm nay ạ!')).toHaveCount(1);
+    await page.waitForTimeout(400);
+
+    expect(abortedChatRequests).toEqual([]);
+  } finally {
+    for (const stream of [...openStreams]) {
+      if (!stream.writableEnded) stream.end();
+    }
+    await context.close();
+    proxyServer.closeAllConnections?.();
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
   }
 });

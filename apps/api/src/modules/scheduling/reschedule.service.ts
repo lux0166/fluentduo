@@ -18,6 +18,8 @@ import { reserveCredit, settleCredit } from '../billing/billing.public';
 import {
   cancelLessonReminders,
   deliverNotificationAndEmail,
+  formatLessonTimeForTimezone,
+  recipientTimezone,
   scheduleLessonReminders,
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
@@ -253,12 +255,14 @@ export class RescheduleService {
           });
         }
         if (actor.id !== newLesson.teacher_id) {
+          const teacherTz = await recipientTimezone(tx, newLesson.teacher_id, 'teacher');
+          const formattedTime = formatLessonTimeForTimezone(newLesson.starts_at, teacherTz);
           await deliverNotificationAndEmail(tx, {
             userId: newLesson.teacher_id,
             lessonId: newLesson.id,
             dedupeKey: `lesson:${newLesson.id}:rescheduled:${newLesson.teacher_id}`,
             title: 'Buổi học đã được đổi lịch',
-            body: 'Một buổi học trong lịch dạy của bạn vừa được đổi sang khung giờ mới.',
+            body: `Một buổi học trong lịch dạy của bạn vừa được đổi sang lúc ${formattedTime}.`,
             templateKey: 'lesson.rescheduled',
             category: 'booking',
             payload: { starts_at: newLesson.starts_at },
@@ -266,12 +270,14 @@ export class RescheduleService {
           });
         }
         if (actor.id !== newLesson.student_id) {
+          const studentTz = await recipientTimezone(tx, newLesson.student_id, 'student');
+          const formattedTime = formatLessonTimeForTimezone(newLesson.starts_at, studentTz);
           await deliverNotificationAndEmail(tx, {
             userId: newLesson.student_id,
             lessonId: newLesson.id,
             dedupeKey: `lesson:${newLesson.id}:rescheduled:${newLesson.student_id}`,
             title: 'Buổi học đã được đổi lịch',
-            body: 'Một buổi học trong lịch học của bạn vừa được đổi sang khung giờ mới.',
+            body: `Một buổi học trong lịch học của bạn vừa được đổi sang lúc ${formattedTime}.`,
             templateKey: 'lesson.rescheduled',
             category: 'booking',
             payload: { starts_at: newLesson.starts_at },

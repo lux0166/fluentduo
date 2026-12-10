@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   IconBook,
@@ -8,8 +8,9 @@ import {
   IconPlus,
   IconTrash,
 } from '@tabler/icons-react';
-import { listPath, request, useLoad } from './api';
+import { isSessionLogoutInProgress, listPath, request, useLoad } from './api';
 import type { Assignment, Enrollment, Output, User } from './api';
+import { useRealtimeStream } from './realtime';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { AssignmentState, assignmentDeadline } from './assignment-state';
@@ -65,6 +66,32 @@ export function TeacherAssignments({ user }: { user: User }) {
         { signal },
       ),
     { retainOnReload: true },
+  );
+
+  const realtimeReloadTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (realtimeReloadTimerRef.current !== null) {
+        window.clearTimeout(realtimeReloadTimerRef.current);
+      }
+    },
+    [],
+  );
+  const handleAssignmentNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    if (payload.entity_type !== 'assignment') return;
+    if (realtimeReloadTimerRef.current !== null) {
+      window.clearTimeout(realtimeReloadTimerRef.current);
+    }
+    realtimeReloadTimerRef.current = window.setTimeout(() => {
+      realtimeReloadTimerRef.current = null;
+      if (isSessionLogoutInProgress()) return;
+      reload();
+    }, 200);
+  });
+  useRealtimeStream(
+    { 'notification.created': handleAssignmentNotification },
+    { enabled: Boolean(user.id), userId: user.id },
   );
 
   const activeEnrollments = useMemo(

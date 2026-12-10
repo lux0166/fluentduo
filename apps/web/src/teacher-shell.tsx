@@ -102,16 +102,36 @@ export function TeacherShell({
   const [searchTerm, setSearchTerm] = useState('');
   const [moreOverride, setMoreOverride] = useState<boolean | null>(null);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const unreadChatTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (unreadChatTimerRef.current !== null) {
+        window.clearTimeout(unreadChatTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const refreshUnreadChat = useCallback(() => {
     if (!userId || isSessionLogoutInProgress()) return;
-    void loadChatUnreadCount()
-      .then((res) => {
-        if (typeof res?.unread_chat_count === 'number' && Number.isFinite(res.unread_chat_count)) {
-          setUnreadChatCount(Math.max(0, Math.trunc(res.unread_chat_count)));
-        }
-      })
-      .catch(() => undefined);
+    if (unreadChatTimerRef.current !== null) {
+      window.clearTimeout(unreadChatTimerRef.current);
+    }
+    unreadChatTimerRef.current = window.setTimeout(() => {
+      unreadChatTimerRef.current = null;
+      if (!userId || isSessionLogoutInProgress()) return;
+      void loadChatUnreadCount()
+        .then((res) => {
+          if (
+            typeof res?.unread_chat_count === 'number' &&
+            Number.isFinite(res.unread_chat_count)
+          ) {
+            setUnreadChatCount(Math.max(0, Math.trunc(res.unread_chat_count)));
+          }
+        })
+        .catch(() => undefined);
+    }, 150);
   }, [userId]);
 
   useEffect(() => {

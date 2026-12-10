@@ -37,6 +37,7 @@ import {
   Empty,
   Field,
   Heading,
+  isLessonInProgress,
   keepFocusedControlVisible,
   LoadState,
   Modal,
@@ -265,7 +266,9 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             {lesson.reschedule_count > 0 && (
               <span className="pill">Đã đổi lịch {lesson.reschedule_count} lần</span>
             )}
-            <span className="pill">{lessonStatus[lesson.status]}</span>
+            <span className={'pill' + (isLessonInProgress(lesson, now) ? ' positive' : '')}>
+              {isLessonInProgress(lesson, now) ? 'Đang diễn ra' : lessonStatus[lesson.status]}
+            </span>
           </div>
         </div>
         {(() => {

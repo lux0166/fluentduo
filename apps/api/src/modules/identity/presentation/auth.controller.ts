@@ -24,7 +24,12 @@ import {
 import type { AuthRequest } from '../../../shared/authorization/actor';
 import { actorFrom } from '../../../shared/authorization/actor';
 import { AppError } from '../../../shared/errors/app-error';
-import { MfaFlow, PasswordFlow, PublicRoute } from '../../../shared/authorization/route-metadata';
+import {
+  MfaFlow,
+  PasswordFlow,
+  PublicRoute,
+  SessionProbe,
+} from '../../../shared/authorization/route-metadata';
 import {
   AUTH_FAILURE_LIMIT,
   AUTH_FAILURE_WINDOW_MS,
@@ -230,9 +235,16 @@ export class AuthController {
   }
   @MfaFlow()
   @PasswordFlow()
+  @SessionProbe()
   @Get('me')
   @ApiOutput(userOutput)
-  me(@Req() request: AuthRequest) {
+  @ApiNoContentResponse({ description: 'No active session during silent session probe' })
+  me(@Req() request: AuthRequest, @Res({ passthrough: true }) response: Response) {
+    response.setHeader('Cache-Control', 'no-store');
+    if (!request.actor && request.get('x-session-probe') === '1') {
+      response.status(204);
+      return;
+    }
     return this.sessions.me(actorFrom(request));
   }
   @PasswordFlow()

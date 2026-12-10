@@ -740,7 +740,11 @@ export function App() {
   const loaded = useLoad(isPublic ? 'session:public' : 'session:private', async (signal) => {
     if (isPublic) return null;
     try {
-      const me = await request<User>('/auth/me', { signal });
+      const me = await request<User | undefined>('/auth/me', {
+        signal,
+        headers: { 'X-Session-Probe': '1' },
+      });
+      if (!me) return null;
       endSessionLogout();
       return me;
     } catch (error) {

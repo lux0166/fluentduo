@@ -97,6 +97,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
   const [searchTerm, setSearchTerm] = useState('');
   const [draft, setDraft] = useState('');
   const [olderMessages, setOlderMessages] = useState<ChatMessage[]>([]);
+  const [optimisticMessages, setOptimisticMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [pendingAttachment, setPendingAttachment] = useState<LearningAttachmentView | null>(null);
@@ -117,6 +118,9 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lastScrolledKeyRef = useRef<string>('');
   const loadingOlderRef = useRef(false);
+  const recentSentIdsRef = useRef<Map<string, number>>(new Map());
+  const threadsReloadTimerRef = useRef<number | null>(null);
+  const messagesReloadTimerRef = useRef<number | null>(null);
 
   const threadsLoad = useLoad(
     `chat-threads:${user.id}:${role}`,
@@ -156,6 +160,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
 
   useEffect(() => {
     setOlderMessages([]);
+    setOptimisticMessages([]);
     setOlderCursor(null);
     setPendingAttachment(null);
     setAttachmentError('');
@@ -203,11 +208,51 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
   );
   const reloadMessages = messagesLoad.reload;
 
+  useEffect(
+    () => () => {
+      if (threadsReloadTimerRef.current !== null) {
+        window.clearTimeout(threadsReloadTimerRef.current);
+      }
+      if (messagesReloadTimerRef.current !== null) {
+        window.clearTimeout(messagesReloadTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const scheduleThreadsReload = useCallback(
+    (delayMs = 180) => {
+      if (isSessionLogoutInProgress()) return;
+      if (threadsReloadTimerRef.current !== null) {
+        window.clearTimeout(threadsReloadTimerRef.current);
+      }
+      threadsReloadTimerRef.current = window.setTimeout(() => {
+        threadsReloadTimerRef.current = null;
+        if (!isSessionLogoutInProgress()) reloadThreads();
+      }, delayMs);
+    },
+    [reloadThreads],
+  );
+
+  const scheduleMessagesReload = useCallback(
+    (delayMs = 180) => {
+      if (isSessionLogoutInProgress()) return;
+      if (messagesReloadTimerRef.current !== null) {
+        window.clearTimeout(messagesReloadTimerRef.current);
+      }
+      messagesReloadTimerRef.current = window.setTimeout(() => {
+        messagesReloadTimerRef.current = null;
+        if (!isSessionLogoutInProgress()) reloadMessages();
+      }, delayMs);
+    },
+    [reloadMessages],
+  );
+
   const combinedMessages = useMemo(() => {
     const latest = messagesLoad.result.state === 'ready' ? messagesLoad.result.data.items : [];
     const seen = new Set<string>();
     const merged: ChatMessage[] = [];
-    for (const msg of [...latest, ...olderMessages]) {
+    for (const msg of [...latest, ...optimisticMessages, ...olderMessages]) {
       if (seen.has(msg.id)) continue;
       seen.add(msg.id);
       merged.push(msg);
@@ -219,7 +264,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
       (acc, receipt) => applyChatReadReceipt(acc, receipt),
       sorted as ChatMessage[],
     );
-  }, [messagesLoad.result, olderMessages, readReceipts]);
+  }, [messagesLoad.result, optimisticMessages, olderMessages, readReceipts]);
 
   const lastMessageId = combinedMessages.at(-1)?.id ?? '';
 
@@ -247,7 +292,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
       markReadInFlight.current = threadId;
       try {
         await request(`/chat/threads/${encodeURIComponent(threadId)}/reads`, { method: 'POST' });
-        reloadThreads();
+        scheduleThreadsReload(120);
         notifyUnreadChatChanged();
       } catch {
         // Ignore transient read errors during background refresh
@@ -257,7 +302,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
         }
       }
     },
-    [reloadThreads],
+    [scheduleThreadsReload],
   );
 
   useEffect(() => {
@@ -273,14 +318,24 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
   }, [selectedThread, combinedMessages, user.id, markSelectedRead]);
 
   const handleChatMessageEvent = useEffectEvent((payload: Record<string, unknown>) => {
-    reloadThreads();
-    notifyUnreadChatChanged();
-    if (!selectedId || payload.thread_id === selectedId) {
-      reloadMessages();
+    if (isSessionLogoutInProgress()) return;
+    const now = Date.now();
+    for (const [msgId, expiresAt] of recentSentIdsRef.current) {
+      if (expiresAt <= now) recentSentIdsRef.current.delete(msgId);
+    }
+    const eventMessageId = typeof payload.message_id === 'string' ? payload.message_id : '';
+    const isOwnEcho = Boolean(eventMessageId && recentSentIdsRef.current.has(eventMessageId));
+    scheduleThreadsReload(180);
+    if (!isOwnEcho) {
+      notifyUnreadChatChanged();
+      if (!selectedId || payload.thread_id === selectedId) {
+        scheduleMessagesReload(180);
+      }
     }
   });
 
   const handleChatReadEvent = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
     const threadId = typeof payload.thread_id === 'string' ? payload.thread_id : '';
     const readerId = typeof payload.reader_id === 'string' ? payload.reader_id : '';
     const readAt =
@@ -292,9 +347,9 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
         ...prev,
         { thread_id: threadId, reader_id: readerId, read_at: readAt },
       ]);
-      reloadMessages();
+      scheduleMessagesReload(220);
     }
-    reloadThreads();
+    scheduleThreadsReload(220);
     notifyUnreadChatChanged();
   });
 
@@ -390,7 +445,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
     setAttachmentError('');
     void action.run(
       async () => {
-        await action.send<ChatMessage>(
+        const sent = await action.send<ChatMessage>(
           `/chat/threads/${encodeURIComponent(selectedThread.id)}/messages`,
           {
             method: 'POST',
@@ -401,11 +456,18 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
           },
           true,
         );
+        if (sent?.id) {
+          recentSentIdsRef.current.set(sent.id, Date.now() + 5_000);
+          setOptimisticMessages((prev) =>
+            prev.some((item) => item.id === sent.id) ? prev : [...prev, sent],
+          );
+        }
         setDraft('');
         setPendingAttachment(null);
-        messagesLoad.reload();
-        threadsLoad.reload();
-        notifyUnreadChatChanged();
+        scheduleThreadsReload(180);
+        if (!sent?.id) {
+          scheduleMessagesReload(180);
+        }
       },
       (err) => {
         if (errorCode(err) === 'ENROLLMENT_CLOSED') {
@@ -550,7 +612,7 @@ export function ChatWorkspace({ user, role }: { user: User; role: 'student' | 't
                     </p>
                   </div>
                   <Badge variant="outline" className="shrink-0 text-xs">
-                    {sseConnected ? 'Đang kết nối' : 'Cập nhật mỗi 10s'}
+                    {sseConnected ? 'Đã kết nối trực tiếp' : 'Cập nhật mỗi 10s'}
                   </Badge>
                 </CardHeader>
 

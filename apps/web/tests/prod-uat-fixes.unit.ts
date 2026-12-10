@@ -18,7 +18,11 @@ import {
   waitForInFlightRequests,
 } from '../src/api';
 import { ClassroomWebRtcController, type WebRtcPeerFactory } from '../src/classroom-webrtc';
+import { computeLivePresenceSeconds } from '../src/classroom-window';
 import { reconcileScratchpadLoad, type ScratchpadState } from '../src/classroom-scratchpad';
+import { defaultFutureDueLocal, localDateTimeInTimezone } from '../src/dates';
+import { resolveProgressRoadmapKpi } from '../src/learner-charts-utils';
+import type { PceRoadmapResponse } from '../src/pce/pce-data';
 import { normalizeTeacherCertifications } from '../src/teacher-certifications';
 import { isLessonInProgress, LessonStatusBadge } from '../src/status-badges';
 import { beginRealtimeLogout, finishRealtimeLogout, resumeRealtimeStream } from '../src/realtime';
@@ -652,4 +656,151 @@ test('ClassroomWebRtcController serializes disconnect after in-flight join/heart
       Reflect.deleteProperty(globalThis, 'navigator');
     }
   }
+});
+
+test('UAT-ISS-04: resolveProgressRoadmapKpi shows PCE roadmap progress instead of contradictory "Chưa có lộ trình"', () => {
+  const baseMetrics = {
+    overallDelta: 12,
+    completedGoals: 0,
+    totalGoals: 0,
+    priorCompletedGoals: 0,
+  };
+
+  // 1. Legacy plan goals still take precedence
+  const legacy = resolveProgressRoadmapKpi(
+    { ...baseMetrics, completedGoals: 3, totalGoals: 5 },
+    null,
+  );
+  assert.equal(legacy.value, '3/5 mục tiêu');
+  assert.equal(legacy.subtitle, 'Đang đi đúng hướng');
+
+  // 2. PCE approved module with lessons -> displays stage + delivered/total lessons + CEFR pair
+  const pceWithLessons = {
+    framework: {
+      entry_cefr: 'B1',
+      target_cefr: 'B2',
+      roadmap: {
+        module_outlines: [
+          { module_index: 1, title: 'Chặng 1', target_cefr: 'B1' },
+          { module_index: 2, title: 'Chặng 2', target_cefr: 'B2' },
+        ],
+      },
+    },
+    modules: [
+      {
+        module_index: 1,
+        status: 'approved',
+        lessons: [
+          { id: 'l1', status: 'delivered' },
+          { id: 'l2', status: 'approved' },
+          { id: 'l3', status: 'outlined' },
+        ],
+      },
+    ],
+  } as unknown as PceRoadmapResponse;
+  const fromPceLessons = resolveProgressRoadmapKpi(baseMetrics, pceWithLessons);
+  assert.equal(fromPceLessons.value, 'Chặng 1 · 1/3 bài');
+  assert.equal(fromPceLessons.subtitle, 'Lộ trình B1 → B2 · Đang đi đúng hướng');
+
+  // 3. PCE framework with outlines only (pending approval)
+  const pceOutlineOnly = {
+    framework: {
+      entry_cefr: 'A2',
+      target_cefr: 'B1',
+      roadmap: {
+        module_outlines: [
+          { module_index: 1, title: 'Nền tảng giao tiếp', target_cefr: 'A2' },
+          { module_index: 2, title: 'Phản xạ tình huống', target_cefr: 'B1' },
+          { module_index: 3, title: 'Trình bày chuyên đề', target_cefr: 'B1' },
+        ],
+      },
+    },
+    modules: [],
+  } as unknown as PceRoadmapResponse;
+  const fromOutline = resolveProgressRoadmapKpi(
+    { ...baseMetrics, overallDelta: null },
+    pceOutlineOnly,
+  );
+  assert.equal(fromOutline.value, '3 chặng · A2 → B1');
+  assert.equal(fromOutline.subtitle, 'Lộ trình A2 → B1 · Chờ duyệt');
+
+  // 4. Truly no roadmap at all -> subtitle does NOT contradict with "Đang đi đúng hướng"
+  const empty = resolveProgressRoadmapKpi(baseMetrics, null);
+  assert.equal(empty.value, 'Chưa có lộ trình');
+  assert.equal(empty.subtitle, 'Chờ giáo viên thiết lập lộ trình');
+});
+
+test('UAT-ISS-05: computeLivePresenceSeconds ticks live while joined and stops once left', () => {
+  const baseMs = Date.parse('2026-12-10T08:00:00.000Z');
+
+  // Active joined event with 0 server seconds yet -> ticks elapsed seconds live
+  const active = computeLivePresenceSeconds({
+    serverTotalSeconds: 0,
+    events: [{ role: 'student', event_type: 'joined', occurred_at: '2026-12-10T08:00:00.000Z' }],
+    role: 'student',
+    nowMs: baseMs + 12_400,
+  });
+  assert.equal(active.active, true);
+  assert.equal(active.seconds, 12);
+
+  // Left event stops live ticking and stays at serverTotalSeconds
+  const left = computeLivePresenceSeconds({
+    serverTotalSeconds: 185,
+    events: [
+      { role: 'student', event_type: 'joined', occurred_at: '2026-12-10T08:00:00.000Z' },
+      { role: 'student', event_type: 'left', occurred_at: '2026-12-10T08:03:05.000Z' },
+    ],
+    role: 'student',
+    nowMs: baseMs + 250_000,
+  });
+  assert.equal(left.active, false);
+  assert.equal(left.seconds, 185);
+
+  // Local fallback before attendance GET has returned the joined event
+  const localFallback = computeLivePresenceSeconds({
+    serverTotalSeconds: 0,
+    events: [],
+    role: 'student',
+    localActiveSinceMs: baseMs,
+    nowMs: baseMs + 7_000,
+  });
+  assert.equal(localFallback.active, true);
+  assert.equal(localFallback.seconds, 7);
+
+  // Stale heartbeat beyond 95s grace window is no longer considered active
+  const stale = computeLivePresenceSeconds({
+    serverTotalSeconds: 60,
+    events: [{ role: 'teacher', event_type: 'heartbeat', occurred_at: '2026-12-10T08:00:00.000Z' }],
+    role: 'teacher',
+    nowMs: baseMs + 120_000,
+  });
+  assert.equal(stale.active, false);
+  assert.equal(stale.seconds, 60);
+});
+
+test('localDateTimeInTimezone and defaultFutureDueLocal convert accurately across timezones', () => {
+  // 2026-12-15T21:00 in Asia/Ho_Chi_Minh (+07:00) = 2026-12-15T14:00:00.000Z
+  assert.equal(
+    new Date(localDateTimeInTimezone('2026-12-15T21:00:00', 'Asia/Ho_Chi_Minh')).toISOString(),
+    '2026-12-15T14:00:00.000Z',
+  );
+  // 2026-12-15T21:00 in Asia/Tokyo (+09:00) = 2026-12-15T12:00:00.000Z
+  assert.equal(
+    new Date(localDateTimeInTimezone('2026-12-15T21:00:00', 'Asia/Tokyo')).toISOString(),
+    '2026-12-15T12:00:00.000Z',
+  );
+  // 2026-12-15T21:00 in America/New_York (EST -05:00 in December) = 2026-12-16T02:00:00.000Z
+  assert.equal(
+    new Date(localDateTimeInTimezone('2026-12-15T21:00:00', 'America/New_York')).toISOString(),
+    '2026-12-16T02:00:00.000Z',
+  );
+  assert.ok(Number.isNaN(localDateTimeInTimezone('invalid', 'Asia/Ho_Chi_Minh')));
+
+  const nowMs = Date.parse('2026-12-10T10:00:00.000Z');
+  assert.equal(defaultFutureDueLocal(3, 21, 'Asia/Ho_Chi_Minh', nowMs), '2026-12-13T21:00');
+  // At 2026-12-10T23:30Z, Tokyo (+9) is already 2026-12-11 -> +3 days = 2026-12-14T21:00
+  assert.equal(
+    defaultFutureDueLocal(3, 21, 'Asia/Tokyo', Date.parse('2026-12-10T23:30:00.000Z')),
+    '2026-12-14T21:00',
+  );
 });

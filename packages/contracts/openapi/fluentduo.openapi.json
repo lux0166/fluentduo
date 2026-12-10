@@ -1166,6 +1166,9 @@
               }
             }
           },
+          "204": {
+            "description": "No active session during silent session probe"
+          },
           "400": {
             "$ref": "#/components/responses/Problem"
           },

@@ -203,6 +203,7 @@ function useMediaMatch(query: string) {
 }
 
 function useUnreadChatCount(userId?: string | undefined): number {
+  const reloadTimerRef = useRef<number | null>(null);
   const unreadLoad = useLoad(
     userId ? `unread-chat-count:${userId}` : '',
     async (signal) => {
@@ -217,8 +218,20 @@ function useUnreadChatCount(userId?: string | undefined): number {
     { retainOnReload: true },
   );
 
+  useEffect(
+    () => () => {
+      if (reloadTimerRef.current !== null) window.clearTimeout(reloadTimerRef.current);
+    },
+    [],
+  );
+
   const refreshUnread = useEffectEvent(() => {
-    if (userId && !isSessionLogoutInProgress()) unreadLoad.reload();
+    if (!userId || isSessionLogoutInProgress()) return;
+    if (reloadTimerRef.current !== null) window.clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = window.setTimeout(() => {
+      reloadTimerRef.current = null;
+      if (userId && !isSessionLogoutInProgress()) unreadLoad.reload();
+    }, 150);
   });
 
   const { connected: sseConnected } = useRealtimeStream(

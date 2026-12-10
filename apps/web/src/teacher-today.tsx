@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { IconArrowRight, IconSparkles } from '@tabler/icons-react';
-import { request, safeHttpsUrl, useAction, useLoad } from './api';
+import { isSessionLogoutInProgress, request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Output, User } from './api';
 import { skillNames } from './assessment-data';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay, timeLabel, timeRange } from './dates';
+import { useRealtimeStream } from './realtime';
 import { avatarTone, studentInitials } from './teacher-schedule-data';
 import { TeacherPreLessonBriefCard } from './teacher-pre-lesson-brief';
-import { Empty, Heading, LoadState, Notice, lessonStatus } from './ui';
+import { Empty, Heading, isLessonInProgress, LoadState, Notice, lessonStatus } from './ui';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -48,9 +49,44 @@ export function TeacherToday({ user }: { user: User }) {
     studentName: string;
     timeSlot: string;
   } | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now);
+  const reloadTimerRef = useRef<number | null>(null);
   const bulkAction = useAction();
-  const { result, reload } = useLoad('teacher:dashboard:' + user.id, (signal) =>
-    request<TeacherDashboard>('/teacher/dashboard', { signal }),
+  const { result, reload } = useLoad(
+    'teacher:dashboard:' + user.id,
+    (signal) => request<TeacherDashboard>('/teacher/dashboard', { signal }),
+    { retainOnReload: true },
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (reloadTimerRef.current !== null) window.clearTimeout(reloadTimerRef.current);
+    },
+    [],
+  );
+
+  const handleRealtimeNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    const entityType = typeof payload.entity_type === 'string' ? payload.entity_type : '';
+    const hasLessonId = typeof payload.lesson_id === 'string' && payload.lesson_id.length > 0;
+    if (entityType !== 'lesson' && entityType !== 'assignment' && !hasLessonId) return;
+    if (reloadTimerRef.current !== null) window.clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = window.setTimeout(() => {
+      reloadTimerRef.current = null;
+      if (!isSessionLogoutInProgress()) reload();
+    }, 200);
+  });
+
+  useRealtimeStream(
+    {
+      'notification.created': handleRealtimeNotification,
+    },
+    { enabled: Boolean(user.id), userId: user.id },
   );
 
   if (result.state !== 'ready') {
@@ -168,7 +204,7 @@ export function TeacherToday({ user }: { user: User }) {
                   <span>{lessonMeta}</span>
                 </div>
                 <span className={'pill ' + (lesson.status === 'scheduled' ? 'positive' : '')}>
-                  {lessonStatus[lesson.status]}
+                  {isLessonInProgress(lesson, nowMs) ? 'Đang diễn ra' : lessonStatus[lesson.status]}
                 </span>
                 {lesson.status === 'scheduled' && (
                   <Button

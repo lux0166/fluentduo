@@ -4,7 +4,12 @@ import { listPath, request, useAction, useLoad } from './api';
 import type { Assignment, Enrollment, Input, Output, User } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
-import { vietnamDateTime } from './dates';
+import {
+  defaultFutureDueLocal,
+  getUserTimezone,
+  localDateTimeInTimezone,
+  timezoneDisplayLabel,
+} from './dates';
 import { resolveStudentName } from './teacher-schedule-data';
 import { useTeacherWorkspace } from './teacher-shell';
 import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
@@ -51,6 +56,8 @@ export function AssignFromTemplateModal({
   assigned: (assignment: Assignment) => void;
 }) {
   const action = useAction();
+  const viewerTimezone = getUserTimezone();
+  const [defaultDue] = useState(() => defaultFutureDueLocal(3, 21, viewerTimezone));
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplate?.id ?? '');
   const [enrollmentId, setEnrollmentId] = useState(initialEnrollmentId || enrollments[0]?.id || '');
   const [title, setTitle] = useState(initialTemplate?.title ?? '');
@@ -123,7 +130,7 @@ export function AssignFromTemplateModal({
             event.preventDefault();
             if (!activeTemplate || !enrollmentId) return;
             const fields = new FormData(event.currentTarget);
-            const due = vietnamDateTime(String(fields.get('due')) + ':00');
+            const due = localDateTimeInTimezone(String(fields.get('due')) + ':00', viewerTimezone);
             if (!Number.isFinite(due) || due <= Date.now()) {
               setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
               return;
@@ -193,11 +200,17 @@ export function AssignFromTemplateModal({
               maxLength={10000}
             />
           </Field>
-          <Field id="tpl-due" label="Hạn nộp" help="Giờ Việt Nam." error={dueError}>
+          <Field
+            id="tpl-due"
+            label="Hạn nộp"
+            help={timezoneDisplayLabel(viewerTimezone)}
+            error={dueError}
+          >
             <TextInput
               id="tpl-due"
               name="due"
               type="datetime-local"
+              defaultValue={defaultDue}
               required
               aria-invalid={Boolean(dueError)}
               onChange={() => setDueError('')}

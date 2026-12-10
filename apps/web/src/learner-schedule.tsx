@@ -10,6 +10,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconCircleCheck,
+  IconClock,
   IconCopy,
   IconDownload,
   IconExternalLink,
@@ -84,7 +85,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Heading, LoadState, Notice, TextLink, lessonStatus } from './ui';
+import { Heading, isLessonInProgress, LoadState, Notice, TextLink, lessonStatus } from './ui';
 
 export interface ScheduleWeekData {
   lessons: readonly Lesson[];
@@ -140,7 +141,10 @@ function PeriodIcon({ period }: { period: TimetablePeriodId }) {
   return <IconMoon size={16} stroke={1.75} aria-hidden="true" />;
 }
 
-function lessonSurfaceClasses(status: Lesson['status']): string {
+function lessonSurfaceClasses(status: Lesson['status'], inProgress = false): string {
+  if (status === 'scheduled' && inProgress) {
+    return 'border-[color:var(--learner-accent-border)] bg-learner-accent-soft/45 text-foreground hover:bg-learner-accent-soft/65 hover:shadow-xs';
+  }
   if (status === 'scheduled') {
     return 'border-border bg-muted/70 text-foreground hover:border-foreground/20 hover:bg-muted hover:shadow-xs';
   }
@@ -177,12 +181,25 @@ const COMPACT_BADGE_CLASS =
 
 function CompactStatusBadge({
   status,
+  inProgress = false,
   compact = true,
 }: {
   status: Lesson['status'];
+  inProgress?: boolean;
   compact?: boolean;
 }) {
   const sizeClass = compact ? COMPACT_BADGE_CLASS : undefined;
+  if (status === 'scheduled' && inProgress) {
+    return (
+      <Badge
+        variant="success"
+        className={cn('pill positive', sizeClass)}
+        icon={<IconClock stroke={2} aria-hidden="true" />}
+      >
+        <span>Đang diễn ra</span>
+      </Badge>
+    );
+  }
   if (status === 'scheduled') {
     return (
       <Badge
@@ -323,23 +340,26 @@ function LessonReadinessCue({
 
 function TimetableLessonBlock({
   lesson,
+  nowMs,
   teacherName,
   href,
   classroomHref,
 }: {
   lesson: Lesson;
+  nowMs: number;
   teacherName?: string | undefined;
   href: string;
   classroomHref?: string | undefined;
 }) {
   const newTabHintId = useId();
+  const inProgress = isLessonInProgress(lesson, nowMs);
   const meetingLink = lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
   const meetLabel = meetingLink ? meetingLinkLabel(meetingLink.host) : null;
   return (
     <div
       className={cn(
         'group flex min-h-22 min-w-0 flex-col justify-between gap-1.5 rounded-xl border p-1.5 text-left transition-colors duration-150 xl:p-2.5',
-        lessonSurfaceClasses(lesson.status),
+        lessonSurfaceClasses(lesson.status, inProgress),
       )}
     >
       <Link
@@ -364,7 +384,7 @@ function TimetableLessonBlock({
           </span>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-1 pt-0.5">
-          <CompactStatusBadge status={lesson.status} compact />
+          <CompactStatusBadge status={lesson.status} inProgress={inProgress} compact />
           <LessonMetadataBadges lesson={lesson} compact />
         </div>
       </Link>
@@ -497,6 +517,7 @@ function TimetableSkeleton({
 
 function DesktopTimetableMatrix({
   model,
+  nowMs,
   weekHeading,
   weekParam,
   currentPeriod,
@@ -507,6 +528,7 @@ function DesktopTimetableMatrix({
   onJumpCurrentWeek,
 }: {
   model: TimetableModel;
+  nowMs: number;
   weekHeading: string;
   weekParam?: string | undefined;
   currentPeriod: TimetablePeriodId;
@@ -653,6 +675,7 @@ function DesktopTimetableMatrix({
                           <TimetableLessonBlock
                             key={lesson.id}
                             lesson={lesson}
+                            nowMs={nowMs}
                             teacherName={teacherNames.get(lesson.teacher_id)}
                             href={lessonDetailHref(lesson.id, enrollment, weekParam)}
                             classroomHref={
@@ -680,6 +703,7 @@ function DesktopTimetableMatrix({
 
 function MobileWeekStripTimetable({
   model,
+  nowMs,
   weekParam,
   teacherNames,
   enrollment,
@@ -689,6 +713,7 @@ function MobileWeekStripTimetable({
   onJumpCurrentWeek,
 }: {
   model: TimetableModel;
+  nowMs: number;
   weekParam?: string | undefined;
   teacherNames: ReadonlyMap<string, string>;
   enrollment: Enrollment;
@@ -814,6 +839,7 @@ function MobileWeekStripTimetable({
                 </div>
                 <div className="flex flex-col gap-2">
                   {dayLessons.map((lesson) => {
+                    const inProgress = isLessonInProgress(lesson, nowMs);
                     const teacherName = teacherNames.get(lesson.teacher_id);
                     const period = TIMETABLE_PERIODS[lessonPeriod(lesson.starts_at)];
                     const meetingLink =
@@ -824,7 +850,7 @@ function MobileWeekStripTimetable({
                         key={lesson.id}
                         className={cn(
                           'flex flex-col gap-2 rounded-xl border p-3 transition-colors',
-                          lessonSurfaceClasses(lesson.status),
+                          lessonSurfaceClasses(lesson.status, inProgress),
                         )}
                       >
                         <Link
@@ -850,7 +876,11 @@ function MobileWeekStripTimetable({
                               {teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
                             </span>
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              <CompactStatusBadge status={lesson.status} compact />
+                              <CompactStatusBadge
+                                status={lesson.status}
+                                inProgress={inProgress}
+                                compact
+                              />
                               <LessonMetadataBadges lesson={lesson} compact />
                             </div>
                           </div>
@@ -907,6 +937,7 @@ function MobileWeekStripTimetable({
 
 function ScheduleAgendaList({
   model,
+  nowMs,
   weekParam,
   teacherNames,
   enrollment,
@@ -914,6 +945,7 @@ function ScheduleAgendaList({
   onJumpCurrentWeek,
 }: {
   model: TimetableModel;
+  nowMs: number;
   weekParam?: string | undefined;
   teacherNames: ReadonlyMap<string, string>;
   enrollment: Enrollment;
@@ -945,6 +977,7 @@ function ScheduleAgendaList({
             </div>
             <div className="flex flex-col gap-2 p-2.5 sm:p-3">
               {dayLessons.map((lesson) => {
+                const inProgress = isLessonInProgress(lesson, nowMs);
                 const teacherName = teacherNames.get(lesson.teacher_id);
                 const period = TIMETABLE_PERIODS[lessonPeriod(lesson.starts_at)];
                 const meetingLink =
@@ -982,7 +1015,11 @@ function ScheduleAgendaList({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <CompactStatusBadge status={lesson.status} compact={false} />
+                      <CompactStatusBadge
+                        status={lesson.status}
+                        inProgress={inProgress}
+                        compact={false}
+                      />
                       <LessonMetadataBadges lesson={lesson} />
                       {lesson.status === 'scheduled' && (
                         <Link
@@ -1246,11 +1283,17 @@ export function LearnerScheduleTimetable({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [icsNotice, setIcsNotice] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const icsAction = useAction();
   const isWide = useIsWideTimetable();
   const viewerTimezone = getUserTimezone();
 
-  const now = new Date();
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const now = new Date(nowMs);
   const todayIso = dateKey(now);
   const currentPeriod = lessonPeriod(now.toISOString());
   const currentWeekStart = weekStart(todayIso);
@@ -1502,6 +1545,7 @@ export function LearnerScheduleTimetable({
           ) : viewMode === 'list' ? (
             <ScheduleAgendaList
               model={model}
+              nowMs={nowMs}
               weekParam={weekParam}
               teacherNames={result.data.teacherNames}
               enrollment={enrollment}
@@ -1511,6 +1555,7 @@ export function LearnerScheduleTimetable({
           ) : isWide ? (
             <DesktopTimetableMatrix
               model={model}
+              nowMs={nowMs}
               weekHeading={weekHeading}
               weekParam={weekParam}
               currentPeriod={currentPeriod}
@@ -1523,6 +1568,7 @@ export function LearnerScheduleTimetable({
           ) : (
             <MobileWeekStripTimetable
               model={model}
+              nowMs={nowMs}
               weekParam={weekParam}
               teacherNames={result.data.teacherNames}
               enrollment={enrollment}

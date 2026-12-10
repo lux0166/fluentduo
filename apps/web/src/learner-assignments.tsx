@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconAlertTriangle,
@@ -9,8 +9,9 @@ import {
   IconMessageChatbot,
   IconRefresh,
 } from '@tabler/icons-react';
-import { collectPages, useLoad } from './api';
+import { collectPages, isSessionLogoutInProgress, useLoad } from './api';
 import type { Assignment, Enrollment } from './api';
+import { useRealtimeStream } from './realtime';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { assignmentDeadline, AssignmentState } from './assignment-state';
@@ -161,8 +162,36 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
   const [skillFilter, setSkillFilter] = useState<Skill | ''>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const { result, reload } = useLoad(enrollment.id, (signal) =>
-    collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
+  const { result, reload } = useLoad(
+    enrollment.id,
+    (signal) => collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal),
+    { retainOnReload: true },
+  );
+
+  const realtimeReloadTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (realtimeReloadTimerRef.current !== null) {
+        window.clearTimeout(realtimeReloadTimerRef.current);
+      }
+    },
+    [],
+  );
+  const handleAssignmentNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    if (payload.entity_type !== 'assignment') return;
+    if (realtimeReloadTimerRef.current !== null) {
+      window.clearTimeout(realtimeReloadTimerRef.current);
+    }
+    realtimeReloadTimerRef.current = window.setTimeout(() => {
+      realtimeReloadTimerRef.current = null;
+      if (isSessionLogoutInProgress()) return;
+      reload();
+    }, 200);
+  });
+  useRealtimeStream(
+    { 'notification.created': handleAssignmentNotification },
+    { enabled: Boolean(enrollment.student_id), userId: enrollment.student_id },
   );
 
   const assignments = result.state === 'ready' ? result.data : [];

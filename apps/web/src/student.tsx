@@ -1,4 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   Link,
   Navigate,
@@ -18,8 +28,16 @@ import {
   IconStethoscope,
   IconVideo,
 } from '@tabler/icons-react';
-import { collectPages, request, safeHttpsUrl, useAction, useLoad } from './api';
+import {
+  collectPages,
+  isSessionLogoutInProgress,
+  request,
+  safeHttpsUrl,
+  useAction,
+  useLoad,
+} from './api';
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, User } from './api';
+import { useRealtimeStream } from './realtime';
 import { copy, errorCode, errorMessage } from './copy';
 import { fullDay, midnight, shiftDay, timeRange, weekStart } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
@@ -275,6 +293,34 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
     (signal) => loadStudentPceRoadmap(signal, enrollment.id).catch(() => null),
     { retainOnReload: true },
   );
+  const todayRealtimeTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (todayRealtimeTimerRef.current !== null) {
+        window.clearTimeout(todayRealtimeTimerRef.current);
+      }
+    },
+    [],
+  );
+  const handleTodayNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    const entityType = typeof payload.entity_type === 'string' ? payload.entity_type : '';
+    const hasLessonId = typeof payload.lesson_id === 'string' && payload.lesson_id.length > 0;
+    if (entityType !== 'lesson' && entityType !== 'assignment' && !hasLessonId) return;
+    if (todayRealtimeTimerRef.current !== null) {
+      window.clearTimeout(todayRealtimeTimerRef.current);
+    }
+    todayRealtimeTimerRef.current = window.setTimeout(() => {
+      todayRealtimeTimerRef.current = null;
+      if (isSessionLogoutInProgress()) return;
+      if (entityType === 'lesson' || hasLessonId) upcoming.reload();
+      reload();
+    }, 200);
+  });
+  useRealtimeStream(
+    { 'notification.created': handleTodayNotification },
+    { enabled: Boolean(enrollment.student_id), userId: enrollment.student_id },
+  );
   const pceRoadmap = pceRoadmapLoad.result.state === 'ready' ? pceRoadmapLoad.result.data : null;
   const upcomingLesson = upcoming.result.state === 'ready' ? upcoming.result.data : undefined;
   const next = upcomingLesson?.next;
@@ -503,6 +549,34 @@ function ScheduleList({ enrollment }: { enrollment: Enrollment }) {
       teacherNames: new Map(teachers.map((teacher) => [teacher.id, teacher.display_name])),
     };
   });
+  const scheduleRealtimeTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (scheduleRealtimeTimerRef.current !== null) {
+        window.clearTimeout(scheduleRealtimeTimerRef.current);
+      }
+    },
+    [],
+  );
+  const handleScheduleNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    const entityType = typeof payload.entity_type === 'string' ? payload.entity_type : '';
+    const hasLessonId = typeof payload.lesson_id === 'string' && payload.lesson_id.length > 0;
+    if (entityType !== 'lesson' && !hasLessonId) return;
+    if (scheduleRealtimeTimerRef.current !== null) {
+      window.clearTimeout(scheduleRealtimeTimerRef.current);
+    }
+    scheduleRealtimeTimerRef.current = window.setTimeout(() => {
+      scheduleRealtimeTimerRef.current = null;
+      if (isSessionLogoutInProgress()) return;
+      lessonsLoad.reload();
+      retryBooking();
+    }, 200);
+  });
+  useRealtimeStream(
+    { 'notification.created': handleScheduleNotification },
+    { enabled: Boolean(enrollment.student_id), userId: enrollment.student_id },
+  );
   return (
     <Suspense fallback={<LoadState />}>
       <LearnerScheduleTimetable

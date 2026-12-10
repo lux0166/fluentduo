@@ -44,7 +44,11 @@ import {
   type PeerMediaState,
   type WebRtcConnectionStatus,
 } from './classroom-webrtc';
-import { formatWaitDurationVi, getClassroomWindowState } from './classroom-window';
+import {
+  computeLivePresenceSeconds,
+  formatWaitDurationVi,
+  getClassroomWindowState,
+} from './classroom-window';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, getUserTimezone, timeLabel, timeRange, timezoneDisplayLabel } from './dates';
 import { LessonAgendaPanel } from './lesson-agenda';
@@ -77,6 +81,19 @@ const STATUS_BADGE_LABELS: Record<
   failed: { label: 'Kết nối P2P gián đoạn', variant: 'destructive' },
   disconnected: { label: 'Đã ngắt kết nối', variant: 'secondary' },
 };
+
+function resolveStatusBadgeMeta(
+  status: WebRtcConnectionStatus,
+  role: 'student' | 'teacher',
+): { label: string; variant: 'info' | 'success' | 'warning' | 'destructive' | 'secondary' } {
+  if (status === 'waiting_peer') {
+    return {
+      label: role === 'teacher' ? 'Đang chờ học viên vào lớp' : 'Đang chờ giáo viên vào lớp',
+      variant: 'info',
+    };
+  }
+  return STATUS_BADGE_LABELS[status];
+}
 
 function formatPresenceSeconds(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -302,9 +319,13 @@ function QuickLessonChat({
   enrollmentClosed: boolean;
 }) {
   const [draft, setDraft] = useState('');
+  const [localMessages, setLocalMessages] = useState<MessagesPage['items']>([]);
   const action = useAction();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastMarkedRef = useRef('');
+  const recentSentIdsRef = useRef<Map<string, number>>(new Map());
+  const threadsTimerRef = useRef<number | null>(null);
+  const messagesTimerRef = useRef<number | null>(null);
 
   const threadsLoad = useLoad(
     `classroom-chat-threads:${user.id}:${enrollmentId}:${lessonTeacherId}`,
@@ -338,19 +359,53 @@ function QuickLessonChat({
   const reloadThreads = threadsLoad.reload;
   const reloadMessages = messagesLoad.reload;
 
+  useEffect(
+    () => () => {
+      if (threadsTimerRef.current !== null) window.clearTimeout(threadsTimerRef.current);
+      if (messagesTimerRef.current !== null) window.clearTimeout(messagesTimerRef.current);
+    },
+    [],
+  );
+
+  const scheduleQuickReload = useCallback(
+    (which: 'both' | 'threads' | 'messages', delayMs = 180) => {
+      if (isSessionLogoutInProgress()) return;
+      if (which === 'both' || which === 'threads') {
+        if (threadsTimerRef.current !== null) window.clearTimeout(threadsTimerRef.current);
+        threadsTimerRef.current = window.setTimeout(() => {
+          threadsTimerRef.current = null;
+          if (!isSessionLogoutInProgress()) reloadThreads();
+        }, delayMs);
+      }
+      if (which === 'both' || which === 'messages') {
+        if (messagesTimerRef.current !== null) window.clearTimeout(messagesTimerRef.current);
+        messagesTimerRef.current = window.setTimeout(() => {
+          messagesTimerRef.current = null;
+          if (!isSessionLogoutInProgress()) reloadMessages();
+        }, delayMs);
+      }
+    },
+    [reloadThreads, reloadMessages],
+  );
+
   useRealtimeStream(
     {
       'chat.message': (payload) => {
         if (isSessionLogoutInProgress()) return;
+        const now = Date.now();
+        for (const [id, exp] of recentSentIdsRef.current) {
+          if (exp <= now) recentSentIdsRef.current.delete(id);
+        }
+        const msgId = typeof payload.message_id === 'string' ? payload.message_id : '';
+        const isOwnEcho = Boolean(msgId && recentSentIdsRef.current.has(msgId));
         if (!thread || payload.thread_id === thread.id) {
-          reloadMessages();
-          reloadThreads();
+          scheduleQuickReload(isOwnEcho ? 'threads' : 'both', 180);
         }
       },
       'chat.read': (payload) => {
         if (isSessionLogoutInProgress()) return;
         if (thread && payload.thread_id === thread.id) {
-          reloadMessages();
+          scheduleQuickReload('messages', 220);
         }
       },
     },
@@ -362,10 +417,17 @@ function QuickLessonChat({
       messagesLoad.result.state === 'ready' && Array.isArray(messagesLoad.result.data?.items)
         ? messagesLoad.result.data.items
         : [];
-    return [...raw].sort(
+    const seen = new Set<string>();
+    const merged: MessagesPage['items'] = [];
+    for (const msg of [...raw, ...localMessages]) {
+      if (seen.has(msg.id)) continue;
+      seen.add(msg.id);
+      merged.push(msg);
+    }
+    return merged.sort(
       (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id),
     );
-  }, [messagesLoad.result]);
+  }, [messagesLoad.result, localMessages]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -385,10 +447,10 @@ function QuickLessonChat({
     lastMarkedRef.current = key;
     void request(`/chat/threads/${encodeURIComponent(thread.id)}/reads`, { method: 'POST' })
       .then(() => {
-        if (!isSessionLogoutInProgress()) reloadThreads();
+        if (!isSessionLogoutInProgress()) scheduleQuickReload('threads', 150);
       })
       .catch(() => undefined);
-  }, [thread, messages, user.id, reloadThreads]);
+  }, [thread, messages, user.id, scheduleQuickReload]);
 
   if (threadsLoad.result.state === 'loading') return <LoadState />;
   if (!thread) {
@@ -441,14 +503,19 @@ function QuickLessonChat({
             const trimmed = draft.trim();
             if (!trimmed || action.busy) return;
             void action.run(async () => {
-              await action.send(
+              const sent = await action.send<MessagesPage['items'][number]>(
                 `/chat/threads/${encodeURIComponent(thread.id)}/messages`,
                 { method: 'POST', body: { body: trimmed } },
                 true,
               );
+              if (sent?.id) {
+                recentSentIdsRef.current.set(sent.id, Date.now() + 5_000);
+                setLocalMessages((prev) =>
+                  prev.some((item) => item.id === sent.id) ? prev : [...prev, sent],
+                );
+              }
               setDraft('');
-              messagesLoad.reload();
-              threadsLoad.reload();
+              scheduleQuickReload(sent?.id ? 'threads' : 'both', 180);
             });
           }}
         >
@@ -490,6 +557,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const [rtcError, setRtcError] = useState('');
   const [rtcStatus, setRtcStatus] = useState<WebRtcConnectionStatus>('idle');
   const [peerConnected, setPeerConnected] = useState(false);
+  const [localJoinedAtMs, setLocalJoinedAtMs] = useState<number | null>(null);
   const [remoteMedia, setRemoteMedia] = useState<PeerMediaState>({
     audio: false,
     video: false,
@@ -645,8 +713,12 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
           ...(media ? { media } : {}),
         });
         if (mountedRef.current && action !== 'leave' && !isSessionLogoutInProgress()) {
+          const parsedTs = Date.parse(res.occurred_at);
+          setLocalJoinedAtMs(Number.isFinite(parsedTs) ? parsedTs : Date.now());
           setPeerConnected(res.peer_connected);
           reloadAttendance();
+        } else if (mountedRef.current && action === 'leave') {
+          setLocalJoinedAtMs(null);
         }
       },
       onStatusChange: (next) => {
@@ -955,8 +1027,22 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const fallbackMeet = safeHttpsUrl(lesson.meeting_url);
   const externalRoom = safeHttpsUrl(readyToken?.room_url);
   const attendance = attendanceLoad.result.state === 'ready' ? attendanceLoad.result.data : null;
+  const teacherLivePresence = computeLivePresenceSeconds({
+    serverTotalSeconds: attendance?.summary.teacher.total_present_seconds ?? 0,
+    events: attendance?.events,
+    role: 'teacher',
+    localActiveSinceMs: role === 'teacher' ? localJoinedAtMs : null,
+    nowMs,
+  });
+  const studentLivePresence = computeLivePresenceSeconds({
+    serverTotalSeconds: attendance?.summary.student.total_present_seconds ?? 0,
+    events: attendance?.events,
+    role: 'student',
+    localActiveSinceMs: role === 'student' ? localJoinedAtMs : null,
+    nowMs,
+  });
   const timerState = formatLessonTimer(lesson.starts_at, lesson.ends_at, nowMs);
-  const statusMeta = STATUS_BADGE_LABELS[rtcStatus];
+  const statusMeta = resolveStatusBadgeMeta(rtcStatus, role);
   const viewerTzLabel = timezoneDisplayLabel(getUserTimezone());
 
   return (
@@ -1153,7 +1239,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                   </div>
                 ) : (
                   <>
-                    <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-border bg-slate-950 text-slate-100">
+                    <div className="relative flex aspect-video max-h-[340px] w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-border bg-slate-950 text-slate-100 xl:max-h-[420px]">
                       {remoteStream ? (
                         <video
                           ref={remoteVideoRef}
@@ -1219,12 +1305,13 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                     {rtcError && <Notice error>{rtcError}</Notice>}
                     {mediaNotice && <Notice tone="info">{mediaNotice}</Notice>}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Button
                           type="button"
                           variant={micEnabled ? 'outline' : 'destructive'}
                           size="sm"
+                          className="px-2.5 text-xs"
                           aria-pressed={micEnabled}
                           disabled={mediaBusy}
                           onClick={() => void toggleMic()}
@@ -1248,6 +1335,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                           type="button"
                           variant={camEnabled ? 'default' : 'outline'}
                           size="sm"
+                          className="px-2.5 text-xs"
                           aria-pressed={camEnabled}
                           disabled={mediaBusy}
                           onClick={() => void toggleCamera()}
@@ -1267,6 +1355,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                           type="button"
                           variant={screenSharing ? 'default' : 'outline'}
                           size="sm"
+                          className="px-2.5 text-xs"
                           aria-pressed={screenSharing}
                           disabled={mediaBusy}
                           onClick={() => void toggleScreenShare()}
@@ -1288,45 +1377,41 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                         </Button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {fallbackMeet && (
-                          <>
-                            <Button variant="outline" size="sm" asChild>
-                              <a
-                                href={fallbackMeet.href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-describedby={newTabHintId}
-                              >
-                                <IconExternalLink
-                                  data-icon="inline-start"
-                                  stroke={1.75}
-                                  aria-hidden="true"
-                                />
-                                <span>Liên kết dự phòng</span>
-                              </a>
-                            </Button>
-                            <span id={newTabHintId} className="sr-only">
-                              Mở trong tab mới
-                            </span>
-                          </>
-                        )}
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => void handleLeaveRoom()}
-                        >
-                          <IconPhoneOff data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                          <span>Rời phòng</span>
-                        </Button>
-                      </div>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        className="px-3 text-xs"
+                        onClick={() => void handleLeaveRoom()}
+                      >
+                        <IconPhoneOff data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                        <span>Rời phòng</span>
+                      </Button>
                     </div>
                   </>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                  <span>Phòng học 1-1 mã hóa trực tiếp (WebRTC P2P)</span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span>Phòng học 1-1 mã hóa trực tiếp (WebRTC P2P)</span>
+                    {fallbackMeet && (
+                      <>
+                        <a
+                          href={fallbackMeet.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-describedby={newTabHintId}
+                          className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                        >
+                          <IconExternalLink size={13} stroke={1.75} aria-hidden="true" />
+                          <span>Liên kết dự phòng ({fallbackMeet.host})</span>
+                        </a>
+                        <span id={newTabHintId} className="sr-only">
+                          Mở trong tab mới
+                        </span>
+                      </>
+                    )}
+                  </div>
                   <span className="tabular-nums">
                     Phiên học có hiệu lực tới {timeLabel(readyToken.expires_at)}
                   </span>
@@ -1340,19 +1425,37 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                   <IconUsers size={18} stroke={1.75} aria-hidden="true" />
                   <span>Điểm danh tự động</span>
                 </div>
-                {attendance ? (
-                  <div className="flex flex-wrap gap-3 text-xs text-muted-foreground tabular-nums">
-                    <span>
+                {attendance || localJoinedAtMs !== null ? (
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
+                    <span className="inline-flex items-center gap-1.5">
+                      {teacherLivePresence.active && (
+                        <span
+                          className="size-2 rounded-full bg-status-success-fg"
+                          aria-hidden="true"
+                        />
+                      )}
                       Giáo viên:{' '}
                       <strong className="text-foreground">
-                        {formatPresenceSeconds(attendance.summary.teacher.total_present_seconds)}
+                        {formatPresenceSeconds(teacherLivePresence.seconds)}
                       </strong>
+                      {teacherLivePresence.active && (
+                        <span className="text-status-success-fg">(Đang trong lớp)</span>
+                      )}
                     </span>
-                    <span>
+                    <span className="inline-flex items-center gap-1.5">
+                      {studentLivePresence.active && (
+                        <span
+                          className="size-2 rounded-full bg-status-success-fg"
+                          aria-hidden="true"
+                        />
+                      )}
                       Học viên:{' '}
                       <strong className="text-foreground">
-                        {formatPresenceSeconds(attendance.summary.student.total_present_seconds)}
+                        {formatPresenceSeconds(studentLivePresence.seconds)}
                       </strong>
+                      {studentLivePresence.active && (
+                        <span className="text-status-success-fg">(Đang trong lớp)</span>
+                      )}
                     </span>
                   </div>
                 ) : (
@@ -1364,7 +1467,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
             </Card>
           </div>
 
-          <aside className="flex flex-col gap-3" data-testid="classroom-sidebar">
+          <aside className="flex flex-col gap-3 pb-4" data-testid="classroom-sidebar">
             <Card>
               <CardContent className="p-4">
                 <Tabs

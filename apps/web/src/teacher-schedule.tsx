@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   IconAlertCircle,
   IconCalendar,
@@ -12,6 +12,7 @@ import {
 import { Link, useSearchParams } from 'react-router';
 import {
   collectPages,
+  isSessionLogoutInProgress,
   listPath,
   mapConcurrent,
   readStudentProfile,
@@ -44,6 +45,7 @@ import { CompletionForm } from './lesson-completion';
 import { MeetingForm } from './lesson-meeting';
 import { RescheduleModal } from './lesson-reschedule';
 import { ReassessmentReminder } from './reassessment';
+import { useRealtimeStream } from './realtime';
 import { formatSummaryHours } from './teacher-monthly-summary';
 import {
   availabilitiesForDays,
@@ -141,6 +143,16 @@ export function TeachingSchedule({ user }: { user: User }) {
     return () => window.clearInterval(timer);
   }, []);
 
+  const realtimeReloadTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (realtimeReloadTimerRef.current !== null) {
+        window.clearTimeout(realtimeReloadTimerRef.current);
+      }
+    },
+    [],
+  );
+
   const { result, reload } = useLoad(
     user.id + ':' + start + ':' + (workspace.inShell ? 'shell' : 'solo'),
     async (signal) => {
@@ -199,6 +211,29 @@ export function TeachingSchedule({ user }: { user: User }) {
   );
   const availabilitiesError =
     availabilitiesLoad.result.state === 'error' ? availabilitiesLoad.result.message : '';
+
+  const handleScheduleNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    const entityType = typeof payload.entity_type === 'string' ? payload.entity_type : '';
+    const hasLessonId = typeof payload.lesson_id === 'string' && payload.lesson_id.length > 0;
+    if (entityType !== 'lesson' && !hasLessonId) return;
+    if (realtimeReloadTimerRef.current !== null) {
+      window.clearTimeout(realtimeReloadTimerRef.current);
+    }
+    realtimeReloadTimerRef.current = window.setTimeout(() => {
+      realtimeReloadTimerRef.current = null;
+      if (isSessionLogoutInProgress()) return;
+      reload();
+      availabilitiesLoad.reload();
+    }, 200);
+  });
+
+  useRealtimeStream(
+    {
+      'notification.created': handleScheduleNotification,
+    },
+    { enabled: Boolean(user.id), userId: user.id },
+  );
 
   const currentVnMonth = todayKey.slice(0, 7);
   const summaryLoad = useLoad(
