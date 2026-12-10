@@ -210,7 +210,7 @@ test('Phase 1 capstone: rubrics, VietQR webhook, lesson lifecycle, AI teacher re
       .getByLabel('Tên bài tập (có thể sửa trước khi giao)', { exact: true })
       .fill(assignmentTitle);
     await assignRegion
-      .getByLabel('Hạn nộp (giờ Việt Nam)', { exact: true })
+      .getByLabel('Hạn nộp', { exact: true })
       .fill(dateKey(new Date(now + 3 * 86_400_000)) + 'T18:00');
     await assignRegion.getByRole('checkbox').first().check();
     await assignRegion

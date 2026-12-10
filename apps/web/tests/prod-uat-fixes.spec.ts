@@ -2335,3 +2335,421 @@ test('UAT-ISS-03 & UAT-ISS-06 #1: chat send with SSE echo causes zero net::ERR_A
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
   }
 });
+
+test('RevisionForm and AI assignment suggestion panel prefill future deadlines, display viewer timezone, and convert non-Vietnam deadlines accurately', async ({
+  page,
+}) => {
+  const teacherId = '00000000-0000-4000-8000-000000009601';
+  const studentId = '00000000-0000-4000-8000-000000009602';
+  const enrollmentId = '00000000-0000-4000-8000-000000009603';
+  const assignmentId = '00000000-0000-4000-8000-000000009604';
+  const submissionId = '00000000-0000-4000-8000-000000009605';
+  const aiJobId = '00000000-0000-4000-8000-000000009606';
+  const nowIso = new Date().toISOString();
+  const futureDueIso = new Date(Date.now() + 7 * 86_400_000).toISOString();
+
+  const teacherUser = {
+    id: teacherId,
+    display_name: 'Phạm Thu Hà',
+    email: 'teacher-tz@example.invalid',
+    status: 'active',
+    roles: ['teacher'],
+    permissions: [],
+    admin_roles: [],
+    must_change_password: false,
+    version: 1,
+    created_at: nowIso,
+  };
+  const enrollment = {
+    id: enrollmentId,
+    student_id: studentId,
+    student_display_name: 'Trần Minh Quân',
+    mentor_id: teacherId,
+    mentor_display_name: teacherUser.display_name,
+    course_id: '00000000-0000-4000-8000-000000009610',
+    course_code_snapshot: 'COMM-1V1-12',
+    course_title_snapshot: 'Tiếng Anh Giao Tiếp 1–1',
+    status: 'active',
+    version: 1,
+    created_at: nowIso,
+  };
+  const aiJobBase = {
+    id: aiJobId,
+    enrollment_id: enrollmentId,
+    requested_by: teacherId,
+    task_kind: 'assignment_suggestion',
+    context_hash: 'hash-tz-1',
+    status: 'succeeded',
+    provider: 'fixture',
+    model: 'fixture-v1',
+    input_payload: {
+      schema_version: 1,
+      task_kind: 'assignment_suggestion',
+      enrollment_id: enrollmentId,
+      scope_label: 'Writing',
+      rubric_version: 'internal-v1',
+      plan_snapshot: {
+        plan_id: '00000000-0000-4000-8000-000000009611',
+        revision: 1,
+        version: 1,
+        goal: 'Cải thiện viết luận IELTS Task 2',
+        items: [
+          {
+            item_id: '00000000-0000-4000-8000-000000009612',
+            skill: 'writing',
+            objective: 'Viết đoạn thân bài kèm dẫn chứng cụ thể',
+            target_score: 80,
+            target_date: null,
+            stage_status: 'in_progress',
+            goal_requirement: null,
+          },
+        ],
+      },
+      assignment: null,
+      submission: null,
+    },
+    output_payload: {
+      task_kind: 'assignment_suggestion',
+      title: 'Viết đoạn văn về học trực tuyến',
+      instructions: 'Viết 150 từ nêu 2 lợi ích và 1 ví dụ thực tế.',
+      skill: 'writing',
+      writing_task_type: 'general_writing',
+      suggested_due_days: 4,
+      linked_goal_item_ids: ['00000000-0000-4000-8000-000000009612'],
+      rationale: 'Phù hợp mục tiêu viết hiện tại của học viên.',
+      usage: { input_tokens: 100, output_tokens: 120, latency_ms: 80 },
+    },
+    error_code: null,
+    error_message: null,
+    attempt_count: 1,
+    started_at: nowIso,
+    finished_at: nowIso,
+    version: 1,
+    created_at: nowIso,
+    updated_at: nowIso,
+    decision: null,
+  };
+
+  const capturedRevisionPayloads: Array<Record<string, unknown>> = [];
+  const capturedAiDecisionPayloads: Array<Record<string, unknown>> = [];
+
+  await page.addInitScript(() => {
+    window.localStorage.setItem('fluentduo:timezone', 'Asia/Tokyo');
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+
+    if (path === '/auth/me') {
+      return route.fulfill({ json: teacherUser });
+    }
+    if (path === '/auth/csrf') {
+      return route.fulfill({ json: { csrf_token: 'csrf-tz-test' } });
+    }
+    if (path === '/realtime/stream') {
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+        body: 'retry: 3000\n: connected\n\n',
+      });
+    }
+    if (path === '/teachers' || path === '/public/teachers') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: teacherId,
+              display_name: teacherUser.display_name,
+              bio: 'IELTS Mentor',
+              timezone: 'Asia/Tokyo',
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/teacher/roster') {
+      return route.fulfill({
+        json: {
+          as_of: nowIso,
+          counts: {
+            total: 1,
+            active: 1,
+            at_risk: 0,
+            low_credits: 0,
+            unbooked_over_7d: 0,
+            overdue_assignments: 0,
+            pending_grading: 0,
+            due_reassessments: 0,
+            awaiting_onboarding: 0,
+            closed: 0,
+          },
+          items: [
+            {
+              enrollment_id: enrollmentId,
+              student_id: studentId,
+              student_name: 'Trần Minh Quân',
+              mentor_id: teacherId,
+              course_id: enrollment.course_id,
+              course_title: enrollment.course_title_snapshot,
+              package_units: 12,
+              onboarding_policy: 'flexible',
+              onboarding_status: 'completed',
+              status: enrollment.status,
+              version: enrollment.version,
+              available_lesson_units: 8,
+              booked_lesson_units: 0,
+              completed_lessons_count: 2,
+              last_completed_lesson_at: null,
+              next_scheduled_lesson_at: null,
+              days_since_last_lesson: null,
+              overdue_assignments_count: 0,
+              pending_grading_count: 0,
+              reassessment_due: false,
+              risk_flags: [],
+              created_at: nowIso,
+            },
+          ],
+        },
+      });
+    }
+    if (path === '/enrollments') {
+      return route.fulfill({ json: { items: [enrollment], next_cursor: null } });
+    }
+    if (path === `/enrollments/${enrollmentId}`) {
+      return route.fulfill({ json: enrollment });
+    }
+    if (path === `/enrollments/${enrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: { items: [], next_cursor: null, totals: { available: 8, reserved: 0, consumed: 2 } },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/credits`) {
+      return route.fulfill({ json: { available: 8, reserved: 0, consumed: 2, total: 10 } });
+    }
+    if (path === '/rubrics') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              version: 'internal-v1',
+              name: 'Thang nội bộ 0-100',
+              scale_min: 0,
+              scale_max: 100,
+              step: 1,
+              unit_label: 'điểm',
+              skills: ['listening', 'speaking', 'reading', 'writing'],
+              criteria: [],
+              is_default: true,
+              deprecated: false,
+            },
+          ],
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/ai-consent`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          allowed: true,
+          updated_at: nowIso,
+          updated_by: studentId,
+          version: 1,
+        },
+      });
+    }
+    if (path === '/ai-jobs' && req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          items: [aiJobBase],
+          next_cursor: null,
+          ai_enabled: true,
+          execution_mode: 'fixture',
+          provider: 'fixture',
+          model: 'fixture-v1',
+          daily_limit: 20,
+          used_today: 1,
+        },
+      });
+    }
+    if (path === `/ai-jobs/${aiJobId}/decisions` && req.method() === 'POST') {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      capturedAiDecisionPayloads.push(payload);
+      const decision = {
+        id: '00000000-0000-4000-8000-000000009620',
+        job_id: aiJobId,
+        decided_by: teacherId,
+        decision: String(payload.decision ?? 'accepted'),
+        target_entity_type: 'assignment',
+        target_entity_id: assignmentId,
+        reason: '',
+        created_at: nowIso,
+      };
+      return route.fulfill({
+        status: 201,
+        json: {
+          job: { ...aiJobBase, decision },
+          decision,
+          target_entity_type: 'assignment',
+          target_entity_id: assignmentId,
+          created_assignment: {
+            id: assignmentId,
+            enrollment_id: enrollmentId,
+            lesson_id: null,
+            teacher_id: teacherId,
+            focus_skill: 'writing',
+            title: 'Viết đoạn văn về học trực tuyến',
+            instructions: 'Viết 150 từ nêu 2 lợi ích và 1 ví dụ thực tế.',
+            due_at: String(payload.due_at ?? ''),
+            action_due_at: String(payload.due_at ?? ''),
+            submission_state: 'not_submitted',
+            version: 1,
+            created_at: nowIso,
+          },
+          created_plan: null,
+          reviewed_submission: null,
+        },
+      });
+    }
+    if (path === `/assignments/${assignmentId}`) {
+      return route.fulfill({
+        json: {
+          id: assignmentId,
+          enrollment_id: enrollmentId,
+          lesson_id: null,
+          teacher_id: teacherId,
+          focus_skill: 'writing',
+          title: 'IELTS Writing Task 2',
+          instructions: 'Write 250 words.',
+          due_at: futureDueIso,
+          action_due_at: futureDueIso,
+          submission_state: 'reviewed',
+          version: 2,
+          created_at: nowIso,
+        },
+      });
+    }
+    if (path === `/assignments/${assignmentId}/submission`) {
+      return route.fulfill({
+        json: {
+          id: submissionId,
+          assignment_id: assignmentId,
+          answer_text: 'Draft essay answer.',
+          answer_url: null,
+          score: 65,
+          feedback: 'Cần bổ sung dẫn chứng cụ thể.',
+          reviewed_by: teacherId,
+          submitted_at: nowIso,
+          reviewed_at: nowIso,
+          revision_request_id: null,
+          revision_instructions: null,
+          revision_due_at: null,
+          version: 2,
+        },
+      });
+    }
+    if (path === `/assignments/${assignmentId}/submission-attempts`) {
+      return route.fulfill({ json: { items: [], next_cursor: null, can_review: true } });
+    }
+    if (path === `/submissions/${submissionId}/revision-requests` && req.method() === 'POST') {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      capturedRevisionPayloads.push(payload);
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: '00000000-0000-4000-8000-000000009630',
+          submission_id: submissionId,
+          requested_by: teacherId,
+          instructions: String(payload.instructions ?? ''),
+          due_at: String(payload.due_at ?? ''),
+          status: 'open',
+          fulfilled_at: null,
+          cancelled_at: null,
+          cancellation_reason: null,
+          created_at: nowIso,
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/pce-roadmap`) {
+      return route.fulfill({ json: { framework: null, modules: [], packages: [] } });
+    }
+    if (path === `/enrollments/${enrollmentId}/placement-assessment`) {
+      return route.fulfill({ json: { session: null } });
+    }
+    if (
+      path.startsWith('/assignments') ||
+      path.startsWith('/lessons') ||
+      path.startsWith('/learning-plans') ||
+      path.startsWith('/assessments') ||
+      path.startsWith('/notifications') ||
+      path.startsWith('/chat/threads') ||
+      path.endsWith('/attachments') ||
+      path.includes('/goal-links')
+    ) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          unread_count: 0,
+          unread_total: 0,
+          storage_enabled: false,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  // 1. RevisionForm: prefilled default deadline, Asia/Tokyo (GMT+9) help text, past validation, and UTC conversion
+  await page.goto(`/teacher/hoc-vien/bai-tap/${assignmentId}?ho-so=${enrollmentId}`);
+  await page.getByRole('button', { name: 'Yêu cầu sửa bài', exact: true }).click();
+  const revisionDialog = page.getByRole('dialog', { name: 'Yêu cầu sửa bài', exact: true });
+  await expect(revisionDialog).toContainText('Asia/Tokyo (GMT+9)');
+  await expect(revisionDialog).not.toContainText('Giờ Việt Nam');
+
+  const revisionDueInput = revisionDialog.getByLabel('Hạn nộp bản sửa', { exact: true });
+  const prefilledRevisionDue = await revisionDueInput.inputValue();
+  expect(prefilledRevisionDue).toMatch(/^\d{4}-\d{2}-\d{2}T21:00$/);
+
+  await revisionDialog
+    .getByLabel('Nội dung cần sửa', { exact: true })
+    .fill('Bổ sung thêm 1 ví dụ thực tế cho đoạn thân bài 2.');
+  await revisionDueInput.fill('2020-01-01T10:00');
+  await revisionDialog.getByRole('button', { name: 'Gửi yêu cầu sửa bài', exact: true }).click();
+  await expect(revisionDialog).toContainText('Chọn hạn sửa sau thời điểm hiện tại.');
+  expect(capturedRevisionPayloads).toHaveLength(0);
+
+  await revisionDueInput.fill('2027-06-15T18:00');
+  await revisionDialog.getByRole('button', { name: 'Gửi yêu cầu sửa bài', exact: true }).click();
+  await expect.poll(() => capturedRevisionPayloads.length).toBe(1);
+  // 2027-06-15T18:00 in Asia/Tokyo (UTC+9) MUST convert to 2027-06-15T09:00:00.000Z (not 11:00:00.000Z)
+  expect(capturedRevisionPayloads[0]?.due_at).toBe('2027-06-15T09:00:00.000Z');
+
+  // 2. AI assignment suggestion form: label "Hạn nộp" + Asia/Tokyo (GMT+9) help, past validation, and UTC conversion
+  await page.goto(`/teacher/hoc-vien?ho-so=${enrollmentId}`);
+  const aiAssignRegion = page.getByRole('region', {
+    name: 'Trợ lý AI gợi ý bài tập',
+    exact: true,
+  });
+  await expect(aiAssignRegion).toContainText('Asia/Tokyo (GMT+9)');
+  await expect(aiAssignRegion).not.toContainText('Hạn nộp (giờ Việt Nam)');
+
+  const aiDueInput = aiAssignRegion.getByLabel('Hạn nộp', { exact: true });
+  await expect(aiDueInput).toHaveValue(/^\d{4}-\d{2}-\d{2}T21:00$/);
+
+  await aiDueInput.fill('2020-01-01T10:00');
+  await aiAssignRegion
+    .getByRole('button', { name: 'Phê duyệt & Giao bài tập', exact: true })
+    .click();
+  await expect(aiAssignRegion).toContainText('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+  expect(capturedAiDecisionPayloads).toHaveLength(0);
+
+  await aiDueInput.fill('2027-06-18T18:00');
+  await aiAssignRegion
+    .getByRole('button', { name: 'Phê duyệt & Giao bài tập', exact: true })
+    .click();
+  await expect.poll(() => capturedAiDecisionPayloads.length).toBe(1);
+  // 2027-06-18T18:00 in Asia/Tokyo (UTC+9) MUST convert to 2027-06-18T09:00:00.000Z (not 11:00:00.000Z)
+  expect(capturedAiDecisionPayloads[0]?.due_at).toBe('2027-06-18T09:00:00.000Z');
+});

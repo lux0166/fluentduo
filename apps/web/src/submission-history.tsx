@@ -2,7 +2,14 @@ import { useEffect, useId, useState } from 'react';
 import { getSubmission, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output, Submission } from './api';
 import { errorCode } from './copy';
-import { fullDay, timeLabel, vietnamDateTime } from './dates';
+import {
+  defaultFutureDueLocal,
+  fullDay,
+  getUserTimezone,
+  localDateTimeInTimezone,
+  timeLabel,
+  timezoneDisplayLabel,
+} from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -386,8 +393,9 @@ function RevisionForm({
   close: () => void;
   saved: (row: Revision) => void;
 }) {
+  const viewerTimezone = getUserTimezone();
   const [instructions, setInstructions] = useState(''),
-    [due, setDue] = useState(''),
+    [due, setDue] = useState(() => defaultFutureDueLocal(3, 21, viewerTimezone)),
     [version, setVersion] = useState(initial.version),
     [latest, setLatest] = useState<Submission>(),
     [conflict, setConflict] = useState(false),
@@ -399,7 +407,7 @@ function RevisionForm({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          const time = vietnamDateTime(due + ':00');
+          const time = localDateTimeInTimezone(due, viewerTimezone);
           if (!Number.isFinite(time) || time <= Date.now()) {
             setDueError('Chọn hạn sửa sau thời điểm hiện tại.');
             document.getElementById(id + '-due')?.focus();
@@ -443,7 +451,12 @@ function RevisionForm({
             disabled={action.busy}
           />
         </Field>
-        <Field id={id + '-due'} label="Hạn nộp bản sửa" help="Giờ Việt Nam." error={dueError}>
+        <Field
+          id={id + '-due'}
+          label="Hạn nộp bản sửa"
+          help={timezoneDisplayLabel(viewerTimezone)}
+          error={dueError}
+        >
           <TextInput
             id={id + '-due'}
             type="datetime-local"

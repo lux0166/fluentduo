@@ -4,7 +4,14 @@ import { ApiError, request, useAction, useLoad } from './api';
 import type { Assignment, Plan, Submission } from './api';
 import { useAiConsent } from './ai-consent';
 import { errorCode, errorMessage } from './copy';
-import { dateKey, fullDay, timeLabel, vietnamDateTime } from './dates';
+import {
+  defaultFutureDueLocal,
+  fullDay,
+  getUserTimezone,
+  localDateTimeInTimezone,
+  timeLabel,
+  timezoneDisplayLabel,
+} from './dates';
 import { resolveRubricMetadata } from './rubric-catalog';
 import { Field, LoadState, Modal, Notice } from './ui';
 import { Button } from '@/components/ui/button';
@@ -235,11 +242,6 @@ function aiErrorMessage(caught: unknown): string {
     return AI_ERRORS.AI_DISABLED ?? 'Trợ lý AI hiện đang tạm tắt.';
   }
   return errorMessage(caught);
-}
-
-function defaultVietnamDateTimeLocal(daysFromNow: number): string {
-  const target = new Date(Date.now() + Math.max(1, daysFromNow) * 86_400_000);
-  return dateKey(target) + 'T18:00';
 }
 
 function looksLikeChartTask(text: string): boolean {
@@ -962,6 +964,7 @@ export function AiAssignmentSuggestionPanel({
     ),
   );
   const action = useAction();
+  const viewerTimezone = getUserTimezone();
   const [polledJob, setPolledJob] = useState<AiJob | null>(null);
   const [focusSkill, setFocusSkill] = useState<'all' | Skill>('all');
   const [guidance, setGuidance] = useState('');
@@ -992,11 +995,11 @@ export function AiAssignmentSuggestionPanel({
     if (activeJob && output && activeJob.id !== syncedJobId) {
       setEditedTitle(output.title);
       setEditedInstructions(output.instructions);
-      setEditedDue(defaultVietnamDateTimeLocal(output.suggested_due_days));
+      setEditedDue(defaultFutureDueLocal(output.suggested_due_days, 21, viewerTimezone));
       setSelectedGoals(output.linked_goal_item_ids);
       setSyncedJobId(activeJob.id);
     }
-  }, [activeJob, output, syncedJobId]);
+  }, [activeJob, output, syncedJobId, viewerTimezone]);
 
   const planItems = activeJob?.input_payload.plan_snapshot?.items ?? [];
 
@@ -1035,7 +1038,7 @@ export function AiAssignmentSuggestionPanel({
           return;
         }
 
-        const dueMs = vietnamDateTime(editedDue + ':00');
+        const dueMs = localDateTimeInTimezone(editedDue, viewerTimezone);
         if (!Number.isFinite(dueMs) || dueMs <= Date.now()) {
           throw new ApiError('INVALID_DEADLINE', 422);
         }
@@ -1206,11 +1209,16 @@ export function AiAssignmentSuggestionPanel({
                     onChange={(event) => setEditedInstructions(event.target.value)}
                   />
                 </Field>
-                <Field id="ai-assign-due" label="Hạn nộp (giờ Việt Nam)">
+                <Field
+                  id="ai-assign-due"
+                  label="Hạn nộp"
+                  help={timezoneDisplayLabel(viewerTimezone)}
+                >
                   <TextInput
                     id="ai-assign-due"
                     type="datetime-local"
                     value={editedDue}
+                    aria-describedby="ai-assign-due-help"
                     disabled={action.busy || Boolean(activeJob?.decision)}
                     onChange={(event) => setEditedDue(event.target.value)}
                   />

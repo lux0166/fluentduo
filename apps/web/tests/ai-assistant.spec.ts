@@ -78,7 +78,7 @@ test('teacher uses AI assistant for assignment suggestion, writing review with q
       .getByLabel('Tên bài tập (có thể sửa trước khi giao)', { exact: true })
       .fill('Bài viết: Làm việc nhóm từ xa');
     await assignRegion
-      .getByLabel('Hạn nộp (giờ Việt Nam)', { exact: true })
+      .getByLabel('Hạn nộp', { exact: true })
       .fill(dateKey(new Date(now + 3 * 86_400_000)) + 'T18:00');
     await assignRegion
       .getByRole('button', { name: 'Phê duyệt & Giao bài tập', exact: true })

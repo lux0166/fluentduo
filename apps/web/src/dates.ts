@@ -293,8 +293,10 @@ export function defaultFutureDueLocal(
   nowMs = Date.now(),
 ): string {
   const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
-  const targetDay = shiftDay(dateKeyInTimezone(new Date(nowMs), safeTz), daysAhead);
-  const hh = String(Math.max(0, Math.min(23, Math.trunc(hour)))).padStart(2, '0');
+  const safeDays = Number.isFinite(daysAhead) ? Math.max(1, Math.trunc(daysAhead)) : 3;
+  const safeHour = Number.isFinite(hour) ? Math.max(0, Math.min(23, Math.trunc(hour))) : 21;
+  const targetDay = shiftDay(dateKeyInTimezone(new Date(nowMs), safeTz), safeDays);
+  const hh = String(safeHour).padStart(2, '0');
   return `${targetDay}T${hh}:00`;
 }
 

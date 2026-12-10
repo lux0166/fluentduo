@@ -20,7 +20,7 @@ import {
 import { ClassroomWebRtcController, type WebRtcPeerFactory } from '../src/classroom-webrtc';
 import { computeLivePresenceSeconds } from '../src/classroom-window';
 import { reconcileScratchpadLoad, type ScratchpadState } from '../src/classroom-scratchpad';
-import { defaultFutureDueLocal, localDateTimeInTimezone } from '../src/dates';
+import { defaultFutureDueLocal, localDateTimeInTimezone, timezoneDisplayLabel } from '../src/dates';
 import { resolveProgressRoadmapKpi } from '../src/learner-charts-utils';
 import { resolveNotificationDeepLink } from '../src/notifications-utils';
 import type { PceRoadmapResponse } from '../src/pce/pce-data';
@@ -824,6 +824,51 @@ test('localDateTimeInTimezone and defaultFutureDueLocal convert accurately acros
     defaultFutureDueLocal(3, 21, 'Asia/Tokyo', Date.parse('2026-12-10T23:30:00.000Z')),
     '2026-12-14T21:00',
   );
+  // Edge cases: non-positive, fractional, or non-finite daysAhead stay safely in the future
+  assert.equal(defaultFutureDueLocal(0, 21, 'Asia/Tokyo', nowMs), '2026-12-11T21:00');
+  assert.equal(defaultFutureDueLocal(-5, 21, 'Asia/Tokyo', nowMs), '2026-12-11T21:00');
+  assert.equal(defaultFutureDueLocal(2.9, 21, 'Asia/Ho_Chi_Minh', nowMs), '2026-12-12T21:00');
+  assert.equal(
+    defaultFutureDueLocal(Number.NaN, 21, 'Asia/Ho_Chi_Minh', nowMs),
+    '2026-12-13T21:00',
+  );
+  // Works both without :ss suffix (raw datetime-local value) and with explicit :ss suffix
+  assert.equal(
+    new Date(localDateTimeInTimezone('2027-06-15T18:00', 'Asia/Tokyo')).toISOString(),
+    '2027-06-15T09:00:00.000Z',
+  );
+  assert.equal(
+    new Date(localDateTimeInTimezone('2027-06-15T18:00:30', 'Asia/Tokyo')).toISOString(),
+    '2027-06-15T09:00:30.000Z',
+  );
+  assert.ok(Number.isNaN(localDateTimeInTimezone('', 'Asia/Tokyo')));
+  assert.match(timezoneDisplayLabel('Asia/Tokyo', new Date(nowMs)), /^Asia\/Tokyo \(GMT\+9\)$/);
+});
+
+test('RevisionForm and AI assignment suggestion forms respect viewer timezone without hardcoded Vietnam time', () => {
+  const submissionHistorySrc = readFileSync(
+    path.join(import.meta.dirname, '..', 'src', 'submission-history.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(submissionHistorySrc, /\bvietnamDateTime\b/);
+  assert.doesNotMatch(submissionHistorySrc, /Giờ Việt Nam/);
+  assert.match(submissionHistorySrc, /defaultFutureDueLocal\(3, 21, viewerTimezone\)/);
+  assert.match(submissionHistorySrc, /localDateTimeInTimezone\(due, viewerTimezone\)/);
+  assert.match(submissionHistorySrc, /help=\{timezoneDisplayLabel\(viewerTimezone\)\}/);
+
+  const aiAssistantSrc = readFileSync(
+    path.join(import.meta.dirname, '..', 'src', 'ai-assistant.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(aiAssistantSrc, /\bvietnamDateTime\b/);
+  assert.doesNotMatch(aiAssistantSrc, /defaultVietnamDateTimeLocal/);
+  assert.doesNotMatch(aiAssistantSrc, /Hạn nộp \(giờ Việt Nam\)/);
+  assert.match(
+    aiAssistantSrc,
+    /defaultFutureDueLocal\(output\.suggested_due_days, 21, viewerTimezone\)/,
+  );
+  assert.match(aiAssistantSrc, /localDateTimeInTimezone\(editedDue, viewerTimezone\)/);
+  assert.match(aiAssistantSrc, /help=\{timezoneDisplayLabel\(viewerTimezone\)\}/);
 });
 
 test('resolveNotificationDeepLink rewrites legacy /bai-tap/:id to valid /teacher/hoc-vien/bai-tap/:id for teachers', () => {
