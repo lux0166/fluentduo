@@ -52,6 +52,7 @@ const statusListeners = new Set<(connected: boolean) => void>();
 let activeSource: EventSource | null = null;
 let activeUserId: string | undefined;
 let reconnectTimer: number | null = null;
+let serverEndTimer: number | null = null;
 let reconnectAttempt = 0;
 let isConnected = false;
 let logoutSuspended = false;
@@ -79,7 +80,15 @@ function clearReconnectTimer() {
   }
 }
 
+function clearServerEndTimer() {
+  if (serverEndTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(serverEndTimer);
+    serverEndTimer = null;
+  }
+}
+
 function closeActiveSource() {
+  clearServerEndTimer();
   if (!activeSource) {
     resolveCloseWaiters();
     return;
@@ -127,6 +136,7 @@ function openConnection() {
   closeActiveSource();
   try {
     const source = new EventSource('/api/v1/realtime/stream', { withCredentials: true });
+    let serverEnded = false;
     activeSource = source;
 
     source.onopen = () => {
@@ -139,16 +149,26 @@ function openConnection() {
       if (activeSource !== source) return;
       closeActiveSource();
       notifyStatus(false);
-      if (!logoutSuspended) {
+      if (!logoutSuspended && !serverEnded) {
         scheduleReconnect();
       }
     };
 
     source.addEventListener('session.ended', () => {
       if (activeSource !== source) return;
+      serverEnded = true;
       clearReconnectTimer();
-      closeActiveSource();
       notifyStatus(false);
+      // Wait for the server's HTTP FIN/END_STREAM so EventSource finishes with HTTP 200
+      // (zero net::ERR_ABORTED) before cleaning up; fall back only if a proxy keeps it open.
+      if (typeof window !== 'undefined' && serverEndTimer === null) {
+        serverEndTimer = window.setTimeout(() => {
+          serverEndTimer = null;
+          if (activeSource === source) {
+            closeActiveSource();
+          }
+        }, 500);
+      }
     });
 
     for (const eventName of REALTIME_EVENTS) {
@@ -216,7 +236,7 @@ export function beginRealtimeLogout(): void {
   clearReconnectTimer();
 }
 
-export async function finishRealtimeLogout(graceMs = 150): Promise<void> {
+export async function finishRealtimeLogout(graceMs = 800): Promise<void> {
   clearReconnectTimer();
   if (activeSource && typeof window !== 'undefined' && graceMs > 0) {
     await new Promise<void>((resolve) => {

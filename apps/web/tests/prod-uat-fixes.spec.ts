@@ -1,3 +1,5 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import type { Enrollment, Lesson, User } from '../src/api';
 
@@ -152,6 +154,7 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
   let scratchpadVersion = 0;
   let scratchpadNotes = '';
   let scratchpadVocab: Array<{ term: string; meaning?: string }> = [];
+  let failNextScratchpadGet = false;
   const putVersionsSent: number[] = [];
   let logoutCalls = 0;
   let loggedOut = false;
@@ -235,6 +238,10 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
       });
     }
     if (path === `/lessons/${lessonId}/classroom/scratchpad` && req.method() === 'GET') {
+      if (failNextScratchpadGet) {
+        failNextScratchpadGet = false;
+        return route.fulfill({ status: 500, json: { code: 'SERVICE_UNAVAILABLE' } });
+      }
       return route.fulfill({
         json: {
           lesson_id: lessonId,
@@ -336,6 +343,51 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
   await scratchpad.getByRole('button', { name: 'Lưu bảng chung', exact: true }).click();
   await expect(scratchpad).toContainText('Phiên bản 2');
   expect(putVersionsSent).toEqual([0, 1]);
+
+  // Failed "Tải lại" followed by local edit + 409 VERSION_CONFLICT must preserve local text
+  // (never leak forceReload=true) and clicking "Tải bản mới" must clear the stale red 409 error
+  failNextScratchpadGet = true;
+  await scratchpad.getByRole('button', { name: 'Tải lại', exact: true }).click();
+  await expect(scratchpad).toContainText('Phiên bản 2');
+  await scratchpad.getByLabel('Ghi chú trực tiếp trong buổi học').fill('Unsaved local draft');
+  scratchpadVersion = 3;
+  scratchpadNotes = 'Teacher concurrent edit v3';
+  await scratchpad.getByRole('button', { name: 'Lưu bảng chung', exact: true }).click();
+  await expect(scratchpad.getByRole('button', { name: 'Tải bản mới', exact: true })).toBeVisible();
+  await expect(scratchpad.getByLabel('Ghi chú trực tiếp trong buổi học')).toHaveValue(
+    'Unsaved local draft',
+  );
+  await expect(
+    scratchpad.getByText(
+      'Bảng chung vừa được người kia cập nhật. Nhấn Tải bản mới để đồng bộ rồi lưu lại.',
+    ),
+  ).toBeVisible();
+
+  await scratchpad.getByRole('button', { name: 'Tải bản mới', exact: true }).click();
+  await expect(scratchpad.getByLabel('Ghi chú trực tiếp trong buổi học')).toHaveValue(
+    'Teacher concurrent edit v3',
+  );
+  await expect(scratchpad).toContainText('Phiên bản 3');
+  await expect(
+    scratchpad.getByText(
+      'Bảng chung vừa được người kia cập nhật. Nhấn Tải bản mới để đồng bộ rồi lưu lại.',
+    ),
+  ).toHaveCount(0);
+
+  // Wide desktop viewport (1920x1080): AI popup aligns flush above learner-ai-fab
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.getByTestId('learner-ai-fab').click();
+  await expect(page.getByTestId('learner-ai-popup')).toBeVisible();
+  const wideFabBox = await page.getByTestId('learner-ai-fab').boundingBox();
+  const widePopupBox = await page.getByTestId('learner-ai-popup').boundingBox();
+  if (!wideFabBox || !widePopupBox) {
+    throw new Error('Expected wide viewport fab and popup boxes');
+  }
+  expect(
+    Math.abs(widePopupBox.x + widePopupBox.width - (wideFabBox.x + wideFabBox.width)),
+  ).toBeLessThanOrEqual(2);
+  await page.getByTestId('learner-ai-fab').click();
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // 2. Schedule Google Meet non-truncation & rail tooltip dismissal (Bug #5)
   const scheduleRailLink = page
@@ -538,16 +590,27 @@ test('Bug 6, 7, 9: teacher schedule fits 1280px without overflow, shows Đang di
   const agendaPanel = page.locator('.schedule-agenda-panel');
   await expect(agendaPanel).toContainText('Đang diễn ra');
 
-  // Bug #7: Teacher live classroom 5-tab bar stays on a single row at 1280px
+  // Bug #7: Teacher live classroom 5-tab bar stays on a single row at 1280px with zero horizontal clipping
   await page.goto(`/teacher/lop-hoc/${lessonId}`);
   const sidebar = page.getByTestId('classroom-sidebar');
   await expect(sidebar).toBeVisible();
+  const tabsList = sidebar.locator('[role="tablist"]');
   const tabs = sidebar.locator('[role="tab"]');
   await expect(tabs).toHaveCount(5);
-  const tabTops = await tabs.evaluateAll((nodes) =>
-    nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
-  );
-  expect(new Set(tabTops).size).toBe(1);
+  const tabMetrics = await tabsList.evaluate((list) => {
+    const listRect = list.getBoundingClientRect();
+    const nodes = [...list.querySelectorAll('[role="tab"]')];
+    return {
+      listOverflow: list.scrollWidth - list.clientWidth,
+      tops: nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
+      anyClippedRight: nodes.some(
+        (node) => node.getBoundingClientRect().right > listRect.right + 1,
+      ),
+    };
+  });
+  expect(tabMetrics.listOverflow).toBeLessThanOrEqual(0);
+  expect(new Set(tabMetrics.tops).size).toBe(1);
+  expect(tabMetrics.anyClippedRight).toBe(false);
 
   // Bug #9: Teacher roster displays streak_days directly on cards (both 0 and >0)
   await page.goto('/teacher/hoc-vien');
@@ -555,4 +618,161 @@ test('Bug 6, 7, 9: teacher schedule fits 1280px without overflow, shows Đang di
   await expect(streakBadges).toHaveCount(2);
   await expect(page.locator('.teacher-roster-row').first()).toContainText('Chuỗi 0 ngày');
   await expect(page.locator('.teacher-roster-row').nth(1)).toContainText('Chuỗi 5 ngày');
+});
+
+test('Bug 10 real streaming SSE: logout finishes live open SSE stream with zero net::ERR_ABORTED under split write/end and WAN latency, then reconnects on re-login', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Expected Playwright baseURL');
+  const upstream = new URL(baseURL);
+
+  let loggedOut = false;
+  let sseOpenCount = 0;
+  let splitEndDelayMs = 25;
+  let flushDelayMs = 220;
+  const openStreams = new Set<http.ServerResponse>();
+
+  const proxyServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const p = reqUrl.pathname;
+
+    if (p.startsWith('/api/v1/')) {
+      const apiPath = p.slice('/api/v1'.length);
+      if (apiPath === '/realtime/stream') {
+        sseOpenCount += 1;
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+        });
+        res.write('retry: 3000\n: connected\n\n');
+        openStreams.add(res);
+        req.on('close', () => openStreams.delete(res));
+        return;
+      }
+
+      const sendJson = (status: number, body: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+
+      if (apiPath === '/auth/me') {
+        if (loggedOut) return sendJson(401, { code: 'UNAUTHENTICATED' });
+        return sendJson(200, studentUser);
+      }
+      if (apiPath === '/auth/csrf') return sendJson(200, { csrf_token: 'csrf-real-sse' });
+      if (apiPath === '/auth/sessions/current' && req.method === 'DELETE') {
+        loggedOut = true;
+        const active = [...openStreams];
+        setTimeout(() => {
+          for (const stream of active) {
+            if (!stream.writableEnded) {
+              stream.write('event: session.ended\ndata: {}\n\n');
+              setTimeout(() => {
+                if (!stream.writableEnded) stream.end();
+              }, splitEndDelayMs);
+            }
+          }
+        }, flushDelayMs);
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (apiPath === '/auth/sessions' && req.method === 'POST') {
+        loggedOut = false;
+        return sendJson(201, { user: studentUser, csrf_token: 'csrf-real-sse-2' });
+      }
+      if (apiPath === '/student/first-conversation') return sendJson(200, { available: false });
+      if (apiPath === '/enrollments')
+        return sendJson(200, { items: [enrollment], next_cursor: null });
+      if (apiPath === `/enrollments/${enrollmentId}`) return sendJson(200, enrollment);
+      if (apiPath === `/enrollments/${enrollmentId}/credit-ledger`) {
+        return sendJson(200, {
+          items: [],
+          next_cursor: null,
+          totals: { available: 8, reserved: 1, consumed: 3 },
+        });
+      }
+      if (apiPath === '/lessons')
+        return sendJson(200, { items: [makeLiveLesson()], next_cursor: null });
+      if (apiPath === '/notifications') {
+        return sendJson(200, { items: [], next_cursor: null, unread_count: 0 });
+      }
+      if (apiPath === '/chat/unread-count') {
+        return sendJson(200, { unread_chat_count: 0, unread_threads_count: 0 });
+      }
+      return sendJson(200, { items: [], next_cursor: null });
+    }
+
+    const proxyReq = http.request(
+      {
+        hostname: upstream.hostname,
+        port: upstream.port,
+        path: req.url,
+        method: req.method,
+        headers: { ...req.headers, host: upstream.host },
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode ?? 200, proxyRes.headers);
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on('error', () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+    req.pipe(proxyReq);
+  });
+
+  await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const proxyOrigin = `http://127.0.0.1:${(proxyServer.address() as AddressInfo).port}`;
+
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Network.enable');
+  const seenRequests = new Map<string, { url: string; method: string }>();
+  const cdpFailures: Array<{ url: string; method: string; errorText: string }> = [];
+  cdp.on('Network.requestWillBeSent', (event) => {
+    seenRequests.set(event.requestId, { url: event.request.url, method: event.request.method });
+  });
+  cdp.on('Network.loadingFailed', (event) => {
+    const reqInfo = seenRequests.get(event.requestId);
+    if (
+      reqInfo &&
+      (reqInfo.url.includes('/realtime/stream') || reqInfo.url.includes('/auth/sessions/current'))
+    ) {
+      cdpFailures.push({ ...reqInfo, errorText: event.errorText });
+    }
+  });
+
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`${proxyOrigin}/student`);
+    await expect(page.locator('.account-trigger')).toBeVisible();
+    await expect.poll(() => openStreams.size).toBe(1);
+
+    // Click logout while SSE stream is genuinely open; server delays 220ms + splits write/end by 25ms
+    await page.locator('.account-trigger').click();
+    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+    await expect(page).toHaveURL(/\/dang-nhap/);
+    await expect.poll(() => openStreams.size).toBe(0);
+    expect(cdpFailures).toEqual([]);
+
+    // Log back in without reloading page -> SSE stream must resume cleanly
+    splitEndDelayMs = 0;
+    flushDelayMs = 0;
+    await page.getByLabel('Email', { exact: true }).fill('student@example.invalid');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('Password123!');
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page).toHaveURL(/\/student/);
+    await expect.poll(() => sseOpenCount).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => openStreams.size).toBe(1);
+    expect(cdpFailures).toEqual([]);
+  } finally {
+    for (const stream of [...openStreams]) {
+      if (!stream.writableEnded) stream.end();
+    }
+    await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+  }
 });

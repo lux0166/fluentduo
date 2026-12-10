@@ -619,7 +619,7 @@ export function LessonRow({
   nowMs?: number;
   children?: ReactNode;
 }) {
-  const inProgress = nowMs !== undefined ? isLessonInProgress(lesson, nowMs) : false;
+  const inProgress = isLessonInProgress(lesson, nowMs ?? Date.now());
   return (
     <div className="list-row lesson-row flex flex-wrap items-center gap-3 rounded-[10px] border-t border-border p-4 first:border-t-0">
       <div className="date-tile flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] border border-border bg-muted text-foreground">

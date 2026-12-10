@@ -81,7 +81,10 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RealtimeBusService.name);
   private readonly emitter = new EventEmitter();
   private readonly activeStreams = new Set<() => void>();
-  private readonly activeStreamsByUser = new Map<string, Set<() => void>>();
+  private readonly activeStreamsByUser = new Map<
+    string,
+    Map<(reason?: string) => void, string | undefined>
+  >();
   private readonly activeStreamsBySession = new Map<string, Set<(reason?: string) => void>>();
   private listenClient: Client | undefined;
   private listenQueryQueue: Promise<unknown> = Promise.resolve();
@@ -324,10 +327,10 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       }
       this.emitter.off(channel, onEnvelope);
       this.activeStreams.delete(closeDefault);
-      const userSet = this.activeStreamsByUser.get(userId);
-      if (userSet) {
-        userSet.delete(closeDefault);
-        if (userSet.size === 0) {
+      const userMap = this.activeStreamsByUser.get(userId);
+      if (userMap) {
+        userMap.delete(cleanup);
+        if (userMap.size === 0) {
           this.activeStreamsByUser.delete(userId);
         }
       }
@@ -346,24 +349,25 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       if (!res.writableEnded && !res.destroyed) {
         if (endEvent) {
           try {
-            res.write(`event: ${endEvent}\ndata: {}\n\n`);
+            res.end(`event: ${endEvent}\ndata: {}\n\n`);
           } catch {
             // Ignore write errors on closing stream
           }
+        } else {
+          res.end();
         }
-        res.end();
       }
     };
     const closeDefault = () => cleanup();
 
     this.emitter.on(channel, onEnvelope);
     this.activeStreams.add(closeDefault);
-    let userSet = this.activeStreamsByUser.get(userId);
-    if (!userSet) {
-      userSet = new Set();
-      this.activeStreamsByUser.set(userId, userSet);
+    let userMap = this.activeStreamsByUser.get(userId);
+    if (!userMap) {
+      userMap = new Map();
+      this.activeStreamsByUser.set(userId, userMap);
     }
-    userSet.add(closeDefault);
+    userMap.set(cleanup, sessionId);
     if (sessionId) {
       let sessionSet = this.activeStreamsBySession.get(sessionId);
       if (!sessionSet) {
@@ -400,6 +404,16 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
     if (!sessionSet) return;
     for (const closeStream of [...sessionSet]) {
       closeStream('session.ended');
+    }
+  }
+
+  closeOtherUserSessionStreams(userId: string, exceptSessionId: string): void {
+    const userMap = this.activeStreamsByUser.get(userId);
+    if (!userMap) return;
+    for (const [closeStream, sid] of [...userMap.entries()]) {
+      if (sid !== exceptSessionId) {
+        closeStream('session.ended');
+      }
     }
   }
 

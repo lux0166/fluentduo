@@ -171,6 +171,10 @@ export function ClassroomScratchpad({
   }, [lessonId]);
 
   useEffect(() => {
+    if (load.result.state === 'error') {
+      forceReloadRef.current = false;
+      return;
+    }
     if (load.result.state !== 'ready') return;
     const data = load.result.data;
     const lessonChanged = initializedLesson !== lessonId;
@@ -206,27 +210,29 @@ export function ClassroomScratchpad({
         const remoteUpdatedAt = typeof payload.updated_at === 'string' ? payload.updated_at : null;
         const updatedBy = typeof payload.updated_by === 'string' ? payload.updated_by : null;
 
-        setState((prev) => {
-          const merged = mergeScratchpadRemoteUpdate(prev, {
+        const current = stateRef.current;
+        const merged = mergeScratchpadRemoteUpdate(current, {
+          shared_notes: sharedNotes,
+          vocab_items: vocabItems,
+          version,
+        });
+        if (merged.conflict) {
+          setRemoteConflict({
+            lesson_id: lessonId,
             shared_notes: sharedNotes,
             vocab_items: vocabItems,
             version,
+            updated_by: updatedBy,
+            updated_at: remoteUpdatedAt,
           });
-          if (merged.conflict) {
-            setRemoteConflict({
-              lesson_id: lessonId,
-              shared_notes: sharedNotes,
-              vocab_items: vocabItems,
-              version,
-              updated_by: updatedBy,
-              updated_at: remoteUpdatedAt,
-            });
-          } else if (version > prev.version) {
-            setUpdatedAt(remoteUpdatedAt);
-            setRemoteConflict(null);
-          }
-          return merged.state;
-        });
+          return;
+        }
+        if (version > current.version) {
+          stateRef.current = merged.state;
+          setState(merged.state);
+          setUpdatedAt(remoteUpdatedAt);
+          setRemoteConflict(null);
+        }
       },
     },
     { userId },
@@ -249,6 +255,7 @@ export function ClassroomScratchpad({
       setVocabError('Bảng từ vựng đã đạt tối đa 200 mục.');
       return;
     }
+    forceReloadRef.current = false;
     setVocabError('');
     setSavedNotice('');
     setState((prev) => ({
@@ -263,6 +270,7 @@ export function ClassroomScratchpad({
 
   function handleRemoveVocab(index: number) {
     if (readOnly) return;
+    forceReloadRef.current = false;
     setSavedNotice('');
     setState((prev) => ({
       ...prev,
@@ -273,6 +281,7 @@ export function ClassroomScratchpad({
 
   function handleSave() {
     if (readOnly || saveAction.busy) return;
+    forceReloadRef.current = false;
     setSavedNotice('');
     void saveAction.run(
       async () => {
@@ -342,14 +351,18 @@ export function ClassroomScratchpad({
               variant="outline"
               size="sm"
               onClick={() => {
-                setState({
+                forceReloadRef.current = false;
+                const nextState: ScratchpadState = {
                   shared_notes: remoteConflict.shared_notes,
                   vocab_items: remoteConflict.vocab_items.map((item) => ({ ...item })),
                   version: remoteConflict.version,
                   dirty: false,
-                });
+                };
+                stateRef.current = nextState;
+                setState(nextState);
                 setUpdatedAt(remoteConflict.updated_at);
                 setRemoteConflict(null);
+                saveAction.clearError();
               }}
             >
               <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
@@ -368,6 +381,7 @@ export function ClassroomScratchpad({
           placeholder="Ghi mẫu câu, sửa phát âm hoặc dàn ý luyện nói trong buổi học..."
           value={state.shared_notes}
           onChange={(event) => {
+            forceReloadRef.current = false;
             setSavedNotice('');
             setState((prev) => ({ ...prev, shared_notes: event.target.value, dirty: true }));
           }}
@@ -466,6 +480,9 @@ export function ClassroomScratchpad({
 
       {savedNotice && <Notice>{savedNotice}</Notice>}
       {saveAction.error && <Notice error>{saveAction.error}</Notice>}
+      {load.result.state === 'error' && initializedLesson === lessonId && !saveAction.error && (
+        <Notice error>{load.result.message}</Notice>
+      )}
 
       {!readOnly && (
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
@@ -477,6 +494,7 @@ export function ClassroomScratchpad({
             onClick={() => {
               forceReloadRef.current = true;
               setSavedNotice('');
+              saveAction.clearError();
               load.reload();
             }}
           >

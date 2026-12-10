@@ -184,7 +184,9 @@ export class AuthController {
   @HttpCode(204)
   @ApiNoContentResponse()
   async revokeOtherSessions(@Req() request: AuthRequest): Promise<void> {
-    await this.sessions.revokeOtherSessions(actorFrom(request));
+    const actor = actorFrom(request);
+    await this.sessions.revokeOtherSessions(actor);
+    this.realtime?.closeOtherUserSessionStreams(actor.id, actor.session_id);
   }
   @Delete('sessions/:id')
   @HttpCode(204)

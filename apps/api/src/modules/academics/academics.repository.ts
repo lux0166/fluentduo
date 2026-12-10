@@ -175,10 +175,18 @@ function mapTeacherProfile<
     avg_rating: string | number | null;
   },
 >(row: T): Omit<T, 'avg_rating'> & { avatar_url: string | null; avg_rating: number | null } {
+  const pending =
+    row.pending_profile_json && Array.isArray(row.pending_profile_json.certifications)
+      ? {
+          ...row.pending_profile_json,
+          certifications: normalizeCertifications(row.pending_profile_json.certifications),
+        }
+      : row.pending_profile_json;
   return {
     ...row,
     languages: Array.isArray(row.languages) ? row.languages : ['vi', 'en'],
     certifications: normalizeCertifications(row.certifications),
+    pending_profile_json: pending,
     avatar_url: publicAvatarUrl(row.user_id, row.avatar_r2_key),
     avg_rating: row.avg_rating === null ? null : Number(row.avg_rating),
   };

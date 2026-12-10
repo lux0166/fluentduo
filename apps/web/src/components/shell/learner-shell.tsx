@@ -826,7 +826,7 @@ function LearnerShellInner({
           aria-hidden={!isAiVisible || undefined}
           data-testid="learner-ai-popup"
           className={cn(
-            'learner-fleet-aside-panel fixed right-4 bottom-20 z-40 h-[min(520px,calc(100dvh-10rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-[4.25rem] md:h-[min(560px,calc(100dvh-10rem))]',
+            'learner-fleet-aside-panel fixed right-4 bottom-20 z-40 h-[min(520px,calc(100dvh-10rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-[max(0.75rem,calc((100vw-1440px)/2+0.75rem))] md:bottom-[4.25rem] md:h-[min(560px,calc(100dvh-10rem))]',
             isAiVisible ? 'flex' : 'hidden',
           )}
         >

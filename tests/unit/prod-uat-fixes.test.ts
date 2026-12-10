@@ -14,6 +14,7 @@ const UNRELATED_TEACHER_ID = '44444444-4444-4444-8444-444444444444';
 const ENROLLMENT_ID = '55555555-5555-4555-8555-555555555555';
 const SESSION_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const SESSION_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const SESSION_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 function makeActor(
   id: string,
@@ -148,8 +149,9 @@ test('RealtimeBusService.closeSessionStreams ends only the logged-out session SS
       flushHeaders: () => void;
       setTimeout: (ms: number) => void;
       write: (chunk: string) => boolean;
-      end: () => void;
+      end: (chunk?: string) => void;
     };
+    const endChunks: string[] = [];
     res.writableEnded = false;
     res.destroyed = false;
     res.statusCode = 200;
@@ -167,26 +169,36 @@ test('RealtimeBusService.closeSessionStreams ends only the logged-out session SS
       chunks.push(chunk);
       return true;
     };
-    res.end = () => {
+    res.end = (chunk?: string) => {
+      if (chunk) {
+        chunks.push(chunk);
+        endChunks.push(chunk);
+      }
       res.writableEnded = true;
     };
-    return { req, res, chunks };
+    return { req, res, chunks, endChunks };
   }
 
   const streamA = createFakeStream();
   const streamB = createFakeStream();
+  const streamOtherUser = createFakeStream();
 
   bus.openStream(STUDENT_ID, streamA.req as never, streamA.res as never, SESSION_A);
   bus.openStream(STUDENT_ID, streamB.req as never, streamB.res as never, SESSION_B);
-  assert.equal(bus.activeStreamCount(), 2);
+  bus.openStream(MENTOR_ID, streamOtherUser.req as never, streamOtherUser.res as never, SESSION_C);
+  assert.equal(bus.activeStreamCount(), 3);
 
   // Simulate logout through AuthController for SESSION_A only
   let loggedOutSession = '';
+  let revokedOthersActor = '';
   let clearedCookie = '';
   const controller = new AuthController(
     {
       logout: async (actor: Actor) => {
         loggedOutSession = actor.session_id;
+      },
+      revokeOtherSessions: async (actor: Actor) => {
+        revokedOthersActor = actor.session_id;
       },
     } as never,
     {} as never,
@@ -209,11 +221,29 @@ test('RealtimeBusService.closeSessionStreams ends only the logged-out session SS
   assert.ok(clearedCookie.length > 0);
   assert.equal(streamA.res.writableEnded, true);
   assert.ok(
-    streamA.chunks.some((chunk) => chunk.includes('event: session.ended')),
-    'Expected session.ended event on logged-out SSE stream',
+    streamA.endChunks.some((chunk) => chunk.includes('event: session.ended')),
+    'Expected session.ended event delivered atomically via res.end()',
   );
   assert.equal(streamB.res.writableEnded, false, 'Other device session stream must remain active');
-  assert.equal(bus.activeStreamCount(), 1);
+  assert.equal(streamOtherUser.res.writableEnded, false, 'Other user stream must remain active');
+  assert.equal(bus.activeStreamCount(), 2);
+
+  // Open a new session for STUDENT_ID and revoke other sessions -> closes SESSION_B only
+  const streamD = createFakeStream();
+  const SESSION_D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  bus.openStream(STUDENT_ID, streamD.req as never, streamD.res as never, SESSION_D);
+  assert.equal(bus.activeStreamCount(), 3);
+
+  await controller.revokeOtherSessions({
+    actor: makeActor(STUDENT_ID, 'student', SESSION_D),
+  } as never);
+
+  assert.equal(revokedOthersActor, SESSION_D);
+  assert.equal(streamB.res.writableEnded, true);
+  assert.ok(streamB.endChunks.some((chunk) => chunk.includes('event: session.ended')));
+  assert.equal(streamD.res.writableEnded, false, 'Current session stream must remain active');
+  assert.equal(streamOtherUser.res.writableEnded, false, 'Other user stream must remain active');
+  assert.equal(bus.activeStreamCount(), 2);
 
   await bus.onModuleDestroy();
 });
