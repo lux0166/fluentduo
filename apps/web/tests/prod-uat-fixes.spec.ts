@@ -776,3 +776,293 @@ test('Bug 10 real streaming SSE: logout finishes live open SSE stream with zero 
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
   }
 });
+
+test('Bug 10 classroom direct logout (Student & Teacher): cleanly leaves room before DELETE /auth/sessions/current, finishes 204/SSE with zero net::ERR_ABORTED, fires zero post-logout 401s or spurious expired alert, and restores real expiry detection after re-login', async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Expected Playwright baseURL');
+  const upstream = new URL(baseURL);
+  const liveLesson = makeLiveLesson();
+
+  let activeRole: 'student' | 'teacher' = 'student';
+  let loggedOut = false;
+  let forceNextProtected401 = false;
+  const openStreams = new Set<http.ServerResponse>();
+  const eventLog: Array<{ kind: string; detail: string }> = [];
+  const postLogoutRequests: Array<{ method: string; path: string }> = [];
+
+  const proxyServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const p = reqUrl.pathname;
+
+    if (p.startsWith('/api/v1/')) {
+      const apiPath = p.slice('/api/v1'.length);
+      const sendJson = (status: number, body: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+
+      if (apiPath === '/realtime/stream') {
+        if (loggedOut) return sendJson(401, { code: 'UNAUTHENTICATED' });
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+        });
+        res.write('retry: 3000\n: connected\n\n');
+        openStreams.add(res);
+        req.on('close', () => openStreams.delete(res));
+        return;
+      }
+      if (apiPath === '/auth/csrf') {
+        return sendJson(200, { csrf_token: loggedOut ? 'prelogin-csrf' : 'session-csrf' });
+      }
+      if (apiPath === '/auth/sessions/current' && req.method === 'DELETE') {
+        eventLog.push({ kind: 'logout', detail: activeRole });
+        loggedOut = true;
+        const active = [...openStreams];
+        setTimeout(() => {
+          for (const stream of active) {
+            if (!stream.writableEnded) {
+              stream.end('event: session.ended\ndata: {}\n\n');
+            }
+          }
+        }, 70);
+        setTimeout(() => {
+          res.writeHead(204);
+          res.end();
+        }, 50);
+        return;
+      }
+      if (apiPath === '/auth/sessions' && req.method === 'POST') {
+        loggedOut = false;
+        const user = activeRole === 'student' ? studentUser : teacherUser;
+        return sendJson(201, { user, csrf_token: 'session-csrf-relogin' });
+      }
+      if (loggedOut) {
+        postLogoutRequests.push({
+          method: req.method ?? 'GET',
+          path: reqUrl.pathname + reqUrl.search,
+        });
+        return sendJson(401, { code: 'UNAUTHENTICATED' });
+      }
+      if (apiPath === '/auth/me') {
+        return sendJson(200, activeRole === 'student' ? studentUser : teacherUser);
+      }
+      if (forceNextProtected401 && (apiPath === '/lessons' || apiPath === `/lessons/${lessonId}`)) {
+        forceNextProtected401 = false;
+        loggedOut = true;
+        return sendJson(401, { code: 'UNAUTHENTICATED' });
+      }
+      if (apiPath === '/student/first-conversation') return sendJson(200, { available: false });
+      if (apiPath === '/enrollments') {
+        return sendJson(200, { items: [enrollment], next_cursor: null });
+      }
+      if (apiPath === `/enrollments/${enrollmentId}`) return sendJson(200, enrollment);
+      if (apiPath === `/enrollments/${enrollmentId}/credit-ledger`) {
+        return sendJson(200, {
+          items: [],
+          next_cursor: null,
+          totals: { available: 8, reserved: 1, consumed: 3 },
+        });
+      }
+      if (apiPath === '/lessons') return sendJson(200, { items: [liveLesson], next_cursor: null });
+      if (apiPath === `/lessons/${lessonId}`) return sendJson(200, liveLesson);
+      if (apiPath === `/lessons/${lessonId}/classroom/token`) {
+        return sendJson(200, {
+          mode: 'webrtc_p2p',
+          provider: 'webrtc_p2p',
+          session_id: `00000000-0000-4000-8000-00000000918${activeRole === 'student' ? '1' : '2'}`,
+          room_id: `lesson:${lessonId}`,
+          participant_role: activeRole,
+          peer_connected: false,
+          room_url: null,
+          token: null,
+          ice_servers: [],
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        });
+      }
+      if (apiPath === `/lessons/${lessonId}/classroom/presence`) {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as {
+            action?: string;
+          };
+          eventLog.push({ kind: 'presence', detail: parsed.action ?? 'unknown' });
+          sendJson(200, { ok: true, peer_connected: false });
+        });
+        return;
+      }
+      if (apiPath === `/lessons/${lessonId}/attendance-log`) {
+        return sendJson(200, {
+          lesson_id: lessonId,
+          events: [],
+          summary: {
+            teacher: { total_present_seconds: 0 },
+            student: { total_present_seconds: 0 },
+          },
+        });
+      }
+      if (apiPath === '/teacher/roster') {
+        return sendJson(200, {
+          as_of: new Date().toISOString(),
+          counts: { total: 1 },
+          items: [],
+        });
+      }
+      if (apiPath === '/notifications') {
+        return sendJson(200, { items: [], next_cursor: null, unread_count: 0 });
+      }
+      if (apiPath === '/chat/unread-count') {
+        return sendJson(200, { unread_chat_count: 0, unread_threads_count: 0 });
+      }
+      return sendJson(200, { items: [], next_cursor: null });
+    }
+
+    const proxyReq = http.request(
+      {
+        hostname: upstream.hostname,
+        port: upstream.port,
+        path: req.url,
+        method: req.method,
+        headers: { ...req.headers, host: upstream.host },
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode ?? 200, proxyRes.headers);
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on('error', () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+    req.pipe(proxyReq);
+  });
+
+  await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const proxyOrigin = `http://127.0.0.1:${(proxyServer.address() as AddressInfo).port}`;
+
+  try {
+    for (const role of ['student', 'teacher'] as const) {
+      activeRole = role;
+      loggedOut = false;
+      forceNextProtected401 = false;
+      eventLog.length = 0;
+      postLogoutRequests.length = 0;
+
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Network.enable');
+
+      const seenRequests = new Map<string, { url: string; method: string }>();
+      const cdpFailures: Array<{ url: string; method: string; errorText: string }> = [];
+      const http4xxResponses: Array<{ url: string; method: string; status: number }> = [];
+      const finishedUrls: string[] = [];
+
+      cdp.on('Network.requestWillBeSent', (event) => {
+        seenRequests.set(event.requestId, { url: event.request.url, method: event.request.method });
+      });
+      cdp.on('Network.responseReceived', (event) => {
+        const reqInfo = seenRequests.get(event.requestId);
+        if (reqInfo && event.response.status >= 400) {
+          http4xxResponses.push({ ...reqInfo, status: event.response.status });
+        }
+      });
+      cdp.on('Network.loadingFinished', (event) => {
+        const reqInfo = seenRequests.get(event.requestId);
+        if (reqInfo) finishedUrls.push(`${reqInfo.method} ${reqInfo.url}`);
+      });
+      cdp.on('Network.loadingFailed', (event) => {
+        const reqInfo = seenRequests.get(event.requestId);
+        if (reqInfo) {
+          cdpFailures.push({ ...reqInfo, errorText: event.errorText });
+        }
+      });
+
+      try {
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.goto(`${proxyOrigin}/${role}/lop-hoc/${lessonId}`);
+        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect.poll(() => openStreams.size).toBe(1);
+        await expect
+          .poll(() =>
+            eventLog.some((entry) => entry.kind === 'presence' && entry.detail === 'join'),
+          )
+          .toBe(true);
+
+        // Expire the 30s student enrollment gate cache TTL before clicking logout so any
+        // mid-logout re-render would previously trigger GET /enrollments?role=student&limit=1 -> 401
+        await page.evaluate(() => {
+          const realNow = Date.now.bind(Date);
+          Date.now = () => realNow() + 35_000;
+        });
+
+        if (role === 'student') {
+          await page.locator('.account-trigger').click();
+        } else {
+          await page.locator('details.account summary').click();
+        }
+        await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+        await expect(page).toHaveURL(/\/dang-nhap/);
+        await expect.poll(() => openStreams.size).toBe(0);
+        await page.waitForTimeout(300);
+
+        // Verify classroom leave completed BEFORE DELETE /auth/sessions/current
+        const leaveIndex = eventLog.findIndex(
+          (entry) => entry.kind === 'presence' && entry.detail === 'leave',
+        );
+        const logoutIndex = eventLog.findIndex((entry) => entry.kind === 'logout');
+        expect(leaveIndex).toBeGreaterThanOrEqual(0);
+        expect(logoutIndex).toBeGreaterThan(leaveIndex);
+
+        // Zero post-logout requests, zero 401s, zero net::ERR_ABORTED, zero spurious expired alert
+        expect(postLogoutRequests).toEqual([]);
+        expect(http4xxResponses).toEqual([]);
+        expect(cdpFailures).toEqual([]);
+        expect(
+          finishedUrls.some(
+            (entry) => entry.includes('DELETE ') && entry.includes('/auth/sessions/current'),
+          ),
+        ).toBe(true);
+        expect(
+          finishedUrls.some(
+            (entry) => entry.includes('GET ') && entry.includes('/realtime/stream'),
+          ),
+        ).toBe(true);
+        await expect(page.getByText(/Phiên đăng nhập đã hết hạn/)).toHaveCount(0);
+
+        // Re-login as Student without reload and verify genuine 401 expiry STILL shows expired alert
+        if (role === 'student') {
+          await page.getByLabel('Email', { exact: true }).fill('student@example.invalid');
+          await page.getByLabel('Mật khẩu', { exact: true }).fill('Password123!');
+          await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+          await expect(page).toHaveURL(/\/student/);
+          await expect.poll(() => openStreams.size).toBe(1);
+
+          // Pure client-side SPA navigation (no page reload) to prove endSessionLogout() restored expiry handling
+          forceNextProtected401 = true;
+          await page
+            .locator('.learner-fleet-rail nav.nav-dock')
+            .getByRole('link', { name: 'Lịch học 1-1', exact: true })
+            .click();
+          await expect(page).toHaveURL(/\/dang-nhap/);
+          await expect(
+            page.getByText('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.', {
+              exact: true,
+            }),
+          ).toBeVisible();
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    for (const stream of [...openStreams]) {
+      if (!stream.writableEnded) stream.end();
+    }
+    await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+  }
+});

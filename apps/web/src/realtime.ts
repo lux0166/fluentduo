@@ -65,9 +65,10 @@ function resolveCloseWaiters() {
   closeWaiters.clear();
 }
 
-function notifyStatus(next: boolean) {
+function notifyStatus(next: boolean, suppressListeners = false) {
   if (isConnected === next) return;
   isConnected = next;
+  if (suppressListeners) return;
   for (const listener of [...statusListeners]) {
     listener(next);
   }
@@ -148,7 +149,7 @@ function openConnection() {
     source.onerror = () => {
       if (activeSource !== source) return;
       closeActiveSource();
-      notifyStatus(false);
+      notifyStatus(false, logoutSuspended);
       if (!logoutSuspended && !serverEnded) {
         scheduleReconnect();
       }
@@ -158,7 +159,7 @@ function openConnection() {
       if (activeSource !== source) return;
       serverEnded = true;
       clearReconnectTimer();
-      notifyStatus(false);
+      notifyStatus(false, logoutSuspended);
       // Wait for the server's HTTP FIN/END_STREAM so EventSource finishes with HTTP 200
       // (zero net::ERR_ABORTED) before cleaning up; fall back only if a proxy keeps it open.
       if (typeof window !== 'undefined' && serverEndTimer === null) {
@@ -173,7 +174,7 @@ function openConnection() {
 
     for (const eventName of REALTIME_EVENTS) {
       source.addEventListener(eventName, (event) => {
-        if (activeSource !== source) return;
+        if (logoutSuspended || activeSource !== source) return;
         const payload = parseRealtimePayload((event as MessageEvent).data);
         for (const subscriber of [...subscribers.values()]) {
           try {
@@ -252,12 +253,15 @@ export async function finishRealtimeLogout(graceMs = 800): Promise<void> {
   closeActiveSource();
   reconnectAttempt = 0;
   activeUserId = undefined;
-  notifyStatus(false);
+  notifyStatus(false, true);
 }
 
 export function resumeRealtimeStream(): void {
   if (!logoutSuspended) return;
   logoutSuspended = false;
+  for (const listener of [...statusListeners]) {
+    listener(isConnected);
+  }
   syncConnection();
 }
 

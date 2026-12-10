@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { IconBell } from '@tabler/icons-react';
 import { NavLink } from 'react-router';
-import { request, useLoad } from '@/api';
+import { isSessionLogoutInProgress, request, useLoad } from '@/api';
 import type { Output } from '@/api';
 import { cn } from '@/lib/utils';
 import { useRealtimeStream } from '@/realtime';
@@ -38,11 +38,13 @@ export function useUnreadNotificationsCount(
   }, [notifications.result]);
 
   const refreshUnread = useEffectEvent(() => {
-    if (overrideCount === undefined && userId) notifications.reload();
+    if (overrideCount === undefined && userId && !isSessionLogoutInProgress()) {
+      notifications.reload();
+    }
   });
 
   const handleNotificationCreated = useEffectEvent((payload: Record<string, unknown>) => {
-    if (overrideCount !== undefined || !userId) return;
+    if (overrideCount !== undefined || !userId || isSessionLogoutInProgress()) return;
     const id = typeof payload.notification_id === 'string' ? payload.notification_id : '';
     if (!id || !seenNotificationIds.current.has(id)) {
       if (id) seenNotificationIds.current.add(id);

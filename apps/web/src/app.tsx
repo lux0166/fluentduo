@@ -1,7 +1,18 @@
 import { Component, lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { ApiError, clearSessionToken, request, sessionGateState, useAction, useLoad } from './api';
+import {
+  ApiError,
+  beginSessionLogout,
+  clearSessionToken,
+  endSessionLogout,
+  isSessionLogoutInProgress,
+  request,
+  runPreLogoutHooks,
+  sessionGateState,
+  useAction,
+  useLoad,
+} from './api';
 import type { Output, User } from './api';
 import { roles } from './copy';
 import {
@@ -247,9 +258,10 @@ function Workspace({
     { retainOnReload: true },
   );
   const refreshUnread = useEffectEvent(() => {
-    if (isAdminWorkspace) notifications.reload();
+    if (isAdminWorkspace && !isSessionLogoutInProgress()) notifications.reload();
   });
   const handleRealtimeSignal = useEffectEvent(() => {
+    if (isSessionLogoutInProgress()) return;
     notifyUnreadNotificationsChanged();
     if (isAdminWorkspace) notifications.reload();
   });
@@ -678,6 +690,7 @@ export function App() {
   const [expired, setExpired] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const skipReturnToRef = useRef(false);
+  const logoutInFlightRef = useRef<Promise<void> | null>(null);
   const navigate = useNavigate();
   const { pathname, search, hash, state } = useLocation();
   useEffect(() => {
@@ -720,14 +733,20 @@ export function App() {
   const loaded = useLoad(isPublic ? 'session:public' : 'session:private', async (signal) => {
     if (isPublic) return null;
     try {
-      return await request<User>('/auth/me', { signal });
+      const me = await request<User>('/auth/me', { signal });
+      endSessionLogout();
+      return me;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return null;
       throw error;
     }
   });
   const expire = useEffectEvent(() => {
+    if (isSessionLogoutInProgress()) return;
     const suppressReturnTo = skipReturnToRef.current;
+    beginSessionLogout();
+    beginRealtimeLogout();
+    void finishRealtimeLogout(0);
     clearSessionToken();
     setSession(null);
     setExpired(!suppressReturnTo);
@@ -770,6 +789,7 @@ export function App() {
             key={hash}
             token={new URLSearchParams(hash.slice(1)).get('token') ?? ''}
             finished={(next) => {
+              endSessionLogout();
               resumeRealtimeStream();
               setSession(next);
               setExpired(false);
@@ -874,23 +894,37 @@ export function App() {
   const user = gate.user;
 
   async function logout() {
-    skipReturnToRef.current = true;
-    beginRealtimeLogout();
+    if (logoutInFlightRef.current) return logoutInFlightRef.current;
+    const run = (async () => {
+      skipReturnToRef.current = true;
+      beginSessionLogout();
+      beginRealtimeLogout();
+      await runPreLogoutHooks(1500);
+      try {
+        await request<void>('/auth/sessions/current', { method: 'DELETE' });
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401)) {
+          skipReturnToRef.current = false;
+          endSessionLogout();
+          resumeRealtimeStream();
+          throw error;
+        }
+      }
+      await finishRealtimeLogout();
+      clearSessionToken();
+      setSession(null);
+      setExpired(false);
+      setAuthNotice('');
+      navigate('/dang-nhap', { replace: true, state: null });
+    })();
+    logoutInFlightRef.current = run;
     try {
-      await request<void>('/auth/sessions/current', { method: 'DELETE', keepalive: true });
-    } catch (error) {
-      if (!(error instanceof ApiError && error.status === 401)) {
-        skipReturnToRef.current = false;
-        resumeRealtimeStream();
-        throw error;
+      await run;
+    } finally {
+      if (logoutInFlightRef.current === run) {
+        logoutInFlightRef.current = null;
       }
     }
-    await finishRealtimeLogout();
-    clearSessionToken();
-    setSession(null);
-    setExpired(false);
-    setAuthNotice('');
-    navigate('/dang-nhap', { replace: true, state: null });
   }
 
   const isProtectedPath = /^\/(student|teacher|admin|doi-mat-khau)(?:\/|$)/.test(pathname);
@@ -936,6 +970,7 @@ export function App() {
               user && voluntaryPasswordChange ? workspaceDestination(user, returnTo) : undefined
             }
             finished={(next) => {
+              endSessionLogout();
               resumeRealtimeStream();
               setSession(next);
               setExpired(false);
@@ -988,6 +1023,9 @@ export function App() {
         if (row.id === user.id) setSession(row);
       }}
       revoked={(reason) => {
+        beginSessionLogout();
+        beginRealtimeLogout();
+        void finishRealtimeLogout(0);
         clearSessionToken();
         skipReturnToRef.current = true;
         setSession(null);

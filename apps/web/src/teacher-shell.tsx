@@ -24,7 +24,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
-import { request, useLoad } from './api';
+import { isSessionLogoutInProgress, request, useLoad } from './api';
 import type { Enrollment } from './api';
 import { Aurora } from './aurora';
 import { useMotion } from './motion';
@@ -104,7 +104,7 @@ export function TeacherShell({
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   const refreshUnreadChat = useCallback(() => {
-    if (!userId) return;
+    if (!userId || isSessionLogoutInProgress()) return;
     void loadChatUnreadCount()
       .then((res) => {
         if (typeof res?.unread_chat_count === 'number' && Number.isFinite(res.unread_chat_count)) {

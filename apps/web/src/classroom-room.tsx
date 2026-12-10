@@ -16,7 +16,14 @@ import {
   IconVideo,
   IconVolume,
 } from '@tabler/icons-react';
-import { request, safeHttpsUrl, useAction, useLoad } from './api';
+import {
+  isSessionLogoutInProgress,
+  registerPreLogoutHook,
+  request,
+  safeHttpsUrl,
+  useAction,
+  useLoad,
+} from './api';
 import type { Enrollment, Lesson, Output, User } from './api';
 import {
   getLessonAttendanceLog,
@@ -362,7 +369,7 @@ function QuickLessonChat({
   }, [messages.length, thread?.id]);
 
   useEffect(() => {
-    if (!thread) return;
+    if (!thread || isSessionLogoutInProgress()) return;
     const latestUnread = [...messages]
       .reverse()
       .find((msg) => msg.sender_id !== user.id && msg.read_at === null);
@@ -371,7 +378,9 @@ function QuickLessonChat({
     if (lastMarkedRef.current === key) return;
     lastMarkedRef.current = key;
     void request(`/chat/threads/${encodeURIComponent(thread.id)}/reads`, { method: 'POST' })
-      .then(() => reloadThreads())
+      .then(() => {
+        if (!isSessionLogoutInProgress()) reloadThreads();
+      })
       .catch(() => undefined);
   }, [thread, messages, user.id, reloadThreads]);
 
@@ -505,7 +514,9 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
 
   useEffect(() => {
     const intervalMs = windowState?.state === 'open' ? 1_000 : 15_000;
-    const timer = window.setInterval(() => setNowMs(Date.now()), intervalMs);
+    const timer = window.setInterval(() => {
+      if (!isSessionLogoutInProgress()) setNowMs(Date.now());
+    }, intervalMs);
     return () => window.clearInterval(timer);
   }, [windowState?.state]);
 
@@ -611,14 +622,16 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
       iceServers: readyToken.ice_servers,
       initialPeerConnected: readyToken.peer_connected,
       sendSignal: async (kind, payload) => {
+        if (isSessionLogoutInProgress()) return;
         await sendClassroomSignal(loadedLesson.id, { kind, payload });
       },
       sendPresence: async (action, media) => {
+        if (action !== 'leave' && isSessionLogoutInProgress()) return;
         const res = await recordClassroomPresence(loadedLesson.id, {
           action,
           ...(media ? { media } : {}),
         });
-        if (mountedRef.current) {
+        if (mountedRef.current && action !== 'leave' && !isSessionLogoutInProgress()) {
           setPeerConnected(res.peer_connected);
           reloadAttendance();
         }
@@ -670,16 +683,27 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
           }
         }
       }
-      if (!cancelled && mountedRef.current) {
+      if (!cancelled && mountedRef.current && !isSessionLogoutInProgress()) {
         await ctrl.connect(initialStream).catch((err) => {
-          if (mountedRef.current) setRtcError(errorMessage(err));
+          if (mountedRef.current && !isSessionLogoutInProgress()) setRtcError(errorMessage(err));
         });
       }
     }
 
+    const unregisterPreLogout = registerPreLogoutHook(async () => {
+      cancelled = true;
+      if (controllerRef.current === ctrl) {
+        controllerRef.current = null;
+      }
+      await ctrl.disconnect();
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      localStreamRef.current = null;
+    });
+
     void bootMediaAndConnect();
 
     const handlePageHide = () => {
+      if (isSessionLogoutInProgress() || controllerRef.current !== ctrl) return;
       void recordClassroomPresence(loadedLesson.id, {
         action: 'leave',
         media: { audio: false, video: false, screen: false },
@@ -691,12 +715,13 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
     return () => {
       cancelled = true;
       mountedRef.current = false;
+      unregisterPreLogout();
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
       if (controllerRef.current === ctrl) {
         controllerRef.current = null;
       }
-      void ctrl.disconnect();
+      void ctrl.disconnect({ skipPresence: isSessionLogoutInProgress() });
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
       setLocalStream(null);
@@ -712,7 +737,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         void controllerRef.current?.handleSignalEvent(payload);
       },
       'classroom.peer': (payload) => {
-        if (payload.lesson_id !== lessonId) return;
+        if (payload.lesson_id !== lessonId || isSessionLogoutInProgress()) return;
         reloadAttendance();
         void controllerRef.current?.handlePeerEvent(payload);
       },

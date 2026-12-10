@@ -59,7 +59,49 @@ export function timeoutSignal(ms = REQUEST_TIMEOUT_MS) {
 
 let csrf: string | undefined;
 let pendingToken: Promise<string> | undefined;
+let logoutInProgress = false;
 const sessionCacheClearers = new Set<() => void>();
+const preLogoutHooks = new Set<() => void | Promise<void>>();
+
+export function isSessionLogoutInProgress(): boolean {
+  return logoutInProgress;
+}
+
+export function beginSessionLogout(): void {
+  logoutInProgress = true;
+}
+
+export function endSessionLogout(): void {
+  logoutInProgress = false;
+}
+
+export function registerPreLogoutHook(hook: () => void | Promise<void>): () => void {
+  preLogoutHooks.add(hook);
+  return () => {
+    preLogoutHooks.delete(hook);
+  };
+}
+
+export async function runPreLogoutHooks(timeoutMs = 1500): Promise<void> {
+  const hooks = [...preLogoutHooks];
+  if (hooks.length === 0) return;
+  const runAll = Promise.allSettled(hooks.map((hook) => Promise.resolve().then(() => hook())));
+  if (timeoutMs <= 0) {
+    await runAll;
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      runAll,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 export function registerSessionCacheClearer(clearer: () => void) {
   sessionCacheClearers.add(clearer);
@@ -109,6 +151,7 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
     if (code === 'CSRF_FAILED') clearSessionToken();
     if (
       code === 'UNAUTHENTICATED' &&
+      !logoutInProgress &&
       path !== '/auth/me' &&
       path !== '/auth/sessions/current' &&
       !signal.aborted
@@ -144,7 +187,7 @@ export async function requestFormData<T>(
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
     if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && !signal.aborted) {
+    if (code === 'UNAUTHENTICATED' && !logoutInProgress && !signal.aborted) {
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }
@@ -187,7 +230,7 @@ export async function requestEventStream(
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
     if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && !signal.aborted) {
+    if (code === 'UNAUTHENTICATED' && !logoutInProgress && !signal.aborted) {
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }
@@ -271,7 +314,7 @@ export async function downloadTextFile(
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
     if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && path !== '/auth/me' && !signal.aborted) {
+    if (code === 'UNAUTHENTICATED' && !logoutInProgress && path !== '/auth/me' && !signal.aborted) {
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }
@@ -318,6 +361,7 @@ export async function login(body: Input<'/api/v1/auth/sessions'>) {
     body,
   });
   csrf = result.csrf_token;
+  endSessionLogout();
   return result.user;
 }
 
@@ -328,6 +372,7 @@ export async function verifySignupEmail(token: string) {
     { method: 'POST', body: { token } },
   );
   csrf = result.csrf_token;
+  endSessionLogout();
   return result;
 }
 

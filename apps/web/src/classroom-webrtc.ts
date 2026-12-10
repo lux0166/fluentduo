@@ -189,6 +189,7 @@ export class ClassroomWebRtcController {
   private makingOffer = false;
   private ignoreOffer = false;
   private destroyed = false;
+  private hasJoined = false;
   private peerConnected: boolean;
   private localMedia: PeerMediaState = { audio: false, video: false, screen: false };
 
@@ -311,7 +312,9 @@ export class ClassroomWebRtcController {
     this.ensurePeerConnection();
     this.emitStatus(this.peerConnected ? 'connecting' : 'waiting_peer');
 
+    this.hasJoined = true;
     await this.sendPresence('join', this.getLocalMediaState());
+    if (this.destroyed) return;
     this.startHeartbeat();
 
     if (this.peerConnected && shouldInitiateOffer(this.role)) {
@@ -595,14 +598,18 @@ export class ClassroomWebRtcController {
     await this.broadcastMediaState();
   }
 
-  async disconnect(): Promise<void> {
+  async disconnect(options?: { skipPresence?: boolean }): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
     this.stopHeartbeat();
+    const shouldSendLeave = !options?.skipPresence && this.hasJoined;
+    this.hasJoined = false;
     await this.stopScreenShare().catch(() => undefined);
-    await this.sendPresence('leave', { audio: false, video: false, screen: false }).catch(
-      () => undefined,
-    );
+    if (shouldSendLeave) {
+      await this.sendPresence('leave', { audio: false, video: false, screen: false }).catch(
+        () => undefined,
+      );
+    }
     if (this.pc) {
       this.pc.onicecandidate = null;
       this.pc.ontrack = null;

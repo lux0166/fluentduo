@@ -16,7 +16,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router';
-import { useLoad } from '@/api';
+import { isSessionLogoutInProgress, useLoad } from '@/api';
 import { formatUnreadBadgeCount, subscribeUnreadChatChanged } from '@/chat-workspace';
 import { getChatUnreadCount } from '@/classroom-booking-api';
 import { Aurora } from '@/components/ui/aurora';
@@ -218,7 +218,7 @@ function useUnreadChatCount(userId?: string | undefined): number {
   );
 
   const refreshUnread = useEffectEvent(() => {
-    if (userId) unreadLoad.reload();
+    if (userId && !isSessionLogoutInProgress()) unreadLoad.reload();
   });
 
   const { connected: sseConnected } = useRealtimeStream(

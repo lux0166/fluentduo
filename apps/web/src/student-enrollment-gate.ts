@@ -1,5 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { registerSessionCacheClearer, request, type Output } from './api';
+import {
+  isSessionLogoutInProgress,
+  registerSessionCacheClearer,
+  request,
+  type Output,
+} from './api';
 
 export const studentPreEnrollmentPath = '/student/de-xuat';
 export const studentPreEnrollmentRoadmapPath = studentPreEnrollmentPath + '/lo-trinh';
@@ -111,7 +116,7 @@ function revalidateStudentEnrollmentGateInBackground() {
 }
 
 function handleExternalEnrollmentsChanged() {
-  if (dispatchingOwnChangeEvent) return;
+  if (dispatchingOwnChangeEvent || isSessionLogoutInProgress()) return;
   revalidateStudentEnrollmentGateInBackground();
 }
 
@@ -163,7 +168,9 @@ export function invalidateStudentEnrollmentGateCache() {
     enrollmentInFlight.controller.abort();
     enrollmentInFlight = undefined;
   }
-  notifyListeners();
+  if (!isSessionLogoutInProgress()) {
+    notifyListeners();
+  }
 }
 
 export function notifyStudentEnrollmentsChanged() {
@@ -203,6 +210,11 @@ export function loadStudentHasEnrollment(
 ): Promise<boolean | null> {
   if (signal?.aborted) {
     return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  if (isSessionLogoutInProgress()) {
+    return Promise.resolve(
+      lastKnownEnrollmentStatus?.userId === userId ? lastKnownEnrollmentStatus.hasEnrollment : null,
+    );
   }
   if (!options?.force) {
     const cached = getCachedStudentHasEnrollment(userId);
@@ -327,7 +339,11 @@ export function useStudentEnrollmentGate(
 
   const fresh = enabled ? getCachedStudentHasEnrollment(userId) : true;
   const lastKnown = enabled ? getLastKnownStudentHasEnrollment(userId) : true;
-  const needsRevalidation = enabled && fresh === undefined && !hasActiveFailureCooldown(userId);
+  const needsRevalidation =
+    enabled &&
+    !isSessionLogoutInProgress() &&
+    fresh === undefined &&
+    !hasActiveFailureCooldown(userId);
 
   useEffect(() => {
     if (!needsRevalidation) return;
