@@ -22,6 +22,7 @@ import {
 import {
   IconArrowRight,
   IconCalendar,
+  IconChevronRight,
   IconExternalLink,
   IconMessageChatbot,
   IconRefresh,
@@ -42,7 +43,8 @@ import { copy, errorCode, errorMessage } from './copy';
 import { fullDay, midnight, shiftDay, timeRange, weekStart } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { loadScheduleLimits } from './availability-data';
-import { latestAssessment, loadAssessments } from './assessment-data';
+import { latestAssessment, loadAssessments, skillNames } from './assessment-data';
+import { assignmentDeadline, AssignmentState } from './assignment-state';
 import { preserveLessonFlags } from './lesson-flags';
 import { LessonDisputeActions } from './lesson-dispute-modal';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
@@ -609,8 +611,13 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
   const [reason, setReason] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'overview' | 'notes' | 'feedback'>('all');
+  const [nowMs, setNowMs] = useState(Date.now);
   const [params] = useSearchParams();
   const action = useAction();
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     const state = location.state as { confirmation?: string } | null;
     setUpdated(undefined);
@@ -619,31 +626,69 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
     setActiveTab('all');
     setConfirmation(state?.confirmation ?? '');
   }, [id, location.state]);
-  const { result, reload } = useLoad(id, async (signal) => {
-    const [lesson, teachers] = await Promise.all([
-      request<Lesson>('/lessons/' + encodeURIComponent(id), { signal }),
-      loadTeachers(signal).catch(() => []),
-    ]);
-    const centerMs = Date.parse(lesson.starts_at);
-    const siblings = Number.isFinite(centerMs)
-      ? await lessonList(
+  const { result, reload } = useLoad(
+    id,
+    async (signal) => {
+      const [lesson, teachers] = await Promise.all([
+        request<Lesson>('/lessons/' + encodeURIComponent(id), { signal }),
+        loadTeachers(signal).catch(() => []),
+      ]);
+      const centerMs = Date.parse(lesson.starts_at);
+      const [siblings, lessonAssignments] = await Promise.all([
+        Number.isFinite(centerMs)
+          ? lessonList(
+              signal,
+              new Date(centerMs - 14 * 86400_000).toISOString(),
+              new Date(centerMs + 14 * 86400_000).toISOString(),
+            )
+              .then((items) =>
+                items
+                  .filter((row) => row.enrollment_id === lesson.enrollment_id)
+                  .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
+              )
+              .catch(() => [] as Lesson[])
+          : Promise.resolve([] as Lesson[]),
+        collectPages<Assignment>(
+          '/assignments',
+          { enrollment_id: lesson.enrollment_id, lesson_id: lesson.id },
           signal,
-          new Date(centerMs - 14 * 86400_000).toISOString(),
-          new Date(centerMs + 14 * 86400_000).toISOString(),
-        )
-          .then((items) =>
-            items
-              .filter((row) => row.enrollment_id === lesson.enrollment_id)
-              .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
-          )
-          .catch(() => [] as Lesson[])
-      : ([] as Lesson[]);
-    return {
-      lesson,
-      teacherName: teachers.find((teacher) => teacher.id === lesson.teacher_id)?.display_name,
-      siblings,
-    };
+        ).catch(() => [] as Assignment[]),
+      ]);
+      return {
+        lesson,
+        teacherName: teachers.find((teacher) => teacher.id === lesson.teacher_id)?.display_name,
+        siblings,
+        lessonAssignments,
+      };
+    },
+    { retainOnReload: true },
+  );
+  const detailRealtimeTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (detailRealtimeTimerRef.current !== null) {
+        window.clearTimeout(detailRealtimeTimerRef.current);
+      }
+    },
+    [],
+  );
+  const handleDetailNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    const entityType = typeof payload.entity_type === 'string' ? payload.entity_type : '';
+    const lessonIdPayload = typeof payload.lesson_id === 'string' ? payload.lesson_id : '';
+    if (lessonIdPayload !== id && entityType !== 'assignment') return;
+    if (detailRealtimeTimerRef.current !== null) {
+      window.clearTimeout(detailRealtimeTimerRef.current);
+    }
+    detailRealtimeTimerRef.current = window.setTimeout(() => {
+      detailRealtimeTimerRef.current = null;
+      if (!isSessionLogoutInProgress()) reload();
+    }, 200);
   });
+  useRealtimeStream(
+    { 'notification.created': handleDetailNotification },
+    { enabled: Boolean(user.id && id), userId: user.id },
+  );
   if (result.state !== 'ready')
     return (
       <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
@@ -713,6 +758,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
             <CardContent className="flex flex-col gap-4 pt-5">
               <LessonRow
                 lesson={lesson}
+                nowMs={nowMs}
                 name={teacherName ? 'Tiếng Anh 1–1 với ' + teacherName : 'Tiếng Anh 1–1'}
               >
                 {lesson.lesson_kind === 'diagnostic' && (
@@ -876,6 +922,44 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
             canUpload={false}
             refreshKey={lesson.version}
           />
+          {result.data.lessonAssignments.length > 0 && (
+            <Card aria-label="Bài tập của buổi học">
+              <CardHeader>
+                <CardTitle>Bài tập của buổi học</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                {result.data.lessonAssignments.map((task) => (
+                  <Link
+                    key={task.id}
+                    to={
+                      '/student/bai-tap/' +
+                      encodeURIComponent(task.id) +
+                      '?ho-so=' +
+                      encodeURIComponent(task.enrollment_id)
+                    }
+                    className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate font-medium text-foreground">{task.title}</span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {assignmentDeadline(task)}
+                        {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <AssignmentState assignment={task} />
+                      <IconChevronRight
+                        size={16}
+                        stroke={1.75}
+                        className="text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </Link>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
       {(activeTab === 'all' || activeTab === 'feedback') && (

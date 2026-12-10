@@ -60,9 +60,11 @@ export function AssignFromTemplateModal({
   const [defaultDue] = useState(() => defaultFutureDueLocal(3, 21, viewerTimezone));
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplate?.id ?? '');
   const [enrollmentId, setEnrollmentId] = useState(initialEnrollmentId || enrollments[0]?.id || '');
-  const [title, setTitle] = useState(initialTemplate?.title ?? '');
-  const [instructions, setInstructions] = useState(
-    initialTemplate ? readInstructions(initialTemplate) : '',
+  const [titleOverride, setTitleOverride] = useState<string | null>(
+    initialTemplate ? initialTemplate.title : null,
+  );
+  const [instructionsOverride, setInstructionsOverride] = useState<string | null>(
+    initialTemplate ? readInstructions(initialTemplate) : null,
   );
   const [dueError, setDueError] = useState('');
 
@@ -87,13 +89,14 @@ export function AssignFromTemplateModal({
     [templates, selectedTemplateId],
   );
 
+  const titleValue = titleOverride ?? activeTemplate?.title ?? '';
+  const instructionsValue =
+    instructionsOverride ?? (activeTemplate ? readInstructions(activeTemplate) : '');
+
   function selectTemplate(nextId: string) {
     setSelectedTemplateId(nextId);
-    const found = templates.find((item) => item.id === nextId);
-    if (found) {
-      setTitle(found.title);
-      setInstructions(readInstructions(found));
-    }
+    setTitleOverride(null);
+    setInstructionsOverride(null);
   }
 
   return (
@@ -135,8 +138,8 @@ export function AssignFromTemplateModal({
               setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
               return;
             }
-            const trimmedTitle = title.trim();
-            const trimmedInstructions = instructions.trim();
+            const trimmedTitle = titleValue.trim();
+            const trimmedInstructions = instructionsValue.trim();
             const body: Input<'/api/v1/assignments/from-template/{templateId}'> = {
               enrollment_id: enrollmentId,
               due_at: new Date(due).toISOString(),
@@ -185,8 +188,8 @@ export function AssignFromTemplateModal({
           <Field id="tpl-title" label="Tên bài tập">
             <TextInput
               id="tpl-title"
-              value={title || activeTemplate?.title || ''}
-              onChange={(event) => setTitle(event.target.value)}
+              value={titleValue}
+              onChange={(event) => setTitleOverride(event.target.value)}
               maxLength={250}
               required
             />
@@ -195,8 +198,8 @@ export function AssignFromTemplateModal({
             <Textarea
               id="tpl-instructions"
               rows={4}
-              value={instructions || (activeTemplate ? readInstructions(activeTemplate) : '')}
-              onChange={(event) => setInstructions(event.target.value)}
+              value={instructionsValue}
+              onChange={(event) => setInstructionsOverride(event.target.value)}
               maxLength={10000}
             />
           </Field>

@@ -558,6 +558,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const [rtcStatus, setRtcStatus] = useState<WebRtcConnectionStatus>('idle');
   const [peerConnected, setPeerConnected] = useState(false);
   const [localJoinedAtMs, setLocalJoinedAtMs] = useState<number | null>(null);
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
   const [remoteMedia, setRemoteMedia] = useState<PeerMediaState>({
     audio: false,
     video: false,
@@ -713,8 +714,14 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
           ...(media ? { media } : {}),
         });
         if (mountedRef.current && action !== 'leave' && !isSessionLogoutInProgress()) {
+          const clientNow = Date.now();
           const parsedTs = Date.parse(res.occurred_at);
-          setLocalJoinedAtMs(Number.isFinite(parsedTs) ? parsedTs : Date.now());
+          if (Number.isFinite(parsedTs)) {
+            setServerClockOffsetMs(clientNow - parsedTs);
+            setLocalJoinedAtMs(parsedTs);
+          } else {
+            setLocalJoinedAtMs(clientNow - serverClockOffsetMs);
+          }
           setPeerConnected(res.peer_connected);
           reloadAttendance();
         } else if (mountedRef.current && action === 'leave') {
@@ -1027,19 +1034,20 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const fallbackMeet = safeHttpsUrl(lesson.meeting_url);
   const externalRoom = safeHttpsUrl(readyToken?.room_url);
   const attendance = attendanceLoad.result.state === 'ready' ? attendanceLoad.result.data : null;
+  const presenceNowMs = nowMs - serverClockOffsetMs;
   const teacherLivePresence = computeLivePresenceSeconds({
     serverTotalSeconds: attendance?.summary.teacher.total_present_seconds ?? 0,
     events: attendance?.events,
     role: 'teacher',
     localActiveSinceMs: role === 'teacher' ? localJoinedAtMs : null,
-    nowMs,
+    nowMs: presenceNowMs,
   });
   const studentLivePresence = computeLivePresenceSeconds({
     serverTotalSeconds: attendance?.summary.student.total_present_seconds ?? 0,
     events: attendance?.events,
     role: 'student',
     localActiveSinceMs: role === 'student' ? localJoinedAtMs : null,
-    nowMs,
+    nowMs: presenceNowMs,
   });
   const timerState = formatLessonTimer(lesson.starts_at, lesson.ends_at, nowMs);
   const statusMeta = resolveStatusBadgeMeta(rtcStatus, role);

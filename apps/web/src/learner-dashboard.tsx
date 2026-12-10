@@ -558,10 +558,15 @@ function UpcomingLessonList({
   enrollment: Enrollment;
   showBadge?: boolean;
 }) {
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   return (
     <div className="flex flex-col">
       {lessons.map((lesson) => {
-        const inProgress = isLessonInProgress(lesson);
+        const inProgress = isLessonInProgress(lesson, nowMs);
         const lessonTeacher = teacherNames?.get(lesson.teacher_id);
         const lessonTitle = `Tiếng Anh 1–1${lessonTeacher ? ` với ${lessonTeacher}` : ''}`;
         const detailHref = buildWithEnrollment('/student/lich-hoc/' + lesson.id, enrollment);

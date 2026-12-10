@@ -74,12 +74,13 @@ export function computeLivePresenceSeconds(input: {
     .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
   const latest = roleEvents.at(-1);
 
+  const isLocallyActive =
+    typeof input.localActiveSinceMs === 'number' && Number.isFinite(input.localActiveSinceMs);
+
   if (latest && latest.event_type !== 'left') {
     const latestMs = Date.parse(latest.occurred_at);
-    if (Number.isFinite(latestMs) && nowMs >= latestMs) {
-      const elapsedSinceLatestMs = nowMs - latestMs;
-      const isLocallyActive =
-        typeof input.localActiveSinceMs === 'number' && Number.isFinite(input.localActiveSinceMs);
+    if (Number.isFinite(latestMs)) {
+      const elapsedSinceLatestMs = Math.max(0, nowMs - latestMs);
       if (isLocallyActive || elapsedSinceLatestMs <= ACTIVE_PRESENCE_GRACE_MS) {
         return {
           seconds: baseSeconds + Math.floor(elapsedSinceLatestMs / 1000),
@@ -89,13 +90,10 @@ export function computeLivePresenceSeconds(input: {
     }
   }
 
-  if (
-    typeof input.localActiveSinceMs === 'number' &&
-    Number.isFinite(input.localActiveSinceMs) &&
-    nowMs >= input.localActiveSinceMs
-  ) {
+  if (isLocallyActive) {
+    const localStart = input.localActiveSinceMs as number;
     return {
-      seconds: baseSeconds + Math.floor((nowMs - input.localActiveSinceMs) / 1000),
+      seconds: baseSeconds + Math.floor(Math.max(0, nowMs - localStart) / 1000),
       active: true,
     };
   }

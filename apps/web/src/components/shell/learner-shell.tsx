@@ -790,7 +790,7 @@ function LearnerShellInner({
             {children}
           </main>
 
-          {isDesktop && (
+          {isDesktop && !pathname.startsWith('/student/lop-hoc/') && (
             <div
               className="mt-2 flex shrink-0 items-center justify-end"
               data-testid="learner-ai-dock"

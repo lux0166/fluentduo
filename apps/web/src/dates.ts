@@ -255,7 +255,18 @@ export function localDateTimeInTimezone(localIso: string, tz: string = getUserTi
   const hour = Number(match[4]);
   const minute = Number(match[5]);
   const second = Number(match[6] ?? '0');
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+    return Number.NaN;
+  }
   const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+  const verifyCalendar = new Date(targetAsUtc);
+  if (
+    verifyCalendar.getUTCFullYear() !== year ||
+    verifyCalendar.getUTCMonth() !== month - 1 ||
+    verifyCalendar.getUTCDate() !== day
+  ) {
+    return Number.NaN;
+  }
   const safeTz = isValidTimezone(tz) ? tz : VIETNAM_TIMEZONE;
   let candidateMs = targetAsUtc;
   for (let pass = 0; pass < 3; pass += 1) {

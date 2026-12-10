@@ -313,6 +313,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             notification_id: item.id,
             lesson_id: item.lesson_id,
             title: item.title,
+            body: item.body.slice(0, 240),
             action_url: item.action_url,
             entity_type: item.entity_type,
             entity_id: item.entity_id,

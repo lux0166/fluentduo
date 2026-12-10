@@ -242,14 +242,19 @@ export class RescheduleService {
         const newLesson = await this.lessons.find(tx, created.id);
         await scheduleLessonReminders(tx, newLesson, now);
         if (oldLesson.teacher_id !== newLesson.teacher_id && oldLesson.teacher_id !== actor.id) {
+          const oldTeacherTz = await recipientTimezone(tx, oldLesson.teacher_id, 'teacher');
+          const oldFormattedTime = formatLessonTimeForTimezone(oldLesson.starts_at, oldTeacherTz);
           await deliverNotificationAndEmail(tx, {
             userId: oldLesson.teacher_id,
             lessonId: oldLesson.id,
             dedupeKey: `lesson:${oldLesson.id}:cancelled:${oldLesson.teacher_id}`,
             title: 'Buổi học đã bị hủy',
-            body: 'Một buổi học trong lịch dạy của bạn đã được đổi sang giáo viên khác.',
+            body: `Buổi học lúc ${oldFormattedTime} trong lịch dạy của bạn đã được đổi sang giáo viên khác.`,
             templateKey: 'lesson.cancelled',
             category: 'booking',
+            actionUrl: `/teacher/buoi-hoc/${oldLesson.id}`,
+            entityType: 'lesson',
+            entityId: oldLesson.id,
             payload: { starts_at: oldLesson.starts_at },
             now,
           });
@@ -265,6 +270,9 @@ export class RescheduleService {
             body: `Một buổi học trong lịch dạy của bạn vừa được đổi sang lúc ${formattedTime}.`,
             templateKey: 'lesson.rescheduled',
             category: 'booking',
+            actionUrl: `/teacher/buoi-hoc/${newLesson.id}`,
+            entityType: 'lesson',
+            entityId: newLesson.id,
             payload: { starts_at: newLesson.starts_at },
             now,
           });
@@ -280,6 +288,9 @@ export class RescheduleService {
             body: `Một buổi học trong lịch học của bạn vừa được đổi sang lúc ${formattedTime}.`,
             templateKey: 'lesson.rescheduled',
             category: 'booking',
+            actionUrl: `/student/lich-hoc/${newLesson.id}`,
+            entityType: 'lesson',
+            entityId: newLesson.id,
             payload: { starts_at: newLesson.starts_at },
             now,
           });

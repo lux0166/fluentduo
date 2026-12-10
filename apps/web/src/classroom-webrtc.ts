@@ -346,7 +346,7 @@ export class ClassroomWebRtcController {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     const timer = setInterval(() => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.pendingPresence) return;
       void this.trackPresence(
         Promise.resolve().then(() => this.sendPresence('heartbeat', this.getLocalMediaState())),
       ).catch(() => undefined);

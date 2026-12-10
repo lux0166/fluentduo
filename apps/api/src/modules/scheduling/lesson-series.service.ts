@@ -22,6 +22,8 @@ import {
 } from '../billing/billing.public';
 import {
   deliverNotificationAndEmail,
+  formatLessonTimeForTimezone,
+  recipientTimezone,
   scheduleLessonReminders,
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
@@ -484,35 +486,59 @@ export class LessonSeriesService {
         }
         const credits = await creditBalance(tx, enrollment.id);
         if (actor.id !== input.teacher_id) {
+          const firstLesson = lessons[0];
+          const formattedFirst = firstLesson
+            ? formatLessonTimeForTimezone(
+                firstLesson.starts_at,
+                await recipientTimezone(tx, input.teacher_id, 'teacher'),
+              )
+            : null;
           await deliverNotificationAndEmail(tx, {
             userId: input.teacher_id,
-            lessonId: lessons[0]?.id ?? null,
+            lessonId: firstLesson?.id ?? null,
             dedupeKey: `series:${seriesId}:booked:${input.teacher_id}`,
             title: 'Chuỗi buổi học hàng tuần mới',
-            body: `Bạn có chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt.`,
+            body: formattedFirst
+              ? `Bạn có chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt, bắt đầu lúc ${formattedFirst}.`
+              : `Bạn có chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt.`,
             templateKey: 'lesson.booked',
             category: 'booking',
+            actionUrl: firstLesson ? `/teacher/buoi-hoc/${firstLesson.id}` : '/teacher',
+            entityType: 'lesson',
+            entityId: firstLesson?.id ?? null,
             payload: {
               series_id: seriesId,
               lessons_count: lessons.length,
-              starts_at: lessons[0]?.starts_at,
+              starts_at: firstLesson?.starts_at,
             },
             now,
           });
         }
         if (actor.id !== enrollment.student_id) {
+          const firstLesson = lessons[0];
+          const formattedFirst = firstLesson
+            ? formatLessonTimeForTimezone(
+                firstLesson.starts_at,
+                await recipientTimezone(tx, enrollment.student_id, 'student'),
+              )
+            : null;
           await deliverNotificationAndEmail(tx, {
             userId: enrollment.student_id,
-            lessonId: lessons[0]?.id ?? null,
+            lessonId: firstLesson?.id ?? null,
             dedupeKey: `series:${seriesId}:booked:${enrollment.student_id}`,
             title: 'Chuỗi buổi học hàng tuần mới',
-            body: `Chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt cho lịch học của bạn.`,
+            body: formattedFirst
+              ? `Chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt cho lịch học của bạn, bắt đầu lúc ${formattedFirst}.`
+              : `Chuỗi ${lessons.length} buổi học hàng tuần mới vừa được đặt cho lịch học của bạn.`,
             templateKey: 'lesson.booked',
             category: 'booking',
+            actionUrl: firstLesson ? `/student/lich-hoc/${firstLesson.id}` : '/student/lich-hoc',
+            entityType: 'lesson',
+            entityId: firstLesson?.id ?? null,
             payload: {
               series_id: seriesId,
               lessons_count: lessons.length,
-              starts_at: lessons[0]?.starts_at,
+              starts_at: firstLesson?.starts_at,
             },
             now,
           });

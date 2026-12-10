@@ -17,6 +17,8 @@ import {
   cancelLessonReminders,
   deliverNotification,
   deliverNotificationAndEmail,
+  formatLessonTimeForTimezone,
+  recipientTimezone,
 } from '../notifications/notifications.public';
 import {
   PCE_STAGE4_TRIGGER,
@@ -115,27 +117,37 @@ export class LessonStateService {
           [row.id],
         );
         if (actor.id !== row.teacher_id) {
+          const teacherTz = await recipientTimezone(tx, row.teacher_id, 'teacher');
+          const formattedTime = formatLessonTimeForTimezone(row.starts_at, teacherTz);
           await deliverNotificationAndEmail(tx, {
             userId: row.teacher_id,
             lessonId: row.id,
             dedupeKey: `lesson:${row.id}:cancelled:${row.teacher_id}`,
             title: 'Buổi học đã bị hủy',
-            body: 'Một buổi học trong lịch dạy của bạn vừa bị hủy.',
+            body: `Buổi học lúc ${formattedTime} trong lịch dạy của bạn vừa bị hủy.`,
             templateKey: 'lesson.cancelled',
             category: 'booking',
+            actionUrl: `/teacher/buoi-hoc/${row.id}`,
+            entityType: 'lesson',
+            entityId: row.id,
             payload: { starts_at: row.starts_at },
             now,
           });
         }
         if (actor.id !== row.student_id) {
+          const studentTz = await recipientTimezone(tx, row.student_id, 'student');
+          const formattedTime = formatLessonTimeForTimezone(row.starts_at, studentTz);
           await deliverNotificationAndEmail(tx, {
             userId: row.student_id,
             lessonId: row.id,
             dedupeKey: `lesson:${row.id}:cancelled:${row.student_id}`,
             title: 'Buổi học đã bị hủy',
-            body: 'Một buổi học trong lịch học của bạn vừa bị hủy.',
+            body: `Buổi học lúc ${formattedTime} trong lịch học của bạn vừa bị hủy.`,
             templateKey: 'lesson.cancelled',
             category: 'booking',
+            actionUrl: `/student/lich-hoc/${row.id}`,
+            entityType: 'lesson',
+            entityId: row.id,
             payload: { starts_at: row.starts_at },
             now,
           });
@@ -223,6 +235,9 @@ export class LessonStateService {
               input.attendance === 'attended'
                 ? 'Giáo viên đã xác nhận hoàn thành buổi học và lưu tổng kết cho bạn.'
                 : 'Giáo viên đã ghi nhận vắng mặt cho buổi học này.',
+            actionUrl: `/student/lich-hoc/${row.id}`,
+            entityType: 'lesson',
+            entityId: row.id,
             now,
           });
           await appendAudit(tx, actor, 'lesson.completed', 'lesson', id, {
@@ -272,6 +287,9 @@ export class LessonStateService {
             dedupeKey: `lesson:${row.id}:meeting:${updated.version}:${row.student_id}`,
             title: 'Đã cập nhật liên kết buổi học',
             body: 'Giáo viên đã cập nhật liên kết phòng học trực tuyến cho buổi học sắp tới.',
+            actionUrl: `/student/lich-hoc/${row.id}`,
+            entityType: 'lesson',
+            entityId: row.id,
             now: this.clock.now(),
           });
         }

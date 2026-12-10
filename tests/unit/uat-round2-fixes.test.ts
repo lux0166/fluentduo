@@ -22,7 +22,11 @@ import {
   newToken,
   SESSION_COOKIE,
 } from '../../apps/api/src/modules/identity/domain/session-tokens';
-import { deliverNotification } from '../../apps/api/src/modules/notifications/notifications.public';
+import {
+  deliverNotification,
+  deliverNotificationAndEmail,
+  inferNotificationDeepLink,
+} from '../../apps/api/src/modules/notifications/notifications.public';
 import { AssignmentsService } from '../../apps/api/src/modules/learning/application/assignments.service';
 import type {
   Assignment,
@@ -40,10 +44,15 @@ class FixedClock extends Clock {
 
 function makeFakeResponse() {
   const headers: Record<string, string> = {};
+  const clearedCookies: string[] = [];
   let statusCode = 200;
   const response = {
     setHeader(name: string, value: string) {
       headers[name.toLowerCase()] = value;
+    },
+    clearCookie(name: string) {
+      clearedCookies.push(name);
+      return response;
     },
     status(code: number) {
       statusCode = code;
@@ -54,6 +63,7 @@ function makeFakeResponse() {
     response,
     getStatus: () => statusCode,
     getHeader: (name: string) => headers[name.toLowerCase()],
+    getClearedCookies: () => clearedCookies,
   };
 }
 
@@ -171,6 +181,19 @@ test('SessionGuard + AuthController.me silent probe returns 204 without auth-fai
   assert.equal(anonBody, undefined);
   assert.equal(anonRes.getStatus(), 204);
   assert.equal(anonRes.getHeader('cache-control'), 'no-store');
+  assert.equal(anonRes.getHeader('vary'), 'Cookie, X-Session-Probe');
+  assert.deepEqual(anonRes.getClearedCookies(), []);
+
+  // 1b. Silent probe with a stale/expired cookie clears the dead HttpOnly cookie on 204
+  const staleProbeReq = makeAuthRequest({
+    headers: { 'x-session-probe': '1' },
+    cookies: { [SESSION_COOKIE]: newToken() },
+  });
+  const staleProbeRes = makeFakeResponse();
+  const staleProbeBody = await controller.me(staleProbeReq, staleProbeRes.response);
+  assert.equal(staleProbeBody, undefined);
+  assert.equal(staleProbeRes.getStatus(), 204);
+  assert.deepEqual(staleProbeRes.getClearedCookies(), [SESSION_COOKIE]);
 
   // 2. Non-probe GET /auth/me without cookie -> preserves 401 UNAUTHENTICATED
   const plainReq = makeAuthRequest({});
@@ -576,4 +599,57 @@ test('AssignmentsService emits accurate deep-link notifications and email outbox
   assert.equal(removeNotif?.userId, studentId);
   assert.equal(removeNotif?.actionUrl, `/student/bai-tap?ho-so=${enrollmentId}`);
   assert.doesNotMatch(String(removeNotif?.actionUrl), new RegExp(toDelete.id));
+});
+
+test('inferNotificationDeepLink classifies revision: keys as assignment and deliverNotificationAndEmail forwards action_url to email_outbox', async () => {
+  const assignmentId = '00000000-0000-4000-8000-000000007701';
+  const revisionId = '00000000-0000-4000-8000-000000007702';
+  const inferred = inferNotificationDeepLink({
+    dedupeKey: `revision:${revisionId}:requested:student-1`,
+    lessonId: null,
+    payload: { assignment_id: assignmentId },
+  });
+  assert.equal(inferred.entityType, 'assignment');
+  assert.equal(inferred.entityId, assignmentId);
+  assert.equal(inferred.actionUrl, `/bai-tap/${assignmentId}`);
+
+  const outboxPayloads: Array<Record<string, unknown>> = [];
+  const fakeTx = {
+    query: async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('INSERT INTO notifications')) {
+        return { rows: [{ id: '00000000-0000-4000-8000-000000007799' }] };
+      }
+      if (sql.includes('SELECT email FROM users WHERE id=$1')) {
+        return { rows: [{ email: 'teacher@example.invalid' }] };
+      }
+      if (sql.includes('FROM notification_preferences')) {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO email_outbox')) {
+        outboxPayloads.push(JSON.parse(String(params[5] ?? '{}')) as Record<string, unknown>);
+        return { rows: [{ id: params[0] }] };
+      }
+      return { rows: [] };
+    },
+  } as unknown as SqlClient;
+
+  await deliverNotificationAndEmail(fakeTx, {
+    userId: '00000000-0000-4000-8000-000000007710',
+    lessonId: '00000000-0000-4000-8000-000000007711',
+    dedupeKey: 'lesson:00000000-0000-4000-8000-000000007711:booked:teacher',
+    title: 'Buổi học mới đã được đặt',
+    body: 'Bạn có buổi học mới.',
+    templateKey: 'lesson.booked',
+    category: 'booking',
+    actionUrl: '/teacher/buoi-hoc/00000000-0000-4000-8000-000000007711',
+    entityType: 'lesson',
+    entityId: '00000000-0000-4000-8000-000000007711',
+    now: new Date('2026-12-10T08:00:00.000Z'),
+  });
+
+  assert.equal(outboxPayloads.length, 1);
+  assert.equal(
+    outboxPayloads[0]?.action_url,
+    '/teacher/buoi-hoc/00000000-0000-4000-8000-000000007711',
+  );
 });

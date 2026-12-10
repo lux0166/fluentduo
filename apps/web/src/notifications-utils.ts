@@ -131,7 +131,13 @@ export function resolveNotificationDeepLink(
       if (raw.startsWith('/tin-nhan') || raw.startsWith('/lop-hoc') || raw.startsWith('/ho-tro')) {
         normalized = `/${role}${raw}`;
       } else if (raw.startsWith('/bai-tap')) {
-        normalized = role === 'admin' ? '/admin' : `/${role}${raw}`;
+        if (role === 'admin') {
+          normalized = '/admin';
+        } else if (role === 'teacher' && raw.startsWith('/bai-tap/')) {
+          normalized = raw.replace(/^\/bai-tap\//, '/teacher/hoc-vien/bai-tap/');
+        } else {
+          normalized = `/${role}${raw}`;
+        }
       } else if (raw.startsWith('/lich-hoc')) {
         normalized =
           role === 'student' ? `/student${raw}` : raw.replace(/^\/lich-hoc/, `/${role}/buoi-hoc`);

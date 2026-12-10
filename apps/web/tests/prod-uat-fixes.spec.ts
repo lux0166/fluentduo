@@ -369,11 +369,9 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
   await scratchpad.getByLabel('Nghĩa tiếng Việt').fill('chia nhỏ vấn đề');
   await scratchpad.getByRole('button', { name: 'Thêm', exact: true }).click();
 
-  // Verify AI dock does not overlap main content or Save button
-  const mainBox = await page.locator('main#main').boundingBox();
-  const fabBox = await page.getByTestId('learner-ai-fab').boundingBox();
-  if (!mainBox || !fabBox) throw new Error('Expected main and learner-ai-fab bounding boxes');
-  expect(fabBox.y).toBeGreaterThanOrEqual(mainBox.y + mainBox.height - 1);
+  // Verify UAT-ISS-02: bottom AI dock is hidden inside live classroom (topbar toggle remains available)
+  await expect(page.getByTestId('learner-ai-dock')).toHaveCount(0);
+  await expect(page.getByTestId('learner-ai-toggle')).toBeVisible();
 
   await scratchpad.getByRole('button', { name: 'Lưu bảng chung', exact: true }).click();
   await expect(scratchpad).toContainText('Đã lưu và đồng bộ bảng chung.');
@@ -419,21 +417,6 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
     ),
   ).toHaveCount(0);
 
-  // Wide desktop viewport (1920x1080): AI popup aligns flush above learner-ai-fab
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.getByTestId('learner-ai-fab').click();
-  await expect(page.getByTestId('learner-ai-popup')).toBeVisible();
-  const wideFabBox = await page.getByTestId('learner-ai-fab').boundingBox();
-  const widePopupBox = await page.getByTestId('learner-ai-popup').boundingBox();
-  if (!wideFabBox || !widePopupBox) {
-    throw new Error('Expected wide viewport fab and popup boxes');
-  }
-  expect(
-    Math.abs(widePopupBox.x + widePopupBox.width - (wideFabBox.x + wideFabBox.width)),
-  ).toBeLessThanOrEqual(2);
-  await page.getByTestId('learner-ai-fab').click();
-  await page.setViewportSize({ width: 1280, height: 720 });
-
   // 2. Schedule Google Meet non-truncation & rail tooltip dismissal (Bug #5)
   const scheduleRailLink = page
     .locator('.learner-fleet-rail nav.nav-dock')
@@ -451,7 +434,7 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
   const meetTruncated = await meetLink.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
   expect(meetTruncated).toBe(false);
 
-  // 3. Profile page non-overlap check (Bug #2)
+  // 3. Profile page non-overlap check (Bug #2) + wide desktop AI popup alignment
   await page.goto('/student/ho-so');
   await expect(page.getByTestId('privacy-export-button')).toBeVisible();
   const profileMainBox = await page.locator('main#main').boundingBox();
@@ -460,6 +443,20 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
     throw new Error('Expected profile main and learner-ai-fab bounding boxes');
   }
   expect(profileFabBox.y).toBeGreaterThanOrEqual(profileMainBox.y + profileMainBox.height - 1);
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.getByTestId('learner-ai-fab').click();
+  await expect(page.getByTestId('learner-ai-popup')).toBeVisible();
+  const wideFabBox = await page.getByTestId('learner-ai-fab').boundingBox();
+  const widePopupBox = await page.getByTestId('learner-ai-popup').boundingBox();
+  if (!wideFabBox || !widePopupBox) {
+    throw new Error('Expected wide viewport fab and popup boxes');
+  }
+  expect(
+    Math.abs(widePopupBox.x + widePopupBox.width - (wideFabBox.x + wideFabBox.width)),
+  ).toBeLessThanOrEqual(2);
+  await page.getByTestId('learner-ai-fab').click();
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // 4. Logout cleanly completes DELETE /auth/sessions/current without aborting (Bug #10)
   await page.locator('.account-trigger').click();
@@ -1528,8 +1525,11 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
   const assignmentId = '00000000-0000-4000-8000-000000009177';
   const submissionId = '00000000-0000-4000-8000-000000009178';
   let currentRole: 'student' | 'teacher' = 'student';
+  let assignmentGraded = false;
   const capturedReviewPayloads: Array<Record<string, unknown>> = [];
   const capturedAssignPayloads: Array<Record<string, unknown>> = [];
+  const capturedTemplateAssignPayloads: Array<Record<string, unknown>> = [];
+  const templateId = '00000000-0000-4000-8000-000000009170';
   let joinedAtIso: string | null = null;
 
   await page.route('**/api/v1/**', async (route) => {
@@ -1902,7 +1902,74 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
         },
       });
     }
+    if (path === '/teaching-resources') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: templateId,
+              owner_id: teacherId,
+              kind: 'assignment_template',
+              visibility: 'private',
+              title: 'Mẫu Speaking IELTS Part 2',
+              skill: 'speaking',
+              cefr_level: 'B1',
+              content_json: { instructions: 'Trình bày 2 phút về chủ đề công việc.' },
+              tags: [],
+              version: 1,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/assignments/from-template/${templateId}` && req.method() === 'POST') {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      capturedTemplateAssignPayloads.push(payload);
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: '00000000-0000-4000-8000-000000009179',
+          enrollment_id: enrollmentId,
+          lesson_id: null,
+          teacher_id: teacherId,
+          focus_skill: 'speaking',
+          title: String(payload.title ?? 'Mẫu Speaking IELTS Part 2'),
+          instructions: String(payload.instructions ?? ''),
+          due_at: String(payload.due_at ?? ''),
+          action_due_at: String(payload.due_at ?? ''),
+          submission_state: 'not_submitted',
+          version: 1,
+          created_at: new Date().toISOString(),
+        },
+      });
+    }
     if (path === '/assignments') {
+      if (url.searchParams.get('lesson_id') === lessonId) {
+        return route.fulfill({
+          json: {
+            items: [
+              {
+                id: assignmentId,
+                enrollment_id: enrollmentId,
+                lesson_id: lessonId,
+                teacher_id: teacherId,
+                focus_skill: 'writing',
+                title: 'IELTS Writing Task 2',
+                instructions: 'Write 250 words.',
+                due_at: futureEnd,
+                action_due_at: futureEnd,
+                submission_state: 'not_submitted',
+                version: 1,
+                created_at: new Date().toISOString(),
+              },
+            ],
+            next_cursor: null,
+          },
+        });
+      }
       return route.fulfill({ json: { items: [], next_cursor: null } });
     }
     if (path === `/assignments/${assignmentId}`) {
@@ -1917,8 +1984,8 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
           instructions: 'Write 250 words.',
           due_at: futureEnd,
           action_due_at: futureEnd,
-          submission_state: 'submitted',
-          version: 1,
+          submission_state: assignmentGraded ? 'reviewed' : 'submitted',
+          version: assignmentGraded ? 2 : 1,
           created_at: new Date().toISOString(),
         },
       });
@@ -1948,6 +2015,7 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
     if (path === `/submissions/${submissionId}/reviews` && req.method() === 'POST') {
       const payload = req.postDataJSON() as Record<string, unknown>;
       capturedReviewPayloads.push(payload);
+      assignmentGraded = true;
       return route.fulfill({
         status: 200,
         json: {
@@ -1990,9 +2058,16 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
 
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // 1. UAT-ISS-01: /student/lich-hoc shows "Đang diễn ra" for live scheduled lesson
+  // 1. UAT-ISS-01: /student/lich-hoc shows "Đang diễn ra" for live scheduled lesson + lesson detail shows attached homework
   await page.goto(`/student/lich-hoc?ho-so=${enrollmentId}`);
   await expect(page.getByText('Đang diễn ra').first()).toBeVisible();
+
+  await page.goto(`/student/lich-hoc/${lessonId}?ho-so=${enrollmentId}`);
+  await expect(page.getByText('Bài tập của buổi học', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /IELTS Writing Task 2/ })).toHaveAttribute(
+    'href',
+    `/student/bai-tap/${assignmentId}?ho-so=${enrollmentId}`,
+  );
 
   // 2. Booking confirmation renders direct "Xem buổi học vừa đặt" link
   await page.goto(`/student/lich-hoc?ho-so=${enrollmentId}&dat=1`);
@@ -2027,11 +2102,12 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
   await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
   await expect(page.getByPlaceholder('Từ / cụm từ (vd: follow up)')).toBeVisible();
 
-  // 5. Switch to teacher: UAT-ISS-01 on /teacher/buoi-hoc/:id + AssignForm default deadline + Grading with error_tags
+  // 5. Switch to teacher: UAT-ISS-01 on /teacher/buoi-hoc/:id (single live badge, zero duplicate pills) + AssignForm default deadline + Grading with error_tags
   currentRole = 'teacher';
   await page.goto(`/teacher/buoi-hoc/${lessonId}`);
-  await expect(page.getByText('Đang diễn ra').first()).toBeVisible();
-  await expect(page.locator('.pill', { hasText: 'Đã đặt' })).toHaveCount(0);
+  await expect(page.locator('.lesson-live-badge')).toContainText('Đang diễn ra');
+  await expect(page.locator('.lesson-overview .pill', { hasText: 'Đã đặt' })).toHaveCount(0);
+  await expect(page.locator('.lesson-overview .pill', { hasText: 'Đang diễn ra' })).toHaveCount(0);
 
   // Teacher assigns homework from /teacher/bai-tap with prefilled future deadline
   await page.goto('/teacher/bai-tap');
@@ -2044,8 +2120,21 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
   await expect.poll(() => capturedAssignPayloads.length).toBe(1);
   expect(capturedAssignPayloads[0]?.title).toBe('IELTS Writing Task 2');
 
-  // Teacher grades submission with error_tags
+  // Teacher assigns from template and can clear & replace the title cleanly
+  await page.getByRole('button', { name: 'Giao từ mẫu', exact: true }).click();
+  const tplDialog = page.getByRole('dialog');
+  const tplTitleInput = tplDialog.getByLabel('Tên bài tập', { exact: true });
+  await expect(tplTitleInput).toHaveValue('Mẫu Speaking IELTS Part 2');
+  await tplTitleInput.fill('');
+  await expect(tplTitleInput).toHaveValue('');
+  await tplTitleInput.fill('Bài nói tùy chỉnh từ mẫu');
+  await tplDialog.getByRole('button', { name: 'Giao bài tập', exact: true }).click();
+  await expect.poll(() => capturedTemplateAssignPayloads.length).toBe(1);
+  expect(capturedTemplateAssignPayloads[0]?.title).toBe('Bài nói tùy chỉnh từ mẫu');
+
+  // Teacher grades submission with error_tags and AssignmentDetail hides stale "Sửa / Gia hạn" button
   await page.goto(`/teacher/hoc-vien/bai-tap/${assignmentId}?ho-so=${enrollmentId}`);
+  await expect(page.getByRole('button', { name: 'Sửa / Gia hạn', exact: true })).toBeVisible();
   await page.getByLabel('Điểm (0–100)', { exact: true }).fill('86');
   await page.getByLabel('Nhận xét', { exact: true }).fill('Good structure, review articles.');
   await page.getByRole('button', { name: 'Mạo từ (a/an/the)', exact: true }).click();
@@ -2053,6 +2142,7 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
   await page.getByRole('button', { name: 'Thêm nhãn', exact: true }).click();
   await page.getByRole('button', { name: 'Gửi nhận xét', exact: true }).click();
   await expect(page.getByText('Đã lưu điểm và gửi nhận xét cho học viên.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sửa / Gia hạn', exact: true })).toHaveCount(0);
   expect(capturedReviewPayloads[0]?.error_tags).toEqual([
     'Mạo từ (a/an/the)',
     'Dùng sai thì quá khứ đơn',

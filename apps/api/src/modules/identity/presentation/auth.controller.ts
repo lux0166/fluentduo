@@ -241,7 +241,15 @@ export class AuthController {
   @ApiNoContentResponse({ description: 'No active session during silent session probe' })
   me(@Req() request: AuthRequest, @Res({ passthrough: true }) response: Response) {
     response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Vary', 'Cookie, X-Session-Probe');
     if (!request.actor && request.get('x-session-probe') === '1') {
+      if (
+        typeof this.sessions.sessionTokenHash === 'function' &&
+        this.sessions.sessionTokenHash(request) &&
+        typeof response.clearCookie === 'function'
+      ) {
+        response.clearCookie(SESSION_COOKIE, secureCookieOptions);
+      }
       response.status(204);
       return;
     }

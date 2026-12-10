@@ -82,7 +82,11 @@ export function inferNotificationDeepLink(input: {
     } else if (keyLower.startsWith('support_ticket:') || keyLower.includes('ticket:')) {
       entityType = 'ticket';
       entityId ??= readUuid(input.payload?.ticket_id) ?? readUuid(key);
-    } else if (keyLower.startsWith('assignment:') || keyLower.startsWith('submission:')) {
+    } else if (
+      keyLower.startsWith('assignment:') ||
+      keyLower.startsWith('submission:') ||
+      keyLower.startsWith('revision:')
+    ) {
       entityType = 'assignment';
       entityId ??= readUuid(input.payload?.assignment_id) ?? readUuid(key);
     } else if (keyLower.startsWith('exam') || keyLower.includes(':exam')) {
@@ -333,6 +337,14 @@ export async function deliverNotificationAndEmail(
   tx: SqlClient,
   input: NotificationAndEmailInput,
 ): Promise<void> {
+  const link = inferNotificationDeepLink({
+    dedupeKey: input.dedupeKey,
+    lessonId: input.lessonId,
+    actionUrl: input.actionUrl,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    payload: input.payload,
+  });
   await deliverNotification(tx, {
     userId: input.userId,
     lessonId: input.lessonId,
@@ -366,6 +378,7 @@ export async function deliverNotificationAndEmail(
       title: input.title,
       body: input.body,
       ...(input.lessonId ? { lesson_id: input.lessonId } : {}),
+      ...(link.actionUrl ? { action_url: link.actionUrl } : {}),
       ...input.payload,
     },
     dedupeKey: `email:${input.dedupeKey}`,

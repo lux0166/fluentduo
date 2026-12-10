@@ -263,6 +263,9 @@ export class BookingService {
             body: `Bạn có một buổi học mới vừa được đặt trong lịch dạy lúc ${formattedTime}.`,
             templateKey: 'lesson.booked',
             category: 'booking',
+            actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
+            entityType: 'lesson',
+            entityId: lesson.id,
             payload: { starts_at: lesson.starts_at },
             now,
           });
@@ -278,6 +281,9 @@ export class BookingService {
             body: `Một buổi học mới vừa được đặt vào lịch học của bạn lúc ${formattedTime}.`,
             templateKey: 'lesson.booked',
             category: 'booking',
+            actionUrl: `/student/lich-hoc/${lesson.id}`,
+            entityType: 'lesson',
+            entityId: lesson.id,
             payload: { starts_at: lesson.starts_at },
             now,
           });

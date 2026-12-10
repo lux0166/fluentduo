@@ -22,6 +22,7 @@ import { computeLivePresenceSeconds } from '../src/classroom-window';
 import { reconcileScratchpadLoad, type ScratchpadState } from '../src/classroom-scratchpad';
 import { defaultFutureDueLocal, localDateTimeInTimezone } from '../src/dates';
 import { resolveProgressRoadmapKpi } from '../src/learner-charts-utils';
+import { resolveNotificationDeepLink } from '../src/notifications-utils';
 import type { PceRoadmapResponse } from '../src/pce/pce-data';
 import { normalizeTeacherCertifications } from '../src/teacher-certifications';
 import { isLessonInProgress, LessonStatusBadge } from '../src/status-badges';
@@ -776,6 +777,17 @@ test('UAT-ISS-05: computeLivePresenceSeconds ticks live while joined and stops o
   });
   assert.equal(stale.active, false);
   assert.equal(stale.seconds, 60);
+
+  // Client clock slightly behind server clock (negative delta) still stays active and never drops below baseSeconds
+  const behindClock = computeLivePresenceSeconds({
+    serverTotalSeconds: 15,
+    events: [{ role: 'student', event_type: 'joined', occurred_at: '2026-12-10T08:00:10.000Z' }],
+    role: 'student',
+    localActiveSinceMs: baseMs + 10_000,
+    nowMs: baseMs + 4_000,
+  });
+  assert.equal(behindClock.active, true);
+  assert.equal(behindClock.seconds, 15);
 });
 
 test('localDateTimeInTimezone and defaultFutureDueLocal convert accurately across timezones', () => {
@@ -795,6 +807,15 @@ test('localDateTimeInTimezone and defaultFutureDueLocal convert accurately acros
     '2026-12-16T02:00:00.000Z',
   );
   assert.ok(Number.isNaN(localDateTimeInTimezone('invalid', 'Asia/Ho_Chi_Minh')));
+  // Invalid calendar dates and out-of-range times must return NaN (never silently roll over to March)
+  assert.ok(Number.isNaN(localDateTimeInTimezone('2026-02-31T21:00:00', 'Asia/Ho_Chi_Minh')));
+  assert.ok(Number.isNaN(localDateTimeInTimezone('2026-13-01T10:00:00', 'Asia/Ho_Chi_Minh')));
+  assert.ok(Number.isNaN(localDateTimeInTimezone('2026-12-15T25:00:00', 'Asia/Ho_Chi_Minh')));
+  // America/New_York EDT (summer, UTC-4)
+  assert.equal(
+    new Date(localDateTimeInTimezone('2026-07-15T21:00:00', 'America/New_York')).toISOString(),
+    '2026-07-16T01:00:00.000Z',
+  );
 
   const nowMs = Date.parse('2026-12-10T10:00:00.000Z');
   assert.equal(defaultFutureDueLocal(3, 21, 'Asia/Ho_Chi_Minh', nowMs), '2026-12-13T21:00');
@@ -803,4 +824,22 @@ test('localDateTimeInTimezone and defaultFutureDueLocal convert accurately acros
     defaultFutureDueLocal(3, 21, 'Asia/Tokyo', Date.parse('2026-12-10T23:30:00.000Z')),
     '2026-12-14T21:00',
   );
+});
+
+test('resolveNotificationDeepLink rewrites legacy /bai-tap/:id to valid /teacher/hoc-vien/bai-tap/:id for teachers', () => {
+  const teacherDetail = resolveNotificationDeepLink(
+    { action_url: '/bai-tap/abc-123', entity_type: 'assignment' },
+    'teacher',
+  );
+  assert.equal(teacherDetail?.to, '/teacher/hoc-vien/bai-tap/abc-123');
+  const teacherList = resolveNotificationDeepLink(
+    { action_url: '/bai-tap', entity_type: 'assignment' },
+    'teacher',
+  );
+  assert.equal(teacherList?.to, '/teacher/bai-tap');
+  const studentDetail = resolveNotificationDeepLink(
+    { action_url: '/bai-tap/abc-123', entity_type: 'assignment' },
+    'student',
+  );
+  assert.equal(studentDetail?.to, '/student/bai-tap/abc-123');
 });

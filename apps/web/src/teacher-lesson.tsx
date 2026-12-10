@@ -250,37 +250,44 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
         </div>
       )}
       <section className="panel lesson-overview" aria-labelledby="lesson-time-title">
-        <div className="panel-heading">
-          <div>
-            <h2 id="lesson-time-title" tabIndex={-1}>
-              {timeRange(lesson.starts_at, lesson.ends_at)}
-            </h2>
-            <p>
-              {timezoneDisplayLabel(getUserTimezone())} · {lesson.duration_minutes} phút
-            </p>
-          </div>
-          <div className="form-actions">
-            {lesson.lesson_kind === 'diagnostic' && (
-              <span className="pill pending">Đánh giá đầu vào</span>
-            )}
-            {lesson.reschedule_count > 0 && (
-              <span className="pill">Đã đổi lịch {lesson.reschedule_count} lần</span>
-            )}
-            <span className={'pill' + (isLessonInProgress(lesson, now) ? ' positive' : '')}>
-              {isLessonInProgress(lesson, now) ? 'Đang diễn ra' : lessonStatus[lesson.status]}
-            </span>
-          </div>
-        </div>
         {(() => {
           const liveStatus = getLessonLiveStatus(lesson, now);
-          if (!liveStatus) return null;
+          const inProgress = isLessonInProgress(lesson, now);
+          const showRightStatusPill = !(inProgress && liveStatus?.state === 'live');
           return (
-            <div className="lesson-live-status-bar">
-              <span className="lesson-live-badge" data-live-state={liveStatus.state}>
-                <span className="lesson-live-dot" aria-hidden="true" />
-                <span>{liveStatus.label}</span>
-              </span>
-            </div>
+            <>
+              <div className="panel-heading">
+                <div>
+                  <h2 id="lesson-time-title" tabIndex={-1}>
+                    {timeRange(lesson.starts_at, lesson.ends_at)}
+                  </h2>
+                  <p>
+                    {timezoneDisplayLabel(getUserTimezone())} · {lesson.duration_minutes} phút
+                  </p>
+                </div>
+                <div className="form-actions">
+                  {lesson.lesson_kind === 'diagnostic' && (
+                    <span className="pill pending">Đánh giá đầu vào</span>
+                  )}
+                  {lesson.reschedule_count > 0 && (
+                    <span className="pill">Đã đổi lịch {lesson.reschedule_count} lần</span>
+                  )}
+                  {showRightStatusPill && (
+                    <span className={'pill' + (inProgress ? ' positive' : '')}>
+                      {inProgress ? 'Đang diễn ra' : lessonStatus[lesson.status]}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {liveStatus && (
+                <div className="lesson-live-status-bar">
+                  <span className="lesson-live-badge" data-live-state={liveStatus.state}>
+                    <span className="lesson-live-dot" aria-hidden="true" />
+                    <span>{liveStatus.label}</span>
+                  </span>
+                </div>
+              )}
+            </>
           );
         })()}
         {canTeach && (

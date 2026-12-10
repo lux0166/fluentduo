@@ -201,7 +201,15 @@ export class SubmissionCyclesService {
             lessonId: assignment.lesson_id ?? null,
             dedupeKey: `revision:${id}:requested:${target.student_id}`,
             title: 'Giáo viên yêu cầu sửa bài tập',
-            body: 'Giáo viên đã yêu cầu bạn chỉnh sửa và nộp lại bài tập. Hãy xem hướng dẫn chi tiết.',
+            body: `Giáo viên đã yêu cầu bạn chỉnh sửa và nộp lại bài "${assignment.title}". Hãy xem hướng dẫn chi tiết.`,
+            actionUrl: `/student/bai-tap/${assignment.id}?ho-so=${assignment.enrollment_id}`,
+            entityType: 'assignment',
+            entityId: assignment.id,
+            payload: {
+              assignment_id: assignment.id,
+              submission_id: submissionId,
+              revision_request_id: id,
+            },
             now,
           });
         }

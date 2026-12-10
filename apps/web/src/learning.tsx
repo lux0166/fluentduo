@@ -1,8 +1,17 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { IconEdit, IconExternalLink, IconMessageChatbot, IconTrash } from '@tabler/icons-react';
-import { getSubmission, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
+import {
+  getSubmission,
+  isSessionLogoutInProgress,
+  request,
+  safeHttpsUrl,
+  timeoutSignal,
+  useAction,
+  useLoad,
+} from './api';
 import type { Assignment, Input, Output, Submission } from './api';
+import { useRealtimeStream } from './realtime';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
@@ -393,12 +402,14 @@ function SubmissionForm({
   initial,
   initialCanReview = false,
   sectionFilter = 'all',
+  onChanged,
 }: {
   role: 'admin' | 'student' | 'teacher';
   assignment: Assignment;
   initial: Submission | null;
   initialCanReview?: boolean;
   sectionFilter?: 'all' | 'task' | 'history' | 'goals';
+  onChanged?: () => void;
 }) {
   const newTabHintId = useId();
   const [submission, setSubmission] = useState(initial);
@@ -416,6 +427,25 @@ function SubmissionForm({
   const [uploadedAttachmentCount, setUploadedAttachmentCount] = useState(0);
   const [submissionStorageEnabled, setSubmissionStorageEnabled] = useState(true);
   const [attachmentsKey, setAttachmentsKey] = useState(0);
+
+  useEffect(() => {
+    setReviewPermission(initialCanReview);
+  }, [initialCanReview]);
+
+  useEffect(() => {
+    if (!initial) return;
+    setSubmission((prev) => {
+      if (
+        !prev ||
+        initial.version > prev.version ||
+        initial.reviewed_at !== prev.reviewed_at ||
+        initial.revision_request_id !== prev.revision_request_id
+      ) {
+        return initial;
+      }
+      return prev;
+    });
+  }, [initial]);
   const canReview = role === 'teacher' && reviewPermission;
   const action = useAction();
   const reviewed = Boolean(submission?.reviewed_at);
@@ -610,6 +640,7 @@ function SubmissionForm({
                         setConfirmation(
                           'Đã nộp bài. Bạn sẽ thấy điểm và nhận xét tại đây sau khi giáo viên chấm.',
                         );
+                        onChanged?.();
                       } else if (submission) {
                         const body: Input<'/api/v1/submissions/{id}/reviews'> = {
                           score: Number(score),
@@ -627,6 +658,7 @@ function SubmissionForm({
                           ),
                         );
                         setConfirmation('Đã lưu điểm và gửi nhận xét cho học viên.');
+                        onChanged?.();
                       }
                     },
                     (caught) => {
@@ -976,39 +1008,69 @@ export function AssignmentDetail({
     setDetailConfirmation('');
   }, [id]);
 
-  const { result, reload } = useLoad(id + ':' + role, async (signal) => {
-    const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {
-      signal,
-    });
-    const hasSubmission = assignment.submission_state !== 'not_submitted';
-    const [submission, canReview, siblings] = await Promise.all([
-      hasSubmission ? getSubmission(id, signal) : Promise.resolve(null),
-      hasSubmission && role === 'teacher'
-        ? request<Output<'/api/v1/assignments/{id}/submission-attempts'>>(
-            '/assignments/' + encodeURIComponent(id) + '/submission-attempts?limit=1',
-            { signal },
-          )
-            .then((attempts) => attempts.can_review)
-            .catch(() => false)
-        : Promise.resolve(false),
-      role === 'student'
-        ? request<Output<'/api/v1/assignments'>>(
-            '/assignments?enrollment_id=' +
-              encodeURIComponent(assignment.enrollment_id) +
-              '&limit=20',
-            { signal },
-          )
-            .then((res) => (Array.isArray(res?.items) ? res.items : []))
-            .catch(() => [])
-        : Promise.resolve([] as Assignment[]),
-    ]);
-    return {
-      assignment,
-      submission,
-      canReview,
-      siblings,
-    };
+  const { result, reload } = useLoad(
+    id + ':' + role,
+    async (signal) => {
+      const assignment = await request<Assignment>('/assignments/' + encodeURIComponent(id), {
+        signal,
+      });
+      const hasSubmission = assignment.submission_state !== 'not_submitted';
+      const [submission, canReview, siblings] = await Promise.all([
+        hasSubmission ? getSubmission(id, signal) : Promise.resolve(null),
+        hasSubmission && role === 'teacher'
+          ? request<Output<'/api/v1/assignments/{id}/submission-attempts'>>(
+              '/assignments/' + encodeURIComponent(id) + '/submission-attempts?limit=1',
+              { signal },
+            )
+              .then((attempts) => attempts.can_review)
+              .catch(() => false)
+          : Promise.resolve(false),
+        role === 'student'
+          ? request<Output<'/api/v1/assignments'>>(
+              '/assignments?enrollment_id=' +
+                encodeURIComponent(assignment.enrollment_id) +
+                '&limit=20',
+              { signal },
+            )
+              .then((res) => (Array.isArray(res?.items) ? res.items : []))
+              .catch(() => [])
+          : Promise.resolve([] as Assignment[]),
+      ]);
+      return {
+        assignment,
+        submission,
+        canReview,
+        siblings,
+      };
+    },
+    { retainOnReload: true },
+  );
+  const realtimeReloadTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (realtimeReloadTimerRef.current !== null) {
+        window.clearTimeout(realtimeReloadTimerRef.current);
+      }
+    },
+    [],
+  );
+  const handleAssignmentDetailNotification = useEffectEvent((payload: Record<string, unknown>) => {
+    if (isSessionLogoutInProgress()) return;
+    if (payload.entity_type !== 'assignment') return;
+    const entityId = typeof payload.entity_id === 'string' ? payload.entity_id : '';
+    if (entityId && entityId !== id) return;
+    if (realtimeReloadTimerRef.current !== null) {
+      window.clearTimeout(realtimeReloadTimerRef.current);
+    }
+    realtimeReloadTimerRef.current = window.setTimeout(() => {
+      realtimeReloadTimerRef.current = null;
+      if (!isSessionLogoutInProgress()) reload();
+    }, 200);
   });
+  useRealtimeStream(
+    { 'notification.created': handleAssignmentDetailNotification },
+    { enabled: Boolean(id) },
+  );
   const backHref =
     back ??
     (role === 'teacher'
@@ -1205,6 +1267,7 @@ export function AssignmentDetail({
             initial={result.data.submission}
             initialCanReview={result.data.canReview}
             sectionFilter={role === 'student' ? activeTab : 'all'}
+            onChanged={reload}
           />
           {editingAssignment && (
             <EditAssignmentModal
