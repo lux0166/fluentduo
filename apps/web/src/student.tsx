@@ -736,7 +736,6 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
   ] as const;
 
   const lessonEnded = Date.parse(lesson.ends_at) <= nowMs;
-  const lessonStarted = Date.parse(lesson.starts_at) <= nowMs;
   const isScheduledActive = lesson.status === 'scheduled' && !lessonEnded;
 
   return (
@@ -900,12 +899,13 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                   này.
                 </p>
               )}
-              {!lessonStarted && policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
-                <p className="text-sm text-muted-foreground">
-                  Cần đổi giờ trước giờ bắt đầu ít nhất {policy.reschedule_notice_hours} giờ.
-                  {policy.cancellation && ' Bạn vẫn có thể hủy buổi học nếu cần.'}
-                </p>
-              )}
+              {!(lessonEnded && !policy?.cancellation) &&
+                policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
+                  <p className="text-sm text-muted-foreground">
+                    Cần đổi giờ trước giờ bắt đầu ít nhất {policy.reschedule_notice_hours} giờ.
+                    {policy.cancellation && ' Bạn vẫn có thể hủy buổi học nếu cần.'}
+                  </p>
+                )}
             </CardContent>
           </Card>
           <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} />

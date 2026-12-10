@@ -152,7 +152,11 @@ export class LessonQueryService {
             );
           } catch (error) {
             if (!(error instanceof AppError)) throw error;
-            rescheduleBlock = error.code;
+            rescheduleBlock =
+              error.code === 'RESCHEDULE_WINDOW_CLOSED' &&
+              now.getTime() >= new Date(lesson.starts_at).getTime()
+                ? 'INVALID_STATE'
+                : error.code;
           }
         }
       }

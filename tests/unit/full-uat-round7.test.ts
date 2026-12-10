@@ -141,6 +141,8 @@ test('FULL-ISS-03: LessonQueryService.detail enables can_open_dispute for stale 
   assert.equal(stalePast.actions.can_report_teacher_no_show, false);
   assert.equal(stalePast.actions.can_open_dispute, true);
   assert.equal(stalePast.actions.dispute_window_ends_at, '2026-12-16T10:00:00.000Z');
+  assert.equal(stalePast.actions.reschedule_block, 'INVALID_STATE');
+  assert.equal(stalePast.actions.cancellation, null);
 
   // Future scheduled lesson -> neither action allowed
   const futureLesson = await runDetail(

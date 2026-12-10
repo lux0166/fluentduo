@@ -124,7 +124,7 @@ test('FULL-ISS-03: Student past scheduled lesson hides live room actions and def
   assert.match(studentSrc, /lesson\.status === 'scheduled' && !lessonEnded/);
   assert.match(
     studentSrc,
-    /!lessonStarted\s*&&\s*policy\?\.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED'/,
+    /!\(lessonEnded && !policy\?\.cancellation\)\s*&&\s*policy\?\.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED'/,
   );
 
   const disputeModalSrc = readWebSrc('lesson-dispute-modal.tsx');
