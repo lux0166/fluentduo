@@ -54,6 +54,7 @@ import {
   BEAUTIFUL_SHADOW_LG,
   BEAUTIFUL_SHADOW_SM,
   createEmptyTeacherQuestion,
+  formatExamPaperDisplay,
   resolveExamSkillLabel,
   resolveExamTrackLabel,
   resolveQuestionTypeLabel,
@@ -369,59 +370,64 @@ export function TeacherExamsWorkspace({ user }: { user: User }) {
             </Empty>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {papers.map((paper) => (
-                <Card key={paper.id} className="justify-between">
-                  <CardHeader>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Badge variant="secondary">{resolveExamTrackLabel(paper.exam_track)}</Badge>
-                      <Badge variant="outline">{paper.cefr_level}</Badge>
-                      {paper.status === 'draft' && <Badge variant="secondary">Bản nháp</Badge>}
-                      <Badge variant="outline">
-                        {paper.visibility === 'library'
-                          ? 'Kho luyện đề chung'
-                          : 'Giao theo học viên'}
-                      </Badge>
-                    </div>
-                    <CardTitle className="w-full pt-1">{paper.title}</CardTitle>
-                    {paper.summary && <CardDescription>{paper.summary}</CardDescription>}
-                  </CardHeader>
-                  <CardContent className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                    <span>{paper.question_count} câu hỏi</span>
-                    <span>· {paper.duration_minutes} phút</span>
-                    <span>· Tổng {paper.total_points} điểm</span>
-                    {paper.attachment_count > 0 && <span>· {paper.attachment_count} tài liệu</span>}
-                  </CardContent>
-                  <CardFooter className="flex flex-wrap gap-2 border-t border-border/60 pt-4">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={activeEnrollments.length === 0 || paper.status !== 'published'}
-                      onClick={() => {
-                        setAssignPaperId(paper.id);
-                        setAssignEnrollmentId(activeEnrollments[0]?.id ?? '');
-                      }}
-                    >
-                      <IconSend data-icon="inline-start" aria-hidden="true" />
-                      Giao đề cho học viên
-                    </Button>
-                    <Button asChild variant="outline" size="sm">
-                      <Link to={`/teacher/de-thi/tao-de?paperId=${encodeURIComponent(paper.id)}`}>
-                        <IconEdit data-icon="inline-start" aria-hidden="true" />
-                        Chỉnh sửa
-                      </Link>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void openAttachmentsDialog(paper.id, paper.title)}
-                    >
-                      <IconPaperclip data-icon="inline-start" aria-hidden="true" />
-                      Tài liệu ({paper.attachment_count})
-                    </Button>
-                  </CardFooter>
-                </Card>
-              ))}
+              {papers.map((paper) => {
+                const display = formatExamPaperDisplay(paper.title, paper.summary);
+                return (
+                  <Card key={paper.id} className="justify-between">
+                    <CardHeader>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge variant="secondary">{resolveExamTrackLabel(paper.exam_track)}</Badge>
+                        <Badge variant="outline">{paper.cefr_level}</Badge>
+                        {paper.status === 'draft' && <Badge variant="secondary">Bản nháp</Badge>}
+                        <Badge variant="outline">
+                          {paper.visibility === 'library'
+                            ? 'Kho luyện đề chung'
+                            : 'Giao theo học viên'}
+                        </Badge>
+                      </div>
+                      <CardTitle className="w-full pt-1">{display.title}</CardTitle>
+                      {display.summary && <CardDescription>{display.summary}</CardDescription>}
+                    </CardHeader>
+                    <CardContent className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                      <span>{paper.question_count} câu hỏi</span>
+                      <span>· {paper.duration_minutes} phút</span>
+                      <span>· Tổng {paper.total_points} điểm</span>
+                      {paper.attachment_count > 0 && (
+                        <span>· {paper.attachment_count} tài liệu</span>
+                      )}
+                    </CardContent>
+                    <CardFooter className="flex flex-wrap gap-2 border-t border-border/60 pt-4">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={activeEnrollments.length === 0 || paper.status !== 'published'}
+                        onClick={() => {
+                          setAssignPaperId(paper.id);
+                          setAssignEnrollmentId(activeEnrollments[0]?.id ?? '');
+                        }}
+                      >
+                        <IconSend data-icon="inline-start" aria-hidden="true" />
+                        Giao đề cho học viên
+                      </Button>
+                      <Button asChild variant="outline" size="sm">
+                        <Link to={`/teacher/de-thi/tao-de?paperId=${encodeURIComponent(paper.id)}`}>
+                          <IconEdit data-icon="inline-start" aria-hidden="true" />
+                          Chỉnh sửa
+                        </Link>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void openAttachmentsDialog(paper.id, paper.title)}
+                      >
+                        <IconPaperclip data-icon="inline-start" aria-hidden="true" />
+                        Tài liệu ({paper.attachment_count})
+                      </Button>
+                    </CardFooter>
+                  </Card>
+                );
+              })}
             </div>
           )}
         </TabsContent>

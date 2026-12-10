@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconClock, IconLifebuoy, IconPlus, IconRefresh, IconSend } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
 import type { Enrollment, Input, Output, User } from './api';
@@ -67,6 +67,25 @@ export const TICKET_PRIORITY_VARIANT: Record<
   urgent: 'destructive',
 };
 
+/**
+ * Keep the currently selected ticket stable while a newly created ticket's list reload is still in flight,
+ * preventing an immediate selection reset that aborts the detail fetch.
+ */
+export function resolveSelectedTicketId(
+  tickets: ReadonlyArray<{ id: string }>,
+  selectedId: string,
+  pendingCreatedId: string | null,
+): string {
+  if (pendingCreatedId && selectedId === pendingCreatedId) {
+    return pendingCreatedId;
+  }
+  if (tickets.length === 0) return '';
+  if (selectedId && tickets.some((ticket) => ticket.id === selectedId)) {
+    return selectedId;
+  }
+  return tickets[0]?.id ?? '';
+}
+
 export function SupportTicketsPage({ user, role }: { user: User; role: 'student' | 'teacher' }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -82,6 +101,7 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
 
   const listAction = useAction();
   const createAction = useAction();
+  const pendingCreatedIdRef = useRef<string | null>(null);
 
   const listPath = statusFilter
     ? `/support-tickets?limit=50&status=${encodeURIComponent(statusFilter)}`
@@ -105,12 +125,13 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
   );
 
   useEffect(() => {
-    if (tickets.length === 0) {
-      setSelectedId('');
-      return;
+    const pendingId = pendingCreatedIdRef.current;
+    if (pendingId && tickets.some((t) => t.id === pendingId)) {
+      pendingCreatedIdRef.current = null;
     }
-    if (!selectedId || !tickets.some((t) => t.id === selectedId)) {
-      setSelectedId(tickets[0]?.id ?? '');
+    const nextId = resolveSelectedTicketId(tickets, selectedId, pendingCreatedIdRef.current);
+    if (nextId !== selectedId) {
+      setSelectedId(nextId);
     }
   }, [tickets, selectedId]);
 
@@ -162,10 +183,14 @@ export function SupportTicketsPage({ user, role }: { user: User; role: 'student'
         setSubject('');
         setBody('');
         setEnrollmentId('');
+        pendingCreatedIdRef.current = created.id;
+        const alreadySelected = selectedId === created.id;
         setSelectedId(created.id);
         setFeedback(`Đã tạo yêu cầu hỗ trợ ${created.ticket_code}.`);
         ticketsLoad.reload();
-        detailLoad.reload();
+        if (alreadySelected) {
+          detailLoad.reload();
+        }
       },
       (err) => errorMessage(err),
     );

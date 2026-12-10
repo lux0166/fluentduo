@@ -13,6 +13,7 @@ import { usePageCursor } from '../cursor-history';
 import { calendarDate, timeLabel } from '../dates';
 import { Empty, Heading, LoadState, PageControls } from '../ui';
 import { AdminSelect } from './admin-select';
+import { AdminSystemSubnav } from './admin-subnav';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -78,6 +79,7 @@ export function AdminEmailOutboxPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <AdminSystemSubnav active="email-outbox" />
       <Heading
         title="Hàng đợi Email (Outbox)"
         description="Theo dõi trạng thái gửi email giao dịch và gửi lại các email lỗi hoặc dead-letter."
@@ -137,11 +139,11 @@ export function AdminEmailOutboxPage() {
               }}
             >
               <option value="">Tất cả trạng thái</option>
-              <option value="failed">Thất bại (failed)</option>
+              <option value="failed">Thất bại</option>
               <option value="dead_letter">Dead-letter</option>
-              <option value="pending">Đang chờ (pending)</option>
-              <option value="sending">Đang gửi (sending)</option>
-              <option value="sent">Đã gửi (sent)</option>
+              <option value="pending">Đang chờ</option>
+              <option value="sending">Đang gửi</option>
+              <option value="sent">Đã gửi</option>
             </AdminSelect>
           </div>
         </CardHeader>
@@ -177,24 +179,39 @@ export function AdminEmailOutboxPage() {
                     const retryable = canRetryOutboxItem(item.status);
                     return (
                       <TableRow key={item.id}>
-                        <TableCell className="font-mono text-xs">{item.to_email}</TableCell>
-                        <TableCell className="font-mono text-xs">{item.template_key}</TableCell>
-                        <TableCell className="max-w-xs truncate text-sm">{item.subject}</TableCell>
-                        <TableCell>
+                        <TableCell
+                          title={item.to_email}
+                          className="max-w-[180px] truncate font-mono text-xs"
+                        >
+                          {item.to_email}
+                        </TableCell>
+                        <TableCell
+                          title={item.template_key}
+                          className="max-w-[130px] truncate font-mono text-xs"
+                        >
+                          {item.template_key}
+                        </TableCell>
+                        <TableCell title={item.subject} className="max-w-[180px] truncate text-sm">
+                          {item.subject}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <Badge variant={OUTBOX_STATUS_VARIANT[item.status]}>
                             {OUTBOX_STATUS_LABELS[item.status]}
                           </Badge>
                         </TableCell>
-                        <TableCell className="tabular-nums text-xs">
+                        <TableCell className="whitespace-nowrap tabular-nums text-xs">
                           {item.attempts}/{item.max_attempts}
                         </TableCell>
-                        <TableCell className="font-mono text-xs text-muted-foreground">
+                        <TableCell
+                          title={item.last_error ?? undefined}
+                          className="max-w-[110px] truncate font-mono text-xs text-muted-foreground"
+                        >
                           {item.last_error ?? '—'}
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground tabular-nums">
+                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                           {calendarDate(item.updated_at)} · {timeLabel(item.updated_at)}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="whitespace-nowrap text-right">
                           {retryable ? (
                             <Button
                               type="button"

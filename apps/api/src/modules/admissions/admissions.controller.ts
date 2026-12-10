@@ -14,7 +14,6 @@ import {
 import { ApiCookieAuth, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../bootstrap/input';
-import { pageOf } from '../../bootstrap/output-schemas';
 import { actorFrom } from '../../shared/authorization/actor';
 import type { AuthRequest } from '../../shared/authorization/actor';
 import { PublicRoute } from '../../shared/authorization/route-metadata';
@@ -41,6 +40,7 @@ import { AdmissionsService } from './admissions.service';
 import {
   admissionInput,
   admissionOutput,
+  admissionPageOutput,
   admissionQuery,
   decisionInput,
   receiptOutput,
@@ -243,7 +243,7 @@ export class AdmissionsController {
 
   @Get()
   @ApiQueryInput(admissionQuery)
-  @ApiOutput(pageOf(admissionOutput))
+  @ApiOutput(admissionPageOutput)
   list(@Req() request: AuthRequest, @Query() query: unknown) {
     return this.admissions.list(actorFrom(request), parse(admissionQuery, query));
   }

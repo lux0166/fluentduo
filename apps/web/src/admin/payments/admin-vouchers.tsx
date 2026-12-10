@@ -5,7 +5,7 @@ import type { Output } from '../../api';
 import { billingErrorMessage, formatVnd } from '../../billing-types';
 import type { PromoVoucher } from '../../billing-types';
 import { errorCode, errorMessage } from '../../copy';
-import { fullDay } from '../../dates';
+import { calendarDate } from '../../dates';
 import { Alert, AlertDescription } from '@/admin/ui/alert';
 import { Badge } from '@/admin/ui/badge';
 import { Button } from '@/admin/ui/button';
@@ -235,9 +235,9 @@ export function AdminVouchersCard() {
                     <TableCell className="tabular-nums text-sm">
                       {voucher.used_count} / {voucher.max_uses ?? '∞'}
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground tabular-nums">
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                       {voucher.valid_until
-                        ? `Đến ${fullDay(voucher.valid_until)}`
+                        ? `Đến ${calendarDate(voucher.valid_until)}`
                         : 'Không giới hạn'}
                     </TableCell>
                     <TableCell>

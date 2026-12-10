@@ -10,6 +10,7 @@ import { Empty, Heading, LoadState } from './ui';
 type PayslipList = Output<'/api/v1/teacher/payslips'>;
 type PayslipSummary = PayslipList['items'][number];
 type PayslipDetail = Output<'/api/v1/teacher/payslips/{runId}'>;
+type TeacherPayoutAccount = Output<'/api/v1/teachers/me/payout-account'>;
 
 const CATEGORY_LABELS: Record<PayslipDetail['lessons'][number]['payout_category'], string> = {
   completed: 'Hoàn thành',
@@ -28,6 +29,12 @@ export function TeacherPayslips({ user }: { user: User }) {
   const listLoad = useLoad(`teacher-payslips:${user.id}`, (signal) =>
     request<PayslipList>('/teacher/payslips', { signal }),
   );
+  const payoutAccountLoad = useLoad(`teacher-payslips-payout-account:${user.id}`, (signal) =>
+    request<TeacherPayoutAccount>('/teachers/me/payout-account', { signal }).catch(() => null),
+  );
+  const payoutAccount =
+    payoutAccountLoad.result.state === 'ready' ? payoutAccountLoad.result.data : null;
+  const hasBankAccount = Boolean(payoutAccount?.bank_account_number?.trim());
   const items = listLoad.result.state === 'ready' ? listLoad.result.data.items : [];
   const activeRunId = selectedRunId || items[0]?.run_id || '';
 
@@ -49,7 +56,7 @@ export function TeacherPayslips({ user }: { user: User }) {
         description="Theo dõi phiếu lương đã chốt hàng tháng và bảng kê chi tiết từng buổi dạy."
         aside={
           <Link className="button secondary" to="/teacher/thong-tin">
-            Cập nhật tài khoản nhận lương
+            {hasBankAccount ? 'Tài khoản nhận lương' : 'Cập nhật tài khoản nhận lương'}
           </Link>
         }
       />
@@ -64,9 +71,19 @@ export function TeacherPayslips({ user }: { user: User }) {
       ) : items.length === 0 ? (
         <section className="panel">
           <Empty>
-            <IconCashBanknote size={24} aria-hidden="true" /> Chưa có phiếu lương nào được phê
-            duyệt. Hãy cập nhật tài khoản ngân hàng nhận lương trong{' '}
-            <Link to="/teacher/thong-tin">Thông tin cá nhân</Link>.
+            <IconCashBanknote size={24} aria-hidden="true" />{' '}
+            {hasBankAccount ? (
+              <>
+                Chưa có phiếu lương nào được phê duyệt. Tài khoản nhận lương (
+                {payoutAccount?.bank_name ? `${payoutAccount.bank_name} · ` : ''}
+                {payoutAccount?.bank_account_number}) đã sẵn sàng.
+              </>
+            ) : (
+              <>
+                Chưa có phiếu lương nào được phê duyệt. Hãy cập nhật tài khoản ngân hàng nhận lương
+                trong <Link to="/teacher/thong-tin">Thông tin cá nhân</Link>.
+              </>
+            )}
           </Empty>
         </section>
       ) : (

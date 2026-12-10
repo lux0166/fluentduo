@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ADMIN_COMMAND_NAV_ITEMS,
   ADMIN_MOBILE_DOCK,
   ADMIN_NAV_GROUPS,
   ADMIN_NAV_ITEMS,
@@ -17,9 +18,9 @@ import {
   isPermissionSubset,
 } from '../src/admin/admin-permissions';
 
-test('admin navigation defines streamlined 3 core groups without duplicate routes or clutter', () => {
-  assert.equal(ADMIN_NAV_GROUPS.length, 3);
-  assert.equal(ADMIN_NAV_ITEMS.length, 8);
+test('admin navigation defines focused 4 core groups without duplicate routes or sub-page clutter', () => {
+  assert.equal(ADMIN_NAV_GROUPS.length, 4);
+  assert.equal(ADMIN_NAV_ITEMS.length, 13);
   assert.equal(
     ADMIN_NAV_ITEMS.some((item) =>
       ['practice-bank', 'lesson-disputes', 'lesson-substitutes', 'analytics', 'payroll'].includes(
@@ -30,6 +31,10 @@ test('admin navigation defines streamlined 3 core groups without duplicate route
   );
   const paths = ADMIN_NAV_ITEMS.map((item) => item.to);
   assert.equal(new Set(paths).size, paths.length);
+  const commandPaths = ADMIN_COMMAND_NAV_ITEMS.map((item) => item.to);
+  assert.equal(new Set(commandPaths).size, commandPaths.length);
+  assert.ok(commandPaths.includes('/admin/thanh-toan/cong-giang-vien'));
+  assert.ok(commandPaths.includes('/admin/kiem-toan'));
   assert.equal(ADMIN_MOBILE_DOCK.length, 5);
 });
 
@@ -80,7 +85,7 @@ test('resolveAdminBreadcrumb resolves grouped labels and sub-page breadcrumbs', 
     groupHref: '/admin/lich-hoc',
   });
   assert.deepEqual(resolveAdminBreadcrumb('/admin/thanh-toan'), {
-    groupLabel: 'Thanh toán & Tài khoản',
+    groupLabel: 'Tài chính & Vận hành',
     pageLabel: 'Thanh toán',
     groupHref: '/admin/thanh-toan',
   });

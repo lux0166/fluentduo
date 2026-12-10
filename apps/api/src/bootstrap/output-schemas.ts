@@ -862,6 +862,7 @@ export const auditOutput = z
   .object({
     id,
     actor_id: id.nullable(),
+    actor_display_name: z.string().nullable().optional(),
     action: z.string(),
     entity_type: z.string(),
     entity_id: id.nullable(),

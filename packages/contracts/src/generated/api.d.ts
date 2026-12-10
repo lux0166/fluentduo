@@ -40135,6 +40135,7 @@ export interface operations {
                             id: string;
                             /** Format: uuid */
                             actor_id: string | null;
+                            actor_display_name?: string | null;
                             action: string;
                             entity_type: string;
                             /** Format: uuid */
@@ -40324,6 +40325,12 @@ export interface operations {
                             reviewed_at: string | null;
                         }[];
                         next_cursor: string | null;
+                        counts_by_status?: {
+                            pending: number;
+                            needs_information: number;
+                            accepted: number;
+                            rejected: number;
+                        };
                     };
                 };
             };

@@ -16,6 +16,7 @@ import {
   IconFlag,
   IconHeadphones,
   IconInfoCircle,
+  IconLoader2,
   IconMicrophone,
   IconMicrophoneOff,
   IconPaperclip,
@@ -62,6 +63,7 @@ import {
   computeCatProgressSummary,
   computeRubricCriterionPercent,
   formatCountdownSeconds,
+  formatExamPaperDisplay,
   getRemainingSeconds,
   groupExamQuestionsBySkill,
   resolveExamQuestionTip,
@@ -768,6 +770,7 @@ export function ExamRunner() {
     () => new Set(),
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [submittingAction, setSubmittingAction] = useState<'submit' | 'finish_cat' | null>(null);
   const autoSubmittedRef = useRef(false);
   const initializedRef = useRef<string | null>(null);
 
@@ -802,7 +805,8 @@ export function ExamRunner() {
     if (
       !runnerData ||
       runnerData.attempt.status !== 'in_progress' ||
-      !runnerData.attempt.expires_at
+      !runnerData.attempt.expires_at ||
+      submittingAction !== null
     ) {
       return undefined;
     }
@@ -810,7 +814,7 @@ export function ExamRunner() {
       setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [runnerData]);
+  }, [runnerData, submittingAction]);
 
   const remainingSeconds = runnerData?.attempt.expires_at
     ? getRemainingSeconds(runnerData.attempt.expires_at, nowMs)
@@ -827,16 +831,21 @@ export function ExamRunner() {
       return;
     }
     autoSubmittedRef.current = true;
+    setSubmittingAction('submit');
     void action.run(async () => {
-      const submitted = await action.send<ExamAttemptRunnerData>(
-        `/exams/attempts/${runnerData.attempt.id}/submit`,
-        {
-          method: 'POST',
-          timeoutMs: AI_REQUEST_TIMEOUT_MS,
-          body: { answers },
-        },
-      );
-      setOverrideData(submitted);
+      try {
+        const submitted = await action.send<ExamAttemptRunnerData>(
+          `/exams/attempts/${runnerData.attempt.id}/submit`,
+          {
+            method: 'POST',
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
+            body: { answers },
+          },
+        );
+        setOverrideData(submitted);
+      } finally {
+        setSubmittingAction(null);
+      }
     });
   }, [action, answers, remainingSeconds, runnerData]);
 
@@ -852,6 +861,7 @@ export function ExamRunner() {
   }
 
   const { attempt, paper, questions, attachments = [] } = runnerData;
+  const paperDisplay = formatExamPaperDisplay(paper.title, paper.summary);
   const adaptiveSummary = attempt.adaptive_summary ?? null;
   const catProgress = adaptiveSummary ? computeCatProgressSummary(adaptiveSummary) : null;
   const isFinished =
@@ -888,16 +898,21 @@ export function ExamRunner() {
   }
 
   function handleSubmit() {
+    setSubmittingAction('submit');
     void action.run(async () => {
-      const submitted = await action.send<ExamAttemptRunnerData>(
-        `/exams/attempts/${attempt.id}/submit`,
-        {
-          method: 'POST',
-          timeoutMs: AI_REQUEST_TIMEOUT_MS,
-          body: { answers },
-        },
-      );
-      setOverrideData(submitted);
+      try {
+        const submitted = await action.send<ExamAttemptRunnerData>(
+          `/exams/attempts/${attempt.id}/submit`,
+          {
+            method: 'POST',
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
+            body: { answers },
+          },
+        );
+        setOverrideData(submitted);
+      } finally {
+        setSubmittingAction(null);
+      }
     });
   }
 
@@ -957,16 +972,21 @@ export function ExamRunner() {
 
   function handleFinishAdaptiveEarly() {
     setSavedNotice(null);
+    setSubmittingAction('finish_cat');
     void action.run(async () => {
-      const finished = await action.send<ExamAttemptRunnerData>(
-        `/exams/adaptive/${attempt.id}/finish`,
-        {
-          method: 'POST',
-          body: {},
-        },
-      );
-      setOverrideData(finished);
-      setAnswers(finished.attempt.answers ?? {});
+      try {
+        const finished = await action.send<ExamAttemptRunnerData>(
+          `/exams/adaptive/${attempt.id}/finish`,
+          {
+            method: 'POST',
+            body: {},
+          },
+        );
+        setOverrideData(finished);
+        setAnswers(finished.attempt.answers ?? {});
+      } finally {
+        setSubmittingAction(null);
+      }
     });
   }
 
@@ -1014,7 +1034,7 @@ export function ExamRunner() {
                   <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
                     {attempt.attempt_mode === 'adaptive' && adaptiveSummary
                       ? `Kiểm tra thích ứng (${adaptiveSummary.target_track.toUpperCase()})`
-                      : paper.title}
+                      : paperDisplay.title}
                   </h1>
                   {paper.learning_package && (
                     <Badge
@@ -1177,8 +1197,8 @@ export function ExamRunner() {
             const qAttachments = resolveQuestionAttachments(q, attachments);
             return (
               <Card key={q.id} className="border-border bg-card shadow-xs">
-                <CardHeader>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardHeader className="flex-col items-stretch gap-2">
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Badge variant="secondary">Câu {idx + 1}</Badge>
                       <Badge variant="outline">{resolveExamSkillLabel(q.skill)}</Badge>
@@ -1193,7 +1213,9 @@ export function ExamRunner() {
                         : `${d?.awarded_points ?? 0}/${q.points} điểm`}
                     </Badge>
                   </div>
-                  <CardTitle className="whitespace-pre-line pt-2 text-base">{q.prompt}</CardTitle>
+                  <CardTitle className="w-full whitespace-pre-line pt-1 text-left text-base">
+                    {q.prompt}
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2 text-sm">
                   <QuestionAttachmentsBlock attachments={qAttachments} />
@@ -1337,7 +1359,7 @@ export function ExamRunner() {
               <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
                 {isAdaptiveInProgress && adaptiveSummary
                   ? `Kiểm tra thích ứng (${adaptiveSummary.target_track.toUpperCase()})`
-                  : paper.title}
+                  : paperDisplay.title}
               </h1>
               <Badge variant="secondary">
                 {isAdaptiveInProgress && catProgress
@@ -1356,6 +1378,20 @@ export function ExamRunner() {
       </div>
 
       {errorBanner && <Notice error>{errorBanner}</Notice>}
+
+      {submittingAction && (
+        <Alert role="status" aria-live="polite">
+          <IconLoader2 className="size-4 animate-spin" aria-hidden="true" />
+          <AlertTitle>
+            {submittingAction === 'finish_cat'
+              ? 'Đang chốt trình độ ước lượng…'
+              : 'Đang nộp & chấm bài…'}
+          </AlertTitle>
+          <AlertDescription>
+            Hệ thống đang chấm điểm tự động và đồng bộ thẻ ôn tập. Vui lòng giữ trang mở.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {isAdaptiveInProgress && catProgress && (
         <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-card p-4 shadow-xs">
@@ -1735,9 +1771,12 @@ export function ExamRunner() {
         <aside className="flex flex-col gap-4">
           {remainingSeconds !== null && (
             <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <IconClock size={15} aria-hidden="true" />
-                <span>Thời gian còn lại</span>
+              <div className="flex items-center justify-between gap-1.5 text-xs font-medium text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <IconClock size={15} aria-hidden="true" />
+                  <span>Thời gian còn lại</span>
+                </span>
+                {submittingAction && <Badge variant="secondary">Tạm dừng</Badge>}
               </div>
               <p
                 className={cn(
@@ -1864,8 +1903,18 @@ export function ExamRunner() {
                     disabled={action.busy || (catProgress?.answeredCount ?? 0) === 0}
                     className="w-full"
                   >
-                    <IconSend data-icon="inline-start" aria-hidden="true" />
-                    Kết thúc & Chốt trình độ
+                    {submittingAction === 'finish_cat' ? (
+                      <IconLoader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <IconSend data-icon="inline-start" aria-hidden="true" />
+                    )}
+                    {submittingAction === 'finish_cat'
+                      ? 'Đang chốt trình độ…'
+                      : 'Kết thúc & Chốt trình độ'}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent workspaceShell="learner">
@@ -1888,8 +1937,16 @@ export function ExamRunner() {
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button type="button" size="lg" disabled={action.busy} className="w-full">
-                    <IconSend data-icon="inline-start" aria-hidden="true" />
-                    Nộp bài
+                    {submittingAction === 'submit' ? (
+                      <IconLoader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <IconSend data-icon="inline-start" aria-hidden="true" />
+                    )}
+                    {submittingAction === 'submit' ? 'Đang nộp & chấm bài…' : 'Nộp bài'}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent workspaceShell="learner">
@@ -1910,6 +1967,11 @@ export function ExamRunner() {
           </div>
         </aside>
       </div>
+      {paperDisplay.attribution && (
+        <p className="m-0 text-right text-xs text-muted-foreground">
+          Nguồn ngữ liệu: {paperDisplay.attribution}
+        </p>
+      )}
     </div>
   );
 }

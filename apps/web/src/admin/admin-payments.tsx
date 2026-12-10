@@ -24,7 +24,7 @@ import type { Enrollment, Input, Output, Payment } from '../api';
 import { formatVnd, paymentMethodLabel } from '../billing-types';
 import { copy, errorCode, errorMessage } from '../copy';
 import { useCursorHistory } from '../cursor-history';
-import { fullDay } from '../dates';
+import { calendarDate } from '../dates';
 import { cn } from '@/lib/utils';
 import { Alert, AlertDescription } from '@/admin/ui/alert';
 import { Badge } from '@/admin/ui/badge';
@@ -46,6 +46,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
 import { Textarea } from '@/admin/ui/textarea';
 import { LoadState } from '../ui';
 import { hasAdminPermission, useAdminUser } from './admin-permissions';
+import { AdminFinanceSubnav } from './admin-subnav';
 import { AdminSelect } from './admin-select';
 import { AdminCreditLedgerCard } from './payments/admin-payments-ledger';
 import { AdminReconciliationCard } from './payments/admin-payments-reconciliation';
@@ -272,7 +273,7 @@ export function AdminPaymentsHub({
   const actionTitle = voiding ? 'Hủy giao dịch' : 'Xác nhận thanh toán';
 
   const { result, reload } = useLoad(`admin-payments:${enrollment.id}`, async (signal) => {
-    const [payments, credits, student] = await Promise.all([
+    const [payments, credits, student, refunds] = await Promise.all([
       collectPages<Payment>('/payment-records', { enrollment_id: enrollment.id }, signal),
       request<Output<'/api/v1/enrollments/{id}/credit-ledger'>>(
         `/enrollments/${enrollment.id}/credit-ledger?limit=1`,
@@ -281,12 +282,20 @@ export function AdminPaymentsHub({
       enrollment.student_display_name
         ? Promise.resolve(null)
         : readStudentProfile(enrollment.student_id, signal).catch(() => null),
+      collectPages<{ status: string }>(
+        '/refund-requests',
+        { enrollment_id: enrollment.id },
+        signal,
+      ).catch(() => []),
     ]);
     return {
       payments,
       credits: credits.totals,
       detailedCredits: credits.detailed_totals,
       student,
+      activeRefundCount: refunds.filter((item) =>
+        ['pending', 'approved', 'reconciliation_required'].includes(item.status),
+      ).length,
     };
   });
 
@@ -314,11 +323,10 @@ export function AdminPaymentsHub({
   }
 
   const show = (section: Exclude<PaymentTab, 'all'>) =>
-    activeTab === 'all'
-      ? section !== 'hoan-tien' && section !== 'khuyen-mai'
-      : activeTab === section;
+    activeTab === 'all' ? section !== 'khuyen-mai' : activeTab === section;
 
   const payments = result.state === 'ready' ? result.data.payments : [];
+  const activeRefundCount = result.state === 'ready' ? result.data.activeRefundCount : 0;
   const credits = result.state === 'ready' ? result.data.credits : undefined;
   const confirmedPayments = payments.filter((p) => p.status === 'confirmed');
   const pendingPayments = payments.filter((p) => p.status === 'pending');
@@ -421,6 +429,9 @@ export function AdminPaymentsHub({
           <TabsList className="h-auto flex-wrap">
             <TabsTrigger value="all">Tổng quan</TabsTrigger>
             <TabsTrigger value="giao-dich">Giao dịch</TabsTrigger>
+            <TabsTrigger value="hoan-tien">
+              Hoàn tiền{activeRefundCount > 0 ? ` (${activeRefundCount})` : ''}
+            </TabsTrigger>
             <TabsTrigger value="vietqr">Thanh toán QR</TabsTrigger>
             <TabsTrigger value="so-buoi">Số buổi học</TabsTrigger>
           </TabsList>
@@ -493,13 +504,19 @@ export function AdminPaymentsHub({
                           <TableBody>
                             {result.data.payments.map((payment) => (
                               <TableRow key={payment.id}>
-                                <TableCell className="max-w-[210px]">
-                                  <div className="truncate font-mono text-xs text-foreground">
+                                <TableCell className="max-w-[230px]">
+                                  <div
+                                    title={payment.reference}
+                                    className="truncate font-mono text-xs text-foreground"
+                                  >
                                     {payment.reference}
                                   </div>
-                                  <div className="text-xs text-muted-foreground">
+                                  <div
+                                    title={`${paymentMethodLabel(payment.method)} · ${calendarDate(payment.created_at)}`}
+                                    className="truncate text-xs text-muted-foreground tabular-nums"
+                                  >
                                     {paymentMethodLabel(payment.method)} ·{' '}
-                                    {fullDay(payment.created_at)}
+                                    {calendarDate(payment.created_at)}
                                   </div>
                                 </TableCell>
                                 <TableCell className="tabular-nums">
@@ -653,20 +670,16 @@ export function AdminPaymentsHub({
       </div>
 
       {activeTab === 'khuyen-mai' && (
-        <div id="khuyen-mai" className="grid gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-7">
-            <AdminVouchersCard />
-          </div>
-          <div className="xl:col-span-5">
-            <AdminCreditTransferCard
-              enrollment={enrollment}
-              onTransferred={() => {
-                reload();
-                setRefundSync((n) => n + 1);
-                setInboxSync((n) => n + 1);
-              }}
-            />
-          </div>
+        <div id="khuyen-mai" className="flex flex-col gap-5">
+          <AdminVouchersCard />
+          <AdminCreditTransferCard
+            enrollment={enrollment}
+            onTransferred={() => {
+              reload();
+              setRefundSync((n) => n + 1);
+              setInboxSync((n) => n + 1);
+            }}
+          />
         </div>
       )}
 
@@ -879,6 +892,7 @@ export function AdminPaymentsPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <AdminFinanceSubnav active="payments" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Thanh toán</h1>

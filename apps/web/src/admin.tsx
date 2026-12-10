@@ -22,6 +22,7 @@ import { AdminSubstitutesPage } from './admin/admin-substitutes';
 import { AdminSupportPage } from './admin/admin-support';
 import { AdminForbiddenPage } from './admin/admin-forbidden';
 import { hasAnyAdminPermission, type AdminPermission } from './admin/admin-permissions';
+import { AdminFinanceSubnav } from './admin/admin-subnav';
 import { AdminRolesPage } from './admin/admin-roles';
 import { AdminRubricDirectory } from './admin/admin-rubric-directory';
 import { AdminPracticeBank } from './admin/admin-practice-bank';
@@ -244,6 +245,7 @@ export function AdminArea(props: AccountsProps) {
         element={guard(
           ['billing.view', 'billing.manage', 'billing.refunds.approve'],
           <div className="flex flex-col gap-5">
+            <AdminFinanceSubnav active="reconciliation" />
             <Heading
               title="Đối soát chuyển khoản"
               description="Kiểm tra giao dịch chuyển khoản cần rà soát."
@@ -278,18 +280,15 @@ export function AdminArea(props: AccountsProps) {
         element={guard(
           ['billing.view', 'billing.manage'],
           <div className="flex flex-col gap-5">
+            <AdminFinanceSubnav active="vouchers" />
             <Heading
               title="Voucher & Chuyển buổi"
               description="Quản lý mã khuyến mãi và lịch sử chuyển buổi giữa hồ sơ học viên."
               aside={<TextLink to="/admin/thanh-toan">Về thanh toán</TextLink>}
             />
-            <div className="grid gap-4 xl:grid-cols-12">
-              <div className="xl:col-span-7">
-                <AdminVouchersCard />
-              </div>
-              <div className="xl:col-span-5">
-                <AdminCreditTransferCard />
-              </div>
+            <div className="flex flex-col gap-5">
+              <AdminVouchersCard />
+              <AdminCreditTransferCard />
             </div>
           </div>,
         )}

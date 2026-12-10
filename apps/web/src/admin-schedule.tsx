@@ -42,6 +42,7 @@ import {
 } from './dates';
 import { historyRange } from './history-data';
 import { meetingLinkLabel } from './learner-schedule-utils';
+import { AdminScheduleSubnav } from './admin/admin-subnav';
 import { LessonAttendanceLogCard } from './lesson-attendance-log';
 import { LessonBooking } from './lesson-booking';
 import { LessonDisputeStatusBox } from './lesson-dispute-modal';
@@ -179,6 +180,7 @@ export function AdminSchedule() {
 
   return (
     <div className="flex flex-col gap-5">
+      <AdminScheduleSubnav active="schedule" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Lịch học trung tâm</h1>
@@ -535,6 +537,7 @@ export function AdminAvailability() {
 
   return (
     <div className="flex flex-col gap-5">
+      <AdminScheduleSubnav active="availability" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Giờ rảnh giáo viên</h1>

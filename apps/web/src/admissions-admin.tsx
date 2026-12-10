@@ -11,7 +11,15 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { Link, useSearchParams } from 'react-router';
-import { collectPages, request, safeHttpsUrl, timeoutSignal, useAction, useLoad } from './api';
+import {
+  collectPages,
+  listPath,
+  request,
+  safeHttpsUrl,
+  timeoutSignal,
+  useAction,
+  useLoad,
+} from './api';
 import type { Input, Output } from './api';
 import { hasAdminPermission, useAdminUser } from './admin/admin-permissions';
 import { AdminSelect } from './admin/admin-select';
@@ -40,7 +48,8 @@ import { Spinner } from '@/admin/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/admin/ui/tabs';
 import { Textarea } from '@/admin/ui/textarea';
 
-type Admission = Output<'/api/v1/admissions'>['items'][number];
+type AdmissionsPage = Output<'/api/v1/admissions'>;
+type Admission = AdmissionsPage['items'][number];
 
 const STATUS_NAMES: Record<Admission['status'], string> = {
   pending: 'Chờ xem xét',
@@ -104,20 +113,47 @@ export function AdmissionsAdmin() {
     ...(query && { q: query }),
   };
 
-  const { result, reload } = useLoad(`admissions:${kind}:${status}:${query}`, (signal) =>
-    collectPages<Admission>('/admissions', params, signal),
-  );
+  const { result, reload } = useLoad(`admissions:${kind}:${status}:${query}`, async (signal) => {
+    const first = await request<AdmissionsPage>(
+      listPath('/admissions', { ...params, limit: '50' }),
+      { signal },
+    );
+    const items: Admission[] = [...first.items];
+    let cursor = first.next_cursor;
+    for (let page = 1; page < 40 && cursor; page += 1) {
+      const next = await request<AdmissionsPage>(
+        listPath('/admissions', { ...params, limit: '50', cursor }),
+        { signal },
+      );
+      items.push(...next.items);
+      cursor = next.next_cursor;
+    }
+    return {
+      items,
+      countsByStatus: first.counts_by_status,
+    };
+  });
 
   useEffect(() => {
-    if (result.state !== 'ready' || kind || query) return;
+    if (result.state !== 'ready') return;
+    if (result.data.countsByStatus) {
+      setStatusCounts({
+        pending: result.data.countsByStatus.pending,
+        needs_information: result.data.countsByStatus.needs_information,
+        accepted: result.data.countsByStatus.accepted,
+      });
+      return;
+    }
+    if (kind || query) return;
+    const rows = result.data.items;
     if (status === '') {
       setStatusCounts({
-        pending: result.data.filter((item) => item.status === 'pending').length,
-        needs_information: result.data.filter((item) => item.status === 'needs_information').length,
-        accepted: result.data.filter((item) => item.status === 'accepted').length,
+        pending: rows.filter((item) => item.status === 'pending').length,
+        needs_information: rows.filter((item) => item.status === 'needs_information').length,
+        accepted: rows.filter((item) => item.status === 'accepted').length,
       });
     } else if (status === 'pending' || status === 'needs_information' || status === 'accepted') {
-      setStatusCounts((prev) => ({ ...prev, [status]: result.data.length }));
+      setStatusCounts((prev) => ({ ...prev, [status]: rows.length }));
     }
   }, [result, status, kind, query]);
 
@@ -397,7 +433,7 @@ export function AdmissionsAdmin() {
                 </AlertDescription>
               </Alert>
             </div>
-          ) : !result.data.length ? (
+          ) : !result.data.items.length ? (
             <div className="p-5">
               <Empty className="border border-dashed">
                 <EmptyHeader>
@@ -423,7 +459,7 @@ export function AdmissionsAdmin() {
               </div>
 
               <div className="divide-y divide-border">
-                {result.data.map((item) => {
+                {result.data.items.map((item) => {
                   const profileLink = safeHttpsUrl(item.profile_url);
                   return (
                     <article

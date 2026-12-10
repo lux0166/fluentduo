@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { hasAdminPermission, useAdminUser } from './admin/admin-permissions';
+import { AdminCatalogSubnav } from './admin/admin-subnav';
 import { AdminSelect } from './admin/admin-select';
 import { errorCode, errorMessage, onboardingPolicies } from './copy';
 import { focusField, serverFields, uncertainWrite, vnd } from './setup-forms';
@@ -921,6 +922,7 @@ export function Courses() {
 
   return (
     <div className="flex flex-col gap-5">
+      <AdminCatalogSubnav active="courses" />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Khóa học</h1>

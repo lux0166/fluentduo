@@ -5,6 +5,11 @@ import { isAdminWithAnyPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { Database } from '../../shared/database/database';
 import { AppError, required } from '../../shared/errors/app-error';
+import {
+  buildPdf14Document,
+  extractPdfActualText,
+  renderUnicodePdfLine,
+} from '../../shared/pdf/vietnamese-pdf';
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { appendAudit } from '../audit/audit.public';
 
@@ -24,94 +29,297 @@ export interface InvoicePdfData {
   paymentReference: string;
 }
 
-function toAsciiPdfText(value: string): string {
-  const normalized = value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .replace(/[^\x20-\x7E]/g, ' ');
-  return normalized.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+export const extractInvoicePdfActualText = extractPdfActualText;
+
+function formatVndLabel(amount: number): string {
+  return `${Math.round(amount).toLocaleString('en-US')} VND`;
 }
 
-function formatVndAscii(amount: number): string {
-  return `${amount.toLocaleString('en-US')} VND`;
+function formatIssuedDateVi(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = d.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
 }
 
-/** Pure TypeScript PDF-1.4 receipt/invoice generator with exact xref byte offsets and zero external dependencies. */
+function formatPaymentMethodVi(method: string): string {
+  switch (method) {
+    case 'bank_transfer':
+      return 'Chuyển khoản ngân hàng';
+    case 'cash':
+      return 'Tiền mặt';
+    case 'complimentary':
+      return 'Miễn phí / Tặng học phí';
+    default:
+      return method;
+  }
+}
+
+/** Pure TypeScript PDF-1.4 Vietnamese Unicode receipt/invoice generator with exact xref byte offsets and zero external dependencies. */
 export function buildInvoicePdfBuffer(data: InvoicePdfData): Buffer {
-  const lines: Array<{ size: number; y: number; text: string }> = [
-    { size: 18, y: 780, text: 'FLUENTDUO - PAYMENT RECEIPT / INVOICE' },
-    { size: 10, y: 758, text: `Invoice No: ${data.invoiceNumber}` },
-    { size: 10, y: 742, text: `Issued At:  ${data.issuedAt}` },
-    { size: 11, y: 714, text: `Buyer:      ${data.buyerName}` },
-  ];
-  let cursorY = 698;
+  const pageWidth = 595;
+  const pageHeight = 842;
+  const navy = '0.106 0.212 0.365';
+  const coral = '0.847 0.349 0.290';
+  const ink = '0.11 0.15 0.24';
+  const muted = '0.38 0.44 0.53';
+  const borderGray = '0.84 0.87 0.91';
+  const cardBg = '0.969 0.976 0.988';
+
+  const ops: string[] = [];
+
+  // Header band + subtle page border
+  ops.push(`q ${navy} rg 0 752 595 90 re f Q`);
+  ops.push(`q ${coral} rg 0 748 595 4 re f Q`);
+  ops.push(
+    renderUnicodePdfLine({
+      text: 'FLUENTDUO · BIÊN LAI / HÓA ĐƠN THANH TOÁN',
+      x: 50,
+      y: 802,
+      fontSize: 10.5,
+      bold: true,
+      rgb: '0.90 0.94 1.0',
+    }),
+  );
+  ops.push(
+    renderUnicodePdfLine({
+      text: 'HÓA ĐƠN HỌC PHÍ 1-1',
+      x: 50,
+      y: 772,
+      fontSize: 20,
+      bold: true,
+      rgb: '1 1 1',
+    }),
+  );
+  ops.push(
+    renderUnicodePdfLine({
+      text: `Số hóa đơn: ${data.invoiceNumber}`,
+      x: 50,
+      y: 798,
+      fontSize: 10,
+      bold: true,
+      rgb: '1 1 1',
+      align: 'right',
+      rightX: 545,
+    }),
+  );
+  ops.push(
+    renderUnicodePdfLine({
+      text: `Ngày lập: ${formatIssuedDateVi(data.issuedAt)}`,
+      x: 50,
+      y: 780,
+      fontSize: 9.5,
+      rgb: '0.88 0.92 0.98',
+      align: 'right',
+      rightX: 545,
+    }),
+  );
+
+  // Buyer details
+  let cursorY = 710;
+  ops.push(
+    renderUnicodePdfLine({
+      text: 'THÔNG TIN HỌC VIÊN',
+      x: 50,
+      y: cursorY,
+      fontSize: 9.5,
+      bold: true,
+      rgb: muted,
+    }),
+  );
+  cursorY -= 20;
+  ops.push(
+    renderUnicodePdfLine({
+      text: `Họ và tên: ${data.buyerName}`,
+      x: 50,
+      y: cursorY,
+      fontSize: 12,
+      bold: true,
+      rgb: ink,
+    }),
+  );
+  cursorY -= 18;
   if (data.buyerTaxId) {
-    lines.push({ size: 10, y: cursorY, text: `Tax ID:     ${data.buyerTaxId}` });
-    cursorY -= 16;
+    ops.push(
+      renderUnicodePdfLine({
+        text: `Mã số thuế: ${data.buyerTaxId}`,
+        x: 50,
+        y: cursorY,
+        fontSize: 10.5,
+        rgb: ink,
+      }),
+    );
+    cursorY -= 17;
   }
   if (data.buyerAddress) {
-    lines.push({ size: 10, y: cursorY, text: `Address:    ${data.buyerAddress}` });
-    cursorY -= 16;
+    ops.push(
+      renderUnicodePdfLine({
+        text: `Địa chỉ: ${data.buyerAddress}`,
+        x: 50,
+        y: cursorY,
+        fontSize: 10.5,
+        rgb: ink,
+      }),
+    );
+    cursorY -= 17;
   }
+
   cursorY -= 10;
-  lines.push({ size: 11, y: cursorY, text: `Course:     ${data.courseTitle}` });
-  cursorY -= 18;
-  lines.push({ size: 11, y: cursorY, text: `Credits:    ${data.creditUnits} lessons` });
-  cursorY -= 18;
-  lines.push({ size: 11, y: cursorY, text: `Method:     ${data.paymentMethod}` });
-  cursorY -= 18;
-  lines.push({ size: 10, y: cursorY, text: `Reference:  ${data.paymentReference}` });
-  cursorY -= 26;
-  lines.push({
-    size: 11,
-    y: cursorY,
-    text: `Gross Amount: ${formatVndAscii(data.grossAmountVnd)}`,
-  });
-  cursorY -= 18;
-  if (data.discountVnd > 0) {
-    lines.push({
-      size: 11,
+  ops.push(`q ${borderGray} RG 0.8 w 50 ${cursorY} m 545 ${cursorY} l S Q`);
+  cursorY -= 24;
+
+  // Course & payment summary
+  ops.push(
+    renderUnicodePdfLine({
+      text: 'CHI TIẾT GIAO DỊCH',
+      x: 50,
       y: cursorY,
-      text: `Discount${data.voucherCode ? ` (${data.voucherCode})` : ''}: -${formatVndAscii(data.discountVnd)}`,
-    });
-    cursorY -= 18;
-  }
-  lines.push({
-    size: 13,
-    y: cursorY - 6,
-    text: `Total Paid:   ${formatVndAscii(data.paidAmountVnd)}`,
-  });
-  lines.push({ size: 9, y: 80, text: 'Thank you for learning 1-on-1 with FluentDuo.' });
+      fontSize: 9.5,
+      bold: true,
+      rgb: muted,
+    }),
+  );
+  cursorY -= 22;
 
-  const streamBody = lines
-    .map((line) => `BT /F1 ${line.size} Tf 50 ${line.y} Td (${toAsciiPdfText(line.text)}) Tj ET`)
-    .join('\n');
-  const streamBytes = Buffer.byteLength(streamBody, 'latin1');
-
-  const objects: string[] = [
-    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
-    `4 0 obj\n<< /Length ${streamBytes} >>\nstream\n${streamBody}\nendstream\nendobj\n`,
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+  const detailRows: Array<[string, string]> = [
+    ['Khóa học', data.courseTitle],
+    ['Số lượng buổi học', `${data.creditUnits} buổi`],
+    ['Phương thức', formatPaymentMethodVi(data.paymentMethod)],
+    ['Mã tham chiếu', data.paymentReference],
   ];
+  for (const [label, value] of detailRows) {
+    ops.push(
+      renderUnicodePdfLine({
+        text: label,
+        x: 50,
+        y: cursorY,
+        fontSize: 10.5,
+        rgb: muted,
+      }),
+    );
+    ops.push(
+      renderUnicodePdfLine({
+        text: value,
+        x: 185,
+        y: cursorY,
+        fontSize: 10.5,
+        bold: label === 'Khóa học',
+        rgb: ink,
+      }),
+    );
+    cursorY -= 20;
+  }
 
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [0];
-  for (const obj of objects) {
-    offsets.push(Buffer.byteLength(pdf, 'latin1'));
-    pdf += obj;
+  cursorY -= 12;
+  const boxHeight = data.discountVnd > 0 ? 104 : 80;
+  const boxBottom = cursorY - boxHeight + 14;
+  ops.push(`q ${cardBg} rg ${borderGray} RG 0.8 w 50 ${boxBottom} 495 ${boxHeight} re B Q`);
+
+  let moneyY = cursorY - 12;
+  ops.push(
+    renderUnicodePdfLine({
+      text: 'Học phí gốc',
+      x: 68,
+      y: moneyY,
+      fontSize: 10.5,
+      rgb: muted,
+    }),
+  );
+  ops.push(
+    renderUnicodePdfLine({
+      text: formatVndLabel(data.grossAmountVnd),
+      x: 68,
+      y: moneyY,
+      fontSize: 10.5,
+      rgb: ink,
+      align: 'right',
+      rightX: 527,
+    }),
+  );
+  moneyY -= 22;
+
+  if (data.discountVnd > 0) {
+    ops.push(
+      renderUnicodePdfLine({
+        text: `Ưu đãi${data.voucherCode ? ` (${data.voucherCode})` : ''}`,
+        x: 68,
+        y: moneyY,
+        fontSize: 10.5,
+        rgb: muted,
+      }),
+    );
+    ops.push(
+      renderUnicodePdfLine({
+        text: `-${formatVndLabel(data.discountVnd)}`,
+        x: 68,
+        y: moneyY,
+        fontSize: 10.5,
+        rgb: coral,
+        align: 'right',
+        rightX: 527,
+      }),
+    );
+    moneyY -= 22;
   }
-  const xrefStart = Buffer.byteLength(pdf, 'latin1');
-  pdf += `xref\n0 ${objects.length + 1}\n`;
-  pdf += '0000000000 65535 f \n';
-  for (let i = 1; i < offsets.length; i++) {
-    pdf += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-  return Buffer.from(pdf, 'latin1');
+
+  ops.push(`q ${borderGray} RG 0.6 w 68 ${moneyY + 12} m 527 ${moneyY + 12} l S Q`);
+  ops.push(
+    renderUnicodePdfLine({
+      text: 'Tổng thanh toán',
+      x: 68,
+      y: moneyY - 8,
+      fontSize: 12.5,
+      bold: true,
+      rgb: navy,
+    }),
+  );
+  ops.push(
+    renderUnicodePdfLine({
+      text: formatVndLabel(data.paidAmountVnd),
+      x: 68,
+      y: moneyY - 8,
+      fontSize: 13.5,
+      bold: true,
+      rgb: navy,
+      align: 'right',
+      rightX: 527,
+    }),
+  );
+
+  // Footer
+  ops.push(
+    renderUnicodePdfLine({
+      text: 'Cảm ơn bạn đã đồng hành học tiếng Anh 1-1 cùng FluentDuo.',
+      x: 50,
+      y: 88,
+      fontSize: 9.5,
+      rgb: muted,
+      align: 'center',
+      pageWidth,
+    }),
+  );
+  ops.push(
+    renderUnicodePdfLine({
+      text: `Chứng từ điện tử · ${data.invoiceNumber} · ${data.issuedAt}`,
+      x: 50,
+      y: 70,
+      fontSize: 8.5,
+      rgb: muted,
+      align: 'center',
+      pageWidth,
+    }),
+  );
+
+  return buildPdf14Document({
+    ops,
+    pageWidth,
+    pageHeight,
+    title: `Hóa đơn ${data.invoiceNumber} - ${data.buyerName}`,
+    subject: `${data.courseTitle} (${data.creditUnits} buổi)`,
+    creator: 'FluentDuo Billing Engine',
+  });
 }
 
 @Injectable()

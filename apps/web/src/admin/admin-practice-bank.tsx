@@ -28,10 +28,12 @@ import { request, type Output, useAction, useLoad } from '../api';
 import { formatFileSize } from '../assignment-attachments';
 import {
   classifyExamAttachmentKind,
+  formatExamPaperDisplay,
   resolveGlobalPaperAttachments,
   resolveQuestionAttachments,
 } from '../exams/exams-utils';
 import { LoadState } from '../ui';
+import { AdminCatalogSubnav } from './admin-subnav';
 import { AdminSelect } from './admin-select';
 
 type Bank = Output<'/api/v1/admin/practice-bank'>;
@@ -127,6 +129,10 @@ function PaperPreview({ paper, onClose }: { paper: Paper; onClose: () => void })
   const { result, reload } = useLoad(`bank-review:${paper.id}`, (signal) =>
     request<Detail>(`/exams/papers/${paper.id}`, { signal }),
   );
+  const paperDisplay = formatExamPaperDisplay(
+    paper.title,
+    result.state === 'ready' ? result.data.summary : null,
+  );
   return (
     <Dialog
       open
@@ -136,9 +142,10 @@ function PaperPreview({ paper, onClose }: { paper: Paper; onClose: () => void })
     >
       <DialogContent className="max-h-[85dvh] overflow-y-auto text-left sm:max-w-2xl">
         <DialogHeader className="pr-8 text-left">
-          <DialogTitle>{paper.title}</DialogTitle>
+          <DialogTitle>{paperDisplay.title}</DialogTitle>
           <DialogDescription>
             {paper.question_count} câu · {paper.cefr_level} · {statusLabel[paper.status]}
+            {paperDisplay.attribution ? ` · Nguồn: ${paperDisplay.attribution}` : ''}
           </DialogDescription>
         </DialogHeader>
         {result.state === 'ready' ? (
@@ -150,8 +157,8 @@ function PaperPreview({ paper, onClose }: { paper: Paper; onClose: () => void })
             );
             return (
               <>
-                {result.data.summary && (
-                  <p className="text-sm text-muted-foreground">{result.data.summary}</p>
+                {paperDisplay.summary && (
+                  <p className="text-sm text-muted-foreground">{paperDisplay.summary}</p>
                 )}
                 {globalAttachments.length > 0 && (
                   <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3">
@@ -362,6 +369,7 @@ export function AdminPracticeBank() {
 
   return (
     <section className="mx-auto grid w-full max-w-6xl min-w-0 gap-7">
+      <AdminCatalogSubnav active="practice-bank" />
       <header>
         <h1 className="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">Ngân hàng câu hỏi</h1>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -511,40 +519,43 @@ export function AdminPracticeBank() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {result.data.papers.map((paper) => (
-                    <TableRow key={paper.id}>
-                      <TableCell className="max-w-80 whitespace-normal">
-                        <div className="break-words font-medium">{paper.title}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {trackLabel[paper.exam_track]} · {paper.cefr_level} ·{' '}
-                          {paper.question_count} câu
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {paper.is_timed ? `Thi ${paper.duration_minutes} phút` : 'Luyện tự do'}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusVariant[paper.status]}>
-                          {statusLabel[paper.status]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="ghost" onClick={() => setReviewPaper(paper)}>
-                          Xem đề
-                        </Button>
-                        {paper.status === 'draft' && paper.stored_in_r2 && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={action.busy}
-                            onClick={() => setPublishPaper(paper)}
-                          >
-                            Phát hành
+                  {result.data.papers.map((paper) => {
+                    const paperDisplay = formatExamPaperDisplay(paper.title);
+                    return (
+                      <TableRow key={paper.id}>
+                        <TableCell className="max-w-80 whitespace-normal">
+                          <div className="break-words font-medium">{paperDisplay.title}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {trackLabel[paper.exam_track]} · {paper.cefr_level} ·{' '}
+                            {paper.question_count} câu
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          {paper.is_timed ? `Thi ${paper.duration_minutes} phút` : 'Luyện tự do'}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={statusVariant[paper.status]}>
+                            {statusLabel[paper.status]}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button size="sm" variant="ghost" onClick={() => setReviewPaper(paper)}>
+                            Xem đề
                           </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                          {paper.status === 'draft' && paper.stored_in_r2 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={action.busy}
+                              onClick={() => setPublishPaper(paper)}
+                            >
+                              Phát hành
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                   {result.data.papers.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">

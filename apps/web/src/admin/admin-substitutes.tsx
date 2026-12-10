@@ -14,6 +14,7 @@ import { calendarDate, fullDay, timeLabel, timeRange } from '../dates';
 import { LessonStatusBadge } from '../status-badges';
 import { LoadState } from '../ui';
 import { hasAdminPermission } from './admin-permissions';
+import { AdminScheduleSubnav } from './admin-subnav';
 import { AdminSelect } from './admin-select';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
@@ -59,7 +60,7 @@ const STATUS_BADGE_VARIANT: Record<
 
 export function AdminSubstitutesPage({ user }: { user: User }) {
   const canManageScheduling = hasAdminPermission(user, 'scheduling.manage');
-  const [statusFilter, setStatusFilter] = useState<'' | SubstituteStatus>('accepted_by_teacher');
+  const [statusFilter, setStatusFilter] = useState<'' | SubstituteStatus>('');
   const [cursors, setCursors] = useState<string[]>([]);
   const [modal, setModal] = useState<{
     mode: 'approve' | 'reject';
@@ -120,6 +121,7 @@ export function AdminSubstitutesPage({ user }: { user: User }) {
 
   return (
     <div className="flex flex-col gap-5">
+      <AdminScheduleSubnav active="substitutes" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Yêu cầu dạy thay</h1>

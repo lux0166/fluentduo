@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
+  IconAlertTriangle,
+  IconArrowsExchange,
   IconAward,
   IconBell,
   IconBook2,
   IconCalendarEvent,
+  IconCashBanknote,
+  IconChartBar,
   IconClock,
   IconCreditCard,
   IconFileText,
@@ -12,12 +16,20 @@ import {
   IconLayoutDashboard,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
+  IconLifebuoy,
+  IconListCheck,
+  IconMail,
   IconMenu2,
   IconMoon,
+  IconReceipt,
   IconRoute,
   IconSearch,
+  IconSettings,
+  IconShieldCheck,
   IconSparkles,
+  IconSpeakerphone,
   IconSun,
+  IconTicket,
   IconUserCog,
   IconUserPlus,
   IconUsersGroup,
@@ -50,8 +62,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/admin/ui/sheet';
 import { Toaster } from '@/admin/ui/sonner';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/admin/ui/tooltip';
 import {
+  ADMIN_COMMAND_NAV_ITEMS,
   ADMIN_MOBILE_DOCK,
-  ADMIN_NAV_ITEMS,
   filterAdminNavGroups,
   filterAdminNavItems,
   isNavItemActive,
@@ -75,17 +87,32 @@ type AdmissionSearchItem = Output<'/api/v1/admissions'>['items'][number];
 const NAV_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   dashboard: IconLayoutDashboard,
   payments: IconCreditCard,
+  'billing-queue': IconListCheck,
+  reconciliation: IconReceipt,
+  vouchers: IconTicket,
+  payroll: IconCashBanknote,
+  analytics: IconChartBar,
   enrollments: IconUsersGroup,
+  'enrollment-requests': IconUsersGroup,
   admissions: IconUserPlus,
   courses: IconBook2,
+  rubrics: IconListCheck,
   'academics-detail': IconRoute,
   'practice-bank': IconFileText,
   schedule: IconCalendarEvent,
   availability: IconClock,
+  disputes: IconAlertTriangle,
+  substitutes: IconArrowsExchange,
+  support: IconLifebuoy,
   quality: IconAward,
   accounts: IconUserCog,
+  roles: IconShieldCheck,
   'ai-jobs': IconSparkles,
+  'ai-settings': IconSettings,
   audit: IconHistory,
+  'email-outbox': IconMail,
+  broadcasts: IconSpeakerphone,
+  settings: IconSettings,
 };
 
 function renderNavIcon(id: string, className = 'size-4 shrink-0') {
@@ -241,7 +268,7 @@ function AdminCommandPalette() {
     };
   }, [commandOpen, trimmedQuery, canSearchUsers, canSearchCourses, canSearchAdmissions]);
 
-  const allowedNavItems = useMemo(() => filterAdminNavItems(ADMIN_NAV_ITEMS, user), [user]);
+  const allowedNavItems = useMemo(() => filterAdminNavItems(ADMIN_COMMAND_NAV_ITEMS, user), [user]);
 
   const filteredNavItems = useMemo(() => {
     if (!trimmedQuery) return allowedNavItems;

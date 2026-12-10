@@ -7,6 +7,7 @@ import { calendarDate, timeLabel } from './dates';
 import { defaultHistoryRange, historyRange } from './history-data';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 import { AdminSelect } from '@/admin/admin-select';
+import { AdminSystemSubnav } from '@/admin/admin-subnav';
 import { Badge } from '@/admin/ui/badge';
 import { Button } from '@/admin/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/admin/ui/card';
@@ -68,7 +69,9 @@ export function AdminAudit() {
     const actorKeyword = actorFilter.trim().toLowerCase();
     return items.filter((event) => {
       if (actorKeyword) {
-        const actorValue = (event.actor_id ?? 'hệ thống').toLowerCase();
+        const actorValue = [event.actor_display_name ?? '', event.actor_id ?? 'hệ thống']
+          .join(' ')
+          .toLowerCase();
         if (!actorValue.includes(actorKeyword)) return false;
       }
       if (!keyword) return true;
@@ -77,6 +80,7 @@ export function AdminAudit() {
         event.action,
         formatAuditEntity(event.entity_type),
         event.entity_id ?? '',
+        event.actor_display_name ?? '',
         event.actor_id ?? '',
         event.safe_metadata.reason ?? '',
         event.trace_id,
@@ -89,6 +93,7 @@ export function AdminAudit() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <AdminSystemSubnav active="audit" />
       <Heading
         title="Nhật ký kiểm toán"
         description="Tra cứu các sự kiện quản trị hệ thống."
@@ -221,8 +226,8 @@ export function AdminAudit() {
                   id="audit-actor"
                   value={actorFilter}
                   onChange={(event) => setActorFilter(event.target.value)}
-                  placeholder="UUID hoặc Hệ thống…"
-                  className="h-9 font-mono text-xs"
+                  placeholder="Tên, UUID hoặc Hệ thống…"
+                  className="h-9 text-xs"
                 />
               </div>
 
@@ -264,7 +269,21 @@ export function AdminAudit() {
                       </time>
                     </TableCell>
                     <TableCell className="px-4">
-                      {event.actor_id ? (
+                      {event.actor_display_name ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-sm font-medium text-foreground">
+                            {event.actor_display_name}
+                          </span>
+                          {event.actor_id && (
+                            <span
+                              title={event.actor_id}
+                              className="font-mono text-xs text-muted-foreground"
+                            >
+                              {event.actor_id.slice(0, 8)}…
+                            </span>
+                          )}
+                        </div>
+                      ) : event.actor_id ? (
                         <span
                           title={event.actor_id}
                           className="font-mono text-xs text-muted-foreground"
@@ -388,8 +407,13 @@ export function AdminAudit() {
                 </div>
                 <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[130px_minmax(0,1fr)] sm:items-center sm:gap-3">
                   <dt className="text-xs font-medium text-muted-foreground">Người thực hiện</dt>
-                  <dd className="font-mono text-xs break-all text-foreground">
-                    {selectedEvent.actor_id ?? 'Hệ thống'}
+                  <dd className="flex flex-col gap-0.5 text-foreground">
+                    {selectedEvent.actor_display_name && (
+                      <span className="font-medium">{selectedEvent.actor_display_name}</span>
+                    )}
+                    <span className="font-mono text-xs break-all text-muted-foreground">
+                      {selectedEvent.actor_id ?? 'Hệ thống'}
+                    </span>
                   </dd>
                 </div>
                 <div className="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[130px_minmax(0,1fr)] sm:items-center sm:gap-3">

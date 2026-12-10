@@ -102,16 +102,19 @@ export class LessonQueryService {
         !disputeRow &&
         scheduled &&
         (isSchedulingAdmin || (student && nowMs >= noShowWindowStart && nowMs <= noShowWindowEnd));
+      const isPastScheduled = scheduled && nowMs > endsAtMs;
       const canOpenDispute =
         !disputeRow &&
         student &&
-        (lesson.status === 'completed' || lesson.status === 'no_show') &&
+        (lesson.status === 'completed' || lesson.status === 'no_show' || isPastScheduled) &&
         nowMs <= disputeWindowEnd;
-      const disputeWindowEndsAt = scheduled
-        ? new Date(noShowWindowEnd).toISOString()
-        : lesson.status === 'completed' || lesson.status === 'no_show'
-          ? new Date(disputeWindowEnd).toISOString()
-          : null;
+      const disputeWindowEndsAt = isPastScheduled
+        ? new Date(disputeWindowEnd).toISOString()
+        : scheduled
+          ? new Date(noShowWindowEnd).toISOString()
+          : lesson.status === 'completed' || lesson.status === 'no_show'
+            ? new Date(disputeWindowEnd).toISOString()
+            : null;
       let cancelMode: 'release' | 'consume' | null = null;
       let rescheduleBlock: string | null = null;
       const mentorRequired =

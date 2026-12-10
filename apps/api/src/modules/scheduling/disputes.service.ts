@@ -366,10 +366,12 @@ export class DisputesService {
         if (row.student_id !== actor.id) {
           throw new AppError(404, 'NOT_FOUND');
         }
-        if (row.status !== 'completed' && row.status !== 'no_show') {
+        const now = this.clock.now();
+        const isPastScheduled =
+          row.status === 'scheduled' && now.getTime() > new Date(row.ends_at).getTime();
+        if (row.status !== 'completed' && row.status !== 'no_show' && !isPastScheduled) {
           throw new AppError(409, 'INVALID_STATE');
         }
-        const now = this.clock.now();
         checkDisputeWindow(new Date(row.ends_at), now);
 
         const existing = await tx.query<{ id: string }>(
@@ -641,12 +643,18 @@ export class DisputesService {
           now,
         });
 
+        const teacherOutcomeLabel =
+          nextDisputeStatus === 'resolved_refund'
+            ? 'Chấp thuận & hoàn buổi'
+            : nextDisputeStatus === 'resolved_upheld'
+              ? 'Giữ nguyên trạng thái buổi học'
+              : 'Đóng khiếu nại';
         await deliverNotificationAndEmail(tx, {
           userId: lesson.teacher_id,
           lessonId: lesson.id,
           dedupeKey: `lesson_dispute:${dispute.id}:resolved:${lesson.teacher_id}`,
           title: 'Cập nhật khiếu nại buổi học',
-          body: `Khiếu nại của buổi học lúc ${teacherTime} đã được quản trị viên xử lý (${nextDisputeStatus}). Ghi chú: ${note}`,
+          body: `Khiếu nại của buổi học lúc ${teacherTime} đã được quản trị viên xử lý (${teacherOutcomeLabel}). Ghi chú: ${note}`,
           templateKey: 'lesson.dispute_resolved',
           category: 'booking',
           payload: {

@@ -34,6 +34,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/admin/ui/textarea';
 import { LoadState } from '../../ui';
 import { hasAdminPermission, useAdminUser } from '../admin-permissions';
+import { AdminFinanceSubnav } from '../admin-subnav';
 
 type AdminPayrollSummary = Output<'/api/v1/admin/payroll/teaching-summary'>;
 type PayrollRun = Output<'/api/v1/admin/payroll/runs'>['items'][number];
@@ -243,6 +244,7 @@ export function AdminPayrollPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <AdminFinanceSubnav active="payroll" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Thù lao giảng viên</h1>

@@ -53,6 +53,7 @@ import { Label } from '@/admin/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/admin/ui/table';
 import { Textarea } from '@/admin/ui/textarea';
 import { hasAdminPermission, useAdminUser } from './admin-permissions';
+import { AdminCatalogSubnav } from './admin-subnav';
 import { AdminSelect } from './admin-select';
 
 const aggregationName: Record<AggregationRule, string> = {
@@ -382,6 +383,7 @@ export function AdminRubricDirectory() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <AdminCatalogSubnav active="rubrics" />
       <AdminAcademicSubnav />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

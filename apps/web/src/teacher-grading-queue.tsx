@@ -18,6 +18,7 @@ import type { Skill } from './assessment-data';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { BUILT_IN_FEEDBACK_SNIPPETS } from './feedback-snippets-presets';
+import { ReviewErrorTagsField } from './review-error-tags';
 import { avatarTone, studentInitials } from './teacher-schedule-data';
 import { useTeacherWorkspace } from './teacher-shell';
 import { TeachingContext } from './teaching-context';
@@ -218,6 +219,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
   const [syncedLoadData, setSyncedLoadData] = useState<GradingQueueOutput | null>(null);
   const [score, setScore] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [errorTags, setErrorTags] = useState<string[]>([]);
   const [snippetFilter, setSnippetFilter] = useState<'all' | 'match'>('all');
   const [snippetModal, setSnippetModal] = useState<{
     open: boolean;
@@ -249,6 +251,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
       setAiBusy(false);
       setScore('');
       setFeedback('');
+      setErrorTags([]);
       setConflictNotice('');
       clearReviewErrorRef.current();
     }
@@ -305,6 +308,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     if (wasSelected) {
       setScore('');
       setFeedback('');
+      setErrorTags([]);
       setConflictNotice('');
       clearReviewErrorRef.current();
     }
@@ -331,6 +335,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     setAiBusy(false);
     setScore('');
     setFeedback('');
+    setErrorTags([]);
     setConflictNotice('');
     clearReviewErrorRef.current();
     setNotice('');
@@ -361,7 +366,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
         </div>
         <button
           type="button"
-          className="button secondary"
+          className="button secondary shrink-0 whitespace-nowrap"
           onClick={() => setSnippetModal({ open: true, editing: null })}
         >
           <IconPlus size={16} aria-hidden="true" />
@@ -652,6 +657,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
                           score: Number(score),
                           feedback: feedback.trim(),
                           version: currentItem.submission_version,
+                          ...(errorTags.length > 0 && { error_tags: errorTags }),
                         };
                         await reviewAction.send<Submission>(
                           '/submissions/' + currentItem.submission_id + '/reviews',
@@ -699,6 +705,12 @@ export function TeacherGradingQueue({ user }: { user: User }) {
                       onChange={(event) => setFeedback(event.target.value)}
                     />
                   </Field>
+                  <ReviewErrorTagsField
+                    inputId="queue-custom-error-tag"
+                    value={errorTags}
+                    onChange={setErrorTags}
+                    disabled={!currentItem.can_review || gradingBusy}
+                  />
                   {!currentItem.can_review && (
                     <Notice error>Bạn không còn quyền chấm bài cho hồ sơ này.</Notice>
                   )}

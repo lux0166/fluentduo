@@ -3012,6 +3012,11 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   min-height: 44px;
 }
 
+.teacher-workspace .panel-heading .button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .teacher-workspace .teacher-grading-queue-page {
   display: grid;
   gap: 0;

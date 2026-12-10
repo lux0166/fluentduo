@@ -46,15 +46,7 @@ import { Textarea } from '@/components/ui/textarea';
 
 export { PlanContent } from './plan-content';
 
-const COMMON_ERROR_TAGS = [
-  'Thì động từ',
-  'Mạo từ (a/an/the)',
-  'Giới từ',
-  'Cấu trúc câu',
-  'Từ vựng',
-  'Phát âm',
-  'Mạch lạc & liên kết',
-] as const;
+import { ReviewErrorTagsField } from './review-error-tags';
 
 export function AssignForm({
   enrollmentId,
@@ -422,7 +414,6 @@ function SubmissionForm({
   const [score, setScore] = useState(initial?.score?.toString() ?? '');
   const [feedback, setFeedback] = useState(initial?.feedback ?? '');
   const [errorTags, setErrorTags] = useState<string[]>([]);
-  const [customErrorTag, setCustomErrorTag] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [deadlinePassed, setDeadlinePassed] = useState(false);
   const [reviewPermission, setReviewPermission] = useState(initialCanReview);
@@ -773,123 +764,12 @@ function SubmissionForm({
                         onChange={(event) => setFeedback(event.target.value)}
                       />
                     </Field>
-                    <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-muted/25 p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-foreground">
-                          Nhãn lỗi cần khắc phục (không bắt buộc)
-                        </span>
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          {errorTags.length}/10 nhãn
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Các nhãn lỗi được gắn sẽ tự động tạo thẻ ôn tập cho học viên sau khi lưu
-                        điểm.
-                      </p>
-                      <div
-                        className="flex flex-wrap gap-1.5"
-                        role="group"
-                        aria-label="Nhãn lỗi phổ biến"
-                      >
-                        {COMMON_ERROR_TAGS.map((tag) => {
-                          const selected = errorTags.includes(tag);
-                          return (
-                            <Button
-                              key={tag}
-                              type="button"
-                              size="sm"
-                              variant={selected ? 'default' : 'outline'}
-                              aria-pressed={selected}
-                              disabled={action.busy || (!selected && errorTags.length >= 10)}
-                              onClick={() =>
-                                setErrorTags((prev) =>
-                                  prev.includes(tag)
-                                    ? prev.filter((item) => item !== tag)
-                                    : prev.length < 10
-                                      ? [...prev, tag]
-                                      : prev,
-                                )
-                              }
-                            >
-                              {tag}
-                            </Button>
-                          );
-                        })}
-                      </div>
-                      {errorTags.some(
-                        (tag) => !(COMMON_ERROR_TAGS as readonly string[]).includes(tag),
-                      ) && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {errorTags
-                            .filter(
-                              (tag) => !(COMMON_ERROR_TAGS as readonly string[]).includes(tag),
-                            )
-                            .map((tag) => (
-                              <Badge key={tag} variant="secondary" className="gap-1.5 pr-1">
-                                <span>{tag}</span>
-                                <button
-                                  type="button"
-                                  className="cursor-pointer rounded px-1 text-xs hover:bg-muted"
-                                  aria-label={`Bỏ nhãn ${tag}`}
-                                  disabled={action.busy}
-                                  onClick={() =>
-                                    setErrorTags((prev) => prev.filter((item) => item !== tag))
-                                  }
-                                >
-                                  ×
-                                </button>
-                              </Badge>
-                            ))}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <TextInput
-                          id="custom-error-tag"
-                          type="text"
-                          value={customErrorTag}
-                          maxLength={180}
-                          disabled={action.busy || errorTags.length >= 10}
-                          placeholder="Thêm nhãn lỗi cụ thể (vd: Dùng sai thì quá khứ đơn)…"
-                          aria-label="Thêm nhãn lỗi cụ thể"
-                          className="min-w-0 flex-1"
-                          onChange={(event) => setCustomErrorTag(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key !== 'Enter') return;
-                            event.preventDefault();
-                            const trimmed = customErrorTag.trim();
-                            if (!trimmed || errorTags.length >= 10) return;
-                            if (
-                              !errorTags.some(
-                                (item) => item.toLowerCase() === trimmed.toLowerCase(),
-                              )
-                            ) {
-                              setErrorTags((prev) => [...prev, trimmed].slice(0, 10));
-                            }
-                            setCustomErrorTag('');
-                          }}
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={action.busy || !customErrorTag.trim() || errorTags.length >= 10}
-                          onClick={() => {
-                            const trimmed = customErrorTag.trim();
-                            if (!trimmed || errorTags.length >= 10) return;
-                            if (
-                              !errorTags.some(
-                                (item) => item.toLowerCase() === trimmed.toLowerCase(),
-                              )
-                            ) {
-                              setErrorTags((prev) => [...prev, trimmed].slice(0, 10));
-                            }
-                            setCustomErrorTag('');
-                          }}
-                        >
-                          Thêm nhãn
-                        </Button>
-                      </div>
-                    </div>
+                    <ReviewErrorTagsField
+                      inputId="custom-error-tag"
+                      value={errorTags}
+                      onChange={setErrorTags}
+                      disabled={action.busy}
+                    />
                   </>
                 )}
                 <div className="pt-1">

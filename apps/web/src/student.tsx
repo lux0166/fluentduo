@@ -735,6 +735,10 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
     { id: 'feedback', label: 'Phản hồi & Số buổi' },
   ] as const;
 
+  const lessonEnded = Date.parse(lesson.ends_at) <= nowMs;
+  const lessonStarted = Date.parse(lesson.starts_at) <= nowMs;
+  const isScheduledActive = lesson.status === 'scheduled' && !lessonEnded;
+
   return (
     <div className="flex flex-col gap-5">
       <LearnerDetailHeader
@@ -778,78 +782,92 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                   </Badge>
                 )}
               </LessonRow>
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                {lesson.status === 'scheduled' && (
-                  <Button asChild>
-                    <Link
-                      to={
-                        '/student/lop-hoc/' +
-                        encodeURIComponent(lesson.id) +
-                        (params.toString() ? '?' + params.toString() : '')
-                      }
+              {(isScheduledActive || canReschedule || policy?.cancellation) && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  {lesson.status === 'scheduled' && !lessonEnded && (
+                    <Button asChild>
+                      <Link
+                        to={
+                          '/student/lop-hoc/' +
+                          encodeURIComponent(lesson.id) +
+                          (params.toString() ? '?' + params.toString() : '')
+                        }
+                      >
+                        <IconVideo data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                        Vào lớp học trực tiếp
+                      </Link>
+                    </Button>
+                  )}
+                  {(() => {
+                    const meetingLink =
+                      lesson.status === 'scheduled' && !lessonEnded
+                        ? safeHttpsUrl(lesson.meeting_url)
+                        : null;
+                    return (
+                      meetingLink && (
+                        <>
+                          <Button variant="outline" asChild>
+                            <a
+                              href={meetingLink.href}
+                              title={meetingLink.host}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-describedby={newTabHintId}
+                            >
+                              <IconExternalLink
+                                data-icon="inline-start"
+                                stroke={1.75}
+                                aria-hidden="true"
+                              />
+                              Mở liên kết buổi học
+                            </a>
+                          </Button>
+                          <span id={newTabHintId} className="sr-only">
+                            Mở trong tab mới
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            ({meetingLink.host})
+                          </span>
+                        </>
+                      )
+                    );
+                  })()}
+                  {!safeHttpsUrl(lesson.meeting_url) &&
+                    lesson.status === 'scheduled' &&
+                    !lessonEnded && (
+                      <p className="text-sm text-muted-foreground">
+                        Giáo viên chưa thêm liên kết phòng học. Nếu sắp đến giờ học, hãy liên hệ
+                        FluentDuo để được hỗ trợ.
+                      </p>
+                    )}
+                  {canReschedule && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={action.busy}
+                      onClick={() => openScheduleAction('reschedule')}
                     >
-                      <IconVideo data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                      Vào lớp học trực tiếp
-                    </Link>
-                  </Button>
-                )}
-                {(() => {
-                  const meetingLink =
-                    lesson.status === 'scheduled' ? safeHttpsUrl(lesson.meeting_url) : null;
-                  return (
-                    meetingLink && (
-                      <>
-                        <Button variant="outline" asChild>
-                          <a
-                            href={meetingLink.href}
-                            title={meetingLink.host}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-describedby={newTabHintId}
-                          >
-                            <IconExternalLink
-                              data-icon="inline-start"
-                              stroke={1.75}
-                              aria-hidden="true"
-                            />
-                            Mở liên kết buổi học
-                          </a>
-                        </Button>
-                        <span id={newTabHintId} className="sr-only">
-                          Mở trong tab mới
-                        </span>
-                        <span className="text-xs text-muted-foreground">({meetingLink.host})</span>
-                      </>
-                    )
-                  );
-                })()}
-                {!safeHttpsUrl(lesson.meeting_url) && lesson.status === 'scheduled' && (
-                  <p className="text-sm text-muted-foreground">
-                    Giáo viên chưa thêm liên kết phòng học. Nếu sắp đến giờ học, hãy liên hệ
-                    FluentDuo để được hỗ trợ.
-                  </p>
-                )}
-                {canReschedule && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={action.busy}
-                    onClick={() => openScheduleAction('reschedule')}
-                  >
-                    Đổi giờ học
-                  </Button>
-                )}
-                {policy?.cancellation && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={action.busy}
-                    onClick={() => openScheduleAction('cancel')}
-                  >
-                    Hủy buổi học
-                  </Button>
-                )}
-              </div>
+                      Đổi giờ học
+                    </Button>
+                  )}
+                  {policy?.cancellation && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={action.busy}
+                      onClick={() => openScheduleAction('cancel')}
+                    >
+                      Hủy buổi học
+                    </Button>
+                  )}
+                </div>
+              )}
+              {lesson.status === 'scheduled' && lessonEnded && !lesson.dispute && (
+                <p className="border-t border-border pt-3 text-sm text-muted-foreground">
+                  Buổi học đã kết thúc nhưng giáo viên chưa chốt điểm danh. Bạn có thể gửi khiếu nại
+                  nếu buổi học chưa diễn ra.
+                </p>
+              )}
               {lesson.status === 'scheduled' && (canReschedule || policy?.cancellation) && (
                 <p className="text-xs text-muted-foreground">
                   Xin vắng (hủy) trước 12 giờ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để
@@ -882,7 +900,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                   này.
                 </p>
               )}
-              {policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
+              {!lessonStarted && policy?.reschedule_block === 'RESCHEDULE_WINDOW_CLOSED' && (
                 <p className="text-sm text-muted-foreground">
                   Cần đổi giờ trước giờ bắt đầu ít nhất {policy.reschedule_notice_hours} giờ.
                   {policy.cancellation && ' Bạn vẫn có thể hủy buổi học nếu cần.'}

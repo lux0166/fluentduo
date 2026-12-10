@@ -16,6 +16,7 @@ import { usePageCursor } from '../cursor-history';
 import { calendarDate, timeLabel } from '../dates';
 import { Empty, Heading, LoadState, PageControls } from '../ui';
 import { AdminSelect } from './admin-select';
+import { AdminSystemSubnav } from './admin-subnav';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -121,6 +122,7 @@ export function AdminBroadcastsPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <AdminSystemSubnav active="broadcasts" />
       <Heading
         title="Gửi thông báo hàng loạt"
         description="Phát thông báo trong hệ thống tới toàn bộ học viên, giáo viên hoặc tất cả tài khoản đang hoạt động, kèm tùy chọn gửi email."

@@ -196,9 +196,11 @@ function EnrollmentChangeModal({
             </div>
           </form>
         ) : (
-          <Notice>
-            Hồ sơ này đang có một yêu cầu {KIND_LABELS[kind].toLowerCase()} chờ duyệt bên dưới.
-          </Notice>
+          !notice && (
+            <Notice>
+              Hồ sơ này đang có một yêu cầu {KIND_LABELS[kind].toLowerCase()} chờ duyệt bên dưới.
+            </Notice>
+          )
         )}
 
         <div className="grid gap-2 border-t border-border pt-3">
@@ -225,7 +227,9 @@ function EnrollmentChangeModal({
                     </p>
                   )}
                   {item.pause_until && (
-                    <p className="text-muted-foreground">Tạm dừng đến: {item.pause_until}</p>
+                    <p className="text-muted-foreground">
+                      Tạm dừng đến: {calendarDate(item.pause_until)}
+                    </p>
                   )}
                   <p className="text-foreground">{item.reason}</p>
                   {item.admin_note && (

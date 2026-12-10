@@ -140,6 +140,21 @@ export const admissionOutput = z
     reviewed_at: z.iso.datetime({ offset: true }).nullable(),
   })
   .strict();
+export const admissionCountsOutput = z
+  .object({
+    pending: z.number().int().nonnegative(),
+    needs_information: z.number().int().nonnegative(),
+    accepted: z.number().int().nonnegative(),
+    rejected: z.number().int().nonnegative(),
+  })
+  .strict();
+export const admissionPageOutput = z
+  .object({
+    items: z.array(admissionOutput),
+    next_cursor: z.string().nullable(),
+    counts_by_status: admissionCountsOutput.optional(),
+  })
+  .strict();
 export type AdmissionInput = z.infer<typeof admissionInput>;
 export type Admission = z.infer<typeof admissionOutput>;
 export type AdmissionQuery = z.infer<typeof admissionQuery>;

@@ -167,7 +167,13 @@ export function LessonDisputeActions({
               disabled={action.busy}
               onClick={() => {
                 setFeedback('');
-                setReasonCode(lesson.status === 'no_show' ? 'wrong_attendance' : 'technical_issue');
+                setReasonCode(
+                  lesson.status === 'scheduled'
+                    ? 'teacher_absent'
+                    : lesson.status === 'no_show'
+                      ? 'wrong_attendance'
+                      : 'technical_issue',
+                );
                 setDescription('');
                 setEvidenceText('');
                 setUrlError('');
@@ -175,7 +181,7 @@ export function LessonDisputeActions({
               }}
             >
               <IconFlag data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-              Báo giáo viên vắng / Khiếu nại buổi học
+              {canReportNoShow ? 'Khiếu nại buổi học' : 'Báo giáo viên vắng / Khiếu nại buổi học'}
             </Button>
           )}
         </div>

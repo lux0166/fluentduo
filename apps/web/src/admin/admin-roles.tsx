@@ -42,6 +42,7 @@ import { Separator } from '@/admin/ui/separator';
 import { Skeleton } from '@/admin/ui/skeleton';
 import { Textarea } from '@/admin/ui/textarea';
 import {
+  ADMIN_PERMISSIONS,
   ADMIN_PERMISSION_GROUPS,
   hasAdminPermission,
   isPermissionSubset,
@@ -236,6 +237,13 @@ export function AdminRolesPage({ user }: { user: User }) {
       };
     });
   }, [loadedPermissions]);
+
+  const totalPermissionsCount = useMemo(
+    () =>
+      groupedPermissions.reduce((sum, group) => sum + group.permissions.length, 0) ||
+      ADMIN_PERMISSIONS.length,
+    [groupedPermissions],
+  );
 
   const isSuperAdmin = mode === 'edit' && activeRole?.slug === 'super_admin';
   const roleExceedsActor =
@@ -571,8 +579,8 @@ export function AdminRolesPage({ user }: { user: User }) {
                     <IconLock />
                     <AlertTitle>Vai trò được bảo vệ</AlertTitle>
                     <AlertDescription>
-                      Vai trò Quản trị tối cao luôn giữ toàn bộ 18 quyền và không thể chỉnh sửa hoặc
-                      xóa.
+                      Vai trò Quản trị tối cao luôn giữ toàn bộ {totalPermissionsCount} quyền và
+                      không thể chỉnh sửa hoặc xóa.
                     </AlertDescription>
                   </Alert>
                 )}
@@ -686,7 +694,7 @@ export function AdminRolesPage({ user }: { user: User }) {
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <h2 className="text-sm font-semibold text-foreground">
-                        Ma trận quyền hạn ({selectedPermissions.length}/18)
+                        Ma trận quyền hạn ({selectedPermissions.length}/{totalPermissionsCount})
                       </h2>
                       <p className="text-xs text-muted-foreground">
                         Chỉ có thể cấp các quyền nằm trong phạm vi quyền hiện tại của bạn.

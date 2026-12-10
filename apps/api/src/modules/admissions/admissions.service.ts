@@ -339,24 +339,46 @@ export class AdmissionsService {
     const scope = `admissions:${query.kind ?? ''}:${query.status ?? ''}:${query.q ?? ''}`;
     const cursor = this.pagination.read(query.cursor, scope);
     const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : null;
-    const result = await this.db.query<Admission>(
-      `SELECT ${columns} FROM admission_requests
-      WHERE email_verification_expires_at IS NULL
-      AND ($1::text IS NULL OR kind=$1) AND ($2::text IS NULL OR status=$2)
-      AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid))
-      AND ($6::text IS NULL OR display_name ILIKE $6 ESCAPE '\\' OR email ILIKE $6 ESCAPE '\\')
-      ORDER BY created_at DESC,id DESC LIMIT $5`,
-      [
-        query.kind ?? null,
-        query.status ?? null,
-        cursor?.created_at ?? null,
-        cursor?.id ?? null,
-        query.limit + 1,
-        pattern,
-      ],
-    );
+    const [result, countsResult] = await Promise.all([
+      this.db.query<Admission>(
+        `SELECT ${columns} FROM admission_requests
+        WHERE email_verification_expires_at IS NULL
+        AND ($1::text IS NULL OR kind=$1) AND ($2::text IS NULL OR status=$2)
+        AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid))
+        AND ($6::text IS NULL OR display_name ILIKE $6 ESCAPE '\\' OR email ILIKE $6 ESCAPE '\\')
+        ORDER BY created_at DESC,id DESC LIMIT $5`,
+        [
+          query.kind ?? null,
+          query.status ?? null,
+          cursor?.created_at ?? null,
+          cursor?.id ?? null,
+          query.limit + 1,
+          pattern,
+        ],
+      ),
+      this.db.query<{ status: Admission['status']; count: number }>(
+        `SELECT status, COUNT(*)::int AS count
+         FROM admission_requests
+         WHERE email_verification_expires_at IS NULL
+           AND ($1::text IS NULL OR kind=$1)
+           AND ($2::text IS NULL OR display_name ILIKE $2 ESCAPE '\\' OR email ILIKE $2 ESCAPE '\\')
+         GROUP BY status`,
+        [query.kind ?? null, pattern],
+      ),
+    ]);
+    const countsByStatus: Record<Admission['status'], number> = {
+      pending: 0,
+      needs_information: 0,
+      accepted: 0,
+      rejected: 0,
+    };
+    for (const row of countsResult.rows) {
+      if (Object.hasOwn(countsByStatus, row.status)) {
+        countsByStatus[row.status] = Number(row.count) || 0;
+      }
+    }
     const page = this.pagination.page(result.rows, query.limit, scope);
-    return { ...page, items: page.items.map(serialize) };
+    return { ...page, items: page.items.map(serialize), counts_by_status: countsByStatus };
   }
 
   private async createAccount(

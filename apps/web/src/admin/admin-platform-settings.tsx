@@ -14,6 +14,7 @@ import type { Input, Output } from '../api';
 import { errorCode, errorMessage } from '../copy';
 import { calendarDate, timeLabel } from '../dates';
 import { Heading, LoadState } from '../ui';
+import { AdminSystemSubnav } from './admin-subnav';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -321,6 +322,7 @@ export function AdminPlatformSettingsPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <AdminSystemSubnav active="settings" />
       <Heading
         title="Cấu hình vận hành trung tâm"
         description="Điều chỉnh quy tắc đặt lịch, hủy/đổi buổi học, cảnh báo quá hạn, tên miền phòng học và tài khoản VietQR theo thời gian thực."

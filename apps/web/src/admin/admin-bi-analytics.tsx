@@ -24,6 +24,7 @@ import { Skeleton } from '@/admin/ui/skeleton';
 import { downloadTextFile, request, useLoad, type Output } from '../api';
 import { dateKey, shiftDay } from '../dates';
 import { hasAdminPermission, useAdminUser } from './admin-permissions';
+import { AdminFinanceSubnav } from './admin-subnav';
 import { formatVnd } from './dashboard-utils';
 
 type FinancialSummary = Output<'/api/v1/admin/analytics/financial-summary'>;
@@ -170,6 +171,7 @@ export function AdminBiAnalytics({
       aria-label="Báo cáo tài chính và tăng trưởng BI"
       className="flex min-w-0 flex-col gap-4"
     >
+      {!embedded && <AdminFinanceSubnav active="analytics" />}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex min-w-0 flex-col gap-1">
           {embedded ? (

@@ -62,14 +62,21 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
     : 0;
   const pct = (value: number) => (lessonsTotal > 0 ? Math.round((value / lessonsTotal) * 100) : 0);
 
-  if (!visibility.billing && !visibility.scheduling && !visibility.admissions) {
+  const showOperationsCard = visibility.scheduling || visibility.admissions;
+
+  if (!visibility.billing && !showOperationsCard) {
     return null;
   }
 
   return (
     <section aria-label="Biểu đồ và vận hành" className="grid items-stretch gap-4 lg:grid-cols-3">
       {visibility.billing && (
-        <Card className="flex h-full flex-col gap-4 p-5 lg:col-span-2">
+        <Card
+          className={cn(
+            'flex h-full flex-col gap-4 p-5',
+            !showOperationsCard ? 'lg:col-span-3' : 'lg:col-span-2',
+          )}
+        >
           <CardHeader className="flex flex-col gap-3 p-0 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base font-semibold">Dòng tiền trong kỳ</CardTitle>
             <ToggleGroup
@@ -160,101 +167,105 @@ export function DashboardCharts({ data }: { data: DashboardData }) {
         </Card>
       )}
 
-      <Card
-        className={cn('flex h-full flex-col gap-4 p-5', !visibility.billing && 'lg:col-span-3')}
-      >
-        <CardHeader className="p-0">
-          <CardTitle className="text-base font-semibold">
-            Tình hình buổi học &amp; đăng ký
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-1 flex-col gap-4 p-0">
-          {visibility.scheduling &&
-            (summary ? (
+      {showOperationsCard && (
+        <Card
+          className={cn('flex h-full flex-col gap-4 p-5', !visibility.billing && 'lg:col-span-3')}
+        >
+          <CardHeader className="p-0">
+            <CardTitle className="text-base font-semibold">
+              Tình hình buổi học &amp; đăng ký
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-col gap-4 p-0">
+            {visibility.scheduling &&
+              (summary ? (
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">Hoàn thành</span>
+                      <span className="font-medium tabular-nums">
+                        {summary.completed} ({pct(summary.completed)}%)
+                      </span>
+                    </div>
+                    <Progress value={pct(summary.completed)} className="h-1.5" />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">Đã lên lịch</span>
+                      <span className="font-medium tabular-nums">
+                        {summary.scheduled} ({pct(summary.scheduled)}%)
+                      </span>
+                    </div>
+                    <Progress value={pct(summary.scheduled)} className="h-1.5" />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">Vắng mặt / Hủy</span>
+                      <span className="font-medium tabular-nums">
+                        {summary.no_show + summary.cancelled}
+                      </span>
+                    </div>
+                    <Progress
+                      value={pct(summary.no_show + summary.cancelled)}
+                      className="h-1.5 [&>div]:bg-chart-4"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="text-sm text-muted-foreground tabular-nums">
+                  Hôm nay có{' '}
+                  <strong className="font-medium text-foreground">
+                    {data.lessons_today.count}
+                  </strong>{' '}
+                  buổi học.
+                </div>
+              ))}
+
+            {visibility.admissions && (
               <div className="flex flex-col gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Hoàn thành</span>
-                    <span className="font-medium tabular-nums">
-                      {summary.completed} ({pct(summary.completed)}%)
-                    </span>
+                {visibility.scheduling && <Separator />}
+                <div className="flex flex-col gap-2.5 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">Đăng ký chờ duyệt</span>
+                    <div className="flex items-center gap-2.5 whitespace-nowrap">
+                      <Badge
+                        variant={data.admissions.pending > 0 ? 'warning' : 'secondary'}
+                        className="tabular-nums"
+                      >
+                        {data.admissions.pending}
+                      </Badge>
+                      <Link
+                        to="/admin/dang-ky?trang-thai=pending"
+                        className="min-w-[84px] text-right text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        Xem danh sách
+                      </Link>
+                    </div>
                   </div>
-                  <Progress value={pct(summary.completed)} className="h-1.5" />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Đã lên lịch</span>
-                    <span className="font-medium tabular-nums">
-                      {summary.scheduled} ({pct(summary.scheduled)}%)
-                    </span>
-                  </div>
-                  <Progress value={pct(summary.scheduled)} className="h-1.5" />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Vắng mặt / Hủy</span>
-                    <span className="font-medium tabular-nums">
-                      {summary.no_show + summary.cancelled}
-                    </span>
-                  </div>
-                  <Progress
-                    value={pct(summary.no_show + summary.cancelled)}
-                    className="h-1.5 [&>div]:bg-chart-4"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="text-sm text-muted-foreground tabular-nums">
-                Hôm nay có{' '}
-                <strong className="font-medium text-foreground">{data.lessons_today.count}</strong>{' '}
-                buổi học.
-              </div>
-            ))}
 
-          {visibility.admissions && (
-            <div className="flex flex-col gap-3">
-              {visibility.scheduling && <Separator />}
-              <div className="flex flex-col gap-2.5 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">Đăng ký chờ duyệt</span>
-                  <div className="flex items-center gap-2.5 whitespace-nowrap">
-                    <Badge
-                      variant={data.admissions.pending > 0 ? 'warning' : 'secondary'}
-                      className="tabular-nums"
-                    >
-                      {data.admissions.pending}
-                    </Badge>
-                    <Link
-                      to="/admin/dang-ky?trang-thai=pending"
-                      className="min-w-[84px] text-right text-xs font-medium text-foreground underline-offset-4 hover:underline"
-                    >
-                      Xem danh sách
-                    </Link>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">Thiếu thông tin</span>
-                  <div className="flex items-center gap-2.5 whitespace-nowrap">
-                    <Badge
-                      variant={data.admissions.needs_information > 0 ? 'warning' : 'secondary'}
-                      className="tabular-nums"
-                    >
-                      {data.admissions.needs_information}
-                    </Badge>
-                    <Link
-                      to="/admin/dang-ky?trang-thai=needs_information"
-                      className="min-w-[84px] text-right text-xs font-medium text-foreground underline-offset-4 hover:underline"
-                    >
-                      Kiểm tra
-                    </Link>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">Thiếu thông tin</span>
+                    <div className="flex items-center gap-2.5 whitespace-nowrap">
+                      <Badge
+                        variant={data.admissions.needs_information > 0 ? 'warning' : 'secondary'}
+                        className="tabular-nums"
+                      >
+                        {data.admissions.needs_information}
+                      </Badge>
+                      <Link
+                        to="/admin/dang-ky?trang-thai=needs_information"
+                        className="min-w-[84px] text-right text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        Kiểm tra
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </section>
   );
 }

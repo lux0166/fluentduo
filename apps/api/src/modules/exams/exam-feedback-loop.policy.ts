@@ -168,11 +168,20 @@ export function buildRubricGradingPrompt(
   };
 }
 
+function truncateAtWordBoundary(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  if (maxLen <= 1) return text.slice(0, maxLen);
+  const slice = text.slice(0, maxLen - 1);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(maxLen * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s,;:-]+$/, '')}…`;
+}
+
 function cleanTextField(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   const cleaned = scrubSensitiveText(value).replace(/\s+/g, ' ').trim();
   if (!cleaned || containsPromptInjectionMarkup(cleaned)) return '';
-  return cleaned.slice(0, maxLen);
+  return truncateAtWordBoundary(cleaned, maxLen);
 }
 
 export function validateRubricGradingOutput(
@@ -237,9 +246,9 @@ export function validateRubricGradingOutput(
   for (const item of rawErrors.slice(0, 5)) {
     if (!item || typeof item !== 'object') continue;
     const e = item as Record<string, unknown>;
-    const quote = cleanTextField(e['quote'], 200);
-    const correction = cleanTextField(e['correction'], 200);
-    const explanation = cleanTextField(e['explanation'], 360) || 'Diễn đạt tự nhiên hơn.';
+    const quote = cleanTextField(e['quote'], 260);
+    const correction = cleanTextField(e['correction'], 400);
+    const explanation = cleanTextField(e['explanation'], 420) || 'Diễn đạt tự nhiên hơn.';
     const rawCat = typeof e['category'] === 'string' ? e['category'].trim().toLowerCase() : '';
     const category: ExamHighlightedError['category'] = VALID_ERROR_CATEGORIES.has(
       rawCat as ExamHighlightedError['category'],

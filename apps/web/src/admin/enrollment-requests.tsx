@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { collectPages, request, useAction, useLoad } from '../api';
 import type { Input, Output } from '../api';
-import { fullDay, timeLabel } from '../dates';
+import { calendarDate, fullDay, timeLabel } from '../dates';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -200,7 +200,7 @@ function ChangeRequestReviewCard({
           {row.pause_until && (
             <div>
               <dt className="text-muted-foreground">Dự kiến học lại</dt>
-              <dd>{row.pause_until}</dd>
+              <dd className="tabular-nums">{calendarDate(row.pause_until)}</dd>
             </div>
           )}
         </dl>

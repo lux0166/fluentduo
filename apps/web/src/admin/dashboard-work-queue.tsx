@@ -129,16 +129,19 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
     return out;
   }, [data, visibility.billing, visibility.scheduling]);
 
-  const counts = useMemo(
-    () => ({
-      all: rows.length,
-      payments: visibility.billing ? data.pending_payments.count : 0,
-      refunds: visibility.billing ? data.pending_refunds.count : 0,
-      lessons: visibility.scheduling ? countUniqueQueueLessons(data) : 0,
-      credits: visibility.billing ? data.low_credits.count : 0,
-    }),
-    [data, rows.length, visibility.billing, visibility.scheduling],
-  );
+  const counts = useMemo(() => {
+    const payments = visibility.billing ? data.pending_payments.count : 0;
+    const refunds = visibility.billing ? data.pending_refunds.count : 0;
+    const lessons = visibility.scheduling ? countUniqueQueueLessons(data) : 0;
+    const credits = visibility.billing ? data.low_credits.count : 0;
+    return {
+      all: payments + refunds + lessons + credits,
+      payments,
+      refunds,
+      lessons,
+      credits,
+    };
+  }, [data, visibility.billing, visibility.scheduling]);
 
   const effectiveFilter: QueueKind =
     (filter === 'payments' || filter === 'refunds' || filter === 'credits') && !visibility.billing
@@ -260,6 +263,11 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
               ))}
             </TableBody>
           </Table>
+        )}
+        {visibleRows.length > 0 && visibleRows.length < counts[effectiveFilter] && (
+          <p className="mt-2 px-4 text-xs text-muted-foreground tabular-nums">
+            Hiển thị {visibleRows.length}/{counts[effectiveFilter]} mục mới nhất.
+          </p>
         )}
       </CardContent>
     </Card>

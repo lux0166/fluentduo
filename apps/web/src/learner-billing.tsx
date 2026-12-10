@@ -431,6 +431,7 @@ export function LearnerBillingConsole({
         );
         setSelectedInlineId(created.id);
         setAppliedVoucher(null);
+        setVoucherInput('');
         setVoucherFeedback({});
         setOrderNotice(
           `Đã tạo lệnh ${gatewayProviderLabel(created.gateway_provider)} ${created.order_code}.`,

@@ -15,6 +15,7 @@ import {
 } from '../status-badges';
 import { LoadState } from '../ui';
 import { hasAdminPermission } from './admin-permissions';
+import { AdminScheduleSubnav } from './admin-subnav';
 import { AdminSelect } from './admin-select';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
@@ -93,6 +94,7 @@ export function AdminDisputesPage({ user }: { user: User }) {
 
   return (
     <div className="flex flex-col gap-5">
+      <AdminScheduleSubnav active="disputes" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Khiếu nại buổi học</h1>
@@ -375,7 +377,7 @@ export function AdminDisputesPage({ user }: { user: User }) {
                   <p>{selected.description}</p>
                 </div>
 
-                <LessonAttendanceLogCard lessonId={selected.lesson_id} />
+                <LessonAttendanceLogCard lessonId={selected.lesson_id} compact />
 
                 <Field>
                   <FieldLabel htmlFor="resolve-outcome">Quyết định xử lý</FieldLabel>
@@ -411,8 +413,8 @@ export function AdminDisputesPage({ user }: { user: User }) {
                         setTargetStatus(event.target.value as 'teacher_no_show' | 'cancelled')
                       }
                     >
-                      <option value="teacher_no_show">Giáo viên vắng (teacher_no_show)</option>
-                      <option value="cancelled">Đã hủy hoàn buổi (cancelled)</option>
+                      <option value="teacher_no_show">Giáo viên vắng mặt</option>
+                      <option value="cancelled">Đã hủy &amp; hoàn buổi</option>
                     </AdminSelect>
                   </Field>
                 )}

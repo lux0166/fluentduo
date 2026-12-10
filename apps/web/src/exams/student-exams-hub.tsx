@@ -36,6 +36,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
+  formatExamPaperDisplay,
   resolveExamSkillLabel,
   resolveExamTrackLabel,
   type ExamHubResponse,
@@ -60,6 +61,7 @@ function PaperCard({
   busy: boolean;
   onStart: (paperId: string, mode: 'exam' | 'practice' | 'retry_wrong') => void;
 }) {
+  const display = formatExamPaperDisplay(paper.title, paper.summary);
   const canPractice = paper.source_type === 'bank' || paper.visibility === 'library';
   const latestResume =
     paper.latest_attempt_status === 'in_progress' ? paper.latest_attempt_id : null;
@@ -103,8 +105,8 @@ function PaperCard({
             </Badge>
           )}
         </div>
-        <CardTitle className="w-full pt-1">{paper.title}</CardTitle>
-        {paper.summary && <CardDescription>{paper.summary}</CardDescription>}
+        <CardTitle className="w-full pt-1">{display.title}</CardTitle>
+        {display.summary && <CardDescription>{display.summary}</CardDescription>}
       </CardHeader>
 
       <CardContent className="flex flex-col gap-2 text-xs text-muted-foreground">
