@@ -3189,8 +3189,8 @@ test('LearnerScheduleTimetable handles high-density early slots, error footer ga
   failLessons = false;
   await timetable.getByRole('button', { name: 'Thử lại', exact: true }).click();
   await expect(timetable.getByRole('rowheader', { name: /Sớm/ })).toBeVisible();
-  // 4 total lessons (1 scheduled + 1 completed + 1 no_show + 1 cancelled), only 2 hours active study time
-  await expect(timetable.getByText('4 buổi · 2 giờ', { exact: true })).toBeVisible();
+  // 3 active lessons (1 scheduled + 1 completed + 1 no_show; 1 cancelled excluded per M-P3-02), 2 hours active study time
+  await expect(timetable.getByText('3 buổi · 2 giờ', { exact: true })).toBeVisible();
   await expect(timetable.getByText('Vắng mặt (1)', { exact: true })).toBeVisible();
   await expect(timetable.getByText('Đã hủy (1)', { exact: true })).toBeVisible();
   await expect(timetable.locator('.pill').filter({ hasText: 'Đánh giá đầu vào' })).toBeVisible();

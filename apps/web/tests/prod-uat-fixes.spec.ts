@@ -2432,6 +2432,10 @@ test('RevisionForm and AI assignment suggestion panel prefill future deadlines, 
 
   const capturedRevisionPayloads: Array<Record<string, unknown>> = [];
   const capturedAiDecisionPayloads: Array<Record<string, unknown>> = [];
+  const capturedExamAssignPayloads: Array<Record<string, unknown>> = [];
+  const aiJobId2 = '00000000-0000-4000-8000-000000009619';
+  const examPaperId = '00000000-0000-4000-8000-000000009640';
+  let activeAiJobId = aiJobId;
 
   await page.addInitScript(() => {
     window.localStorage.setItem('fluentduo:timezone', 'Asia/Tokyo');
@@ -2561,9 +2565,11 @@ test('RevisionForm and AI assignment suggestion panel prefill future deadlines, 
       });
     }
     if (path === '/ai-jobs' && req.method() === 'GET') {
+      const currentJob =
+        activeAiJobId === aiJobId ? aiJobBase : { ...aiJobBase, id: aiJobId2, decision: null };
       return route.fulfill({
         json: {
-          items: [aiJobBase],
+          items: [currentJob],
           next_cursor: null,
           ai_enabled: true,
           execution_mode: 'fixture',
@@ -2574,12 +2580,16 @@ test('RevisionForm and AI assignment suggestion panel prefill future deadlines, 
         },
       });
     }
-    if (path === `/ai-jobs/${aiJobId}/decisions` && req.method() === 'POST') {
+    if (
+      (path === `/ai-jobs/${aiJobId}/decisions` || path === `/ai-jobs/${aiJobId2}/decisions`) &&
+      req.method() === 'POST'
+    ) {
       const payload = req.postDataJSON() as Record<string, unknown>;
       capturedAiDecisionPayloads.push(payload);
+      const jobIdForDecision = path.includes(aiJobId2) ? aiJobId2 : aiJobId;
       const decision = {
         id: '00000000-0000-4000-8000-000000009620',
-        job_id: aiJobId,
+        job_id: jobIdForDecision,
         decided_by: teacherId,
         decision: String(payload.decision ?? 'accepted'),
         target_entity_type: 'assignment',
@@ -2587,10 +2597,12 @@ test('RevisionForm and AI assignment suggestion panel prefill future deadlines, 
         reason: '',
         created_at: nowIso,
       };
+      const edits = payload.assignment_edits as Record<string, unknown> | undefined;
+      const effectiveDue = String(edits?.due_at ?? payload.due_at ?? '');
       return route.fulfill({
         status: 201,
         json: {
-          job: { ...aiJobBase, decision },
+          job: { ...aiJobBase, id: jobIdForDecision, decision },
           decision,
           target_entity_type: 'assignment',
           target_entity_id: assignmentId,
@@ -2600,16 +2612,76 @@ test('RevisionForm and AI assignment suggestion panel prefill future deadlines, 
             lesson_id: null,
             teacher_id: teacherId,
             focus_skill: 'writing',
-            title: 'Viết đoạn văn về học trực tuyến',
-            instructions: 'Viết 150 từ nêu 2 lợi ích và 1 ví dụ thực tế.',
-            due_at: String(payload.due_at ?? ''),
-            action_due_at: String(payload.due_at ?? ''),
+            title: String(edits?.title ?? 'Viết đoạn văn về học trực tuyến'),
+            instructions: String(
+              edits?.instructions ?? 'Viết 150 từ nêu 2 lợi ích và 1 ví dụ thực tế.',
+            ),
+            due_at: effectiveDue,
+            action_due_at: effectiveDue,
             submission_state: 'not_submitted',
             version: 1,
             created_at: nowIso,
           },
           created_plan: null,
           reviewed_submission: null,
+        },
+      });
+    }
+    const examPaperDetail = {
+      id: examPaperId,
+      title: 'Đề kiểm tra IELTS Writing Mini',
+      summary: 'Bài kiểm tra giữa kỳ',
+      exam_track: 'ielts',
+      cefr_level: 'B2',
+      duration_minutes: 20,
+      pass_percent: 70,
+      status: 'draft',
+      version: 1,
+      attachments: [],
+      questions: [
+        {
+          id: '00000000-0000-4000-8000-000000009641',
+          question_order: 1,
+          skill: 'reading',
+          question_type: 'mcq_single',
+          prompt: 'Choose the best summary sentence.',
+          passage_text: 'Remote work reduces commuting time.',
+          audio_url: null,
+          options: [
+            { key: 'A', label: 'It cuts daily travel time.' },
+            { key: 'B', label: 'It increases traffic.' },
+          ],
+          correct_answer: 'A',
+          explanation: 'Commuting refers to daily travel.',
+          points: 10,
+          topic_tag: 'Work',
+          cefr_level: 'B2',
+          rubric_json: null,
+        },
+      ],
+    };
+    if (path === `/exams/papers/${examPaperId}` && req.method() === 'GET') {
+      return route.fulfill({ json: examPaperDetail });
+    }
+    if (path === `/exams/teacher/papers/${examPaperId}` && req.method() === 'PATCH') {
+      return route.fulfill({
+        json: {
+          ...examPaperDetail,
+          version: 2,
+        },
+      });
+    }
+    if (
+      path === `/exams/teacher/papers/${examPaperId}/publish-and-assign` &&
+      req.method() === 'POST'
+    ) {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      capturedExamAssignPayloads.push(payload);
+      return route.fulfill({
+        status: 201,
+        json: {
+          paper: { version: 3, status: 'published' },
+          assignments: [{ id: '00000000-0000-4000-8000-000000009642' }],
         },
       });
     }
@@ -2751,5 +2823,46 @@ test('RevisionForm and AI assignment suggestion panel prefill future deadlines, 
     .click();
   await expect.poll(() => capturedAiDecisionPayloads.length).toBe(1);
   // 2027-06-18T18:00 in Asia/Tokyo (UTC+9) MUST convert to 2027-06-18T09:00:00.000Z (not 11:00:00.000Z)
+  expect(capturedAiDecisionPayloads[0]?.decision).toBe('accepted');
   expect(capturedAiDecisionPayloads[0]?.due_at).toBe('2027-06-18T09:00:00.000Z');
+
+  // 3. AI assignment suggestion accepted_with_edits path (edited title + Asia/Tokyo deadline)
+  activeAiJobId = aiJobId2;
+  await page.reload();
+  const aiAssignRegionEdited = page.getByRole('region', {
+    name: 'Trợ lý AI gợi ý bài tập',
+    exact: true,
+  });
+  await aiAssignRegionEdited
+    .getByLabel('Tên bài tập (có thể sửa trước khi giao)', { exact: true })
+    .fill('Bài viết có chỉnh sửa (Tokyo TZ)');
+  await aiAssignRegionEdited.getByLabel('Hạn nộp', { exact: true }).fill('2027-06-19T18:00');
+  await aiAssignRegionEdited
+    .getByRole('button', { name: 'Phê duyệt & Giao bài tập', exact: true })
+    .click();
+  await expect.poll(() => capturedAiDecisionPayloads.length).toBe(2);
+  expect(capturedAiDecisionPayloads[1]?.decision).toBe('accepted_with_edits');
+  expect(
+    (capturedAiDecisionPayloads[1]?.assignment_edits as Record<string, unknown> | undefined)
+      ?.due_at,
+  ).toBe('2027-06-19T09:00:00.000Z');
+
+  // 4. Teacher Exam Generator publish-and-assign modal deadline under Asia/Tokyo (GMT+9)
+  await page.goto(`/teacher/de-thi/tao-de?paperId=${examPaperId}`);
+  await page.getByRole('button', { name: 'Xuất bản & Giao học viên', exact: true }).click();
+  const examDialog = page.getByRole('dialog', {
+    name: 'Xuất bản & Giao đề cho học viên',
+    exact: true,
+  });
+  await expect(examDialog).toContainText('Asia/Tokyo (GMT+9)');
+  const examDueInput = examDialog.getByLabel('Hạn nộp (tùy chọn)', { exact: true });
+  await examDueInput.fill('2020-01-01T10:00');
+  await examDialog.getByRole('button', { name: /Xuất bản & Giao \(1\)/ }).click();
+  await expect(examDialog).toContainText('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+  expect(capturedExamAssignPayloads).toHaveLength(0);
+
+  await examDueInput.fill('2027-06-20T18:00');
+  await examDialog.getByRole('button', { name: /Xuất bản & Giao \(1\)/ }).click();
+  await expect.poll(() => capturedExamAssignPayloads.length).toBe(1);
+  expect(capturedExamAssignPayloads[0]?.due_at).toBe('2027-06-20T09:00:00.000Z');
 });

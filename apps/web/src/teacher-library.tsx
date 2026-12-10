@@ -133,9 +133,10 @@ export function AssignFromTemplateModal({
             event.preventDefault();
             if (!activeTemplate || !enrollmentId) return;
             const fields = new FormData(event.currentTarget);
-            const due = localDateTimeInTimezone(String(fields.get('due')) + ':00', viewerTimezone);
+            const due = localDateTimeInTimezone(String(fields.get('due') ?? ''), viewerTimezone);
             if (!Number.isFinite(due) || due <= Date.now()) {
               setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+              document.getElementById('tpl-due')?.focus();
               return;
             }
             const trimmedTitle = titleValue.trim();
@@ -216,6 +217,7 @@ export function AssignFromTemplateModal({
               defaultValue={defaultDue}
               required
               aria-invalid={Boolean(dueError)}
+              aria-describedby={dueError ? 'tpl-due-error' : 'tpl-due-help'}
               onChange={() => setDueError('')}
             />
           </Field>

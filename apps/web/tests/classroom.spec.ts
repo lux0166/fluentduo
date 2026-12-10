@@ -204,10 +204,31 @@ test('student and teacher can enter embedded 1-1 classroom split-view and replay
     if (path === '/lessons/' + lessonId + '/classroom/token' && method === 'POST') {
       return route.fulfill({
         json: {
-          provider: 'livekit',
-          room_url: 'wss://livekit.sandbox.fluentduo.invalid',
-          token: 'header.payload.signature',
+          mode: 'webrtc_p2p',
+          provider: 'webrtc_p2p',
+          session_id: '00000000-0000-4000-8000-000000000991',
+          room_id: `lesson:${lessonId}`,
+          participant_role: currentUser.roles.includes('teacher') ? 'teacher' : 'student',
+          peer_connected: false,
+          room_url: null,
+          token: null,
+          ice_servers: [],
           expires_at: endsAt,
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/classroom/presence' && method === 'POST') {
+      return route.fulfill({ json: { ok: true, peer_connected: false } });
+    }
+    if (path === '/lessons/' + lessonId + '/classroom/scratchpad' && method === 'GET') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          shared_notes: '',
+          vocab_items: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
         },
       });
     }
@@ -307,21 +328,21 @@ test('student and teacher can enter embedded 1-1 classroom split-view and replay
   await expect(page.getByText('wss://livekit.sandbox.fluentduo.invalid')).toHaveCount(0);
   await expect(page.getByText(/LiveKit WebRTC|Daily WebRTC|\(LiveKit\)|\(Daily\)/)).toHaveCount(0);
 
-  // Accessible shadcn Tabs with >=44px triggers and Vietnamese label "Nội dung buổi học"
-  const agendaTab = page.getByRole('tab', { name: 'Nội dung buổi học', exact: true });
+  // Accessible shadcn Tabs with >=44px triggers and Vietnamese labels
+  const agendaTab = page.getByRole('tab', { name: 'Nội dung', exact: true });
   await expect(agendaTab).toBeVisible();
   await expect(agendaTab).toHaveAttribute('aria-selected', 'true');
   const agendaTabBox = await agendaTab.boundingBox();
   expect(agendaTabBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(page.getByRole('tab', { name: 'Agenda', exact: true })).toHaveCount(0);
 
-  // Switch sidebar tabs: Nội dung buổi học -> Ghi chú -> Từ vựng -> Chat nhanh
+  // Switch sidebar tabs: Nội dung -> Nhận xét -> Từ vựng -> Chat
   await expect(page.getByText('Part 2 Cue Card: Describe a memorable trip')).toBeVisible();
-  await page.getByRole('tab', { name: 'Ghi chú' }).click();
+  await page.getByRole('tab', { name: 'Nhận xét', exact: true }).click();
   await expect(page.getByText('Luyện tập Speaking Part 2 về du lịch.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Từ vựng' }).click();
+  await page.getByRole('tab', { name: 'Từ vựng', exact: true }).click();
   await expect(page.getByText('off the beaten track', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Chat nhanh' }).click();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).click();
   await expect(page.getByText('Chào em, mình bắt đầu nhé!')).toBeVisible();
 
   // 3. Teacher route /teacher/lop-hoc/:id works identically with clean labels and accessible tabs
@@ -329,7 +350,7 @@ test('student and teacher can enter embedded 1-1 classroom split-view and replay
   await page.goto(`/teacher/lop-hoc/${lessonId}`);
   await expect(page.getByTestId('classroom-video-stage')).toBeVisible();
   await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Nội dung buổi học', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Nội dung', exact: true })).toBeVisible();
   await expect(page.getByText('wss://livekit.sandbox.fluentduo.invalid')).toHaveCount(0);
   await expect(page.getByText(/LiveKit WebRTC|Daily WebRTC|\(LiveKit\)|\(Daily\)/)).toHaveCount(0);
 });
@@ -470,10 +491,31 @@ test('classroom mic toggle mutates live audio tracks, acquires audio when camera
     if (path === '/lessons/' + lessonId + '/classroom/token' && method === 'POST') {
       return route.fulfill({
         json: {
-          provider: 'daily',
-          room_url: 'https://fluentduo.daily.co/room-hidden',
-          token: 'header.payload.signature',
+          mode: 'webrtc_p2p',
+          provider: 'webrtc_p2p',
+          session_id: '00000000-0000-4000-8000-000000000992',
+          room_id: `lesson:${lessonId}`,
+          participant_role: 'student',
+          peer_connected: false,
+          room_url: null,
+          token: null,
+          ice_servers: [],
           expires_at: endsAt,
+        },
+      });
+    }
+    if (path === '/lessons/' + lessonId + '/classroom/presence' && method === 'POST') {
+      return route.fulfill({ json: { ok: true, peer_connected: false } });
+    }
+    if (path === '/lessons/' + lessonId + '/classroom/scratchpad' && method === 'GET') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          shared_notes: '',
+          vocab_items: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
         },
       });
     }
@@ -512,12 +554,12 @@ test('classroom mic toggle mutates live audio tracks, acquires audio when camera
     };
   });
   expect(afterUnmute.calls).toEqual([
-    { video: true, audio: false },
     { video: false, audio: true },
+    { video: true, audio: false },
   ]);
   expect(afterUnmute.tracks).toEqual([
-    { kind: 'video', enabled: true, readyState: 'live' },
     { kind: 'audio', enabled: true, readyState: 'live' },
+    { kind: 'video', enabled: true, readyState: 'live' },
   ]);
 
   // Mute mic -> live audio track flips enabled=false without calling getUserMedia again
@@ -540,8 +582,8 @@ test('classroom mic toggle mutates live audio tracks, acquires audio when camera
   expect(afterMute.callCount).toBe(2);
   expect(afterMute.audioEnabled).toBe(false);
 
-  // Leave room -> unmount stops BOTH video and dynamically added audio tracks cleanly
-  await page.getByRole('link', { name: 'Rời phòng', exact: true }).click();
+  // Leave room -> unmount stops BOTH audio and video tracks cleanly
+  await page.getByRole('button', { name: 'Rời phòng', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/student/lich-hoc/${lessonId}`));
   await expect
     .poll(async () =>
@@ -555,7 +597,7 @@ test('classroom mic toggle mutates live audio tracks, acquires audio when camera
       }),
     )
     .toEqual([
-      { kind: 'video', readyState: 'ended' },
       { kind: 'audio', readyState: 'ended' },
+      { kind: 'video', readyState: 'ended' },
     ]);
 });

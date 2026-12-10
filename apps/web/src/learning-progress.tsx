@@ -11,7 +11,11 @@ import { Heading, keepFocusedControlVisible, LoadState } from './ui';
 import { isFreeTrialBillingEnrollment } from './billing-types';
 import { EnrollmentCertificateCard } from './enrollment-certificate-card';
 import { loadStudentPceRoadmap, type PceRoadmapResponse } from './pce/pce-data';
-import { loadProgressTimeline, type ProgressTimelineOutput } from './progress-timeline-api';
+import {
+  isValidProgressTimeline,
+  loadProgressTimeline,
+  type ProgressTimelineOutput,
+} from './progress-timeline-api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import './learning-progress.css';
@@ -46,9 +50,9 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
           loadStudentPceRoadmap(signal, enrollment.id).catch(
             () => null as PceRoadmapResponse | null,
           ),
-          loadProgressTimeline(enrollment.id, signal).catch(
-            () => null as ProgressTimelineOutput | null,
-          ),
+          loadProgressTimeline(enrollment.id, signal)
+            .then((data) => (isValidProgressTimeline(data) ? data : null))
+            .catch(() => null as ProgressTimelineOutput | null),
         ]);
       const published = assessments.filter((row) => row.status === 'published');
       const latestPublished = latestAssessment(published);

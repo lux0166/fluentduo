@@ -569,7 +569,7 @@ test('Sprint 3 E2E: Direct DB execution of exported closed-loop telemetry hooks 
   const assignmentId = randomUUID();
   await ctx.fixtures.query(
     `INSERT INTO assignments(id, enrollment_id, teacher_id, title, instructions, due_at, focus_skill)
-     VALUES ($1, $2, $3, 'Write a client email', 'Write 120 words', '2026-12-20T00:00:00Z', 'writing')`,
+     VALUES ($1, $2, $3, 'Write a client email', 'Write 120 words', CURRENT_TIMESTAMP + INTERVAL '7 days', 'writing')`,
     [assignmentId, f.enrollmentId, f.mentor.id],
   );
   await ctx.fixtures.query(

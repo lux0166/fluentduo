@@ -23,7 +23,7 @@ import {
   extractPlanTargetMap,
   resolveProgressRoadmapKpi,
 } from './learner-charts-utils';
-import type { ProgressTimelineOutput } from './progress-timeline-api';
+import { isValidProgressTimeline, type ProgressTimelineOutput } from './progress-timeline-api';
 import { ProgressTimelineChart } from './progress-timeline-chart';
 import {
   formatDeltaWithUnit,
@@ -405,7 +405,7 @@ export function LearnerProgressView({
         </CardContent>
       </Card>
 
-      {timeline && (
+      {isValidProgressTimeline(timeline) && (
         <ProgressTimelineChart timeline={timeline} enrollmentId={enrollment.id} role={role} />
       )}
 

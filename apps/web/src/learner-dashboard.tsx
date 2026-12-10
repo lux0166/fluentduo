@@ -1455,7 +1455,7 @@ export function LearnerDashboard({
                 {!(perfTab === 'schedule' && upcoming.result.state === 'error') && (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
                     <p
-                      className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums"
+                      className="min-w-[min(100%,180px)] flex-1 truncate text-xs text-muted-foreground tabular-nums"
                       title={
                         selectedHeatmapCell
                           ? undefined

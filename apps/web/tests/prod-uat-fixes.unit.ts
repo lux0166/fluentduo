@@ -24,6 +24,11 @@ import { defaultFutureDueLocal, localDateTimeInTimezone, timezoneDisplayLabel } 
 import { resolveProgressRoadmapKpi } from '../src/learner-charts-utils';
 import { resolveNotificationDeepLink } from '../src/notifications-utils';
 import type { PceRoadmapResponse } from '../src/pce/pce-data';
+import {
+  buildTimelineSeriesData,
+  isValidProgressTimeline,
+  type ProgressTimelineOutput,
+} from '../src/progress-timeline-api';
 import { normalizeTeacherCertifications } from '../src/teacher-certifications';
 import { isLessonInProgress, LessonStatusBadge } from '../src/status-badges';
 import { beginRealtimeLogout, finishRealtimeLogout, resumeRealtimeStream } from '../src/realtime';
@@ -843,9 +848,27 @@ test('localDateTimeInTimezone and defaultFutureDueLocal convert accurately acros
   );
   assert.ok(Number.isNaN(localDateTimeInTimezone('', 'Asia/Tokyo')));
   assert.match(timezoneDisplayLabel('Asia/Tokyo', new Date(nowMs)), /^Asia\/Tokyo \(GMT\+9\)$/);
+
+  // DST boundaries and midnight edge cases
+  assert.equal(
+    new Date(localDateTimeInTimezone('2027-03-14T01:30', 'America/New_York')).toISOString(),
+    '2027-03-14T06:30:00.000Z',
+  );
+  assert.equal(
+    new Date(localDateTimeInTimezone('2027-03-14T02:30', 'America/New_York')).toISOString(),
+    '2027-03-14T07:30:00.000Z',
+  );
+  assert.equal(
+    new Date(localDateTimeInTimezone('2027-11-07T01:30', 'America/New_York')).toISOString(),
+    '2027-11-07T05:30:00.000Z',
+  );
+  assert.equal(
+    new Date(localDateTimeInTimezone('2027-06-15T00:05', 'Asia/Tokyo')).toISOString(),
+    '2027-06-14T15:05:00.000Z',
+  );
 });
 
-test('RevisionForm and AI assignment suggestion forms respect viewer timezone without hardcoded Vietnam time', () => {
+test('RevisionForm, AI assignment, manual/template assignment, and exam assign forms respect viewer timezone cleanly', () => {
   const submissionHistorySrc = readFileSync(
     path.join(import.meta.dirname, '..', 'src', 'submission-history.tsx'),
     'utf8',
@@ -869,6 +892,48 @@ test('RevisionForm and AI assignment suggestion forms respect viewer timezone wi
   );
   assert.match(aiAssistantSrc, /localDateTimeInTimezone\(editedDue, viewerTimezone\)/);
   assert.match(aiAssistantSrc, /help=\{timezoneDisplayLabel\(viewerTimezone\)\}/);
+
+  const learningSrc = readFileSync(
+    path.join(import.meta.dirname, '..', 'src', 'learning.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(learningSrc, /\bvietnamDateTime\b/);
+  assert.doesNotMatch(learningSrc, /localDateTimeInTimezone\([^)]*\+\s*':00'/);
+
+  const teacherLibrarySrc = readFileSync(
+    path.join(import.meta.dirname, '..', 'src', 'teacher-library.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(teacherLibrarySrc, /\bvietnamDateTime\b/);
+  assert.doesNotMatch(teacherLibrarySrc, /localDateTimeInTimezone\([^)]*\+\s*':00'/);
+
+  const examGenSrc = readFileSync(
+    path.join(import.meta.dirname, '..', 'src', 'exams', 'teacher-exam-generator-page.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(examGenSrc, /new Date\(assignDueAt\)/);
+  assert.match(examGenSrc, /localDateTimeInTimezone\(assignDueAt, viewerTimezone\)/);
+  assert.match(examGenSrc, /help=\{timezoneDisplayLabel\(viewerTimezone\)\}/);
+});
+
+test('isValidProgressTimeline and buildTimelineSeriesData safely handle malformed payloads without crashing', () => {
+  assert.equal(isValidProgressTimeline(null), false);
+  assert.equal(isValidProgressTimeline(undefined), false);
+  assert.equal(isValidProgressTimeline({ items: [], next_cursor: null }), false);
+  assert.equal(
+    isValidProgressTimeline({
+      points: [],
+      total_study_hours: 4.5,
+      total_completed_lessons: 3,
+    }),
+    true,
+  );
+  const degraded = buildTimelineSeriesData({
+    items: [],
+  } as unknown as ProgressTimelineOutput);
+  assert.deepEqual(degraded.points, []);
+  assert.equal(degraded.hasEnoughPoints, false);
+  assert.equal(degraded.totalStudyHoursLabel, '0 giờ');
 });
 
 test('resolveNotificationDeepLink rewrites legacy /bai-tap/:id to valid /teacher/hoc-vien/bai-tap/:id for teachers', () => {

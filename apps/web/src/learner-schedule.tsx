@@ -27,7 +27,7 @@ import {
   IconVideo,
   IconWallet,
 } from '@tabler/icons-react';
-import { safeHttpsUrl, useAction, useLoad } from './api';
+import { ApiError, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Credits, Enrollment, Lesson } from './api';
 import { downloadStudentScheduleIcs } from './calendar-export';
 import {
@@ -1110,11 +1110,27 @@ function StudentCalendarFeedCard({ enrollmentId }: { enrollmentId: string }) {
 
   const feedLoad = useLoad(
     `student-calendar-feed:${enrollmentId}`,
-    (signal) => getStudentCalendarFeedToken(signal),
+    async (signal) => {
+      try {
+        const data = await getStudentCalendarFeedToken(signal);
+        if (!data || typeof data.webcal_url !== 'string' || typeof data.feed_url !== 'string') {
+          return null;
+        }
+        return data;
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+          return null;
+        }
+        throw err;
+      }
+    },
     { retainOnReload: true },
   );
 
   const feed = feedOverride ?? (feedLoad.result.state === 'ready' ? feedLoad.result.data : null);
+  if (feedLoad.result.state === 'ready' && !feed) {
+    return null;
+  }
 
   async function copyUrl(url: string, kind: 'webcal' | 'https') {
     try {

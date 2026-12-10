@@ -1949,7 +1949,7 @@ test('SEC-012: database CHECK constraints reject non-https URLs on admissions, l
   const assignmentId = randomUUID();
   await harness.fixtures.query(
     `INSERT INTO assignments(id,enrollment_id,teacher_id,title,instructions,due_at)
-     VALUES($1,$2,$3,'URL Check HW','Write response','2026-12-10T00:00:00Z')`,
+     VALUES($1,$2,$3,'URL Check HW','Write response',CURRENT_TIMESTAMP + INTERVAL '7 days')`,
     [assignmentId, enrollmentId, mentor.id],
   );
   await assert.rejects(

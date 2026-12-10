@@ -19,6 +19,7 @@ import {
 import { AI_REQUEST_TIMEOUT_MS, request, useAction } from '../api';
 import type { User } from '../api';
 import { errorMessage } from '../copy';
+import { getUserTimezone, localDateTimeInTimezone, timezoneDisplayLabel } from '../dates';
 import { resolveStudentName } from '../teacher-schedule-data';
 import { useTeacherWorkspace } from '../teacher-shell';
 import { Field, Notice } from '../ui';
@@ -80,6 +81,7 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
   const editPaperId = params.get('paperId')?.trim() || null;
   const workspace = useTeacherWorkspace();
   const action = useAction();
+  const viewerTimezone = getUserTimezone();
 
   const activeEnrollments = useMemo(
     () =>
@@ -135,6 +137,7 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
   const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState<string[]>([]);
   const [assignVisibility, setAssignVisibility] = useState<'assigned' | 'library'>('assigned');
   const [assignDueAt, setAssignDueAt] = useState('');
+  const [assignDueError, setAssignDueError] = useState('');
   const [assignMaxAttempts, setAssignMaxAttempts] = useState(2);
   const [assignNote, setAssignNote] = useState('');
 
@@ -462,6 +465,7 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
       return;
     }
     setValidationError('');
+    setAssignDueError('');
     if (selectedEnrollmentIds.length === 0) {
       const initial = targetEnrollmentId || activeEnrollments[0]?.id || '';
       setSelectedEnrollmentIds(initial ? [initial] : []);
@@ -481,13 +485,23 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
 
   function handleConfirmPublishAndAssign() {
     if (selectedEnrollmentIds.length === 0) return;
+    let dueIso: string | null = null;
+    if (assignDueAt.trim()) {
+      const dueMs = localDateTimeInTimezone(assignDueAt, viewerTimezone);
+      if (!Number.isFinite(dueMs) || dueMs <= Date.now()) {
+        setAssignDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+        document.getElementById('assign-due-at')?.focus();
+        return;
+      }
+      dueIso = new Date(dueMs).toISOString();
+    }
+    setAssignDueError('');
     setNoticeText('');
     void action.run(async () => {
       const saved = await savePaperChanges({
         status: paperStatus === 'published' ? 'published' : 'draft',
       });
       if (!saved) return;
-      const dueIso = assignDueAt ? new Date(assignDueAt).toISOString() : null;
       const res = await action.send<{
         paper?: { version: number; status: 'draft' | 'published' | 'archived' };
         assignments: Array<{ id: string }>;
@@ -1419,12 +1433,22 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
               </Field>
             </div>
 
-            <Field id="assign-due-at" label="Hạn nộp (tùy chọn)">
+            <Field
+              id="assign-due-at"
+              label="Hạn nộp (tùy chọn)"
+              help={timezoneDisplayLabel(viewerTimezone)}
+              error={assignDueError}
+            >
               <Input
                 id="assign-due-at"
                 type="datetime-local"
                 value={assignDueAt}
-                onChange={(e) => setAssignDueAt(e.target.value)}
+                aria-invalid={Boolean(assignDueError)}
+                aria-describedby={assignDueError ? 'assign-due-at-error' : 'assign-due-at-help'}
+                onChange={(e) => {
+                  setAssignDueAt(e.target.value);
+                  setAssignDueError('');
+                }}
               />
             </Field>
 

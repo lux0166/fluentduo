@@ -108,9 +108,10 @@ export function AssignForm({
             return;
           }
           const fields = new FormData(event.currentTarget);
-          const due = localDateTimeInTimezone(String(fields.get('due')) + ':00', viewerTimezone);
+          const due = localDateTimeInTimezone(String(fields.get('due') ?? ''), viewerTimezone);
           if (!Number.isFinite(due) || due <= Date.now()) {
             setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+            document.getElementById('task-due')?.focus();
             return;
           }
           const skill = String(fields.get('focus_skill') ?? '').trim();
@@ -264,9 +265,10 @@ export function EditAssignmentModal({
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          const due = localDateTimeInTimezone(dueLocal + ':00', viewerTimezone);
+          const due = localDateTimeInTimezone(dueLocal, viewerTimezone);
           if (!Number.isFinite(due) || due <= Date.now()) {
             setDueError('Hãy chọn hạn nộp sau thời điểm hiện tại.');
+            document.getElementById('edit-task-due')?.focus();
             return;
           }
           const trimmedTitle = title.trim();
@@ -333,6 +335,7 @@ export function EditAssignmentModal({
             value={dueLocal}
             required
             aria-invalid={Boolean(dueError)}
+            aria-describedby={dueError ? 'edit-task-due-error' : 'edit-task-due-help'}
             onChange={(event) => {
               setDueLocal(event.target.value);
               setDueError('');

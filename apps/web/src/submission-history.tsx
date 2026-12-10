@@ -413,6 +413,11 @@ function RevisionForm({
             document.getElementById(id + '-due')?.focus();
             return;
           }
+          const trimmedInstructions = instructions.trim();
+          if (!trimmedInstructions) {
+            document.getElementById(id + '-instructions')?.focus();
+            return;
+          }
           if (conflict) return;
           void action.run(async () => {
             try {
@@ -423,7 +428,7 @@ function RevisionForm({
                     method: 'POST',
                     body: {
                       version,
-                      instructions: instructions.trim(),
+                      instructions: trimmedInstructions,
                       due_at: new Date(time).toISOString(),
                     } satisfies Input<'/api/v1/submissions/{id}/revision-requests'>,
                   },

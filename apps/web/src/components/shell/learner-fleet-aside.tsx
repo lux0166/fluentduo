@@ -31,7 +31,11 @@ import type { Enrollment, Output, Plan } from '@/api';
 import { skillNames, type Skill } from '@/assessment-data';
 import { errorMessage } from '@/copy';
 import { formatScoreWithUnit, type RubricMetadata } from '@/rubric-catalog';
-import { loadProgressTimeline, type ProgressTimelineOutput } from '@/progress-timeline-api';
+import {
+  isValidProgressTimeline,
+  loadProgressTimeline,
+  type ProgressTimelineOutput,
+} from '@/progress-timeline-api';
 import { ProgressTimelineChart } from '@/progress-timeline-chart';
 import type { StageReport } from '@/stage-data';
 import { Empty, Notice } from '@/ui';
@@ -1380,9 +1384,9 @@ export function LearnerDefaultCoachPanel() {
       if (coachTab !== 'goals' || !enrollmentId) {
         return null as ProgressTimelineOutput | null;
       }
-      return loadProgressTimeline(enrollmentId, signal).catch(
-        () => null as ProgressTimelineOutput | null,
-      );
+      return loadProgressTimeline(enrollmentId, signal)
+        .then((data) => (isValidProgressTimeline(data) ? data : null))
+        .catch(() => null as ProgressTimelineOutput | null);
     },
     { retainOnReload: true },
   );
@@ -1856,7 +1860,7 @@ export function LearnerDefaultCoachPanel() {
               </div>
             </div>
           )}
-          {enrollmentId && progressTimeline && (
+          {enrollmentId && isValidProgressTimeline(progressTimeline) && (
             <ProgressTimelineChart
               timeline={progressTimeline}
               enrollmentId={enrollmentId}

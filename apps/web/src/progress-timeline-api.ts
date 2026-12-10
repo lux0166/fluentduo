@@ -39,6 +39,16 @@ export function formatStudyHoursVi(hours: number): string {
   return `${numberVi.format(rounded)} giờ`;
 }
 
+export function isValidProgressTimeline(value: unknown): value is ProgressTimelineOutput {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<ProgressTimelineOutput>;
+  return (
+    Array.isArray(candidate.points) &&
+    typeof candidate.total_study_hours === 'number' &&
+    typeof candidate.total_completed_lessons === 'number'
+  );
+}
+
 export async function loadProgressTimeline(
   enrollmentId: string,
   signal?: AbortSignal,
@@ -129,7 +139,8 @@ export interface TimelineSeriesSummary {
 }
 
 export function buildTimelineSeriesData(timeline: ProgressTimelineOutput): TimelineSeriesSummary {
-  const sorted = [...timeline.points].sort((a, b) => {
+  const rawPoints = Array.isArray(timeline?.points) ? timeline.points : [];
+  const sorted = [...rawPoints].sort((a, b) => {
     const ta = Date.parse(a.recorded_at);
     const tb = Date.parse(b.recorded_at);
     if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
@@ -152,12 +163,12 @@ export function buildTimelineSeriesData(timeline: ProgressTimelineOutput): Timel
     points: sorted,
     hasEnoughPoints: sorted.length >= 2,
     overallDelta,
-    totalStudyHoursLabel: formatStudyHoursVi(timeline.total_study_hours),
+    totalStudyHoursLabel: formatStudyHoursVi(timeline?.total_study_hours ?? 0),
     reassessmentBanner: {
-      show: Boolean(timeline.reassessment_due),
-      label: timeline.next_milestone_label,
-      lessonsSince: timeline.lessons_since_last_assessment,
-      cadence: timeline.recommended_cadence_lessons,
+      show: Boolean(timeline?.reassessment_due),
+      label: timeline?.next_milestone_label ?? '',
+      lessonsSince: timeline?.lessons_since_last_assessment ?? 0,
+      cadence: timeline?.recommended_cadence_lessons ?? 0,
     },
   };
 }
