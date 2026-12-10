@@ -28,6 +28,7 @@ import {
 } from '../src/notifications-utils';
 import {
   computeInitialTimelineScrollHour,
+  computePeriodJumpScrollLeft,
   computeTimelineScrollLeft,
   countLessonsByTimelinePeriod,
   resolveActiveTimelinePeriod,
@@ -1047,6 +1048,29 @@ test('RETEST-ISS-02: teacher timeline auto-scroll prioritizes live/evening lesso
   assert.equal(resolveActiveTimelinePeriod(0, 1736, 804, window7to21), 'morning');
   assert.equal(resolveActiveTimelinePeriod(620, 1736, 804, window7to21), 'afternoon');
   assert.equal(resolveActiveTimelinePeriod(932, 1736, 804, window7to21), 'evening');
+
+  // 6. Period quick-jump buttons land on 3 distinct non-colliding stops across 1024px–1600px viewports (both 14h & 16h windows)
+  const window7to23 = { startHour: 7, endHour: 23 };
+  for (const [win, trackW, viewW] of [
+    [window7to21, 1330, 550],
+    [window7to21, 1330, 792],
+    [window7to21, 1330, 926],
+    [window7to21, 1330, 1086],
+    [window7to21, 1330, 1230],
+    [window7to23, 1332, 792],
+    [window7to23, 1332, 926],
+  ] as const) {
+    const mLeft = computePeriodJumpScrollLeft('morning', win, trackW, viewW);
+    const aLeft = computePeriodJumpScrollLeft('afternoon', win, trackW, viewW);
+    const eLeft = computePeriodJumpScrollLeft('evening', win, trackW, viewW);
+    assert.ok(
+      mLeft < aLeft && aLeft < eLeft,
+      `Expected distinct stops for ${trackW}/${viewW}, got ${mLeft}, ${aLeft}, ${eLeft}`,
+    );
+    assert.equal(resolveActiveTimelinePeriod(mLeft, trackW, viewW, win), 'morning');
+    assert.equal(resolveActiveTimelinePeriod(aLeft, trackW, viewW, win), 'afternoon');
+    assert.equal(resolveActiveTimelinePeriod(eLeft, trackW, viewW, win), 'evening');
+  }
 });
 
 test('RETEST-ISS-03: resolveDashboardLiveLesson detects [starts_at - 15m, ends_at) and prefers live over opening_soon', () => {
@@ -1096,7 +1120,7 @@ test('RETEST-ISS-03: resolveDashboardLiveLesson detects [starts_at - 15m, ends_a
   );
 });
 
-test('RETEST-ISS-04: ClassroomScratchpad stacks vocab inputs 1-column to prevent placeholder clipping at 1280px', () => {
+test('RETEST-ISS-04: ClassroomScratchpad stacks all 3 vocab inputs full-width 1-column to prevent placeholder clipping at 1280px', () => {
   const scratchpadSrc = readFileSync(
     path.join(import.meta.dirname, '..', 'src', 'classroom-scratchpad.tsx'),
     'utf8',
@@ -1104,6 +1128,12 @@ test('RETEST-ISS-04: ClassroomScratchpad stacks vocab inputs 1-column to prevent
   assert.doesNotMatch(scratchpadSrc, /grid-cols-1 gap-2 xl:grid-cols-2/);
   assert.match(scratchpadSrc, /placeholder="Từ \/ cụm từ \(vd: follow up\)"/);
   assert.match(scratchpadSrc, /placeholder="Nghĩa \(không bắt buộc\)"/);
+  assert.match(scratchpadSrc, /placeholder="Câu ví dụ ngắn \(không bắt buộc\)"/);
+  const gridMatch = scratchpadSrc.match(
+    /<div className="grid grid-cols-1 gap-2">([\s\S]*?)<\/div>/,
+  );
+  assert.ok(gridMatch?.[1], 'Expected stacked 1-column vocab grid');
+  assert.match(gridMatch[1], /placeholder="Câu ví dụ ngắn \(không bắt buộc\)"/);
 });
 
 test('RETEST-ISS-05: shouldShowDeliveredTimestamp suppresses duplicate minute labels while keeping delayed reminders', () => {

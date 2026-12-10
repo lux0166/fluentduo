@@ -439,6 +439,39 @@ export function computeTimelineScrollLeft(
   return Math.round(Math.max(0, Math.min(maxScroll, raw)));
 }
 
+/**
+ * Compute horizontal scrollLeft for quick-jump period buttons (Sáng / Chiều / Tối) so each period
+ * lands on a distinct, non-colliding stop across 1024px–1600px viewports.
+ */
+export function computePeriodJumpScrollLeft(
+  periodId: TimelinePeriodJumpId,
+  timelineWindow: { startHour: number; endHour: number },
+  trackWidthPx: number,
+  viewportWidthPx: number,
+): number {
+  const maxScroll = Math.max(0, trackWidthPx - viewportWidthPx);
+  if (trackWidthPx <= 0 || maxScroll <= 0) return 0;
+  if (periodId === 'morning') {
+    return computeTimelineScrollLeft(7, timelineWindow, trackWidthPx, viewportWidthPx);
+  }
+  if (periodId === 'evening') {
+    return computeTimelineScrollLeft(17, timelineWindow, trackWidthPx, viewportWidthPx);
+  }
+  const totalHours = Math.max(1, timelineWindow.endHour - timelineWindow.startHour);
+  const visibleHours = (Math.max(0, viewportWidthPx) / trackWidthPx) * totalHours;
+  const centeredLeftHour = 14.5 - visibleHours / 2;
+  const raw = computeTimelineScrollLeft(
+    centeredLeftHour,
+    timelineWindow,
+    trackWidthPx,
+    viewportWidthPx,
+  );
+  if (maxScroll > 24) {
+    return Math.max(12, Math.min(maxScroll - 12, raw));
+  }
+  return Math.round(maxScroll / 2);
+}
+
 /** Resolve which day period (Sáng / Chiều / Tối) best represents the currently visible timeline slice. */
 export function resolveActiveTimelinePeriod(
   scrollLeft: number,
@@ -448,15 +481,21 @@ export function resolveActiveTimelinePeriod(
 ): TimelinePeriodJumpId {
   if (trackWidthPx <= 0) return 'morning';
   const totalHours = Math.max(1, timelineWindow.endHour - timelineWindow.startHour);
-  const leftHour = timelineWindow.startHour + (Math.max(0, scrollLeft) / trackWidthPx) * totalHours;
+  const clampedScroll = Math.max(0, scrollLeft);
+  const leftHour = timelineWindow.startHour + (clampedScroll / trackWidthPx) * totalHours;
   const visibleHours = (Math.max(0, viewportWidthPx) / trackWidthPx) * totalHours;
   const maxScroll = Math.max(0, trackWidthPx - viewportWidthPx);
-  if (maxScroll > 0 && scrollLeft >= maxScroll - 8 && timelineWindow.endHour >= 18) {
-    return 'evening';
+  if (maxScroll > 8) {
+    if (clampedScroll <= 8 && timelineWindow.startHour < 12) {
+      return 'morning';
+    }
+    if (clampedScroll >= maxScroll - 8 && timelineWindow.endHour >= 18) {
+      return 'evening';
+    }
   }
-  const probeHour = leftHour + Math.min(2, visibleHours * 0.35);
-  if (probeHour < 11.5) return 'morning';
-  if (probeHour < 16.5) return 'afternoon';
+  const centerHour = leftHour + visibleHours / 2;
+  if (centerHour < 12.5) return 'morning';
+  if (centerHour < 16.5) return 'afternoon';
   return 'evening';
 }
 

@@ -3275,28 +3275,206 @@ test('RETEST-ISS-01..05: booking confirmation scrolls into view, teacher timelin
     .locator('.schedule-block .schedule-block-copy')
     .first()
     .evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(morningCopyOverflow).toBeLessThanOrEqual(4);
+  expect(morningCopyOverflow).toBeLessThanOrEqual(0);
   await periodGroup.getByRole('button', { name: /Tối/ }).click();
   await expect.poll(async () => gridScroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(200);
+  await expect(periodGroup.getByRole('button', { name: /Tối/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await periodGroup.getByRole('button', { name: /Chiều/ }).click();
+  await expect(periodGroup.getByRole('button', { name: /Chiều/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await periodGroup.getByRole('button', { name: /Sáng/ }).click();
   await expect.poll(async () => gridScroll.evaluate((el) => el.scrollLeft)).toBe(0);
+  await expect(periodGroup.getByRole('button', { name: /Sáng/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 
-  // 5. RETEST-ISS-04: Teacher classroom scratchpad stacks vocab inputs full-width at 1280x720 without clipping
+  // Verify Chiều stays active and distinct from Tối on wide 1440x900 desktop too
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await periodGroup.getByRole('button', { name: /Chiều/ }).click();
+  await expect
+    .poll(async () =>
+      gridScroll.evaluate((el) => {
+        const max = el.scrollWidth - el.clientWidth;
+        return el.scrollLeft > 0 && el.scrollLeft < max - 8;
+      }),
+    )
+    .toBe(true);
+  await expect(periodGroup.getByRole('button', { name: /Chiều/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(periodGroup.getByRole('button', { name: /Tối/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // 5. RETEST-ISS-04: Teacher classroom scratchpad stacks ALL 3 vocab inputs full-width at 1280x720 with zero placeholder clipping
   await page.goto(`/teacher/lop-hoc/${lessonId}`);
   await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
   const termInput = page.getByPlaceholder('Từ / cụm từ (vd: follow up)');
   const meaningInput = page.getByPlaceholder('Nghĩa (không bắt buộc)');
+  const exampleInput = page.getByPlaceholder('Câu ví dụ ngắn (không bắt buộc)');
   await expect(termInput).toBeVisible();
   await expect(meaningInput).toBeVisible();
+  await expect(exampleInput).toBeVisible();
   const termBox = await termInput.boundingBox();
   const meaningBox = await meaningInput.boundingBox();
+  const exampleBox = await exampleInput.boundingBox();
   expect(termBox).not.toBeNull();
   expect(meaningBox).not.toBeNull();
+  expect(exampleBox).not.toBeNull();
   expect(termBox?.width ?? 0).toBeGreaterThanOrEqual(240);
   expect(meaningBox?.width ?? 0).toBeGreaterThanOrEqual(240);
+  expect(exampleBox?.width ?? 0).toBeGreaterThanOrEqual(240);
   expect(meaningBox?.y ?? 0).toBeGreaterThan((termBox?.y ?? 0) + (termBox?.height ?? 0) - 2);
+  expect(exampleBox?.y ?? 0).toBeGreaterThan((meaningBox?.y ?? 0) + (meaningBox?.height ?? 0) - 2);
+  const maxPlaceholderClipPx = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return 0;
+    const inputs = [...document.querySelectorAll<HTMLInputElement>('input[placeholder]')];
+    let worst = -Infinity;
+    for (const inp of inputs) {
+      const st = getComputedStyle(inp);
+      ctx.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+      const textW = Math.ceil(ctx.measureText(inp.placeholder).width);
+      const innerW = Math.floor(
+        inp.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight),
+      );
+      worst = Math.max(worst, textW - innerW);
+    }
+    return worst;
+  });
+  expect(maxPlaceholderClipPx).toBeLessThanOrEqual(0);
   const overflowPx = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflowPx).toBeLessThanOrEqual(0);
+});
+
+test('RETEST-ISS-02 regressions: Day-view same-week day stepping auto-scrolls to evening lessons and 16h late-night timeline renders 14-char student names with zero clipping', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const monMorning = {
+    id: '00000000-0000-4000-8000-000000009751',
+    enrollment_id: enrollmentId,
+    student_id: studentId,
+    teacher_id: teacherId,
+    starts_at: '2026-12-07T02:00:00.000Z', // 09:00 VN Mon
+    ends_at: '2026-12-07T03:00:00.000Z',
+    status: 'completed',
+    meeting_url: 'https://meet.google.com/mon-day',
+    course_title_snapshot: 'Tiếng Anh Giao Tiếp 1–1',
+    version: 1,
+  };
+  const tueEvening = {
+    id: '00000000-0000-4000-8000-000000009752',
+    enrollment_id: enrollmentId,
+    student_id: studentId,
+    teacher_id: teacherId,
+    starts_at: '2026-12-08T13:00:00.000Z', // 20:00 VN Tue
+    ends_at: '2026-12-08T14:00:00.000Z',
+    status: 'scheduled',
+    meeting_url: 'https://meet.google.com/tue-day',
+    course_title_snapshot: 'Tiếng Anh Giao Tiếp 1–1',
+    version: 1,
+  };
+  const thuLateNight = {
+    id: '00000000-0000-4000-8000-000000009753',
+    enrollment_id: enrollmentId,
+    student_id: studentId,
+    teacher_id: teacherId,
+    starts_at: '2026-12-10T14:21:00.000Z', // 21:21–22:21 VN Thu -> 16h axis (07:00–23:00)
+    ends_at: '2026-12-10T15:21:00.000Z',
+    status: 'scheduled',
+    meeting_url: 'https://meet.google.com/late-night',
+    course_title_snapshot: 'Tiếng Anh Giao Tiếp 1–1',
+    version: 1,
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+    if (path === '/realtime/stream') {
+      return route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        body: 'retry: 60000\n: ok\n\n',
+      });
+    }
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'retest-csrf-2' } });
+    if (path === '/auth/me') return route.fulfill({ json: teacherUser });
+    if (path === `/students/${studentId}`) {
+      return route.fulfill({
+        json: {
+          id: studentId,
+          display_name: 'Nguyễn Gia Bảo',
+          email: studentUser.email,
+          timezone: 'Asia/Ho_Chi_Minh',
+        },
+      });
+    }
+    if (path === '/enrollments') {
+      return route.fulfill({
+        json: {
+          items: [{ ...enrollment, student_display_name: 'Nguyễn Gia Bảo' }],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/lessons') {
+      return route.fulfill({
+        json: { items: [monMorning, tueEvening, thuLateNight], next_cursor: null },
+      });
+    }
+    if (path === '/teacher/teaching-summary') {
+      return route.fulfill({
+        json: { month: '2026-12', completed_lessons: 1, taught_hours: 1 },
+      });
+    }
+    return route.fulfill({
+      json: { items: [], next_cursor: null, unread_count: 0, unread_total: 0 },
+    });
+  });
+
+  // 1. Day view: Monday (09:00) -> click "Ngày sau" to Tuesday (20:00) within same week -> auto-scrolls to show 20:00 block
+  await page.goto('/teacher?xem=day&ngay=2026-12-07');
+  const gridScroll = page.locator('.schedule-grid-scroll');
+  await expect(gridScroll).toBeVisible();
+  await expect(page.locator('.schedule-block')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Ngày sau', exact: true }).click();
+  await expect(page).toHaveURL(/ngay=2026-12-08/);
+  await expect.poll(async () => gridScroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(200);
+  const tueBlockVisible = await page.evaluate(() => {
+    const sc = document.querySelector('.schedule-grid-scroll')?.getBoundingClientRect();
+    const b = document.querySelector('.schedule-block')?.getBoundingClientRect();
+    return Boolean(sc && b && b.left >= sc.left + 180 && b.right <= sc.right + 2);
+  });
+  expect(tueBlockVisible).toBe(true);
+
+  // 2. Week view with late-night 21:21–22:21 lesson (16h window 07:00–23:00): <= 1520px width & 0px student name clipping
+  await page.goto('/teacher?ngay=2026-12-10');
+  const lateBlock = page.locator('.schedule-block').last();
+  await expect(lateBlock).toBeVisible();
+  const lateMetrics = await page.evaluate(() => {
+    const tl = document.querySelector('.schedule-timeline');
+    const block = document.querySelectorAll('.schedule-block')[2];
+    const copy = block?.querySelector('.schedule-block-copy');
+    return {
+      timelineWidth: tl ? Math.round(tl.getBoundingClientRect().width) : 9999,
+      copyOverflowPx: copy ? copy.scrollWidth - copy.clientWidth : 999,
+      blockOverflowY: block ? block.scrollHeight - block.clientHeight : 999,
+    };
+  });
+  expect(lateMetrics.timelineWidth).toBeLessThanOrEqual(1520);
+  expect(lateMetrics.copyOverflowPx).toBeLessThanOrEqual(0);
+  expect(lateMetrics.blockOverflowY).toBeLessThanOrEqual(0);
 });

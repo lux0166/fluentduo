@@ -734,6 +734,10 @@ export function LearnerDashboard({
       ),
     [upcomingLessons, nextLesson, nowMs],
   );
+  const scheduleTabLesson = liveLessonState?.lesson ?? nextLesson;
+  const scheduleTabTeacher = scheduleTabLesson
+    ? (teacherNames?.get(scheduleTabLesson.teacher_id) ?? nextTeacher)
+    : undefined;
 
   // Competency average KPI (KPI 4): subtract scale.scale_min properly
   const latestSkillScores =
@@ -1439,10 +1443,10 @@ export function LearnerDashboard({
                         message={'Không tải được buổi học sắp tới. ' + upcoming.result.message}
                         retry={upcoming.reload}
                       />
-                    ) : nextLesson ? (
+                    ) : scheduleTabLesson ? (
                       <div className="flex flex-col justify-between gap-3 py-1 sm:flex-row sm:items-center">
                         <div className="flex min-w-0 flex-col gap-1">
-                          {liveLessonState && liveLessonState.lesson.id === nextLesson.id ? (
+                          {liveLessonState && liveLessonState.lesson.id === scheduleTabLesson.id ? (
                             <Badge variant="success" className="w-fit gap-1.5 font-semibold">
                               <span
                                 className="size-1.5 rounded-full bg-current"
@@ -1465,13 +1469,13 @@ export function LearnerDashboard({
                           )}
                           <h3 className="text-base font-semibold text-foreground">
                             Tiếng Anh <span className="whitespace-nowrap">1–1</span>
-                            {nextTeacher && ` với ${nextTeacher}`}
+                            {scheduleTabTeacher && ` với ${scheduleTabTeacher}`}
                           </h3>
                           <p className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums sm:text-sm">
                             <IconClock size={15} stroke={1.75} aria-hidden="true" />
                             <span>
-                              {dayWithWeekday(nextLesson.starts_at)} ·{' '}
-                              {timeRange(nextLesson.starts_at, nextLesson.ends_at)}
+                              {dayWithWeekday(scheduleTabLesson.starts_at)} ·{' '}
+                              {timeRange(scheduleTabLesson.starts_at, scheduleTabLesson.ends_at)}
                             </span>
                           </p>
                         </div>
@@ -1480,10 +1484,10 @@ export function LearnerDashboard({
                           aria-hidden="true"
                         >
                           <span className="text-2xl font-bold leading-none text-foreground tabular-nums">
-                            {dateKey(nextLesson.starts_at).slice(8)}
+                            {dateKey(scheduleTabLesson.starts_at).slice(8)}
                           </span>
                           <span className="mt-1 text-[0.6875rem] font-semibold text-muted-foreground">
-                            Tháng {Number(dateKey(nextLesson.starts_at).slice(5, 7))}
+                            Tháng {Number(dateKey(scheduleTabLesson.starts_at).slice(5, 7))}
                           </span>
                         </div>
                       </div>

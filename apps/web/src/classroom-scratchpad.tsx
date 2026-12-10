@@ -453,8 +453,6 @@ export function ClassroomScratchpad({
                 disabled={saveAction.busy}
                 onChange={(event) => setNewMeaning(event.target.value)}
               />
-            </div>
-            <div className="flex items-center gap-2">
               <Input
                 aria-label="Câu ví dụ"
                 placeholder="Câu ví dụ ngắn (không bắt buộc)"
@@ -463,6 +461,8 @@ export function ClassroomScratchpad({
                 disabled={saveAction.busy}
                 onChange={(event) => setNewExample(event.target.value)}
               />
+            </div>
+            <div className="flex items-center justify-end">
               <Button
                 type="submit"
                 variant="outline"

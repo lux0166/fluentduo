@@ -61,7 +61,7 @@ export function ScheduleTrackCanvas({
   return (
     <div
       className={'schedule-track-canvas' + (onAddSlot ? ' is-interactive' : '')}
-      style={{ minHeight: `${Math.max(66, laneCount * 56 + 10)}px` }}
+      style={{ minHeight: `${Math.max(70, laneCount * 58 + 12)}px` }}
       title={onAddSlot ? 'Nhấn vào vùng trống để thêm giờ rảnh' : undefined}
       onClick={handleCanvasClick}
     >
@@ -140,7 +140,7 @@ export function ScheduleTrackCanvas({
                 className="schedule-gap-label"
                 style={{
                   left: `${gapPlacement.centerPct}%`,
-                  top: `${lane * 54 + 24}px`,
+                  top: `${lane * 58 + 26}px`,
                 }}
                 aria-hidden="true"
               >
@@ -157,7 +157,7 @@ export function ScheduleTrackCanvas({
               style={{
                 left: `${geom.leftPct}%`,
                 width: `${geom.widthPct}%`,
-                top: `${lane * 54 + 9}px`,
+                top: `${lane * 58 + 8}px`,
               }}
               title={`${label} · ${timeText} · ${timelineStatusLabels[status]}`}
               aria-label={`${label}, ${timeText}, ${timelineStatusLabels[status]}`}

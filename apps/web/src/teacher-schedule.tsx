@@ -53,6 +53,7 @@ import {
   buildScheduleSearch,
   classifyLessonStatus,
   computeInitialTimelineScrollHour,
+  computePeriodJumpScrollLeft,
   computeScheduleCoverage,
   computeTimelineScrollLeft,
   computeTimelineWindow,
@@ -131,6 +132,11 @@ export function TeachingSchedule({ user }: { user: User }) {
   const userScrolledScopeRef = useRef(false);
   const lastScopeKeyRef = useRef('');
   const lastAutoScrollKeyRef = useRef('');
+  const programmaticScrollRef = useRef<{
+    targetLeft: number;
+    period: TimelinePeriodJumpId;
+    expiresAt: number;
+  } | null>(null);
 
   useEffect(() => () => suppressCleanupRef.current?.(), []);
 
@@ -591,7 +597,8 @@ export function TeachingSchedule({ user }: { user: User }) {
     () => countLessonsByTimelinePeriod(visibleLessons),
     [visibleLessons],
   );
-  const timelineScopeKey = `${start}:${viewMode}:${groupBy}:${courseFilter}:${statusFilter}`;
+  const scopeAnchor = viewMode === 'day' ? focusDay : start;
+  const timelineScopeKey = `${scopeAnchor}:${viewMode}:${groupBy}:${courseFilter}:${statusFilter}`;
   const timelineContentKey = `${timelineScopeKey}:${visibleLessons.length > 0 ? 'L' : '0'}:${scopedAvailabilities.length > 0 ? 'A' : '0'}:${timelineWindow.startHour}-${timelineWindow.endHour}`;
   const latestNowRef = useRef({ nowMs, nowMin, todayKey });
   latestNowRef.current = { nowMs, nowMin, todayKey };
@@ -601,6 +608,7 @@ export function TeachingSchedule({ user }: { user: User }) {
       lastScopeKeyRef.current = timelineScopeKey;
       userScrolledScopeRef.current = false;
       lastAutoScrollKeyRef.current = '';
+      programmaticScrollRef.current = null;
     }
     if (!isReady || !isHorizontalTimeline) return;
     if (userScrolledScopeRef.current || lastAutoScrollKeyRef.current === timelineContentKey) return;
@@ -657,6 +665,18 @@ export function TeachingSchedule({ user }: { user: User }) {
   const handleTimelineScroll = useCallback(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
+    const pendingJump = programmaticScrollRef.current;
+    if (pendingJump) {
+      if (Math.abs(container.scrollLeft - pendingJump.targetLeft) <= 2) {
+        programmaticScrollRef.current = null;
+        setActivePeriod(pendingJump.period);
+        return;
+      }
+      if (Date.now() < pendingJump.expiresAt) {
+        return;
+      }
+      programmaticScrollRef.current = null;
+    }
     const stickyEl = container.querySelector<HTMLElement>('.schedule-sticky-col');
     const stickyWidth = stickyEl?.offsetWidth ?? 188;
     const viewportWidth = Math.max(240, container.clientWidth - stickyWidth);
@@ -681,8 +701,8 @@ export function TeachingSchedule({ user }: { user: User }) {
       const stickyWidth = stickyEl?.offsetWidth ?? 188;
       const viewportWidth = Math.max(240, container.clientWidth - stickyWidth);
       const actualTrackWidth = Math.max(trackMinWidth, container.scrollWidth - stickyWidth);
-      const left = computeTimelineScrollLeft(
-        jump.startHour,
+      const left = computePeriodJumpScrollLeft(
+        jump.id,
         timelineWindow,
         actualTrackWidth,
         viewportWidth,
@@ -690,6 +710,11 @@ export function TeachingSchedule({ user }: { user: User }) {
       const reduced =
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      programmaticScrollRef.current = {
+        targetLeft: left,
+        period: jump.id,
+        expiresAt: Date.now() + (reduced ? 120 : 750),
+      };
       if (typeof container.scrollTo === 'function') {
         container.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
       } else {
@@ -1188,12 +1213,15 @@ export function TeachingSchedule({ user }: { user: User }) {
             onScroll={handleTimelineScroll}
             onWheel={() => {
               userScrolledScopeRef.current = true;
+              programmaticScrollRef.current = null;
             }}
             onPointerDown={() => {
               userScrolledScopeRef.current = true;
+              programmaticScrollRef.current = null;
             }}
             onTouchStart={() => {
               userScrolledScopeRef.current = true;
+              programmaticScrollRef.current = null;
             }}
           >
             <div
