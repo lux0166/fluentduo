@@ -82,6 +82,7 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
   private readonly emitter = new EventEmitter();
   private readonly activeStreams = new Set<() => void>();
   private readonly activeStreamsByUser = new Map<string, Set<() => void>>();
+  private readonly activeStreamsBySession = new Map<string, Set<(reason?: string) => void>>();
   private listenClient: Client | undefined;
   private listenQueryQueue: Promise<unknown> = Promise.resolve();
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -114,6 +115,7 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
     }
     this.activeStreams.clear();
     this.activeStreamsByUser.clear();
+    this.activeStreamsBySession.clear();
     this.emitter.removeAllListeners();
 
     if (this.connectingPromise) {
@@ -269,7 +271,7 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  openStream(userId: string, req: Request, res: Response): void {
+  openStream(userId: string, req: Request, res: Response, sessionId?: string): void {
     if (this.destroyed) {
       res.status(503).end();
       return;
@@ -313,7 +315,7 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
       }
     };
 
-    const cleanup = () => {
+    const cleanup = (endEvent?: string) => {
       if (closed) return;
       closed = true;
       if (heartbeat) {
@@ -321,30 +323,55 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
         heartbeat = undefined;
       }
       this.emitter.off(channel, onEnvelope);
-      this.activeStreams.delete(cleanup);
+      this.activeStreams.delete(closeDefault);
       const userSet = this.activeStreamsByUser.get(userId);
       if (userSet) {
-        userSet.delete(cleanup);
+        userSet.delete(closeDefault);
         if (userSet.size === 0) {
           this.activeStreamsByUser.delete(userId);
         }
       }
-      req.off('close', cleanup);
-      res.off('close', cleanup);
-      res.off('error', cleanup);
+      if (sessionId) {
+        const sessionSet = this.activeStreamsBySession.get(sessionId);
+        if (sessionSet) {
+          sessionSet.delete(cleanup);
+          if (sessionSet.size === 0) {
+            this.activeStreamsBySession.delete(sessionId);
+          }
+        }
+      }
+      req.off('close', closeDefault);
+      res.off('close', closeDefault);
+      res.off('error', closeDefault);
       if (!res.writableEnded && !res.destroyed) {
+        if (endEvent) {
+          try {
+            res.write(`event: ${endEvent}\ndata: {}\n\n`);
+          } catch {
+            // Ignore write errors on closing stream
+          }
+        }
         res.end();
       }
     };
+    const closeDefault = () => cleanup();
 
     this.emitter.on(channel, onEnvelope);
-    this.activeStreams.add(cleanup);
+    this.activeStreams.add(closeDefault);
     let userSet = this.activeStreamsByUser.get(userId);
     if (!userSet) {
       userSet = new Set();
       this.activeStreamsByUser.set(userId, userSet);
     }
-    userSet.add(cleanup);
+    userSet.add(closeDefault);
+    if (sessionId) {
+      let sessionSet = this.activeStreamsBySession.get(sessionId);
+      if (!sessionSet) {
+        sessionSet = new Set();
+        this.activeStreamsBySession.set(sessionId, sessionSet);
+      }
+      sessionSet.add(cleanup);
+    }
 
     heartbeat = setInterval(() => {
       if (closed || res.writableEnded || res.destroyed) {
@@ -359,12 +386,20 @@ export class RealtimeBusService implements OnModuleInit, OnModuleDestroy {
     }, SSE_HEARTBEAT_MS);
     heartbeat.unref();
 
-    req.on('close', cleanup);
-    res.on('close', cleanup);
-    res.on('error', cleanup);
+    req.on('close', closeDefault);
+    res.on('close', closeDefault);
+    res.on('error', closeDefault);
 
     if (this.destroyed || req.destroyed || res.writableEnded || res.destroyed) {
       cleanup();
+    }
+  }
+
+  closeSessionStreams(sessionId: string): void {
+    const sessionSet = this.activeStreamsBySession.get(sessionId);
+    if (!sessionSet) return;
+    for (const closeStream of [...sessionSet]) {
+      closeStream('session.ended');
     }
   }
 

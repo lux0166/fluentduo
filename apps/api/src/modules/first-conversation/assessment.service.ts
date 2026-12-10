@@ -367,6 +367,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
   async get(actor: Actor, enrollmentId?: string): Promise<AssessmentOutput> {
     let targetStudentId = actor.id;
     let onboarding: Onboarding;
+    let preloadedRow: AssessmentRow | undefined;
+    let hasPreloadedRow = false;
     if (enrollmentId) {
       if (!this.enabled()) throw new AppError(404, 'NOT_FOUND');
       const access = await resolveEnrollmentViewerAccess(this.db, actor, enrollmentId);
@@ -380,27 +382,32 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       if (sessionRow) {
         onboarding = sessionRow;
       } else {
-        const existingAssessment = await this.find(this.db, targetStudentId);
-        if (!existingAssessment) {
-          throw new AppError(404, 'NOT_FOUND');
-        }
-        onboarding = {
-          step: 'completed',
-          version: 1,
-          assessment_mode: isAiPlacementBlueprint(existingAssessment.blueprint)
-            ? 'ai_unique'
-            : existingAssessment.blueprint === DEEP_BLUEPRINT_ID
-              ? 'full'
-              : 'quick',
-          answers: {},
-        };
+        preloadedRow = await this.find(this.db, targetStudentId);
+        hasPreloadedRow = true;
+        onboarding = preloadedRow
+          ? {
+              step: 'completed',
+              version: 1,
+              assessment_mode: isAiPlacementBlueprint(preloadedRow.blueprint)
+                ? 'ai_unique'
+                : preloadedRow.blueprint === DEEP_BLUEPRINT_ID
+                  ? 'full'
+                  : 'quick',
+              answers: {},
+            }
+          : {
+              step: 'portrait',
+              version: 1,
+              assessment_mode: 'full',
+              answers: {},
+            };
       }
     } else {
       onboarding = await this.authorized(actor);
     }
 
     const [row, capability] = await Promise.all([
-      this.find(this.db, targetStudentId),
+      hasPreloadedRow ? Promise.resolve(preloadedRow) : this.find(this.db, targetStudentId),
       this.speakingCapability(),
     ]);
 

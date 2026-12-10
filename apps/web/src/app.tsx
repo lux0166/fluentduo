@@ -13,7 +13,12 @@ import { cn } from './lib/utils';
 import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
 import { notifyUnreadNotificationsChanged } from './components/shell/notification-bell-link';
-import { useRealtimeStream } from './realtime';
+import {
+  beginRealtimeLogout,
+  finishRealtimeLogout,
+  resumeRealtimeStream,
+  useRealtimeStream,
+} from './realtime';
 import { AccountMenu, Brand, Empty, LoadState, Notice } from './ui';
 import { PublicStatus } from './public-page';
 import {
@@ -765,6 +770,7 @@ export function App() {
             key={hash}
             token={new URLSearchParams(hash.slice(1)).get('token') ?? ''}
             finished={(next) => {
+              resumeRealtimeStream();
               setSession(next);
               setExpired(false);
               setAuthNotice('');
@@ -869,14 +875,17 @@ export function App() {
 
   async function logout() {
     skipReturnToRef.current = true;
+    beginRealtimeLogout();
     try {
-      await request<void>('/auth/sessions/current', { method: 'DELETE' });
+      await request<void>('/auth/sessions/current', { method: 'DELETE', keepalive: true });
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) {
         skipReturnToRef.current = false;
+        resumeRealtimeStream();
         throw error;
       }
     }
+    await finishRealtimeLogout();
     clearSessionToken();
     setSession(null);
     setExpired(false);
@@ -927,6 +936,7 @@ export function App() {
               user && voluntaryPasswordChange ? workspaceDestination(user, returnTo) : undefined
             }
             finished={(next) => {
+              resumeRealtimeStream();
               setSession(next);
               setExpired(false);
               setAuthNotice('');

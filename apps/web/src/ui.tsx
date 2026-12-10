@@ -604,19 +604,22 @@ export function Balance({
   );
 }
 
-import { LessonStatusBadge, lessonStatus } from './status-badges';
+import { isLessonInProgress, LessonStatusBadge, lessonStatus } from './status-badges';
 
-export { LessonStatusBadge, lessonStatus };
+export { isLessonInProgress, LessonStatusBadge, lessonStatus };
 
 export function LessonRow({
   lesson,
   name,
+  nowMs,
   children,
 }: {
   lesson: Lesson;
   name: string;
+  nowMs?: number;
   children?: ReactNode;
 }) {
+  const inProgress = nowMs !== undefined ? isLessonInProgress(lesson, nowMs) : false;
   return (
     <div className="list-row lesson-row flex flex-wrap items-center gap-3 rounded-[10px] border-t border-border p-4 first:border-t-0">
       <div className="date-tile flex size-12 shrink-0 flex-col items-center justify-center rounded-[6px] border border-border bg-muted text-foreground">
@@ -636,7 +639,7 @@ export function LessonRow({
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <LessonStatusBadge status={lesson.status} />
+        <LessonStatusBadge status={lesson.status} inProgress={inProgress} />
         {children}
       </div>
     </div>

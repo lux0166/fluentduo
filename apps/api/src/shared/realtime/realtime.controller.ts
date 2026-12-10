@@ -20,6 +20,6 @@ export class RealtimeController {
   })
   stream(@Req() req: AuthRequest, @Res() res: Response): void {
     const actor = actorFrom(req);
-    this.bus.openStream(actor.id, req, res);
+    this.bus.openStream(actor.id, req, res, actor.session_id);
   }
 }

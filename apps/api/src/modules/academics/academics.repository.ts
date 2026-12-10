@@ -148,6 +148,28 @@ function publicAvatarUrl(userId: string, avatarKey: string | null): string | nul
   return avatarKey ? `/api/v1/public/teachers/${userId}/avatar` : null;
 }
 
+export function normalizeCertifications(raw: unknown): CertificationItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: CertificationItem[] = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string') {
+      const title = entry.trim();
+      if (title) items.push({ title, issuer: null, year: null });
+      continue;
+    }
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    const title = typeof record.title === 'string' ? record.title.trim() : '';
+    if (!title) continue;
+    const issuer =
+      typeof record.issuer === 'string' && record.issuer.trim() ? record.issuer.trim() : null;
+    const year =
+      typeof record.year === 'number' && Number.isInteger(record.year) ? record.year : null;
+    items.push({ title, issuer, year });
+  }
+  return items;
+}
+
 function mapTeacherProfile<
   T extends Omit<TeacherProfile, 'avatar_url' | 'avg_rating'> & {
     avg_rating: string | number | null;
@@ -156,7 +178,7 @@ function mapTeacherProfile<
   return {
     ...row,
     languages: Array.isArray(row.languages) ? row.languages : ['vi', 'en'],
-    certifications: Array.isArray(row.certifications) ? row.certifications : [],
+    certifications: normalizeCertifications(row.certifications),
     avatar_url: publicAvatarUrl(row.user_id, row.avatar_r2_key),
     avg_rating: row.avg_rating === null ? null : Number(row.avg_rating),
   };
@@ -977,7 +999,7 @@ export class AcademicsRepository {
     ).rows.map(({ avatar_r2_key, avg_rating, ...rest }) => ({
       ...rest,
       languages: Array.isArray(rest.languages) ? rest.languages : ['vi', 'en'],
-      certifications: Array.isArray(rest.certifications) ? rest.certifications : [],
+      certifications: normalizeCertifications(rest.certifications),
       avatar_url: publicAvatarUrl(rest.id, avatar_r2_key),
       avg_rating: avg_rating === null ? null : Number(avg_rating),
     }));
@@ -1011,7 +1033,7 @@ export class AcademicsRepository {
     return {
       ...rest,
       languages: Array.isArray(rest.languages) ? rest.languages : ['vi', 'en'],
-      certifications: Array.isArray(rest.certifications) ? rest.certifications : [],
+      certifications: normalizeCertifications(rest.certifications),
       avatar_url: publicAvatarUrl(rest.id, avatar_r2_key),
       avg_rating: avg_rating === null ? null : Number(avg_rating),
     };

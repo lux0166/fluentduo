@@ -1033,7 +1033,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
           </CardContent>
         </Card>
       ) : readyToken ? (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(390px,1fr)] xl:grid-cols-[minmax(0,1.35fr)_minmax(410px,1fr)]">
           <div className="flex flex-col gap-4" data-testid="classroom-video-stage">
             <Card>
               <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
@@ -1320,21 +1320,36 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                 >
                   <TabsList
                     aria-label="Công cụ trong phòng học"
-                    className="flex h-auto w-full flex-wrap justify-start gap-1 rounded-2xl p-1"
+                    className="flex h-auto w-full flex-nowrap items-stretch justify-between gap-0.5 overflow-x-auto rounded-2xl p-1 [scrollbar-width:none]"
                   >
-                    <TabsTrigger value="agenda" className="min-h-11 flex-1 px-2 text-xs">
+                    <TabsTrigger
+                      value="agenda"
+                      className="min-h-11 flex-1 px-1.5 text-[11px] sm:text-xs xl:px-2"
+                    >
                       Nội dung
                     </TabsTrigger>
-                    <TabsTrigger value="scratchpad" className="min-h-11 flex-1 px-2 text-xs">
+                    <TabsTrigger
+                      value="scratchpad"
+                      className="min-h-11 flex-1 px-1.5 text-[11px] sm:text-xs xl:px-2"
+                    >
                       Bảng chung
                     </TabsTrigger>
-                    <TabsTrigger value="notes" className="min-h-11 flex-1 px-2 text-xs">
+                    <TabsTrigger
+                      value="notes"
+                      className="min-h-11 flex-1 px-1.5 text-[11px] sm:text-xs xl:px-2"
+                    >
                       Nhận xét
                     </TabsTrigger>
-                    <TabsTrigger value="vocab" className="min-h-11 flex-1 px-2 text-xs">
+                    <TabsTrigger
+                      value="vocab"
+                      className="min-h-11 flex-1 px-1.5 text-[11px] sm:text-xs xl:px-2"
+                    >
                       Từ vựng
                     </TabsTrigger>
-                    <TabsTrigger value="chat" className="min-h-11 flex-1 px-2 text-xs">
+                    <TabsTrigger
+                      value="chat"
+                      className="min-h-11 flex-1 px-1.5 text-[11px] sm:text-xs xl:px-2"
+                    >
                       Chat
                     </TabsTrigger>
                   </TabsList>

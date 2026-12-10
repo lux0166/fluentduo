@@ -303,8 +303,8 @@ export function Landing() {
           <div className="shell finale-layout">
             <div className="finale-copy">
               <h2 className="display" id="finale-title">
-                Bắt đầu từ
-                <br /> chính bạn<span>.</span>
+                Bắt đầu từ <br />
+                <span>chính bạn.</span>
               </h2>
               <p>
                 Đăng ký tài khoản để làm đánh giá đầu vào trực tuyến, nhận lộ trình đề xuất và 1

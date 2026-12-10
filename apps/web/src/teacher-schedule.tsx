@@ -80,7 +80,7 @@ function formatShortWeekdayInTimezone(date: Date, tz: string): string {
   }).format(date);
 }
 
-const HOUR_COLUMN_WIDTH_PX = 104;
+const HOUR_COLUMN_WIDTH_PX = 94;
 
 export function TeachingSchedule({ user }: { user: User }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -533,7 +533,7 @@ export function TeachingSchedule({ user }: { user: User }) {
         )} · ${groupBy === 'student' ? 'THEO HỌC VIÊN' : 'THEO NGÀY'}`;
 
   const hoursCount = timelineWindow.endHour - timelineWindow.startHour;
-  const trackMinWidth = Math.max(1040, hoursCount * HOUR_COLUMN_WIDTH_PX);
+  const trackMinWidth = Math.max(920, hoursCount * HOUR_COLUMN_WIDTH_PX);
 
   const availCountLabel = availabilitiesError
     ? 'Chưa tải được giờ rảnh'
@@ -1000,7 +1000,10 @@ export function TeachingSchedule({ user }: { user: User }) {
           </div>
         ) : (
           <div ref={scrollContainerRef} className="schedule-grid-scroll">
-            <div className="schedule-timeline" style={{ minWidth: `${trackMinWidth + 220}px` }}>
+            <div
+              className="schedule-timeline"
+              style={{ minWidth: `calc(var(--schedule-sticky-col, 188px) + ${trackMinWidth}px)` }}
+            >
               <div className="schedule-ruler-row">
                 <div className="schedule-sticky-col schedule-col-header">
                   {groupBy === 'day' ? 'NGÀY · GIỜ DẠY' : 'HỌC VIÊN · GIỜ DẠY'}
@@ -1155,6 +1158,7 @@ export function TeachingSchedule({ user }: { user: User }) {
               key={lesson.id}
               lesson={lesson}
               name={names.get(lesson.student_id) ?? 'Buổi học 1–1'}
+              nowMs={nowMs}
             >
               <div className="lesson-row-actions">
                 <TextLink to={'/teacher/buoi-hoc/' + lesson.id}>Xem buổi học</TextLink>

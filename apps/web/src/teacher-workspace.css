@@ -1077,6 +1077,18 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   color: var(--tw-link);
 }
 
+.teacher-schedule-page {
+  --schedule-sticky-col: 188px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 1400px) {
+  .teacher-schedule-page {
+    --schedule-sticky-col: 220px;
+  }
+}
+
 /* Schedule Toolbar */
 .teacher-schedule-page .schedule-toolbar {
   display: flex;
@@ -1241,6 +1253,7 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   max-width: 100%;
   overflow-x: auto;
   overflow-y: visible;
+  overscroll-behavior-x: contain;
 }
 
 .teacher-schedule-page .schedule-timeline {
@@ -1251,7 +1264,15 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 .teacher-schedule-page .schedule-coverage-bar,
 .teacher-schedule-page .schedule-track-row {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 188px minmax(0, 1fr);
+}
+
+@media (min-width: 1400px) {
+  .teacher-schedule-page .schedule-ruler-row,
+  .teacher-schedule-page .schedule-coverage-bar,
+  .teacher-schedule-page .schedule-track-row {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
 }
 
 .teacher-schedule-page .schedule-ruler-row {
@@ -1386,19 +1407,26 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 
 .teacher-schedule-page .schedule-coverage-callout {
   position: sticky;
-  left: 232px;
+  left: 200px;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
   min-width: 0;
-  max-width: min(760px, calc(100vw - var(--tw-rail-width) - 310px));
+  max-width: min(760px, calc(100vw - var(--tw-rail-width) - 278px));
   padding: 8px 12px;
   border-radius: 9px;
   border: 1px dashed var(--tw-border-dashed);
   background: var(--tw-surface-2);
   font-size: 0.8rem;
   color: var(--tw-ink-2);
+}
+
+@media (min-width: 1400px) {
+  .teacher-schedule-page .schedule-coverage-callout {
+    left: 232px;
+    max-width: min(760px, calc(100vw - var(--tw-rail-width) - 310px));
+  }
 }
 
 .teacher-schedule-page .schedule-coverage-bar:has(.is-warning) .schedule-coverage-callout {
@@ -2485,6 +2513,10 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   .teacher-workspace .shell-main.teacher-main {
     width: 100%;
     padding: 16px 16px 104px;
+  }
+
+  .teacher-schedule-page {
+    --schedule-sticky-col: 164px;
   }
 
   .teacher-schedule-page .schedule-ruler-row,

@@ -339,11 +339,16 @@ export function TeacherRoster({ user }: { user: User }) {
                             {progressMeta.placementLabel}
                           </span>
                         )}
-                        {progressMeta.streakLabel && (
+                        {progressMeta.streakLabel ? (
                           <span className="pill positive" data-testid="roster-streak-badge">
                             {progressMeta.streakLabel}
                           </span>
-                        )}
+                        ) : typeof item.streak_days === 'number' &&
+                          Number.isFinite(item.streak_days) ? (
+                          <span className="pill" data-testid="roster-streak-badge">
+                            Chuỗi {Math.max(0, Math.trunc(item.streak_days))} ngày
+                          </span>
+                        ) : null}
                         {progressMeta.studyHoursLabel && (
                           <span className="pill" data-testid="roster-hours-badge">
                             {progressMeta.studyHoursLabel}

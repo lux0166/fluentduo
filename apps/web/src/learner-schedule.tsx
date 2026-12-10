@@ -386,12 +386,9 @@ function TimetableLessonBlock({
             title={meetingLink.href}
             aria-label={`Vào ${meetLabel} lúc ${timeRange(lesson.starts_at, lesson.ends_at)}`}
             aria-describedby={newTabHintId}
-            className="inline-flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border border-status-info-border/70 bg-card/90 px-2 py-1.5 text-[11px] font-semibold text-status-info-fg transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-status-info-border/70 bg-card/90 px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-status-info-fg transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
-            <span className="inline-flex min-w-0 items-center gap-1 truncate">
-              <IconVideo size={13} stroke={2} aria-hidden="true" className="shrink-0" />
-              <span className="truncate">{meetLabel}</span>
-            </span>
+            <span>{meetLabel}</span>
             <IconExternalLink size={12} stroke={1.9} aria-hidden="true" className="shrink-0" />
           </a>
           <span id={newTabHintId} className="sr-only">

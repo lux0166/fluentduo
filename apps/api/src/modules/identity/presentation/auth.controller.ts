@@ -34,6 +34,7 @@ import {
   ThrottleStore,
 } from '../../../shared/authorization/throttle-store';
 import { Clock } from '../../../shared/clock/clock';
+import { RealtimeBusService } from '../../../shared/realtime/realtime-bus.service';
 import { CsrfService } from '../application/csrf.service';
 import { PasswordResetService } from '../application/password-reset.service';
 import { SessionService } from '../application/session.service';
@@ -64,6 +65,9 @@ export class AuthController {
     @Optional()
     @Inject(PasswordResetService)
     private readonly passwordResets?: PasswordResetService,
+    @Optional()
+    @Inject(RealtimeBusService)
+    private readonly realtime?: RealtimeBusService,
   ) {
     this.csrfRequests = new Throttle(store, 120, 60 * 1000);
     this.authFailures = new Throttle(store, AUTH_FAILURE_LIMIT, AUTH_FAILURE_WINDOW_MS);
@@ -157,7 +161,9 @@ export class AuthController {
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    await this.sessions.logout(actorFrom(request));
+    const actor = actorFrom(request);
+    await this.sessions.logout(actor);
+    this.realtime?.closeSessionStreams(actor.session_id);
     response.clearCookie(SESSION_COOKIE, secureCookieOptions);
   }
   @MfaFlow()
@@ -169,7 +175,9 @@ export class AuthController {
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    await this.sessions.logout(actorFrom(request));
+    const actor = actorFrom(request);
+    await this.sessions.logout(actor);
+    this.realtime?.closeSessionStreams(actor.session_id);
     response.clearCookie(SESSION_COOKIE, secureCookieOptions);
   }
   @Delete('sessions/others')
@@ -182,7 +190,9 @@ export class AuthController {
   @HttpCode(204)
   @ApiNoContentResponse()
   async revokeSession(@Req() request: AuthRequest, @Param('id') sessionId: unknown): Promise<void> {
-    await this.sessions.revokeSession(actorFrom(request), parse(id, sessionId));
+    const targetSessionId = parse(id, sessionId);
+    await this.sessions.revokeSession(actorFrom(request), targetSessionId);
+    this.realtime?.closeSessionStreams(targetSessionId);
   }
   @PublicRoute()
   @ApiOperation({ security: [] })

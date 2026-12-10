@@ -54,6 +54,15 @@ let activeUserId: string | undefined;
 let reconnectTimer: number | null = null;
 let reconnectAttempt = 0;
 let isConnected = false;
+let logoutSuspended = false;
+const closeWaiters = new Set<() => void>();
+
+function resolveCloseWaiters() {
+  for (const resolve of [...closeWaiters]) {
+    resolve();
+  }
+  closeWaiters.clear();
+}
 
 function notifyStatus(next: boolean) {
   if (isConnected === next) return;
@@ -71,7 +80,10 @@ function clearReconnectTimer() {
 }
 
 function closeActiveSource() {
-  if (!activeSource) return;
+  if (!activeSource) {
+    resolveCloseWaiters();
+    return;
+  }
   const src = activeSource;
   activeSource = null;
   try {
@@ -79,10 +91,18 @@ function closeActiveSource() {
   } catch {
     // Ignore close errors
   }
+  resolveCloseWaiters();
 }
 
 function scheduleReconnect() {
-  if (typeof window === 'undefined' || subscribers.size === 0 || reconnectTimer !== null) return;
+  if (
+    logoutSuspended ||
+    typeof window === 'undefined' ||
+    subscribers.size === 0 ||
+    reconnectTimer !== null
+  ) {
+    return;
+  }
   const delay = nextReconnectDelayMs(reconnectAttempt);
   reconnectAttempt += 1;
   reconnectTimer = window.setTimeout(() => {
@@ -96,6 +116,7 @@ function scheduleReconnect() {
 function openConnection() {
   clearReconnectTimer();
   if (
+    logoutSuspended ||
     typeof window === 'undefined' ||
     typeof EventSource === 'undefined' ||
     subscribers.size === 0
@@ -118,8 +139,17 @@ function openConnection() {
       if (activeSource !== source) return;
       closeActiveSource();
       notifyStatus(false);
-      scheduleReconnect();
+      if (!logoutSuspended) {
+        scheduleReconnect();
+      }
     };
+
+    source.addEventListener('session.ended', () => {
+      if (activeSource !== source) return;
+      clearReconnectTimer();
+      closeActiveSource();
+      notifyStatus(false);
+    });
 
     for (const eventName of REALTIME_EVENTS) {
       source.addEventListener(eventName, (event) => {
@@ -154,6 +184,10 @@ function syncConnection() {
     notifyStatus(false);
     return;
   }
+  if (logoutSuspended) {
+    clearReconnectTimer();
+    return;
+  }
 
   let nextUserId: string | undefined;
   for (const sub of subscribers.values()) {
@@ -175,6 +209,36 @@ function syncConnection() {
   if (!activeSource && reconnectTimer === null) {
     openConnection();
   }
+}
+
+export function beginRealtimeLogout(): void {
+  logoutSuspended = true;
+  clearReconnectTimer();
+}
+
+export async function finishRealtimeLogout(graceMs = 150): Promise<void> {
+  clearReconnectTimer();
+  if (activeSource && typeof window !== 'undefined' && graceMs > 0) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        window.clearTimeout(timer);
+        closeWaiters.delete(done);
+        resolve();
+      };
+      const timer = window.setTimeout(done, graceMs);
+      closeWaiters.add(done);
+    });
+  }
+  closeActiveSource();
+  reconnectAttempt = 0;
+  activeUserId = undefined;
+  notifyStatus(false);
+}
+
+export function resumeRealtimeStream(): void {
+  if (!logoutSuspended) return;
+  logoutSuspended = false;
+  syncConnection();
 }
 
 export function useRealtimeStream(

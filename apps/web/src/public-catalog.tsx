@@ -31,10 +31,15 @@ import {
 } from './dates';
 import { PublicPage } from './public-page';
 import { vnd } from './setup-forms';
+import {
+  normalizeTeacherCertifications,
+  type NormalizedTeacherCertification,
+} from './teacher-certifications';
 import { Empty, Field, LoadState } from './ui';
 import './public-catalog.css';
 
 export { groupPreviewSlotsByDay, type GroupedPreviewDay };
+export { normalizeTeacherCertifications, type NormalizedTeacherCertification };
 
 function StarRatingRow({ rating, size = 14 }: { rating: number; size?: number }) {
   const rounded = Math.round(Math.max(0, Math.min(5, rating)));
@@ -403,7 +408,11 @@ export function PublicTeachersPage() {
                     </span>
                   )}
                   <div className="min-w-0">
-                    <h2 className="catalog-card-title">{teacher.display_name}</h2>
+                    <h2 className="catalog-card-title">
+                      <Link className="catalog-card-title-link" to={`/giao-vien/${teacher.id}`}>
+                        {teacher.display_name}
+                      </Link>
+                    </h2>
                     {teacher.headline && (
                       <p className="text-sm font-semibold text-[var(--lp-action)]">
                         {teacher.headline}
@@ -500,6 +509,7 @@ export function PublicTeacherDetailPage() {
 
   const teacher = loaded.result.state === 'ready' ? loaded.result.data : undefined;
   const safeVideo = safeHttpsUrl(teacher?.intro_video_url);
+  const normalizedCertifications = normalizeTeacherCertifications(teacher?.certifications);
   const previewData = previewLoad.result.state === 'ready' ? previewLoad.result.data : null;
   const reviewsData = reviewsLoad.result.state === 'ready' ? reviewsLoad.result.data : null;
   const groupedPreviewDays = previewData
@@ -607,12 +617,12 @@ export function PublicTeacherDetailPage() {
             <p className="whitespace-pre-wrap">{teacher.bio || 'Chưa có mô tả chi tiết.'}</p>
           </section>
 
-          {teacher.certifications.length > 0 && (
+          {normalizedCertifications.length > 0 && (
             <section className="legal-section">
               <h2>Chứng chỉ chuyên môn</h2>
               <ul>
-                {teacher.certifications.map((cert, idx) => (
-                  <li key={idx} className="flex items-center gap-2">
+                {normalizedCertifications.map((cert, idx) => (
+                  <li key={`${cert.title}-${idx}`} className="flex items-center gap-2">
                     <IconAward size={16} aria-hidden="true" />
                     <span>
                       <strong>{cert.title}</strong>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { useAction, useLoad } from './api';
 import {
@@ -64,6 +64,49 @@ export function mergeScratchpadRemoteUpdate(
   };
 }
 
+export function reconcileScratchpadLoad(
+  current: ScratchpadState,
+  loaded: ClassroomScratchpadResponse,
+  options: { lessonChanged: boolean; forceReload: boolean },
+): {
+  state: ScratchpadState;
+  conflict: ClassroomScratchpadResponse | null;
+  adopted: boolean;
+} {
+  if (options.lessonChanged || options.forceReload) {
+    return {
+      state: {
+        shared_notes: loaded.shared_notes,
+        vocab_items: loaded.vocab_items.map((item) => ({ ...item })),
+        version: loaded.version,
+        dirty: false,
+      },
+      conflict: null,
+      adopted: true,
+    };
+  }
+  const merged = mergeScratchpadRemoteUpdate(current, loaded);
+  if (merged.conflict) {
+    return {
+      state: merged.state,
+      conflict: loaded,
+      adopted: false,
+    };
+  }
+  if (loaded.version > current.version) {
+    return {
+      state: merged.state,
+      conflict: null,
+      adopted: true,
+    };
+  }
+  return {
+    state: current,
+    conflict: null,
+    adopted: false,
+  };
+}
+
 function normalizeRemoteVocab(raw: unknown): ScratchpadVocabItem[] {
   if (!Array.isArray(raw)) return [];
   const items: ScratchpadVocabItem[] = [];
@@ -110,6 +153,10 @@ export function ClassroomScratchpad({
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [remoteConflict, setRemoteConflict] = useState<ClassroomScratchpadResponse | null>(null);
   const [savedNotice, setSavedNotice] = useState('');
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const appliedLoadDataRef = useRef<ClassroomScratchpadResponse | null>(null);
+  const forceReloadRef = useRef(false);
 
   const [newTerm, setNewTerm] = useState('');
   const [newMeaning, setNewMeaning] = useState('');
@@ -119,20 +166,35 @@ export function ClassroomScratchpad({
   const saveAction = useAction();
 
   useEffect(() => {
+    appliedLoadDataRef.current = null;
+    forceReloadRef.current = false;
+  }, [lessonId]);
+
+  useEffect(() => {
     if (load.result.state !== 'ready') return;
     const data = load.result.data;
-    if (initializedLesson !== lessonId || !state.dirty) {
+    const lessonChanged = initializedLesson !== lessonId;
+    if (!lessonChanged && appliedLoadDataRef.current === data) return;
+    appliedLoadDataRef.current = data;
+    const forceReload = forceReloadRef.current;
+    forceReloadRef.current = false;
+
+    const reconciled = reconcileScratchpadLoad(stateRef.current, data, {
+      lessonChanged,
+      forceReload,
+    });
+    if (lessonChanged) {
       setInitializedLesson(lessonId);
-      setState({
-        shared_notes: data.shared_notes,
-        vocab_items: data.vocab_items.map((item) => ({ ...item })),
-        version: data.version,
-        dirty: false,
-      });
+    }
+    if (reconciled.adopted) {
+      stateRef.current = reconciled.state;
+      setState(reconciled.state);
       setUpdatedAt(data.updated_at);
       setRemoteConflict(null);
+    } else if (reconciled.conflict) {
+      setRemoteConflict(reconciled.conflict);
     }
-  }, [load.result, lessonId, initializedLesson, state.dirty]);
+  }, [load.result, lessonId, initializedLesson]);
 
   useRealtimeStream(
     {
@@ -224,12 +286,14 @@ export function ClassroomScratchpad({
           })),
           version: state.version,
         });
-        setState({
+        const nextState: ScratchpadState = {
           shared_notes: saved.shared_notes,
           vocab_items: saved.vocab_items.map((item) => ({ ...item })),
           version: saved.version,
           dirty: false,
-        });
+        };
+        stateRef.current = nextState;
+        setState(nextState);
         setUpdatedAt(saved.updated_at);
         setRemoteConflict(null);
         setSavedNotice('Đã lưu và đồng bộ bảng chung.');
@@ -411,7 +475,8 @@ export function ClassroomScratchpad({
             size="sm"
             disabled={saveAction.busy}
             onClick={() => {
-              setState((prev) => ({ ...prev, dirty: false }));
+              forceReloadRef.current = true;
+              setSavedNotice('');
               load.reload();
             }}
           >

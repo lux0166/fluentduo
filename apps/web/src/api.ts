@@ -79,6 +79,7 @@ type Options = {
   key?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  keepalive?: boolean;
 };
 
 function requestSignal(signal: AbortSignal | undefined, timeoutMs: number) {
@@ -98,6 +99,7 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
     credentials: 'same-origin',
     ...(options.method && { method: options.method }),
     ...(options.body && { body: JSON.stringify(options.body) }),
+    ...(options.keepalive && { keepalive: true }),
     signal,
   });
   if (!response.ok) {
@@ -105,7 +107,12 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
     const code =
       problem?.code ?? (response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'REQUEST_FAILED');
     if (code === 'CSRF_FAILED') clearSessionToken();
-    if (code === 'UNAUTHENTICATED' && path !== '/auth/me' && !signal.aborted) {
+    if (
+      code === 'UNAUTHENTICATED' &&
+      path !== '/auth/me' &&
+      path !== '/auth/sessions/current' &&
+      !signal.aborted
+    ) {
       clearSessionToken();
       window.dispatchEvent(new Event('fluentduo:expired'));
     }

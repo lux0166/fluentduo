@@ -20,6 +20,7 @@ export default defineConfig(baseConfig, {
     '**/pce-release2.spec.ts',
     '**/pce-release3.spec.ts',
     '**/production-core-flows.spec.ts',
+    '**/prod-uat-fixes.spec.ts',
     '**/public-catalog.spec.ts',
     '**/learner-kanban.spec.ts',
     '**/learner-study-loop.spec.ts',

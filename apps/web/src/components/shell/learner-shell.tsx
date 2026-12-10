@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import {
   IconCalendar,
   IconClipboardText,
@@ -290,6 +290,8 @@ function LearnerShellInner({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [hasOpenedAi, setHasOpenedAi] = useState(isAiVisible);
+  const [dismissedRailTip, setDismissedRailTip] = useState<string | null>(null);
+  const railRef = useRef<HTMLElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -333,6 +335,10 @@ function LearnerShellInner({
   useEffect(() => {
     setSearchOpen(false);
     mainRef.current?.scrollTo({ top: 0 });
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && railRef.current?.contains(active)) {
+      active.blur();
+    }
   }, [pathname]);
 
   useEffect(() => {
@@ -420,14 +426,24 @@ function LearnerShellInner({
       <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:h-full md:grid-cols-[60px_minmax(0,1fr)] md:items-stretch md:gap-3 md:px-3 md:py-3">
         {isDesktop && (
           <aside
+            ref={railRef}
             className="learner-fleet-rail relative z-20 flex h-full flex-col items-center justify-between gap-2 py-0.5"
             aria-label="Thanh điều hướng nổi"
+            onPointerLeave={() => setDismissedRailTip(null)}
           >
             <div className="learner-rail-capsule">
               <Link
                 to="/student"
                 data-tip="Trang chủ FluentDuo"
+                data-tip-dismissed={dismissedRailTip === 'brand' ? 'true' : undefined}
                 aria-label="FluentDuo"
+                onClick={(event) => {
+                  setDismissedRailTip('brand');
+                  event.currentTarget.blur();
+                }}
+                onPointerLeave={() => {
+                  if (dismissedRailTip === 'brand') setDismissedRailTip(null);
+                }}
                 className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {brandCompact}
@@ -438,12 +454,17 @@ function LearnerShellInner({
                 type="button"
                 data-testid="learner-quick-search"
                 data-tip="Tìm nhanh bài học (Ctrl+K)"
+                data-tip-dismissed={dismissedRailTip === 'search' ? 'true' : undefined}
                 aria-label="Tìm nhanh bài học"
                 aria-haspopup="dialog"
                 aria-expanded={searchOpen}
                 onClick={() => {
+                  setDismissedRailTip('search');
                   lastTriggerRef.current = searchButtonRef.current;
                   setSearchOpen(true);
+                }}
+                onPointerLeave={() => {
+                  if (dismissedRailTip === 'search') setDismissedRailTip(null);
                 }}
                 className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
@@ -469,13 +490,23 @@ function LearnerShellInner({
                 const activeClass =
                   'bg-learner-accent-soft text-[color:var(--learner-accent-ink)] shadow-xs';
                 const idleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
+                const handleRailNavClick = (event: MouseEvent<HTMLAnchorElement>) => {
+                  setDismissedRailTip(to);
+                  event.currentTarget.blur();
+                };
+                const handleRailNavPointerLeave = () => {
+                  if (dismissedRailTip === to) setDismissedRailTip(null);
+                };
                 return grouped ? (
                   <Link
                     key={to}
                     to={appendEnrollmentQuery(to, enrollmentId)}
                     data-tip={title}
+                    data-tip-dismissed={dismissedRailTip === to ? 'true' : undefined}
                     aria-label={title}
                     aria-current="page"
+                    onClick={handleRailNavClick}
+                    onPointerLeave={handleRailNavPointerLeave}
                     className={cn(baseClass, activeClass)}
                   >
                     {content}
@@ -486,7 +517,10 @@ function LearnerShellInner({
                     to={appendEnrollmentQuery(to, enrollmentId)}
                     end={to === '/student'}
                     data-tip={title}
+                    data-tip-dismissed={dismissedRailTip === to ? 'true' : undefined}
                     aria-label={title}
+                    onClick={handleRailNavClick}
+                    onPointerLeave={handleRailNavPointerLeave}
                     className={({ isActive }) => cn(baseClass, isActive ? activeClass : idleClass)}
                   >
                     {content}
@@ -500,8 +534,16 @@ function LearnerShellInner({
                 type="button"
                 data-testid="learner-theme-toggle"
                 data-tip={themeTip}
+                data-tip-dismissed={dismissedRailTip === 'theme' ? 'true' : undefined}
                 aria-label={themeLabel}
-                onClick={toggleTheme}
+                onClick={(event) => {
+                  setDismissedRailTip('theme');
+                  event.currentTarget.blur();
+                  toggleTheme();
+                }}
+                onPointerLeave={() => {
+                  if (dismissedRailTip === 'theme') setDismissedRailTip(null);
+                }}
                 className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <ThemeIcon size={19} stroke={1.75} aria-hidden="true" />
@@ -509,7 +551,15 @@ function LearnerShellInner({
               <Link
                 to="/student/ho-so"
                 data-tip={name}
+                data-tip-dismissed={dismissedRailTip === 'profile' ? 'true' : undefined}
                 aria-label={'Hồ sơ ' + name}
+                onClick={(event) => {
+                  setDismissedRailTip('profile');
+                  event.currentTarget.blur();
+                }}
+                onPointerLeave={() => {
+                  if (dismissedRailTip === 'profile') setDismissedRailTip(null);
+                }}
                 className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-border bg-learner-accent-soft text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {getUserInitials(name)}
@@ -720,12 +770,51 @@ function LearnerShellInner({
 
           <main
             ref={mainRef}
-            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:px-5 md:pt-3 md:pb-28 lg:px-6 lg:pt-3.5 lg:pb-28 focus:outline-none"
+            className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:px-5 md:pt-3 md:pb-8 lg:px-6 lg:pt-3.5 lg:pb-8 focus:outline-none"
             id="main"
             tabIndex={-1}
           >
             {children}
           </main>
+
+          {isDesktop && (
+            <div
+              className="mt-2 flex shrink-0 items-center justify-end"
+              data-testid="learner-ai-dock"
+            >
+              {isAiVisible ? (
+                <Button
+                  ref={aiFabRef}
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  data-testid="learner-ai-fab"
+                  aria-label="Ẩn Trợ lý học tập"
+                  aria-expanded={true}
+                  title="Ẩn Trợ lý học tập"
+                  onClick={onToggleAi}
+                  className="size-11 min-h-11 min-w-11 rounded-full bg-card shadow-md"
+                >
+                  <IconX aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button
+                  ref={aiFabRef}
+                  type="button"
+                  variant="default"
+                  data-testid="learner-ai-fab"
+                  aria-label="Mở Trợ lý học tập"
+                  aria-expanded={false}
+                  title="Mở Trợ lý học tập"
+                  onClick={onToggleAi}
+                  className="min-h-11 rounded-full px-4 text-xs font-semibold shadow-md"
+                >
+                  <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
+                  <span>Trợ lý học tập</span>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -737,7 +826,7 @@ function LearnerShellInner({
           aria-hidden={!isAiVisible || undefined}
           data-testid="learner-ai-popup"
           className={cn(
-            'learner-fleet-aside-panel fixed right-4 bottom-20 z-40 h-[min(520px,calc(100dvh-10rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-20 md:h-[min(560px,calc(100dvh-10rem))]',
+            'learner-fleet-aside-panel fixed right-4 bottom-20 z-40 h-[min(520px,calc(100dvh-10rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden md:right-5 md:bottom-[4.25rem] md:h-[min(560px,calc(100dvh-10rem))]',
             isAiVisible ? 'flex' : 'hidden',
           )}
         >
@@ -748,39 +837,6 @@ function LearnerShellInner({
           {!hasCustomAside && <LearnerDefaultCoachPanel />}
         </div>
       )}
-
-      {isDesktop &&
-        (isAiVisible ? (
-          <Button
-            ref={aiFabRef}
-            type="button"
-            variant="outline"
-            size="icon"
-            data-testid="learner-ai-fab"
-            aria-label="Ẩn Trợ lý học tập"
-            aria-expanded={true}
-            title="Ẩn Trợ lý học tập"
-            onClick={onToggleAi}
-            className="fixed right-5 bottom-5 z-40 size-11 min-h-11 min-w-11 rounded-full bg-card shadow-md"
-          >
-            <IconX aria-hidden="true" />
-          </Button>
-        ) : (
-          <Button
-            ref={aiFabRef}
-            type="button"
-            variant="default"
-            data-testid="learner-ai-fab"
-            aria-label="Mở Trợ lý học tập"
-            aria-expanded={false}
-            title="Mở Trợ lý học tập"
-            onClick={onToggleAi}
-            className="fixed right-5 bottom-5 z-40 min-h-11 rounded-full px-4 text-xs font-semibold shadow-md"
-          >
-            <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
-            <span>Trợ lý học tập</span>
-          </Button>
-        ))}
 
       {!isDesktop && (
         <nav

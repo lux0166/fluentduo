@@ -51,7 +51,34 @@ export const disputeReasonLabels: Record<DisputeReasonCode, string> = {
   other: 'Lý do khác',
 };
 
-export function LessonStatusBadge({ status }: { status: Lesson['status'] }) {
+export function isLessonInProgress(
+  lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at'>,
+  nowMs = Date.now(),
+): boolean {
+  if (lesson.status !== 'scheduled') return false;
+  const startMs = Date.parse(lesson.starts_at);
+  const endMs = Date.parse(lesson.ends_at);
+  return Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && nowMs < endMs;
+}
+
+export function LessonStatusBadge({
+  status,
+  inProgress = false,
+}: {
+  status: Lesson['status'];
+  inProgress?: boolean;
+}) {
+  if (status === 'scheduled' && inProgress) {
+    return (
+      <Badge
+        variant="info"
+        className="pill positive"
+        icon={<IconClock size={13} stroke={2} aria-hidden="true" />}
+      >
+        Đang diễn ra
+      </Badge>
+    );
+  }
   if (status === 'scheduled') {
     return (
       <Badge

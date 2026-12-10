@@ -15,6 +15,7 @@ import { Button } from './components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './components/ui/card';
 import { NotificationPreferencesCard } from './notification-preferences-card';
 import { SessionDevicesCard } from './session-devices-card';
+import { normalizeTeacherCertifications } from './teacher-certifications';
 import { TeacherGoogleCalendarCard } from './teacher-google-calendar-card';
 import { Field, Heading, LoadState, Notice } from './ui';
 
@@ -553,7 +554,9 @@ function PublicTeacherProfileForm({
 }) {
   const draft = initial.pending_profile_json;
   const baseLanguages = Array.isArray(initial.languages) ? initial.languages : ['vi', 'en'];
-  const baseCertifications = Array.isArray(initial.certifications) ? initial.certifications : [];
+  const baseCertifications: CertificationItem[] = normalizeTeacherCertifications(
+    initial.certifications,
+  );
   const [headline, setHeadline] = useState(draft?.headline ?? initial.headline ?? '');
   const [specialties, setSpecialties] = useState(draft?.specialties ?? initial.specialties ?? '');
   const [experienceYears, setExperienceYears] = useState(
@@ -567,7 +570,9 @@ function PublicTeacherProfileForm({
   );
   const [bio, setBio] = useState(draft?.bio ?? initial.bio ?? '');
   const [certifications, setCertifications] = useState<CertificationItem[]>(
-    Array.isArray(draft?.certifications) ? draft.certifications : baseCertifications,
+    Array.isArray(draft?.certifications)
+      ? normalizeTeacherCertifications(draft.certifications)
+      : baseCertifications,
   );
   const [isListedPublicly, setIsListedPublicly] = useState(
     Boolean(draft?.is_listed_publicly ?? initial.is_listed_publicly),

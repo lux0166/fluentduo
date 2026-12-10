@@ -530,8 +530,8 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
     transition: opacity 130ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .learner-rail-btn[data-tip]:hover::after,
-  .learner-rail-btn[data-tip]:focus-visible::after {
+  .learner-rail-btn[data-tip]:not([data-tip-dismissed='true']):hover::after,
+  .learner-rail-btn[data-tip]:not([data-tip-dismissed='true']):focus-visible::after {
     opacity: 1;
   }
 }
