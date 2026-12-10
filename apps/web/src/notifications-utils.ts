@@ -89,6 +89,20 @@ export function filterNotificationsByTab<T extends { status: string }>(
   return [...items];
 }
 
+export function shouldShowDeliveredTimestamp(
+  dueAt: string,
+  deliveredAt: string | null | undefined,
+  formatDisplay: (iso: string) => string,
+): boolean {
+  if (!deliveredAt) return false;
+  const dueMs = Date.parse(dueAt);
+  const deliveredMs = Date.parse(deliveredAt);
+  if (Number.isFinite(dueMs) && Number.isFinite(deliveredMs) && dueMs === deliveredMs) {
+    return false;
+  }
+  return formatDisplay(dueAt) !== formatDisplay(deliveredAt);
+}
+
 export interface NotificationDeepLink {
   to: string;
   label: string;

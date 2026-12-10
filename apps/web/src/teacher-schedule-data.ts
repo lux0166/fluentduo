@@ -301,6 +301,165 @@ export function computeTimelineWindow(
   return { startHour, endHour, hours };
 }
 
+export type TimelinePeriodJumpId = 'morning' | 'afternoon' | 'evening';
+
+export const TIMELINE_PERIOD_JUMPS: ReadonlyArray<{
+  id: TimelinePeriodJumpId;
+  label: string;
+  startHour: number;
+  rangeLabel: string;
+}> = [
+  { id: 'morning', label: 'Sáng', startHour: 7, rangeLabel: '07:00–12:00' },
+  { id: 'afternoon', label: 'Chiều', startHour: 12, rangeLabel: '12:00–17:00' },
+  { id: 'evening', label: 'Tối', startHour: 17, rangeLabel: '17:00–22:00' },
+];
+
+/** Count non-cancelled lessons in morning (<12:00), afternoon (12:00–16:59), and evening (>=17:00). */
+export function countLessonsByTimelinePeriod(
+  lessons: readonly Pick<Lesson, 'status' | 'starts_at'>[],
+): Record<TimelinePeriodJumpId, number> {
+  const counts: Record<TimelinePeriodJumpId, number> = {
+    morning: 0,
+    afternoon: 0,
+    evening: 0,
+  };
+  for (const lesson of lessons) {
+    if (lesson.status === 'cancelled') continue;
+    const startMin = vietnamMinutesOfDay(lesson.starts_at);
+    if (startMin < 12 * 60) {
+      counts.morning += 1;
+    } else if (startMin < 17 * 60) {
+      counts.afternoon += 1;
+    } else {
+      counts.evening += 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * Pick the best initial scroll hour for the horizontal timeline so evening/live lessons are never hidden off-screen.
+ * Priority: live in-progress lesson -> next upcoming lesson today -> earliest active lesson in view
+ * -> earliest availability -> current hour (if today is shown) -> timeline startHour.
+ */
+export function computeInitialTimelineScrollHour(input: {
+  timelineWindow: { startHour: number; endHour: number };
+  lessons: readonly Pick<Lesson, 'status' | 'starts_at' | 'ends_at'>[];
+  availabilities?: readonly Pick<Availability, 'starts_at' | 'ends_at'>[] | undefined;
+  includesToday: boolean;
+  todayKey: string;
+  nowMs: number;
+  nowMin: number;
+  visibleHours?: number | undefined;
+}): number {
+  const { startHour, endHour } = input.timelineWindow;
+  const totalHours = Math.max(1, endHour - startHour);
+  const visibleHours = Math.max(1, Math.min(totalHours, input.visibleHours ?? 6));
+  const maxScrollHour = Math.max(startHour, endHour - visibleHours);
+  const clamp = (hour: number) => Math.max(startHour, Math.min(maxScrollHour, hour));
+
+  const activeLessons = input.lessons.filter((lesson) => lesson.status !== 'cancelled');
+  const pool = activeLessons.length > 0 ? activeLessons : input.lessons;
+
+  let earliestLiveStartMin: number | null = null;
+  let earliestUpcomingTodayStartMin: number | null = null;
+  let earliestAnyStartMin: number | null = null;
+
+  for (const lesson of pool) {
+    const startMs = Date.parse(lesson.starts_at);
+    const endMs = Date.parse(lesson.ends_at);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+    const startMin = vietnamMinutesOfDay(lesson.starts_at);
+
+    if (earliestAnyStartMin === null || startMin < earliestAnyStartMin) {
+      earliestAnyStartMin = startMin;
+    }
+    if (lesson.status === 'scheduled' && startMs <= input.nowMs && input.nowMs < endMs) {
+      if (earliestLiveStartMin === null || startMin < earliestLiveStartMin) {
+        earliestLiveStartMin = startMin;
+      }
+    }
+    if (
+      input.includesToday &&
+      lesson.status === 'scheduled' &&
+      dateKey(lesson.starts_at) === input.todayKey &&
+      endMs > input.nowMs
+    ) {
+      if (earliestUpcomingTodayStartMin === null || startMin < earliestUpcomingTodayStartMin) {
+        earliestUpcomingTodayStartMin = startMin;
+      }
+    }
+  }
+
+  if (earliestLiveStartMin !== null) {
+    return clamp(Math.floor(earliestLiveStartMin / 60) - 1);
+  }
+  if (earliestUpcomingTodayStartMin !== null) {
+    return clamp(Math.floor(earliestUpcomingTodayStartMin / 60) - 1);
+  }
+  if (earliestAnyStartMin !== null) {
+    return clamp(Math.floor(earliestAnyStartMin / 60) - 1);
+  }
+
+  let earliestAvailStartMin: number | null = null;
+  for (const item of input.availabilities ?? []) {
+    const startMs = Date.parse(item.starts_at);
+    const endMs = Date.parse(item.ends_at);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue;
+    const startMin = vietnamMinutesOfDay(item.starts_at);
+    if (earliestAvailStartMin === null || startMin < earliestAvailStartMin) {
+      earliestAvailStartMin = startMin;
+    }
+  }
+  if (earliestAvailStartMin !== null) {
+    return clamp(Math.floor(earliestAvailStartMin / 60) - 1);
+  }
+
+  if (input.includesToday) {
+    return clamp(Math.floor(input.nowMin / 60) - 1);
+  }
+
+  return startHour;
+}
+
+/** Convert a target hour to clamped horizontal scrollLeft pixels for the timeline container. */
+export function computeTimelineScrollLeft(
+  targetHour: number,
+  timelineWindow: { startHour: number; endHour: number },
+  trackWidthPx: number,
+  viewportWidthPx: number,
+): number {
+  const totalHours = Math.max(1, timelineWindow.endHour - timelineWindow.startHour);
+  const clampedHour = Math.max(
+    timelineWindow.startHour,
+    Math.min(timelineWindow.endHour, targetHour),
+  );
+  const raw = ((clampedHour - timelineWindow.startHour) / totalHours) * trackWidthPx;
+  const maxScroll = Math.max(0, trackWidthPx - viewportWidthPx);
+  return Math.round(Math.max(0, Math.min(maxScroll, raw)));
+}
+
+/** Resolve which day period (Sáng / Chiều / Tối) best represents the currently visible timeline slice. */
+export function resolveActiveTimelinePeriod(
+  scrollLeft: number,
+  trackWidthPx: number,
+  viewportWidthPx: number,
+  timelineWindow: { startHour: number; endHour: number },
+): TimelinePeriodJumpId {
+  if (trackWidthPx <= 0) return 'morning';
+  const totalHours = Math.max(1, timelineWindow.endHour - timelineWindow.startHour);
+  const leftHour = timelineWindow.startHour + (Math.max(0, scrollLeft) / trackWidthPx) * totalHours;
+  const visibleHours = (Math.max(0, viewportWidthPx) / trackWidthPx) * totalHours;
+  const maxScroll = Math.max(0, trackWidthPx - viewportWidthPx);
+  if (maxScroll > 0 && scrollLeft >= maxScroll - 8 && timelineWindow.endHour >= 18) {
+    return 'evening';
+  }
+  const probeHour = leftHour + Math.min(2, visibleHours * 0.35);
+  if (probeHour < 11.5) return 'morning';
+  if (probeHour < 16.5) return 'afternoon';
+  return 'evening';
+}
+
 /** Calculate clamped percentage left and width for an availability band on [startHour, endHour], or null if outside window. */
 export function availabilityGeometry(
   startsAt: string,

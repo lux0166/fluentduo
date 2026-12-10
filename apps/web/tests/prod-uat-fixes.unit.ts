@@ -18,11 +18,20 @@ import {
   waitForInFlightRequests,
 } from '../src/api';
 import { ClassroomWebRtcController, type WebRtcPeerFactory } from '../src/classroom-webrtc';
-import { computeLivePresenceSeconds } from '../src/classroom-window';
+import { computeLivePresenceSeconds, resolveDashboardLiveLesson } from '../src/classroom-window';
 import { reconcileScratchpadLoad, type ScratchpadState } from '../src/classroom-scratchpad';
 import { defaultFutureDueLocal, localDateTimeInTimezone, timezoneDisplayLabel } from '../src/dates';
 import { resolveProgressRoadmapKpi } from '../src/learner-charts-utils';
-import { resolveNotificationDeepLink } from '../src/notifications-utils';
+import {
+  resolveNotificationDeepLink,
+  shouldShowDeliveredTimestamp,
+} from '../src/notifications-utils';
+import {
+  computeInitialTimelineScrollHour,
+  computeTimelineScrollLeft,
+  countLessonsByTimelinePeriod,
+  resolveActiveTimelinePeriod,
+} from '../src/teacher-schedule-data';
 import type { PceRoadmapResponse } from '../src/pce/pce-data';
 import {
   buildTimelineSeriesData,
@@ -952,4 +961,168 @@ test('resolveNotificationDeepLink rewrites legacy /bai-tap/:id to valid /teacher
     'student',
   );
   assert.equal(studentDetail?.to, '/student/bai-tap/abc-123');
+});
+
+test('RETEST-ISS-02: teacher timeline auto-scroll prioritizes live/evening lessons, counts periods, and computes clamped scrollLeft', () => {
+  const window7to21 = { startHour: 7, endHour: 21 };
+
+  // 1. Live evening lesson (19:57–20:57 VN = 12:57–13:57Z) at 20:25 VN overrides morning/afternoon lessons on other days
+  const liveEveningHour = computeInitialTimelineScrollHour({
+    timelineWindow: window7to21,
+    lessons: [
+      {
+        status: 'scheduled',
+        starts_at: '2026-12-11T03:00:00.000Z', // 10:00 VN
+        ends_at: '2026-12-11T04:00:00.000Z',
+      },
+      {
+        status: 'scheduled',
+        starts_at: '2026-12-12T08:00:00.000Z', // 15:00 VN
+        ends_at: '2026-12-12T09:00:00.000Z',
+      },
+      {
+        status: 'scheduled',
+        starts_at: '2026-12-10T12:57:00.000Z', // 19:57 VN (live!)
+        ends_at: '2026-12-10T13:57:00.000Z',
+      },
+    ],
+    includesToday: true,
+    todayKey: '2026-12-10',
+    nowMs: Date.parse('2026-12-10T13:25:00.000Z'), // 20:25 VN
+    nowMin: 20 * 60 + 25,
+    visibleHours: 6.5,
+  });
+  assert.equal(liveEveningHour, 14.5);
+
+  // 2. Evening-only week scrolls to evening window instead of staying stuck at 07:00
+  const eveningOnlyHour = computeInitialTimelineScrollHour({
+    timelineWindow: window7to21,
+    lessons: [
+      {
+        status: 'completed',
+        starts_at: '2026-12-08T12:57:00.000Z', // 19:57 VN
+        ends_at: '2026-12-08T13:57:00.000Z',
+      },
+    ],
+    includesToday: false,
+    todayKey: '2026-12-10',
+    nowMs: Date.parse('2026-12-10T02:00:00.000Z'),
+    nowMin: 9 * 60,
+    visibleHours: 6,
+  });
+  assert.equal(eveningOnlyHour, 15);
+
+  // 3. Morning-only lessons stay at 07:00
+  const morningHour = computeInitialTimelineScrollHour({
+    timelineWindow: window7to21,
+    lessons: [
+      {
+        status: 'scheduled',
+        starts_at: '2026-12-11T01:00:00.000Z', // 08:00 VN
+        ends_at: '2026-12-11T02:00:00.000Z',
+      },
+    ],
+    includesToday: false,
+    todayKey: '2026-12-10',
+    nowMs: Date.parse('2026-12-10T02:00:00.000Z'),
+    nowMin: 9 * 60,
+    visibleHours: 6,
+  });
+  assert.equal(morningHour, 7);
+
+  // 4. Period counts ignore cancelled lessons
+  const counts = countLessonsByTimelinePeriod([
+    { status: 'scheduled', starts_at: '2026-12-11T03:00:00.000Z' }, // 10:00 VN -> morning
+    { status: 'cancelled', starts_at: '2026-12-11T04:00:00.000Z' }, // ignored
+    { status: 'scheduled', starts_at: '2026-12-12T08:00:00.000Z' }, // 15:00 VN -> afternoon
+    { status: 'scheduled', starts_at: '2026-12-10T12:57:00.000Z' }, // 19:57 VN -> evening
+    { status: 'completed', starts_at: '2026-12-08T12:57:00.000Z' }, // 19:57 VN -> evening
+  ]);
+  assert.deepEqual(counts, { morning: 1, afternoon: 1, evening: 2 });
+
+  // 5. ScrollLeft clamping and period resolution
+  assert.equal(computeTimelineScrollLeft(7, window7to21, 1736, 804), 0);
+  assert.equal(computeTimelineScrollLeft(17, window7to21, 1736, 804), 932);
+  assert.equal(computeTimelineScrollLeft(12, window7to21, 1736, 804), 620);
+  assert.equal(resolveActiveTimelinePeriod(0, 1736, 804, window7to21), 'morning');
+  assert.equal(resolveActiveTimelinePeriod(620, 1736, 804, window7to21), 'afternoon');
+  assert.equal(resolveActiveTimelinePeriod(932, 1736, 804, window7to21), 'evening');
+});
+
+test('RETEST-ISS-03: resolveDashboardLiveLesson detects [starts_at - 15m, ends_at) and prefers live over opening_soon', () => {
+  const liveLesson = {
+    id: 'live-1',
+    status: 'scheduled' as const,
+    starts_at: '2026-12-10T12:57:00.000Z',
+    ends_at: '2026-12-10T13:57:00.000Z',
+  };
+  const soonLesson = {
+    id: 'soon-1',
+    status: 'scheduled' as const,
+    starts_at: '2026-12-10T13:35:00.000Z',
+    ends_at: '2026-12-10T14:35:00.000Z',
+  };
+
+  // Before T-15m -> null
+  assert.equal(
+    resolveDashboardLiveLesson([liveLesson], Date.parse('2026-12-10T12:41:59.000Z')),
+    null,
+  );
+  // At T-15m -> opening_soon
+  assert.deepEqual(
+    resolveDashboardLiveLesson([liveLesson], Date.parse('2026-12-10T12:42:00.000Z')),
+    { lesson: liveLesson, phase: 'opening_soon' },
+  );
+  // During lesson -> live (even when soonLesson appears earlier in array)
+  assert.deepEqual(
+    resolveDashboardLiveLesson([soonLesson, liveLesson], Date.parse('2026-12-10T13:24:00.000Z')),
+    { lesson: liveLesson, phase: 'live' },
+  );
+  // At exact ends_at -> null
+  assert.equal(
+    resolveDashboardLiveLesson([liveLesson], Date.parse('2026-12-10T13:57:00.000Z')),
+    null,
+  );
+  // Cancelled or completed -> null
+  assert.equal(
+    resolveDashboardLiveLesson(
+      [
+        { ...liveLesson, status: 'cancelled' },
+        { ...liveLesson, status: 'completed' },
+      ],
+      Date.parse('2026-12-10T13:24:00.000Z'),
+    ),
+    null,
+  );
+});
+
+test('RETEST-ISS-04: ClassroomScratchpad stacks vocab inputs 1-column to prevent placeholder clipping at 1280px', () => {
+  const scratchpadSrc = readFileSync(
+    path.join(import.meta.dirname, '..', 'src', 'classroom-scratchpad.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(scratchpadSrc, /grid-cols-1 gap-2 xl:grid-cols-2/);
+  assert.match(scratchpadSrc, /placeholder="Từ \/ cụm từ \(vd: follow up\)"/);
+  assert.match(scratchpadSrc, /placeholder="Nghĩa \(không bắt buộc\)"/);
+});
+
+test('RETEST-ISS-05: shouldShowDeliveredTimestamp suppresses duplicate minute labels while keeping delayed reminders', () => {
+  const fmt = (iso: string) => iso.slice(0, 16);
+  // Missing delivered_at -> false
+  assert.equal(shouldShowDeliveredTimestamp('2026-12-10T13:33:00.000Z', null, fmt), false);
+  // Exact same timestamp (instant notification) -> false
+  assert.equal(
+    shouldShowDeliveredTimestamp('2026-12-10T13:33:12.000Z', '2026-12-10T13:33:12.000Z', fmt),
+    false,
+  );
+  // Different seconds in the same displayed minute -> false
+  assert.equal(
+    shouldShowDeliveredTimestamp('2026-12-10T13:33:00.000Z', '2026-12-10T13:33:48.000Z', fmt),
+    false,
+  );
+  // Delayed scheduled reminder in a later minute -> true
+  assert.equal(
+    shouldShowDeliveredTimestamp('2026-12-10T13:33:00.000Z', '2026-12-10T13:35:00.000Z', fmt),
+    true,
+  );
 });

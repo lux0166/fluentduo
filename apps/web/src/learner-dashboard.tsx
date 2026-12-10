@@ -30,6 +30,7 @@ import {
   type RubricMetadata,
 } from './rubric-catalog';
 import { assignmentDeadline } from './assignment-state';
+import { resolveDashboardLiveLesson } from './classroom-window';
 import { taskStatus } from './today-tasks';
 import type { PceRoadmapResponse } from './pce/pce-data';
 import { resolvePceDashboardFallback } from './trial-offer';
@@ -651,6 +652,12 @@ export function LearnerDashboard({
   const [trackerMode, setTrackerMode] = useState<'list' | 'agenda'>('list');
   const [trackerExpanded, setTrackerExpanded] = useState(false);
   const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     setSelectedHeatmapDate(null);
@@ -719,6 +726,14 @@ export function LearnerDashboard({
   const nextTeacher = upcomingData?.teacher;
   const upcomingLessons = upcomingData?.upcomingLessons ?? [];
   const teacherNames = upcomingData?.teacherNames;
+  const liveLessonState = useMemo(
+    () =>
+      resolveDashboardLiveLesson(
+        upcomingLessons.length > 0 ? upcomingLessons : nextLesson ? [nextLesson] : [],
+        nowMs,
+      ),
+    [upcomingLessons, nextLesson, nowMs],
+  );
 
   // Competency average KPI (KPI 4): subtract scale.scale_min properly
   const latestSkillScores =
@@ -881,18 +896,25 @@ export function LearnerDashboard({
     ? progress?.skills?.find((item) => item.skill === bestSkill)?.latest
     : undefined;
 
-  const scheduleActionHref = nextLesson
-    ? buildWithEnrollment('/student/lich-hoc/' + nextLesson.id, enrollment)
-    : noCredits
-      ? billingHref
-      : scheduleHref;
-  const scheduleActionText = nextLesson
-    ? 'Xem buổi học'
-    : noCredits
-      ? 'Xem học phí'
-      : (bookingLabel ?? 'Xem lịch học');
+  const scheduleActionHref = liveLessonState
+    ? buildWithEnrollment('/student/lop-hoc/' + liveLessonState.lesson.id, enrollment)
+    : nextLesson
+      ? buildWithEnrollment('/student/lich-hoc/' + nextLesson.id, enrollment)
+      : noCredits
+        ? billingHref
+        : scheduleHref;
+  const scheduleActionText = liveLessonState
+    ? liveLessonState.phase === 'live'
+      ? 'Vào lớp đang diễn ra'
+      : 'Vào phòng học ngay'
+    : nextLesson
+      ? 'Xem buổi học'
+      : noCredits
+        ? 'Xem học phí'
+        : (bookingLabel ?? 'Xem lịch học');
   // Avoid duplicating the onboarding diagnostic CTA already rendered in the Onboarding Gate card.
   const showBottomPrimaryAction =
+    Boolean(liveLessonState) ||
     Boolean(nextLesson) ||
     (!onboardingGate && (Boolean(bookingLabel) || (noCredits && enrollment.status === 'active')));
 
@@ -1341,6 +1363,18 @@ export function LearnerDashboard({
                       <span className="whitespace-nowrap text-xs text-muted-foreground">
                         36 tuần gần nhất
                       </span>
+                      {liveLessonState && (
+                        <Badge
+                          variant="success"
+                          data-testid="dashboard-live-lesson-badge"
+                          className="gap-1.5 px-2 py-0.5 text-[11px] font-semibold"
+                        >
+                          <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                          <span>
+                            {liveLessonState.phase === 'live' ? 'Đang diễn ra' : 'Phòng học đã mở'}
+                          </span>
+                        </Badge>
+                      )}
                       {hasRealSkillScores && (
                         <span className="hidden rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap text-muted-foreground tabular-nums xl:inline-flex">
                           {scale.scale_max === 9
@@ -1408,13 +1442,27 @@ export function LearnerDashboard({
                     ) : nextLesson ? (
                       <div className="flex flex-col justify-between gap-3 py-1 sm:flex-row sm:items-center">
                         <div className="flex min-w-0 flex-col gap-1">
-                          <Badge
-                            variant="info"
-                            className="w-fit"
-                            icon={<IconCalendar size={13} stroke={1.75} aria-hidden="true" />}
-                          >
-                            Buổi học tiếp theo
-                          </Badge>
+                          {liveLessonState && liveLessonState.lesson.id === nextLesson.id ? (
+                            <Badge variant="success" className="w-fit gap-1.5 font-semibold">
+                              <span
+                                className="size-1.5 rounded-full bg-current"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {liveLessonState.phase === 'live'
+                                  ? 'Đang diễn ra'
+                                  : 'Phòng học đã mở'}
+                              </span>
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="info"
+                              className="w-fit"
+                              icon={<IconCalendar size={13} stroke={1.75} aria-hidden="true" />}
+                            >
+                              Buổi học tiếp theo
+                            </Badge>
+                          )}
                           <h3 className="text-base font-semibold text-foreground">
                             Tiếng Anh <span className="whitespace-nowrap">1–1</span>
                             {nextTeacher && ` với ${nextTeacher}`}

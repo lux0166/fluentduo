@@ -2866,3 +2866,437 @@ test('RevisionForm and AI assignment suggestion panel prefill future deadlines, 
   await expect.poll(() => capturedExamAssignPayloads.length).toBe(1);
   expect(capturedExamAssignPayloads[0]?.due_at).toBe('2027-06-20T09:00:00.000Z');
 });
+
+test('RETEST-ISS-01..05: booking confirmation scrolls into view, teacher timeline auto-scrolls with period jumps, student dashboard highlights live classroom CTA, teacher scratchpad stacks vocab inputs, and duplicate notification minute is suppressed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const liveStart = new Date(now - 20 * 60_000).toISOString();
+  const liveEnd = new Date(now + 40 * 60_000).toISOString();
+
+  // Build deterministic VN-day timestamps inside the current VN week so the teacher timeline always has Morning, Afternoon, and Evening slots
+  const vnToday = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(now));
+  const vnMidnightMs = Date.parse(`${vnToday}T00:00:00+07:00`);
+  const morningStart = new Date(vnMidnightMs + 10 * 3600_000).toISOString();
+  const morningEnd = new Date(vnMidnightMs + 11 * 3600_000).toISOString();
+  const afternoonStart = new Date(vnMidnightMs + 15 * 3600_000).toISOString();
+  const afternoonEnd = new Date(vnMidnightMs + 16 * 3600_000).toISOString();
+  const eveningStart = new Date(vnMidnightMs + 19 * 3600_000 + 57 * 60_000).toISOString();
+  const eveningEnd = new Date(vnMidnightMs + 20 * 3600_000 + 57 * 60_000).toISOString();
+  const nextDaySlotStart = new Date(vnMidnightMs + 24 * 3600_000 + 10 * 3600_000).toISOString();
+  const nextDaySlotEnd = new Date(vnMidnightMs + 24 * 3600_000 + 11 * 3600_000).toISOString();
+
+  const newBookedLessonId = '00000000-0000-4000-8000-000000009701';
+  const morningLessonId = '00000000-0000-4000-8000-000000009702';
+  const afternoonLessonId = '00000000-0000-4000-8000-000000009703';
+  const eveningLessonId = '00000000-0000-4000-8000-000000009704';
+  let currentRole: 'student' | 'teacher' = 'student';
+
+  const liveLessonRow = {
+    id: lessonId,
+    enrollment_id: enrollmentId,
+    student_id: studentId,
+    teacher_id: teacherId,
+    starts_at: liveStart,
+    ends_at: liveEnd,
+    status: 'scheduled',
+    meeting_url: 'https://meet.google.com/retest-live',
+    course_title_snapshot: 'Tiếng Anh Giao Tiếp 1–1',
+    version: 1,
+  };
+  const teacherWeekLessons = [
+    {
+      ...liveLessonRow,
+      id: morningLessonId,
+      starts_at: morningStart,
+      ends_at: morningEnd,
+      status: 'completed',
+    },
+    {
+      ...liveLessonRow,
+      id: afternoonLessonId,
+      starts_at: afternoonStart,
+      ends_at: afternoonEnd,
+      status: 'completed',
+    },
+    {
+      ...liveLessonRow,
+      id: eveningLessonId,
+      starts_at: eveningStart,
+      ends_at: eveningEnd,
+      status: 'completed',
+    },
+  ];
+  const eveningOnlyLessons = [
+    {
+      ...liveLessonRow,
+      id: eveningLessonId,
+      starts_at: eveningStart,
+      ends_at: eveningEnd,
+      status: 'completed',
+    },
+  ];
+  let useEveningOnlyTeacherLessons = true;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+
+    if (path === '/realtime/stream') {
+      return route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        body: 'retry: 60000\n: ok\n\n',
+      });
+    }
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'retest-csrf' } });
+    if (path === '/auth/me') {
+      return route.fulfill({ json: currentRole === 'student' ? studentUser : teacherUser });
+    }
+    if (path === '/student/first-conversation')
+      return route.fulfill({ json: { available: false } });
+    if (path === '/scheduling/limits') {
+      return route.fulfill({
+        json: { min_availability_ms: 1_800_000, max_range_ms: 2_592_000_000 },
+      });
+    }
+    if (path === '/teachers') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: teacherId,
+              display_name: teacherUser.display_name,
+              timezone: 'Asia/Ho_Chi_Minh',
+              bio: null,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/students/${studentId}`) {
+      return route.fulfill({
+        json: {
+          id: studentId,
+          display_name: 'Nguyễn Gia Bảo',
+          email: studentUser.email,
+          timezone: 'Asia/Ho_Chi_Minh',
+        },
+      });
+    }
+    if (path === '/enrollments') {
+      return route.fulfill({
+        json: {
+          items: [{ ...enrollment, student_display_name: 'Nguyễn Gia Bảo' }],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}`) {
+      return route.fulfill({ json: { ...enrollment, student_display_name: 'Nguyễn Gia Bảo' } });
+    }
+    if (path === `/enrollments/${enrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          totals: { available: 9, reserved: 2, consumed: 1 },
+          detailed_totals: {
+            available: 9,
+            lesson_reserved: 2,
+            consumed: 1,
+            refund_held: 0,
+            refunded: 0,
+          },
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/booking-options`) {
+      return route.fulfill({
+        json: {
+          enrollment_id: enrollmentId,
+          teacher_id: teacherId,
+          credits: { available: 9, reserved: 2, consumed: 1 },
+          first_payment_confirmed: true,
+          first_paid_lesson_mentor_only: false,
+          lesson_duration_minutes: 60,
+          earliest_slot: nextDaySlotStart,
+          latest_slot: new Date(vnMidnightMs + 28 * 24 * 3600_000).toISOString(),
+          default_weeks: 2,
+          min_weeks: 2,
+          max_weeks: 4,
+          single_block: null,
+          series_block: null,
+        },
+      });
+    }
+    if (path === '/lesson-slots') {
+      return route.fulfill({
+        json: [
+          {
+            availability_id: '00000000-0000-4000-8000-000000009711',
+            teacher_id: teacherId,
+            starts_at: nextDaySlotStart,
+            ends_at: nextDaySlotEnd,
+          },
+        ],
+      });
+    }
+    if (path === '/lessons' && req.method() === 'POST') {
+      return route.fulfill({
+        status: 201,
+        json: {
+          ...liveLessonRow,
+          id: newBookedLessonId,
+          starts_at: nextDaySlotStart,
+          ends_at: nextDaySlotEnd,
+        },
+      });
+    }
+    if (path === '/lessons') {
+      return route.fulfill({
+        json: {
+          items:
+            currentRole === 'student'
+              ? [liveLessonRow]
+              : useEveningOnlyTeacherLessons
+                ? eveningOnlyLessons
+                : teacherWeekLessons,
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}`) {
+      return route.fulfill({ json: liveLessonRow });
+    }
+    if (path === `/lessons/${lessonId}/classroom/token`) {
+      return route.fulfill({
+        json: {
+          mode: 'webrtc_p2p',
+          provider: 'webrtc_p2p',
+          session_id: '00000000-0000-4000-8000-000000009720',
+          room_id: `lesson:${lessonId}`,
+          participant_role: currentRole,
+          peer_connected: false,
+          room_url: null,
+          token: null,
+          ice_servers: [],
+          expires_at: new Date(now + 3600_000).toISOString(),
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}/classroom/presence`) {
+      return route.fulfill({ json: { ok: true, peer_connected: false } });
+    }
+    if (path === `/lessons/${lessonId}/classroom/scratchpad`) {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          shared_notes: '',
+          vocab_items: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
+        },
+      });
+    }
+    if (path === `/lessons/${lessonId}/attendance-log`) {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          events: [],
+          summary: {
+            teacher: { total_present_seconds: 0 },
+            student: { total_present_seconds: 0 },
+          },
+        },
+      });
+    }
+    if (path === '/notifications') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000009731',
+              lesson_id: null,
+              title: 'Bài tập đã được chấm điểm',
+              body: 'Giáo viên đã chấm điểm (90/100) cho bài nói.',
+              due_at: '2026-12-10T13:33:12.000Z',
+              status: 'delivered',
+              delivered_at: '2026-12-10T13:33:12.000Z',
+              read_at: null,
+              created_at: '2026-12-10T13:33:12.000Z',
+              action_url: `/student/bai-tap/${lessonId}`,
+              entity_type: 'assignment',
+              entity_id: lessonId,
+            },
+            {
+              id: '00000000-0000-4000-8000-000000009732',
+              lesson_id: lessonId,
+              title: 'Nhắc lịch học (trước 24 giờ)',
+              body: 'Bạn có buổi học ngày mai.',
+              due_at: '2026-12-10T12:00:00.000Z',
+              status: 'delivered',
+              delivered_at: '2026-12-10T12:03:00.000Z',
+              read_at: null,
+              created_at: '2026-12-09T12:00:00.000Z',
+              action_url: `/student/lich-hoc/${lessonId}`,
+              entity_type: 'lesson',
+              entity_id: lessonId,
+            },
+          ],
+          next_cursor: null,
+          unread_count: 2,
+        },
+      });
+    }
+    if (path === '/teacher/teaching-summary') {
+      return route.fulfill({
+        json: { month: vnToday.slice(0, 7), completed_lessons: 3, taught_hours: 3 },
+      });
+    }
+    if (path === '/teacher-availabilities' || path === '/substitute-requests') {
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    }
+    if (path === '/teacher/roster') {
+      return route.fulfill({ json: { as_of: nowIso, counts: { total: 1 }, items: [] } });
+    }
+    if (path === `/enrollments/${enrollmentId}/progress`) {
+      return route.fulfill({
+        json: {
+          rubric_version: 'internal-v1',
+          baseline: null,
+          latest: null,
+          skills: [],
+          lessons: { completed: 1, scheduled: 1, no_show: 0, cancelled: 0 },
+          assignments: { total: 0, submitted: 0, reviewed: 0, average_score: null },
+        },
+      });
+    }
+    if (path === '/ai-practice/recommendations') {
+      return route.fulfill({
+        json: {
+          recommendations: [],
+          weakest_skills: [],
+          due_review_count: 0,
+          daily_used: 0,
+          daily_limit: 10,
+        },
+      });
+    }
+    if (path === '/ai-practice/study-summary') {
+      return route.fulfill({
+        json: {
+          as_of_date: vnToday,
+          activity_heatmap: [],
+          skill_progress: [],
+          roadmap: { completed_goals: 0, total_goals: 0 },
+        },
+      });
+    }
+    if (path === `/enrollments/${enrollmentId}/pce-roadmap`) {
+      return route.fulfill({ json: { framework: null, modules: [], packages: [] } });
+    }
+    if (path === `/enrollments/${enrollmentId}/placement-assessment`) {
+      return route.fulfill({ json: { session: null } });
+    }
+    return route.fulfill({
+      json: { items: [], next_cursor: null, unread_count: 0, unread_total: 0 },
+    });
+  });
+
+  // 1. RETEST-ISS-03: Student dashboard highlights live lesson badge and direct classroom CTA
+  await page.goto(`/student?ho-so=${enrollmentId}`);
+  const liveBadge = page.getByTestId('dashboard-live-lesson-badge');
+  await expect(liveBadge).toBeVisible();
+  await expect(liveBadge).toContainText('Đang diễn ra');
+  const enterLiveCta = page.getByRole('link', { name: 'Vào lớp đang diễn ra', exact: true });
+  await expect(enterLiveCta).toBeVisible();
+  await expect(enterLiveCta).toHaveAttribute(
+    'href',
+    `/student/lop-hoc/${lessonId}?ho-so=${enrollmentId}`,
+  );
+
+  // 2. RETEST-ISS-01: Booking confirmation banner scrolls cleanly into viewport after confirming a slot
+  await page.goto(`/student/lich-hoc?ho-so=${enrollmentId}&dat=1`);
+  const firstSlotBtn = page.locator('.time-grid button').first();
+  await expect(firstSlotBtn).toBeVisible();
+  await firstSlotBtn.scrollIntoViewIfNeeded();
+  await firstSlotBtn.click();
+  await page.getByRole('button', { name: 'Xác nhận đặt buổi', exact: true }).click();
+  const confirmationBanner = page.getByTestId('booking-confirmation');
+  await expect(confirmationBanner).toBeVisible();
+  await expect
+    .poll(async () => {
+      return confirmationBanner.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= window.innerHeight;
+      });
+    })
+    .toBe(true);
+
+  // 3. RETEST-ISS-05: Notifications hide duplicate "Đã gửi:" on instant notifications, keep it on delayed reminders
+  await page.goto('/student/thong-bao');
+  const instantCard = page.locator('li', { hasText: 'Bài tập đã được chấm điểm' });
+  await expect(instantCard).toBeVisible();
+  await expect(instantCard).not.toContainText('Đã gửi:');
+  const delayedCard = page.locator('li', { hasText: 'Nhắc lịch học (trước 24 giờ)' });
+  await expect(delayedCard).toBeVisible();
+  await expect(delayedCard).toContainText('Đã gửi:');
+
+  // 4. RETEST-ISS-02: Teacher timeline auto-scrolls to evening lessons, keeps total width <= 1520px, renders readable blocks, and exposes Sáng/Chiều/Tối jumps
+  currentRole = 'teacher';
+  await page.goto('/teacher');
+  const gridScroll = page.locator('.schedule-grid-scroll');
+  await expect(gridScroll).toBeVisible();
+  await expect.poll(async () => gridScroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(200);
+  const eveningBlock = page.locator('.schedule-block').first();
+  await expect(eveningBlock).toBeVisible();
+  const timelineWidth = await page
+    .locator('.schedule-timeline')
+    .evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  expect(timelineWidth).toBeLessThanOrEqual(1520);
+
+  // Also test Sáng / Chiều / Tối quick-jump buttons + readable 1-hour block label without clipping
+  useEveningOnlyTeacherLessons = false;
+  await page.reload();
+  const periodGroup = page.getByRole('group', { name: 'Nhảy nhanh khung giờ', exact: true });
+  await expect(periodGroup).toBeVisible();
+  const morningCopyOverflow = await page
+    .locator('.schedule-block .schedule-block-copy')
+    .first()
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(morningCopyOverflow).toBeLessThanOrEqual(4);
+  await periodGroup.getByRole('button', { name: /Tối/ }).click();
+  await expect.poll(async () => gridScroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(200);
+  await periodGroup.getByRole('button', { name: /Sáng/ }).click();
+  await expect.poll(async () => gridScroll.evaluate((el) => el.scrollLeft)).toBe(0);
+
+  // 5. RETEST-ISS-04: Teacher classroom scratchpad stacks vocab inputs full-width at 1280x720 without clipping
+  await page.goto(`/teacher/lop-hoc/${lessonId}`);
+  await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
+  const termInput = page.getByPlaceholder('Từ / cụm từ (vd: follow up)');
+  const meaningInput = page.getByPlaceholder('Nghĩa (không bắt buộc)');
+  await expect(termInput).toBeVisible();
+  await expect(meaningInput).toBeVisible();
+  const termBox = await termInput.boundingBox();
+  const meaningBox = await meaningInput.boundingBox();
+  expect(termBox).not.toBeNull();
+  expect(meaningBox).not.toBeNull();
+  expect(termBox?.width ?? 0).toBeGreaterThanOrEqual(240);
+  expect(meaningBox?.width ?? 0).toBeGreaterThanOrEqual(240);
+  expect(meaningBox?.y ?? 0).toBeGreaterThan((termBox?.y ?? 0) + (termBox?.height ?? 0) - 2);
+  const overflowPx = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflowPx).toBeLessThanOrEqual(0);
+});

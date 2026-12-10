@@ -40,6 +40,45 @@ export function getClassroomWindowState(
   return { state: 'open' };
 }
 
+export interface DashboardLiveLessonState<
+  T extends Pick<Lesson, 'starts_at' | 'ends_at' | 'status'> = Lesson,
+> {
+  lesson: T;
+  phase: 'live' | 'opening_soon';
+}
+
+export function resolveDashboardLiveLesson<
+  T extends Pick<Lesson, 'starts_at' | 'ends_at' | 'status'>,
+>(lessons: readonly T[], nowMs: number = Date.now()): DashboardLiveLessonState<T> | null {
+  let bestLive: { lesson: T; startMs: number } | null = null;
+  let bestOpeningSoon: { lesson: T; startMs: number } | null = null;
+
+  for (const lesson of lessons) {
+    if (lesson.status !== 'scheduled') continue;
+    const startMs = Date.parse(lesson.starts_at);
+    const endMs = Date.parse(lesson.ends_at);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue;
+
+    if (startMs <= nowMs && nowMs < endMs) {
+      if (!bestLive || startMs < bestLive.startMs) {
+        bestLive = { lesson, startMs };
+      }
+      continue;
+    }
+
+    const opensAtMs = startMs - CLASSROOM_OPEN_BEFORE_START_MS;
+    if (opensAtMs <= nowMs && nowMs < startMs) {
+      if (!bestOpeningSoon || startMs < bestOpeningSoon.startMs) {
+        bestOpeningSoon = { lesson, startMs };
+      }
+    }
+  }
+
+  if (bestLive) return { lesson: bestLive.lesson, phase: 'live' };
+  if (bestOpeningSoon) return { lesson: bestOpeningSoon.lesson, phase: 'opening_soon' };
+  return null;
+}
+
 export function formatWaitDurationVi(minutes: number): string {
   if (minutes < 60) return `${minutes} phút`;
   const hours = Math.floor(minutes / 60);

@@ -71,6 +71,8 @@ export function LessonBooking({
   const previewRequest = useRef<{ scope: string; controller: AbortController }>(undefined);
   const [selectedWeeks, setSelectedWeeks] = useState<number[]>([]);
   const [confirmation, setConfirmation] = useState('');
+  const [confirmationSeq, setConfirmationSeq] = useState(0);
+  const confirmationRef = useRef<HTMLDivElement | null>(null);
   const [bookedLessonId, setBookedLessonId] = useState<string | null>(null);
   const action = useAction();
   const teachers = useLoad(enrollment.id + ':booking-teachers', loadTeachers);
@@ -173,6 +175,25 @@ export function LessonBooking({
     if (start < weekStart(today)) setStart(weekStart(today));
   }, [today, start]);
 
+  useEffect(() => {
+    if (!confirmation || confirmationSeq === 0) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const el = confirmationRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const topClearance = 80;
+      const inView = rect.top >= topClearance && rect.bottom <= window.innerHeight;
+      if (!inView) {
+        const reduced =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      }
+      el.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [confirmation, confirmationSeq]);
+
   function moveWeek(next: string) {
     setStart(next);
     setDay(undefined);
@@ -248,32 +269,39 @@ export function LessonBooking({
         }
       />
       {confirmation && (
-        <Notice>
-          <div className="flex flex-col gap-2">
-            <span>{confirmation}</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {role === 'student' && bookedLessonId && (
-                <Button asChild size="sm">
-                  <Link
-                    to={
-                      '/student/lich-hoc/' +
-                      encodeURIComponent(bookedLessonId) +
-                      '?ho-so=' +
-                      encodeURIComponent(enrollment.id)
-                    }
-                  >
-                    Xem buổi học vừa đặt
+        <div
+          ref={confirmationRef}
+          tabIndex={-1}
+          data-testid="booking-confirmation"
+          className="scroll-mt-24 outline-none"
+        >
+          <Notice>
+            <div className="flex flex-col gap-2">
+              <span>{confirmation}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {role === 'student' && bookedLessonId && (
+                  <Button asChild size="sm">
+                    <Link
+                      to={
+                        '/student/lich-hoc/' +
+                        encodeURIComponent(bookedLessonId) +
+                        '?ho-so=' +
+                        encodeURIComponent(enrollment.id)
+                      }
+                    >
+                      Xem buổi học vừa đặt
+                    </Link>
+                  </Button>
+                )}
+                <Button asChild variant="outline" size="sm">
+                  <Link to={schedulePath + '?ho-so=' + encodeURIComponent(enrollment.id)}>
+                    Xem lịch học
                   </Link>
                 </Button>
-              )}
-              <Button asChild variant="outline" size="sm">
-                <Link to={schedulePath + '?ho-so=' + encodeURIComponent(enrollment.id)}>
-                  Xem lịch học
-                </Link>
-              </Button>
+              </div>
             </div>
-          </div>
-        </Notice>
+          </Notice>
+        </div>
       )}
       {action.error && !slot && !seriesPreview && <Notice error>{action.error}</Notice>}
       {studentBlock ? (
@@ -667,6 +695,7 @@ export function LessonBooking({
                     setSlot(undefined);
                     setBookedLessonId(created?.id ?? null);
                     setConfirmation('Đã đặt buổi học. Bạn có thể xem buổi này trong lịch học.');
+                    setConfirmationSeq((seq) => seq + 1);
                     await refreshEnrollment().catch(() => undefined);
                     reloadBooking();
                   },
@@ -842,6 +871,7 @@ export function LessonBooking({
                     setConfirmation(
                       `Đã đặt chuỗi ${created.lessons.length} buổi học hàng tuần (${created.local_time}).`,
                     );
+                    setConfirmationSeq((seq) => seq + 1);
                     await refreshEnrollment().catch(() => undefined);
                     reloadBooking();
                   },

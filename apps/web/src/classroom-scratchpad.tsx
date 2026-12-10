@@ -433,7 +433,7 @@ export function ClassroomScratchpad({
             className="flex flex-col gap-2 rounded-xl border border-border bg-muted/20 p-3"
             onSubmit={handleAddVocab}
           >
-            <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2">
               <Input
                 aria-label="Từ hoặc cụm từ mới"
                 placeholder="Từ / cụm từ (vd: follow up)"

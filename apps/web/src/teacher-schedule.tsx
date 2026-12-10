@@ -52,21 +52,30 @@ import {
   avatarTone,
   buildScheduleSearch,
   classifyLessonStatus,
+  computeInitialTimelineScrollHour,
   computeScheduleCoverage,
+  computeTimelineScrollLeft,
   computeTimelineWindow,
+  countLessonsByTimelinePeriod,
   dayAvailabilitiesForKey,
   formatBlockTime,
   formatHourTick,
   formatHoursTotal,
   groupCoursesFromEnrollments,
   parseScheduleParams,
+  resolveActiveTimelinePeriod,
   resolveStudentName,
   studentInitials,
+  TIMELINE_PERIOD_JUMPS,
   timelineStatusLabels,
   vietnamMinutesOfDay,
   weekDays,
 } from './teacher-schedule-data';
-import type { ScheduleStatusFilter, ScheduleUrlState } from './teacher-schedule-data';
+import type {
+  ScheduleStatusFilter,
+  ScheduleUrlState,
+  TimelinePeriodJumpId,
+} from './teacher-schedule-data';
 import { LessonDetailPopover } from './teacher-schedule-popover';
 import { ScheduleTrackCanvas } from './teacher-schedule-track';
 import { useTeacherWorkspace } from './teacher-shell';
@@ -82,7 +91,8 @@ function formatShortWeekdayInTimezone(date: Date, tz: string): string {
   }).format(date);
 }
 
-const HOUR_COLUMN_WIDTH_PX = 94;
+const HOUR_COLUMN_WIDTH_PX = 95;
+const MAX_TIMELINE_TRACK_WIDTH_PX = 1332;
 
 export function TeachingSchedule({ user }: { user: User }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -117,6 +127,10 @@ export function TeachingSchedule({ user }: { user: User }) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const suppressTrackClickRef = useRef(false);
   const suppressCleanupRef = useRef<(() => void) | null>(null);
+  const [activePeriod, setActivePeriod] = useState<TimelinePeriodJumpId>('morning');
+  const userScrolledScopeRef = useRef(false);
+  const lastScopeKeyRef = useRef('');
+  const lastAutoScrollKeyRef = useRef('');
 
   useEffect(() => () => suppressCleanupRef.current?.(), []);
 
@@ -568,7 +582,122 @@ export function TeachingSchedule({ user }: { user: User }) {
         )} · ${groupBy === 'student' ? 'THEO HỌC VIÊN' : 'THEO NGÀY'}`;
 
   const hoursCount = timelineWindow.endHour - timelineWindow.startHour;
-  const trackMinWidth = Math.max(920, hoursCount * HOUR_COLUMN_WIDTH_PX);
+  const trackMinWidth = Math.min(
+    MAX_TIMELINE_TRACK_WIDTH_PX,
+    Math.max(920, hoursCount * HOUR_COLUMN_WIDTH_PX),
+  );
+  const isHorizontalTimeline = !(viewMode === 'week' && groupBy === 'student');
+  const periodCounts = useMemo(
+    () => countLessonsByTimelinePeriod(visibleLessons),
+    [visibleLessons],
+  );
+  const timelineScopeKey = `${start}:${viewMode}:${groupBy}:${courseFilter}:${statusFilter}`;
+  const timelineContentKey = `${timelineScopeKey}:${visibleLessons.length > 0 ? 'L' : '0'}:${scopedAvailabilities.length > 0 ? 'A' : '0'}:${timelineWindow.startHour}-${timelineWindow.endHour}`;
+  const latestNowRef = useRef({ nowMs, nowMin, todayKey });
+  latestNowRef.current = { nowMs, nowMin, todayKey };
+
+  useEffect(() => {
+    if (lastScopeKeyRef.current !== timelineScopeKey) {
+      lastScopeKeyRef.current = timelineScopeKey;
+      userScrolledScopeRef.current = false;
+      lastAutoScrollKeyRef.current = '';
+    }
+    if (!isReady || !isHorizontalTimeline) return;
+    if (userScrolledScopeRef.current || lastAutoScrollKeyRef.current === timelineContentKey) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (userScrolledScopeRef.current) return;
+      const stickyEl = container.querySelector<HTMLElement>('.schedule-sticky-col');
+      const stickyWidth = stickyEl?.offsetWidth ?? 188;
+      const viewportWidth = Math.max(240, container.clientWidth - stickyWidth);
+      const actualTrackWidth = Math.max(trackMinWidth, container.scrollWidth - stickyWidth);
+      const visibleHours = Math.max(
+        2,
+        (viewportWidth / Math.max(1, actualTrackWidth)) * Math.max(1, hoursCount),
+      );
+      const { nowMs: currentMs, nowMin: currentMin, todayKey: currentToday } = latestNowRef.current;
+      const targetHour = computeInitialTimelineScrollHour({
+        timelineWindow,
+        lessons: visibleLessons,
+        availabilities: scopedAvailabilities,
+        includesToday: timelineDays.includes(currentToday),
+        todayKey: currentToday,
+        nowMs: currentMs,
+        nowMin: currentMin,
+        visibleHours,
+      });
+      const left = computeTimelineScrollLeft(
+        targetHour,
+        timelineWindow,
+        actualTrackWidth,
+        viewportWidth,
+      );
+      container.scrollLeft = left;
+      lastAutoScrollKeyRef.current = timelineContentKey;
+      setActivePeriod(
+        resolveActiveTimelinePeriod(left, actualTrackWidth, viewportWidth, timelineWindow),
+      );
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    isReady,
+    isHorizontalTimeline,
+    timelineScopeKey,
+    timelineContentKey,
+    trackMinWidth,
+    hoursCount,
+    timelineWindow,
+    visibleLessons,
+    scopedAvailabilities,
+    timelineDays,
+  ]);
+
+  const handleTimelineScroll = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const stickyEl = container.querySelector<HTMLElement>('.schedule-sticky-col');
+    const stickyWidth = stickyEl?.offsetWidth ?? 188;
+    const viewportWidth = Math.max(240, container.clientWidth - stickyWidth);
+    const actualTrackWidth = Math.max(trackMinWidth, container.scrollWidth - stickyWidth);
+    setActivePeriod(
+      resolveActiveTimelinePeriod(
+        container.scrollLeft,
+        actualTrackWidth,
+        viewportWidth,
+        timelineWindow,
+      ),
+    );
+  }, [trackMinWidth, timelineWindow]);
+
+  const handleJumpToPeriod = useCallback(
+    (jump: (typeof TIMELINE_PERIOD_JUMPS)[number]) => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      userScrolledScopeRef.current = true;
+      setActivePeriod(jump.id);
+      const stickyEl = container.querySelector<HTMLElement>('.schedule-sticky-col');
+      const stickyWidth = stickyEl?.offsetWidth ?? 188;
+      const viewportWidth = Math.max(240, container.clientWidth - stickyWidth);
+      const actualTrackWidth = Math.max(trackMinWidth, container.scrollWidth - stickyWidth);
+      const left = computeTimelineScrollLeft(
+        jump.startHour,
+        timelineWindow,
+        actualTrackWidth,
+        viewportWidth,
+      );
+      const reduced =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
+      } else {
+        container.scrollLeft = left;
+      }
+    },
+    [trackMinWidth, timelineWindow],
+  );
 
   const availCountLabel = availabilitiesError
     ? 'Chưa tải được giờ rảnh'
@@ -914,6 +1043,25 @@ export function TeachingSchedule({ user }: { user: User }) {
               </Link>
             )}
           </div>
+          {isHorizontalTimeline && isReady && (
+            <div className="schedule-period-jumps" role="group" aria-label="Nhảy nhanh khung giờ">
+              {TIMELINE_PERIOD_JUMPS.map((jump) => {
+                const count = periodCounts[jump.id];
+                return (
+                  <button
+                    key={jump.id}
+                    type="button"
+                    aria-pressed={activePeriod === jump.id}
+                    title={`${jump.label} (${jump.rangeLabel})${count > 0 ? ` · ${count} buổi` : ''}`}
+                    onClick={() => handleJumpToPeriod(jump)}
+                  >
+                    <span>{jump.label}</span>
+                    {count > 0 && <span className="schedule-period-count">{count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="schedule-legend" aria-label="Chú giải trạng thái">
             {(
               [
@@ -1034,7 +1182,20 @@ export function TeachingSchedule({ user }: { user: User }) {
             </div>
           </div>
         ) : (
-          <div ref={scrollContainerRef} className="schedule-grid-scroll">
+          <div
+            ref={scrollContainerRef}
+            className="schedule-grid-scroll"
+            onScroll={handleTimelineScroll}
+            onWheel={() => {
+              userScrolledScopeRef.current = true;
+            }}
+            onPointerDown={() => {
+              userScrolledScopeRef.current = true;
+            }}
+            onTouchStart={() => {
+              userScrolledScopeRef.current = true;
+            }}
+          >
             <div
               className="schedule-timeline"
               style={{ minWidth: `calc(var(--schedule-sticky-col, 188px) + ${trackMinWidth}px)` }}

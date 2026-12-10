@@ -1229,6 +1229,63 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   gap: 12px;
 }
 
+.teacher-schedule-page .schedule-period-jumps {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--fd-color-line);
+  background: var(--tw-surface-3);
+}
+
+.teacher-schedule-page .schedule-period-jumps button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tw-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--fd-duration-press) var(--fd-ease-out),
+    color var(--fd-duration-press) var(--fd-ease-out);
+}
+
+.teacher-schedule-page .schedule-period-jumps button:hover {
+  color: var(--tw-ink);
+}
+
+.teacher-schedule-page .schedule-period-jumps button[aria-pressed='true'] {
+  background: var(--tw-surface);
+  color: var(--tw-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(17 19 24 / 0.08);
+}
+
+.teacher-schedule-page .schedule-period-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--tw-surface-2);
+  border: 1px solid var(--fd-color-line);
+  color: var(--tw-ink);
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .teacher-schedule-page .schedule-legend-item {
   display: inline-flex;
   align-items: center;
@@ -1652,11 +1709,12 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   position: absolute;
   min-width: 44px;
   height: 46px;
-  padding: 3px 5px;
+  padding: 3px 4px 3px 6px;
   border-radius: 8px;
-  border-width: 1px;
+  border-width: 1px 1px 1px 3px;
   border-style: var(--status-border-style, solid);
   border-color: var(--status-border, var(--tw-border-soft));
+  border-left-color: var(--status-dot, #1a96f0);
   background: var(--status-bg, var(--tw-surface-3));
   color: var(--status-fg, var(--tw-ink));
   box-shadow: 0 1px 2px rgb(17 19 24 / 0.05);
@@ -1675,23 +1733,13 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 .teacher-schedule-page .schedule-block-copy {
   display: block;
   min-width: 0;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 500;
   line-height: 1.25;
+  letter-spacing: -0.015em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.teacher-schedule-page .schedule-block-copy::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 4px;
-  vertical-align: 1px;
-  border-radius: 50%;
-  background: var(--status-dot, #1a96f0);
 }
 
 .teacher-schedule-page .schedule-block-time {

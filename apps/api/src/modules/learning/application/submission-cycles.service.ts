@@ -9,7 +9,11 @@ import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
 import { enrollmentFor } from '../../academics/academics.public';
 import { appendAudit } from '../../audit/audit.public';
-import { deliverNotification } from '../../notifications/notifications.public';
+import {
+  deliverNotificationAndEmail,
+  formatLessonTimeForTimezone,
+  recipientTimezone,
+} from '../../notifications/notifications.public';
 import { AssignmentsRepository } from '../infrastructure/assignments.repository';
 import { SubmissionCyclesRepository } from '../infrastructure/submission-cycles.repository';
 import type { RevisionInput } from '../presentation/learning-cycles.contract';
@@ -196,12 +200,16 @@ export class SubmissionCyclesService {
           ])
         ).rows[0];
         if (target) {
-          await deliverNotification(tx, {
+          const studentTz = await recipientTimezone(tx, target.student_id, 'student');
+          const formattedDue = formatLessonTimeForTimezone(due, studentTz);
+          await deliverNotificationAndEmail(tx, {
             userId: target.student_id,
             lessonId: assignment.lesson_id ?? null,
             dedupeKey: `revision:${id}:requested:${target.student_id}`,
             title: 'Giáo viên yêu cầu sửa bài tập',
-            body: `Giáo viên đã yêu cầu bạn chỉnh sửa và nộp lại bài "${assignment.title}". Hãy xem hướng dẫn chi tiết.`,
+            body: `Giáo viên đã yêu cầu bạn chỉnh sửa và nộp lại bài "${assignment.title}" trước ${formattedDue}. Hãy xem hướng dẫn chi tiết.`,
+            templateKey: 'submission.revision_requested',
+            category: 'learning',
             actionUrl: `/student/bai-tap/${assignment.id}?ho-so=${assignment.enrollment_id}`,
             entityType: 'assignment',
             entityId: assignment.id,
@@ -209,6 +217,7 @@ export class SubmissionCyclesService {
               assignment_id: assignment.id,
               submission_id: submissionId,
               revision_request_id: id,
+              revision_due_at: due.toISOString(),
             },
             now,
           });

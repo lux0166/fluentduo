@@ -453,7 +453,7 @@ export class AssignmentsService {
           previous_version: current?.version ?? 0,
           version: result.version,
         });
-        await deliverNotification(tx, {
+        await deliverNotificationAndEmail(tx, {
           userId: assignment.teacher_id,
           lessonId: assignment.lesson_id ?? null,
           dedupeKey: `submission:${result.id}:v${result.version}:${assignment.teacher_id}`,
@@ -461,9 +461,17 @@ export class AssignmentsService {
           body: revision
             ? `Học viên vừa nộp lại bài "${assignment.title}" theo yêu cầu chỉnh sửa.`
             : `Học viên vừa nộp bài "${assignment.title}". Hãy vào chấm điểm và phản hồi.`,
+          templateKey: revision ? 'submission.revision_submitted' : 'submission.submitted',
+          category: 'learning',
           actionUrl: `/teacher/hoc-vien/bai-tap/${assignment.id}?ho-so=${assignment.enrollment_id}`,
           entityType: 'assignment',
           entityId: assignment.id,
+          payload: {
+            assignment_id: assignment.id,
+            submission_id: result.id,
+            version: result.version,
+            is_revision: revision,
+          },
           now: this.clock.now(),
         });
         return {

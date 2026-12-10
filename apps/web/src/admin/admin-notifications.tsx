@@ -15,6 +15,7 @@ import { notifyUnreadNotificationsChanged } from '../components/shell/notificati
 import { errorCode, errorMessage } from '../copy';
 import { useCursorHistory } from '../cursor-history';
 import { fullDay, timeLabel } from '../dates';
+import { shouldShowDeliveredTimestamp } from '../notifications-utils';
 import { uncertainWrite } from '../setup-forms';
 import { keepFocusedControlVisible, useFormFocusVisibility } from '../ui';
 import { Alert, AlertDescription } from '@/admin/ui/alert';
@@ -274,37 +275,47 @@ export function AdminNotificationsPage({
                       {row.body}
                     </p>
 
-                    <dl className="flex flex-wrap gap-x-6 gap-y-2 text-[13px] leading-[16px] font-medium">
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
-                        <IconClock className="size-3.5 shrink-0" aria-hidden="true" />
-                        <dt>Dự kiến gửi:</dt>
-                        <dd className="text-foreground tabular-nums">
-                          <time dateTime={row.due_at}>
-                            {fullDay(row.due_at)} · {timeLabel(row.due_at)}
-                          </time>
-                        </dd>
-                      </div>
-                      {row.delivered_at && (
-                        <div className="flex items-center gap-1.5 text-muted-foreground">
-                          <dt>Đã gửi:</dt>
-                          <dd className="text-foreground tabular-nums">
-                            <time dateTime={row.delivered_at}>
-                              {fullDay(row.delivered_at)} · {timeLabel(row.delivered_at)}
-                            </time>
-                          </dd>
-                        </div>
-                      )}
-                      {row.read_at && (
-                        <div className="flex items-center gap-1.5 text-muted-foreground">
-                          <dt>Đọc lúc:</dt>
-                          <dd className="text-foreground tabular-nums">
-                            <time dateTime={row.read_at}>
-                              {fullDay(row.read_at)} · {timeLabel(row.read_at)}
-                            </time>
-                          </dd>
-                        </div>
-                      )}
-                    </dl>
+                    {(() => {
+                      const formatMinute = (iso: string) => `${fullDay(iso)} · ${timeLabel(iso)}`;
+                      const showDelivered = shouldShowDeliveredTimestamp(
+                        row.due_at,
+                        row.delivered_at,
+                        formatMinute,
+                      );
+                      return (
+                        <dl className="flex flex-wrap gap-x-6 gap-y-2 text-[13px] leading-[16px] font-medium">
+                          <div className="flex items-center gap-1.5 text-muted-foreground">
+                            <IconClock className="size-3.5 shrink-0" aria-hidden="true" />
+                            <dt>
+                              {row.delivered_at && !showDelivered
+                                ? 'Thời gian gửi:'
+                                : 'Dự kiến gửi:'}
+                            </dt>
+                            <dd className="text-foreground tabular-nums">
+                              <time dateTime={row.due_at}>{formatMinute(row.due_at)}</time>
+                            </dd>
+                          </div>
+                          {showDelivered && row.delivered_at && (
+                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                              <dt>Đã gửi:</dt>
+                              <dd className="text-foreground tabular-nums">
+                                <time dateTime={row.delivered_at}>
+                                  {formatMinute(row.delivered_at)}
+                                </time>
+                              </dd>
+                            </div>
+                          )}
+                          {row.read_at && (
+                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                              <dt>Đọc lúc:</dt>
+                              <dd className="text-foreground tabular-nums">
+                                <time dateTime={row.read_at}>{formatMinute(row.read_at)}</time>
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                      );
+                    })()}
 
                     {(row.lesson_id || isUnread) && (
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">

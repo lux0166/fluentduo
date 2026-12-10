@@ -28,6 +28,8 @@ import {
   inferNotificationDeepLink,
 } from '../../apps/api/src/modules/notifications/notifications.public';
 import { AssignmentsService } from '../../apps/api/src/modules/learning/application/assignments.service';
+import { SubmissionCyclesService } from '../../apps/api/src/modules/learning/application/submission-cycles.service';
+import type { Idempotency } from '../../apps/api/src/shared/idempotency/idempotency';
 import type {
   Assignment,
   AssignmentsRepository,
@@ -559,7 +561,7 @@ test('AssignmentsService emits accurate deep-link notifications and email outbox
   assert.equal(notifications[1]?.actionUrl, `/student/bai-tap/${created.id}?ho-so=${enrollmentId}`);
   assert.equal(notifications[1]?.entityId, created.id);
 
-  // 3. Submit assignment -> notifies teacher with /teacher/hoc-vien/bai-tap/:assignmentId?ho-so=:enrollmentId (NOT submissionId!)
+  // 3. Submit assignment -> notifies teacher with /teacher/hoc-vien/bai-tap/:assignmentId?ho-so=:enrollmentId (NOT submissionId!) AND enqueues submission.submitted email
   await service.submit(studentActor, created.id, {
     answer_text: 'Remote work improves flexibility and reduces commute time.',
     answer_url: null,
@@ -573,8 +575,11 @@ test('AssignmentsService emits accurate deep-link notifications and email outbox
   );
   assert.equal(notifications[2]?.entityType, 'assignment');
   assert.equal(notifications[2]?.entityId, created.id);
+  assert.equal(emails.length, 2);
+  assert.equal(emails[1]?.toEmail, 'teacher@example.invalid');
+  assert.equal(emails[1]?.templateKey, 'submission.submitted');
 
-  // 4. Review assignment -> notifies student with score & assignment deep link
+  // 4. Review assignment -> notifies student with score & assignment deep link + enqueues submission.reviewed email
   await service.review(teacherActor, submissionId, {
     score: 88,
     feedback: 'Clear thesis and strong examples.',
@@ -586,6 +591,9 @@ test('AssignmentsService emits accurate deep-link notifications and email outbox
   assert.equal(notifications[3]?.entityType, 'assignment');
   assert.equal(notifications[3]?.entityId, created.id);
   assert.match(String(notifications[3]?.body), /88\/100/);
+  assert.equal(emails.length, 3);
+  assert.equal(emails[2]?.toEmail, 'student@example.invalid');
+  assert.equal(emails[2]?.templateKey, 'submission.reviewed');
 
   // 5. Remove unsubmitted assignment -> notifies student with list URL /student/bai-tap?ho-so=:enrollmentId (NOT deleted ID!)
   const toDelete = await service.create(teacherActor, {
@@ -651,5 +659,291 @@ test('inferNotificationDeepLink classifies revision: keys as assignment and deli
   assert.equal(
     outboxPayloads[0]?.action_url,
     '/teacher/buoi-hoc/00000000-0000-4000-8000-000000007711',
+  );
+});
+
+test('RETEST-ISS-06: SubmissionCyclesService.request and revision resubmission enqueue email_outbox rows and honor notification_preferences', async () => {
+  const clock = new FixedClock();
+  const config = new AppConfig({
+    APP_ORIGIN: 'https://test.fluentduo.tech',
+    DATABASE_URL: 'postgresql://unused',
+    CSRF_SECRET: 'unit-fixture-secret-with-at-least-32-chars',
+  });
+  const teacherId = '00000000-0000-4000-8000-000000008801';
+  const studentId = '00000000-0000-4000-8000-000000008802';
+  const enrollmentId = '00000000-0000-4000-8000-000000008803';
+  const assignmentId = '00000000-0000-4000-8000-000000008804';
+  const submissionId = '00000000-0000-4000-8000-000000008805';
+  const attemptId = '00000000-0000-4000-8000-000000008806';
+  const reviewId = '00000000-0000-4000-8000-000000008807';
+  const revisionId = '00000000-0000-4000-8000-000000008808';
+
+  const teacherActor: Actor = {
+    id: teacherId,
+    display_name: 'Teacher Test',
+    email: 'teacher@example.invalid',
+    roles: ['teacher'],
+    permissions: [],
+    session_id: '00000000-0000-4000-8000-000000008810',
+    csrf_token_hash: hashToken(newToken()),
+    must_change_password: false,
+    mfa_verified: true,
+  };
+  const studentActor: Actor = {
+    id: studentId,
+    display_name: 'Student Test',
+    email: 'student@example.invalid',
+    roles: ['student'],
+    permissions: [],
+    session_id: '00000000-0000-4000-8000-000000008811',
+    csrf_token_hash: hashToken(newToken()),
+    must_change_password: false,
+    mfa_verified: true,
+  };
+
+  let learningEmailEnabled = true;
+  const recordedNotifs: Array<{
+    userId: unknown;
+    title: unknown;
+    body: unknown;
+    actionUrl: unknown;
+  }> = [];
+  const recordedOutbox: Array<{
+    userId: unknown;
+    toEmail: unknown;
+    templateKey: unknown;
+    subject: unknown;
+    payload: Record<string, unknown>;
+  }> = [];
+
+  const fakeTx = {
+    query: async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('FROM enrollments')) {
+        return {
+          rows: [
+            {
+              id: enrollmentId,
+              student_id: studentId,
+              mentor_id: teacherId,
+              status: 'active',
+              onboarding_status: 'ready',
+              version: 1,
+            },
+          ],
+        };
+      }
+      if (sql.includes('student_profiles') && sql.includes('timezone')) {
+        return { rows: [{ timezone: 'Asia/Ho_Chi_Minh' }] };
+      }
+      if (sql.includes('SELECT email FROM users WHERE id=$1')) {
+        return {
+          rows: [
+            {
+              email:
+                params[0] === studentId ? 'student@example.invalid' : 'teacher@example.invalid',
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM notification_preferences')) {
+        return {
+          rows: [
+            {
+              user_id: params[0],
+              email_booking_enabled: true,
+              email_billing_enabled: true,
+              email_learning_enabled: learningEmailEnabled,
+              email_marketing_enabled: false,
+              version: 1,
+              updated_at: clock.now(),
+            },
+          ],
+        };
+      }
+      if (sql.includes('INSERT INTO notifications')) {
+        recordedNotifs.push({
+          userId: params[1],
+          title: params[4],
+          body: params[5],
+          actionUrl: params[7],
+        });
+        return { rows: [{ id: params[0] }] };
+      }
+      if (sql.includes('INSERT INTO email_outbox')) {
+        recordedOutbox.push({
+          userId: params[1],
+          toEmail: params[2],
+          templateKey: params[3],
+          subject: params[4],
+          payload: JSON.parse(String(params[5] ?? '{}')) as Record<string, unknown>,
+        });
+        return { rows: [{ id: params[0] }] };
+      }
+      return { rows: [] };
+    },
+  } as unknown as SqlClient;
+
+  const fakeDb = {
+    transaction: async <T>(fn: (tx: SqlClient) => Promise<T>) => fn(fakeTx),
+    query: fakeTx.query,
+  } as unknown as Database;
+
+  const fakeIdem = {
+    execute: async <T>(
+      _actor: Actor,
+      _scope: string,
+      _key: unknown,
+      _input: unknown,
+      run: (tx: SqlClient) => Promise<T>,
+    ) => run(fakeTx),
+  } as unknown as Idempotency;
+
+  let currentSubmission: Submission = {
+    id: submissionId,
+    assignment_id: assignmentId,
+    student_id: studentId,
+    answer_text: 'Initial answer',
+    answer_url: null,
+    score: 82,
+    feedback: 'Add a concrete example.',
+    reviewer_id: teacherId,
+    attempt_no: 1,
+    submitted_at: new Date('2026-12-10T07:00:00.000Z'),
+    reviewed_at: new Date('2026-12-10T07:30:00.000Z'),
+    revision_request_id: null,
+    revision_instructions: null,
+    revision_due_at: null,
+    version: 2,
+  };
+  const assignmentRow: Assignment = {
+    id: assignmentId,
+    enrollment_id: enrollmentId,
+    lesson_id: null,
+    teacher_id: teacherId,
+    focus_skill: 'writing',
+    title: 'Email Follow-up Writing',
+    instructions: 'Write a concise business follow-up email.',
+    due_at: new Date('2026-12-15T14:00:00.000Z'),
+    action_due_at: new Date('2026-12-15T14:00:00.000Z'),
+    submission_state: 'reviewed',
+    version: 1,
+    created_at: '2026-12-10T06:00:00.000Z',
+  };
+
+  const fakeAssignmentsRepo = {
+    find: async () => assignmentRow,
+    submission: async () => currentSubmission,
+    submissionById: async () => currentSubmission,
+    submissionRecord: async () => null,
+    submit: async (_tx: SqlClient, _id: string, answerText: string, answerUrl: string | null) => {
+      currentSubmission = {
+        ...currentSubmission,
+        answer_text: answerText,
+        answer_url: answerUrl,
+        reviewed_at: null,
+        revision_request_id: null,
+        revision_due_at: null,
+        version: currentSubmission.version + 1,
+      };
+    },
+  } as unknown as AssignmentsRepository;
+
+  const fakeCyclesRepo = {
+    latestAttempt: async () => ({ id: attemptId }),
+    latestRevisions: async () => [],
+    latestReviews: async () => [{ id: reviewId }],
+    createRevision: async () => revisionId,
+    revision: async (_tx: SqlClient, id: string) => ({
+      id,
+      submission_id: submissionId,
+      review_id: reviewId,
+      requested_by: teacherId,
+      instructions: 'Add 1 concrete metric in paragraph 2.',
+      due_at: new Date('2026-12-13T14:00:00.000Z'),
+      status: 'open',
+      fulfilled_at: null,
+      cancelled_at: null,
+      cancellation_reason: null,
+      created_at: clock.now(),
+    }),
+    fulfill: async () => undefined,
+  } as unknown as SubmissionCyclesRepository;
+
+  const cyclesService = new SubmissionCyclesService(
+    fakeDb,
+    clock,
+    new Pagination(config),
+    fakeIdem,
+    fakeAssignmentsRepo,
+    fakeCyclesRepo,
+  );
+
+  // 1. Revision request delivers both in-app notification & email_outbox row with student-TZ deadline
+  const revDueIso = '2026-12-13T14:00:00.000Z'; // 21:00 13/12/2026 Asia/Ho_Chi_Minh
+  const res = await cyclesService.request(
+    teacherActor,
+    submissionId,
+    {
+      version: 2,
+      instructions: 'Add 1 concrete metric in paragraph 2.',
+      due_at: revDueIso,
+    },
+    'idem-rev-1',
+  );
+  assert.equal(res.status, 201);
+  assert.equal(recordedNotifs.length, 1);
+  assert.equal(recordedNotifs[0]?.userId, studentId);
+  assert.equal(recordedNotifs[0]?.title, 'Giáo viên yêu cầu sửa bài tập');
+  assert.match(String(recordedNotifs[0]?.body), /21:00/);
+  assert.equal(recordedOutbox.length, 1);
+  assert.equal(recordedOutbox[0]?.toEmail, 'student@example.invalid');
+  assert.equal(recordedOutbox[0]?.templateKey, 'submission.revision_requested');
+  assert.equal(
+    recordedOutbox[0]?.payload.action_url,
+    `/student/bai-tap/${assignmentId}?ho-so=${enrollmentId}`,
+  );
+  assert.equal(recordedOutbox[0]?.payload.revision_due_at, revDueIso);
+
+  // 2. When email_learning_enabled=false, in-app notification still fires but email_outbox is skipped
+  learningEmailEnabled = false;
+  await cyclesService.request(
+    teacherActor,
+    submissionId,
+    {
+      version: 2,
+      instructions: 'Second check with email opted out.',
+      due_at: revDueIso,
+    },
+    'idem-rev-2',
+  );
+  assert.equal(recordedNotifs.length, 2);
+  assert.equal(recordedOutbox.length, 1);
+
+  // 3. Revision resubmission notifies teacher with submission.revision_submitted email when enabled
+  learningEmailEnabled = true;
+  currentSubmission = {
+    ...currentSubmission,
+    revision_request_id: revisionId,
+    revision_due_at: new Date(revDueIso),
+  };
+  const assignmentsService = new AssignmentsService(
+    fakeDb,
+    clock,
+    fakeAssignmentsRepo,
+    new Pagination(config),
+    fakeCyclesRepo,
+  );
+  await assignmentsService.submit(studentActor, assignmentId, {
+    answer_text: 'Updated follow-up email with concrete 18% conversion metric.',
+    answer_url: null,
+    version: 2,
+  });
+  assert.equal(recordedOutbox.length, 2);
+  assert.equal(recordedOutbox[1]?.toEmail, 'teacher@example.invalid');
+  assert.equal(recordedOutbox[1]?.templateKey, 'submission.revision_submitted');
+  assert.equal(recordedOutbox[1]?.payload.is_revision, true);
+  assert.equal(
+    recordedOutbox[1]?.payload.action_url,
+    `/teacher/hoc-vien/bai-tap/${assignmentId}?ho-so=${enrollmentId}`,
   );
 });
