@@ -405,13 +405,17 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
   await page.getByRole('button', { name: 'Học thử 1-1 miễn phí' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Giáo viên phụ trách').selectOption(teacherId);
-  await dialog.getByRole('button', { name: 'Xác nhận học thử miễn phí & chọn lịch' }).click();
+  await dialog.getByRole('button', { name: /Đặt buổi học thử/ }).click();
 
   await expect(page).toHaveURL(new RegExp(`/student/lich-hoc\\?ho-so=${enrollmentId}&dat=1$`));
   expect(submittedBody).toEqual({
     course_id: courseTrialId,
     mentor_id: teacherId,
     request_kind: 'trial',
+    initial_slot: {
+      availability_id: availabilityId,
+      starts_at: futureStart.toISOString(),
+    },
   });
   await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
   await expect(page).toHaveTitle('Học viên · FluentDuo');
@@ -556,7 +560,11 @@ test('hard-gates /student and /student/* until onboarding interview and initial 
   await expect(page.getByTestId('student-zero-enrollment-hub')).toHaveCount(0);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByTestId('pre-enrollment-roadmap-fallback')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' })).toBeVisible();
+  await expect(
+    page
+      .getByTestId('trial-offer-card')
+      .getByRole('heading', { name: 'Đặt buổi học thử miễn phí' }),
+  ).toBeVisible();
 });
 
 test('1-click email verification activates without password and opens /student/bat-dau', async ({

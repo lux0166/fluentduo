@@ -214,6 +214,32 @@ export class PceAsyncTriggerService
     };
   }
 
+  async triggerStage2ThenStage3(
+    enrollmentId: string,
+    studentId: string,
+    bookedLessonId: string,
+  ): Promise<PceAsyncEnqueueResult> {
+    const stage2 = await this.triggerStage2Module1(enrollmentId, studentId);
+    if (!this.shuttingDown) {
+      const chainPromise: Promise<void> = (async () => {
+        try {
+          await this.waitForTarget('stage_2_module', enrollmentId);
+          if (!this.shuttingDown) {
+            await this.triggerStage3PreLesson(bookedLessonId);
+          }
+        } catch (error) {
+          this.logger.warn(
+            `Chained Stage 2 -> Stage 3 trigger failed for enrollment ${enrollmentId}, lesson ${bookedLessonId}: ${sanitizeErrorMessage(error)}`,
+          );
+        }
+      })().finally(() => {
+        this.allInFlight.delete(chainPromise);
+      });
+      this.allInFlight.add(chainPromise);
+    }
+    return stage2;
+  }
+
   async onPaidEnrollmentSettled(
     enrollmentId: string,
     studentId?: string,

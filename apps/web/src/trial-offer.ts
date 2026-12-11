@@ -3,6 +3,7 @@ import {
   type PlacementCefrLevel,
   type RecommendableCourse,
 } from './curriculum-recommendation';
+import { dateKeyInTimezone, getUserTimezone, midnightInTimezone, VIETNAM_TIMEZONE } from './dates';
 import {
   extractFrameworkProfile,
   extractFrameworkRoadmap,
@@ -46,11 +47,18 @@ export interface RankableTeacher {
   bio?: string | null | undefined;
   headline?: string | null | undefined;
   specialties?: string | null | undefined;
+  upcoming_slots_count?: number | null | undefined;
+  next_slot_at?: string | null | undefined;
 }
 
 export interface RankedTeacher<T extends RankableTeacher> {
   teacher: T;
   matched: boolean;
+}
+
+export interface DaySlotGroup<T extends { starts_at: string }> {
+  dayKey: string;
+  slots: T[];
 }
 
 export const GOAL_MATCH_KEYWORDS: Readonly<Record<TrialTrackId, readonly string[]>> = {
@@ -200,7 +208,23 @@ export function rankTeachersForPlacement<T extends RankableTeacher>(
   });
 
   scored.sort((a, b) => {
+    const aHas =
+      typeof a.teacher.upcoming_slots_count === 'number'
+        ? a.teacher.upcoming_slots_count > 0
+        : null;
+    const bHas =
+      typeof b.teacher.upcoming_slots_count === 'number'
+        ? b.teacher.upcoming_slots_count > 0
+        : null;
+    if (aHas !== null && bHas !== null && aHas !== bHas) {
+      return aHas ? -1 : 1;
+    }
     if (b.score !== a.score) return b.score - a.score;
+    const aNext = a.teacher.next_slot_at ? Date.parse(a.teacher.next_slot_at) : Number.NaN;
+    const bNext = b.teacher.next_slot_at ? Date.parse(b.teacher.next_slot_at) : Number.NaN;
+    if (Number.isFinite(aNext) && Number.isFinite(bNext) && aNext !== bNext) {
+      return aNext - bNext;
+    }
     return a.index - b.index;
   });
 
@@ -208,6 +232,63 @@ export function rankTeachersForPlacement<T extends RankableTeacher>(
     teacher,
     matched: score > 0,
   }));
+}
+
+export function resolvePreferredTeacherId<T extends RankableTeacher & { id: string }>(
+  ranked: readonly RankedTeacher<T>[],
+  currentId: string,
+): string {
+  if (currentId && ranked.some((entry) => entry.teacher.id === currentId)) {
+    const current = ranked.find((entry) => entry.teacher.id === currentId);
+    if (
+      current &&
+      (typeof current.teacher.upcoming_slots_count !== 'number' ||
+        current.teacher.upcoming_slots_count > 0)
+    ) {
+      return currentId;
+    }
+  }
+  const firstBookable = ranked.find(
+    (entry) =>
+      typeof entry.teacher.upcoming_slots_count === 'number' &&
+      entry.teacher.upcoming_slots_count > 0,
+  );
+  if (firstBookable) return firstBookable.teacher.id;
+  return ranked[0]?.teacher.id ?? '';
+}
+
+export function groupSlotsByDay<T extends { starts_at: string }>(
+  slots: readonly T[],
+  tz: string = getUserTimezone(),
+  maxDays = 7,
+): DaySlotGroup<T>[] {
+  if (!Array.isArray(slots) || slots.length === 0) return [];
+  const sorted = [...slots].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  const groups = new Map<string, T[]>();
+  for (const slot of sorted) {
+    const key = dateKeyInTimezone(slot.starts_at, tz);
+    const list = groups.get(key);
+    if (list) {
+      list.push(slot);
+    } else if (groups.size < maxDays) {
+      groups.set(key, [slot]);
+    }
+  }
+  return [...groups.entries()].map(([dayKey, items]) => ({ dayKey, slots: items }));
+}
+
+export function formatCompactTrialDay(dayKey: string, tz: string = VIETNAM_TIMEZONE): string {
+  try {
+    const formatted = new Intl.DateTimeFormat('vi-VN', {
+      weekday: 'short',
+      day: '2-digit',
+      month: '2-digit',
+      timeZone: tz,
+    }).format(new Date(midnightInTimezone(dayKey, tz)));
+    return formatted.replace(/^Th(?:ứ)?\s+/i, 'T');
+  } catch {
+    return dayKey;
+  }
 }
 
 export function resolveJourneyRoadmapSubtitle(

@@ -37,11 +37,14 @@ import {
 } from '../src/trial-offer-cta';
 import {
   complimentaryTrialUnits,
+  formatCompactTrialDay,
+  groupSlotsByDay,
   placementFromRoadmap,
   rankTeachersForPlacement,
   resolveJourneyRoadmapSubtitle,
   resolveNextPaidCourse,
   resolvePceDashboardFallback,
+  resolvePreferredTeacherId,
   resolveTrialExhausted,
   resolveTrialJourney,
   resolveTrialJourneyForEnrollment,
@@ -527,7 +530,7 @@ test('TrialOfferCard bento-highlight, RecommendedPaidPackageCard, and PreEnrollm
   );
   assert.ok(trialHtml.includes('data-testid="trial-offer-card"'));
   assert.equal(trialHtml.includes('bg-learner-highlight'), false);
-  assert.ok(trialHtml.includes('1 buổi học thử 1–1 miễn phí'));
+  assert.ok(trialHtml.includes('Buổi học thử 1–1 miễn phí'));
   assert.ok(trialHtml.includes('0 ₫'));
   assert.ok(trialHtml.includes('Nhận 1 buổi học thử miễn phí'));
   assert.ok(trialHtml.includes('/student/khoa-hoc?hoc-thu=paid-course-1'));
@@ -602,6 +605,73 @@ test('TrialOfferCard bento-highlight, RecommendedPaidPackageCard, and PreEnrollm
     ),
   );
   assert.ok(standaloneFallbackHtml.includes('/student/de-xuat/khoa-hoc'));
+});
+
+test('rankTeachersForPlacement prioritizes teachers with upcoming slots and groups slots cleanly by day', () => {
+  const ranked = rankTeachersForPlacement(
+    [
+      {
+        id: 't-zero-match',
+        headline: 'A1 business công việc',
+        bio: 'Tiếng Anh công việc',
+        specialties: 'business',
+        upcoming_slots_count: 0,
+        next_slot_at: null,
+      },
+      {
+        id: 't-open-later',
+        headline: 'General English',
+        bio: 'Hội thoại cơ bản',
+        specialties: 'general',
+        upcoming_slots_count: 3,
+        next_slot_at: '2026-12-14T12:00:00.000Z',
+      },
+      {
+        id: 't-open-sooner',
+        headline: 'General English',
+        bio: 'Hội thoại cơ bản',
+        specialties: 'general',
+        upcoming_slots_count: 2,
+        next_slot_at: '2026-12-12T09:00:00.000Z',
+      },
+    ],
+    { level: 'A1', goal: 'career' },
+  );
+
+  assert.deepEqual(
+    ranked.map((r) => r.teacher.id),
+    ['t-open-sooner', 't-open-later', 't-zero-match'],
+  );
+  assert.equal(resolvePreferredTeacherId(ranked, ''), 't-open-sooner');
+  assert.equal(resolvePreferredTeacherId(ranked, 't-zero-match'), 't-open-sooner');
+  assert.equal(resolvePreferredTeacherId(ranked, 't-open-later'), 't-open-later');
+
+  const grouped = groupSlotsByDay(
+    [
+      {
+        availability_id: 'a2',
+        starts_at: '2026-12-13T12:00:00.000Z',
+        ends_at: '2026-12-13T13:00:00.000Z',
+      },
+      {
+        availability_id: 'a1',
+        starts_at: '2026-12-12T02:00:00.000Z',
+        ends_at: '2026-12-12T03:00:00.000Z',
+      },
+      {
+        availability_id: 'a1',
+        starts_at: '2026-12-12T12:00:00.000Z',
+        ends_at: '2026-12-12T13:00:00.000Z',
+      },
+    ],
+    'Asia/Ho_Chi_Minh',
+  );
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0]?.dayKey, '2026-12-12');
+  assert.equal(grouped[0]?.slots.length, 2);
+  assert.equal(grouped[1]?.dayKey, '2026-12-13');
+  assert.ok(formatCompactTrialDay('2026-12-12', 'Asia/Ho_Chi_Minh').includes('12/12'));
+  assert.equal(formatCompactTrialDay('2026-12-14', 'Asia/Ho_Chi_Minh').includes('Thứ'), false);
 });
 
 test('student-enrollment-gate path helpers resolve pre-enrollment and enrolled redirects without loops', () => {
@@ -1111,9 +1181,9 @@ test('TrialOfferCard and RecommendedPaidPackageCard use calm @efferd/pricing-2 h
     ),
   );
   assert.equal(trialColumnHtml.includes('bg-learner-highlight'), false);
-  assert.ok(trialColumnHtml.includes('Miễn phí'));
-  assert.ok(trialColumnHtml.includes('1 buổi học thử 1–1 miễn phí · 0 ₫'));
-  assert.ok(trialColumnHtml.includes('Bao gồm trong buổi thử'));
+  assert.ok(trialColumnHtml.includes('Buổi học thử 1–1 miễn phí'));
+  assert.ok(trialColumnHtml.includes('0 ₫'));
+  assert.equal(trialColumnHtml.includes('Bao gồm trong buổi thử'), false);
 
   const trialBarHtml = renderToStaticMarkup(
     createElement(
@@ -1140,6 +1210,21 @@ test('TrialOfferCard and RecommendedPaidPackageCard use calm @efferd/pricing-2 h
       }),
     ),
   );
-  assert.ok(paidColumnHtml.includes('Chi tiết gói học'));
+  assert.equal(paidColumnHtml.includes('Chi tiết gói học'), false);
   assert.ok(paidColumnHtml.includes('4.800.000'));
+
+  const paidStripHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(RecommendedPaidPackageCard, {
+        course: paidCourse,
+        catalogPath: studentPreEnrollmentCatalogPath,
+        variant: 'strip',
+      }),
+    ),
+  );
+  assert.ok(paidStripHtml.includes('data-testid="recommended-paid-package-card"'));
+  assert.ok(paidStripHtml.includes('4.800.000'));
+  assert.ok(paidStripHtml.includes('Xem gói &amp; học phí'));
 });

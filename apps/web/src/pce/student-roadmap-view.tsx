@@ -2,7 +2,6 @@ import { useEffect, useId, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
   IconArrowRight,
-  IconCheck,
   IconExternalLink,
   IconMessageChatbot,
   IconRefresh,
@@ -125,6 +124,7 @@ export function StudentRoadmapContent({
   variant = 'workspace',
   detailHref,
   leadSlot,
+  footerSlot,
   pricingColumns,
   headerActions,
   showAiEvaluation = false,
@@ -137,6 +137,7 @@ export function StudentRoadmapContent({
   variant?: 'proposal' | 'workspace' | 'bento' | 'assessment' | undefined;
   detailHref?: string | undefined;
   leadSlot?: ReactNode | undefined;
+  footerSlot?: ReactNode | undefined;
   pricingColumns?: 1 | 2 | undefined;
   headerActions?: ReactNode | undefined;
   showAiEvaluation?: boolean | undefined;
@@ -219,18 +220,7 @@ export function StudentRoadmapContent({
     return (
       <div className="flex flex-col gap-2.5" data-testid="pce-ai-evaluation-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <IconMessageChatbot size={15} stroke={1.85} aria-hidden="true" />
-              <span>{AI_TUTOR_LABEL}</span>
-            </span>
-            {isAiLive && (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                <IconCheck size={13} stroke={2} aria-hidden="true" />
-                <span>Đã cập nhật từ bài kiểm tra</span>
-              </span>
-            )}
-          </div>
+          <span className="text-xs font-semibold text-foreground">{AI_TUTOR_LABEL}</span>
           {isFallback && onRefreshRoadmap && (
             <Button
               type="button"
@@ -346,20 +336,16 @@ export function StudentRoadmapContent({
         <div className="pce-hairline-frame">
           <div className="pce-hairline-hero" data-pricing-cols={resolvedPricingCols}>
             <div className="pce-hairline-editorial flex min-w-0 flex-col justify-between gap-5 bg-card p-5 sm:p-7">
-              <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    Lộ trình đề xuất
-                  </span>
-                  {headerActions && (
-                    <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
-                  )}
-                </div>
-
+              <div className="flex flex-col gap-5">
                 <div className="flex flex-col gap-2.5">
-                  <h1 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-tight">
-                    {plan?.title ?? 'Lộ trình đề xuất cho bạn'}
-                  </h1>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h1 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-tight">
+                      {plan?.title ?? 'Lộ trình đề xuất cho bạn'}
+                    </h1>
+                    {headerActions && (
+                      <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
+                    )}
+                  </div>
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
                     <span className="pce-cefr-badge">
                       {framework.entry_cefr} → {framework.target_cefr}
@@ -374,36 +360,29 @@ export function StudentRoadmapContent({
                         · {plan.weekly_cadence.sessions_per_week} buổi/tuần
                       </span>
                     ) : null}
-                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
-                      <span
-                        className="inline-block size-1.5 shrink-0 rounded-full bg-primary"
-                        aria-hidden="true"
-                      />
-                      <span>{statusBadge.label}</span>
-                    </span>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-col gap-4">
                 {showEvaluationCard && (
                   <>
                     <Separator />
                     {renderEditorialAiEvaluation()}
                   </>
                 )}
-                <Link
-                  to={assessmentHref}
-                  className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-sm py-2 text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span>Xem lại hồ sơ năng lực &amp; các chặng học</span>
-                  <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
-                </Link>
               </div>
+
+              <Link
+                to={assessmentHref}
+                className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-sm py-2 text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>Xem hồ sơ năng lực &amp; các chặng học</span>
+                <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
+              </Link>
             </div>
 
             {leadSlot}
           </div>
+          {footerSlot}
         </div>
       </section>
     );

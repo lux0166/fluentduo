@@ -172,6 +172,8 @@ export const teacherOutput = z
     specialties: z.string(),
     timezone: z.string(),
     created_at: instant,
+    upcoming_slots_count: count.optional(),
+    next_slot_at: instant.nullable().optional(),
   })
   .strict();
 export const teacherProfileOutput = z

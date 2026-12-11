@@ -426,3 +426,172 @@ test('self-serve checkout matches the selected package and requires a ready clas
     teacher.id,
   );
 });
+
+test('atomic trial submission books initial_slot in one transaction and rolls back cleanly on slot conflict or wrong teacher', async (t) => {
+  const ctx = await testApp();
+  t.after(() => ctx.close());
+  const studentA = await ctx.actor('student');
+  const studentB = await ctx.actor('student');
+  const teacherWithSlot = await ctx.actor('teacher');
+  const teacherNoSlot = await ctx.actor('teacher');
+  const learnerA = await ctx.client(studentA);
+  const learnerB = await ctx.client(studentB);
+
+  const trialCourseId = randomUUID();
+  const paidCourseId = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO courses(id,code,title,package_units,price_vnd,is_trial_eligible,lesson_duration_minutes)
+     VALUES($1,$2,'Trial 1-1',1,0,TRUE,60),($3,$4,'Paid 12',12,3600000,FALSE,60)`,
+    [
+      trialCourseId,
+      'TR-' + trialCourseId.slice(0, 8),
+      paidCourseId,
+      'PD-' + paidCourseId.slice(0, 8),
+    ],
+  );
+
+  const meetingUrl = 'https://meet.google.com/atomic-trial-room';
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET default_meeting_url=$1, is_listed_publicly=TRUE WHERE user_id IN ($2,$3)',
+    [meetingUrl, teacherWithSlot.id, teacherNoSlot.id],
+  );
+
+  const start = new Date(ctx.clock.now().getTime() + 24 * 60 * 60 * 1000);
+  const end = new Date(start.getTime() + 60 * 60 * 1000);
+  const slotId = randomUUID();
+  await ctx.fixtures.query(
+    'INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4)',
+    [slotId, teacherWithSlot.id, start, end],
+  );
+
+  // GET /api/v1/teachers?first_purchase=true returns exact upcoming_slots_count & next_slot_at
+  const teachersRes = await learnerA.request(
+    'GET',
+    '/api/v1/teachers?first_purchase=true&duration_minutes=60&limit=100',
+  );
+  assert.equal(teachersRes.status, 200);
+  const teacherItems = (teachersRes.body as { items: Array<Record<string, unknown>> }).items;
+  const openTeacher = teacherItems.find((row) => row.id === teacherWithSlot.id);
+  const emptyTeacher = teacherItems.find((row) => row.id === teacherNoSlot.id);
+  assert.equal(openTeacher?.upcoming_slots_count, 1);
+  assert.equal(openTeacher?.next_slot_at, start.toISOString());
+  assert.equal(emptyTeacher?.upcoming_slots_count, 0);
+  assert.equal(emptyTeacher?.next_slot_at, null);
+
+  // initial_slot rejected for non-trial request_kind
+  const paidWithSlot = await learnerA.request(
+    'POST',
+    learnerPath,
+    {
+      course_id: paidCourseId,
+      mentor_id: teacherWithSlot.id,
+      request_kind: 'standard',
+      initial_slot: { availability_id: slotId, starts_at: start.toISOString() },
+    },
+    write(),
+  );
+  assert.equal(paidWithSlot.status, 422);
+
+  // Mismatched slot teacher rolls back completely (zero enrollments, trial_used remains false)
+  const wrongStart = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+  const secondTeacherSlotId = randomUUID();
+  await ctx.fixtures.query(
+    'INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,$3,$4)',
+    [
+      secondTeacherSlotId,
+      teacherNoSlot.id,
+      wrongStart,
+      new Date(wrongStart.getTime() + 60 * 60 * 1000),
+    ],
+  );
+  const wrongTeacherRes = await learnerA.request(
+    'POST',
+    learnerPath,
+    {
+      course_id: trialCourseId,
+      mentor_id: teacherWithSlot.id,
+      request_kind: 'trial',
+      initial_slot: { availability_id: secondTeacherSlotId, starts_at: wrongStart.toISOString() },
+    },
+    write(),
+  );
+  assert.equal(wrongTeacherRes.status, 409);
+  assert.equal(objectBody(wrongTeacherRes.body).code, 'FIRST_LESSON_REQUIRES_MENTOR');
+  const catalogAfterWrong = objectBody(
+    (await learnerA.request('GET', '/api/v1/student/catalog')).body,
+  );
+  assert.equal(catalogAfterWrong.trial_used, false);
+  const enrollsAfterWrong = (
+    await ctx.fixtures.query('SELECT id FROM enrollments WHERE student_id=$1', [studentA.id])
+  ).rows;
+  assert.equal(enrollsAfterWrong.length, 0);
+
+  // Happy path: learnerA atomically claims trial + books slotId in 1 request
+  const submitKey = write();
+  const atomicRes = await learnerA.request(
+    'POST',
+    learnerPath,
+    {
+      course_id: trialCourseId,
+      mentor_id: teacherWithSlot.id,
+      request_kind: 'trial',
+      initial_slot: { availability_id: slotId, starts_at: start.toISOString() },
+    },
+    submitKey,
+  );
+  assert.equal(atomicRes.status, 201, JSON.stringify(atomicRes.body));
+  const atomicBody = objectBody(atomicRes.body);
+  assert.equal(atomicBody.status, 'approved');
+  assert.equal(typeof atomicBody.enrollment_id, 'string');
+  assert.equal(typeof atomicBody.booked_lesson_id, 'string');
+
+  // Idempotent replay returns exact same body
+  const replay = await learnerA.request(
+    'POST',
+    learnerPath,
+    {
+      course_id: trialCourseId,
+      mentor_id: teacherWithSlot.id,
+      request_kind: 'trial',
+      initial_slot: { availability_id: slotId, starts_at: start.toISOString() },
+    },
+    submitKey,
+  );
+  assert.deepEqual(replay.body, atomicRes.body);
+
+  // Verify credit reserved and lesson exists
+  const ledger = objectBody(
+    (
+      await learnerA.request(
+        'GET',
+        `/api/v1/enrollments/${atomicBody.enrollment_id}/credit-ledger?limit=5`,
+      )
+    ).body,
+  );
+  assert.deepEqual(ledger.totals, { available: 0, reserved: 1, consumed: 0 });
+
+  // Slot conflict: learnerB trying to book the already-taken slotId gets 409 and full rollback
+  const conflictRes = await learnerB.request(
+    'POST',
+    learnerPath,
+    {
+      course_id: trialCourseId,
+      mentor_id: teacherWithSlot.id,
+      request_kind: 'trial',
+      initial_slot: { availability_id: slotId, starts_at: start.toISOString() },
+    },
+    write(),
+  );
+  assert.equal(conflictRes.status, 409);
+  assert.ok(
+    ['ENROLLMENT_NO_TEACHER_SLOTS', 'SLOT_CONFLICT'].includes(
+      String(objectBody(conflictRes.body).code),
+    ),
+  );
+  const enrollsB = (
+    await ctx.fixtures.query('SELECT id FROM enrollments WHERE student_id=$1', [studentB.id])
+  ).rows;
+  assert.equal(enrollsB.length, 0);
+  const catalogB = objectBody((await learnerB.request('GET', '/api/v1/student/catalog')).body);
+  assert.equal(catalogB.trial_used, false);
+});

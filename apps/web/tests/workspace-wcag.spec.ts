@@ -7188,6 +7188,40 @@ test('pre-enrollment /student/de-xuat standalone shell satisfies WCAG AA contras
         },
       });
     }
+    if (path === '/api/v1/teachers') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: '55555555-5555-4555-8555-555555555555',
+              display_name: 'Thầy Nguyễn Minh Khôi',
+              headline: 'Chuyên giao tiếp 1-1',
+              bio: '4 năm kinh nghiệm giảng dạy giao tiếp.',
+              specialties: 'Giao tiếp, Phát âm',
+              timezone: 'Asia/Ho_Chi_Minh',
+              created_at: '2026-10-01T00:00:00Z',
+              upcoming_slots_count: 2,
+              next_slot_at: new Date(Date.now() + 26 * 3_600_000).toISOString(),
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/api/v1/lesson-slots') {
+      const start = new Date(Date.now() + 26 * 3_600_000);
+      const end = new Date(start.getTime() + 3_600_000);
+      return route.fulfill({
+        json: [
+          {
+            availability_id: '66666666-6666-4666-8666-666666666666',
+            teacher_id: '55555555-5555-4555-8555-555555555555',
+            starts_at: start.toISOString(),
+            ends_at: end.toISOString(),
+          },
+        ],
+      });
+    }
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 

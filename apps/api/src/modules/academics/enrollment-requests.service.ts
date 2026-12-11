@@ -11,6 +11,8 @@ import { Idempotency } from '../../shared/idempotency/idempotency';
 import { appendAudit } from '../audit/audit.public';
 import { PlatformSettingsService } from '../admin/platform-settings.service';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
+import { BookingService } from '../scheduling/booking.service';
+import type { LessonMeetingContext } from '../scheduling/meeting-link.service';
 import type { OnboardingPolicy } from './academics.public';
 import type { CourseCefrLevel, SyllabusItem } from './academics.repository';
 import { AcademicsRepository } from './academics.repository';
@@ -25,6 +27,7 @@ import type {
   EnrollmentRequestReview,
   EnrollmentSelection,
   EnrollmentSelectionUpdate,
+  EnrollmentSubmission,
   StudentCatalog,
 } from './enrollment-requests.dto';
 
@@ -80,6 +83,11 @@ export interface Stage2ModuleTrigger {
     studentId: string,
   ): Promise<{ transferred: boolean; hasModules: boolean }>;
   triggerStage2Module1(enrollmentId: string, studentId: string): Promise<unknown>;
+  triggerStage2ThenStage3?(
+    enrollmentId: string,
+    studentId: string,
+    bookedLessonId: string,
+  ): Promise<unknown>;
 }
 
 @Injectable()
@@ -100,12 +108,16 @@ export class EnrollmentRequestsService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional()
+    @Inject(BookingService)
+    private readonly booking?: BookingService,
   ) {}
 
   private async enqueueStage2Module1(
     enrollmentId: string,
     studentId: string,
     requestKind: EnrollmentRequestKind,
+    bookedLessonId?: string,
   ): Promise<void> {
     if (!this.stage2Trigger) return;
     try {
@@ -121,6 +133,10 @@ export class EnrollmentRequestsService {
         if (hasTrial) {
           return;
         }
+      }
+      if (bookedLessonId && this.stage2Trigger.triggerStage2ThenStage3) {
+        await this.stage2Trigger.triggerStage2ThenStage3(enrollmentId, studentId, bookedLessonId);
+        return;
       }
       await this.stage2Trigger.triggerStage2Module1(enrollmentId, studentId);
     } catch (error) {
@@ -455,10 +471,19 @@ export class EnrollmentRequestsService {
     return { course_id: offered ? courseId : null, request: null };
   }
 
-  async submit(actor: Actor, input: EnrollmentSelection, key: unknown) {
+  async submit(actor: Actor, input: EnrollmentSubmission, key: unknown) {
     requireRole(actor, 'student');
-    let confirmedEnrollment: { enrollmentId: string; requestKind: EnrollmentRequestKind } | null =
-      null;
+    const postCommit: {
+      enrollmentId: string | null;
+      requestKind: EnrollmentRequestKind | null;
+      bookedLessonId: string | null;
+      meetingContext: LessonMeetingContext | null;
+    } = {
+      enrollmentId: null,
+      requestKind: null,
+      bookedLessonId: null,
+      meetingContext: null,
+    };
     const result = await this.idem.execute(
       actor,
       `${studentScope}:create`,
@@ -468,6 +493,11 @@ export class EnrollmentRequestsService {
         if (!(await this.eligibleForSelfEnrollment(tx, actor.id, true)))
           throw new AppError(404, 'NOT_FOUND');
         const requestKind: EnrollmentRequestKind = input.request_kind ?? 'standard';
+        if (input.initial_slot && requestKind !== 'trial') {
+          throw new AppError(422, 'VALIDATION_FAILED', 'VALIDATION_FAILED', [
+            { path: ['initial_slot'], code: 'INVALID_VALUE' },
+          ]);
+        }
         if (await this.hasOpenRequestForCourse(tx, actor.id, input.course_id))
           throw new AppError(409, 'ENROLLMENT_REQUEST_EXISTS');
         if (await this.hasCurrentEnrollment(tx, actor.id, input.course_id))
@@ -492,7 +522,20 @@ export class EnrollmentRequestsService {
           requestKind,
           course,
         );
-        confirmedEnrollment = { enrollmentId, requestKind };
+        let bookedLessonId: string | undefined;
+        let meetingContext: LessonMeetingContext | null = null;
+        if (input.initial_slot) {
+          if (!this.booking) {
+            throw new Error('BookingService provider is required for initial_slot booking');
+          }
+          const booked = await this.booking.bookLessonInTx(tx, actor, {
+            enrollment_id: enrollmentId,
+            availability_id: input.initial_slot.availability_id,
+            starts_at: input.initial_slot.starts_at,
+          });
+          bookedLessonId = booked.lesson.id;
+          meetingContext = booked.meetingContext;
+        }
         await appendAudit(
           tx,
           actor,
@@ -500,14 +543,34 @@ export class EnrollmentRequestsService {
           'enrollment_request',
           requestId,
         );
-        return { status: 201, body: await this.byId(tx, requestId) };
+        const body = await this.byId(tx, requestId);
+        postCommit.enrollmentId = enrollmentId;
+        postCommit.requestKind = requestKind;
+        postCommit.bookedLessonId = bookedLessonId ?? null;
+        postCommit.meetingContext = meetingContext;
+        return {
+          status: 201,
+          body: bookedLessonId ? { ...body, booked_lesson_id: bookedLessonId } : body,
+        };
       },
       () => requireRole(actor, 'student'),
     );
-    if (confirmedEnrollment) {
-      const target: { enrollmentId: string; requestKind: EnrollmentRequestKind } =
-        confirmedEnrollment;
-      await this.enqueueStage2Module1(target.enrollmentId, actor.id, target.requestKind);
+    if (postCommit.meetingContext && this.booking) {
+      try {
+        await this.booking.provisionBookedLessonMeeting(postCommit.meetingContext);
+      } catch (error) {
+        this.logger.warn(
+          `Non-blocking Meet link provisioning failed for lesson ${postCommit.meetingContext.lessonId}: ${error instanceof Error ? error.message : 'unknown'}`,
+        );
+      }
+    }
+    if (postCommit.enrollmentId && postCommit.requestKind) {
+      await this.enqueueStage2Module1(
+        postCommit.enrollmentId,
+        actor.id,
+        postCommit.requestKind,
+        postCommit.bookedLessonId ?? undefined,
+      );
     }
     return result;
   }

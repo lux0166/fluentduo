@@ -12,12 +12,17 @@ import {
 export function FirstConversationEntryContent({
   session,
   variant = 'card',
+  hideAssessmentLink = false,
 }: {
   session: FirstConversationSession;
   variant?: 'card' | 'header-actions' | undefined;
+  hideAssessmentLink?: boolean | undefined;
 }) {
   const hasProposal = session.step === 'proposal' || session.step === 'completed';
-  const canAssess = session.assessment_enabled && (hasProposal || session.step === 'portrait');
+  const canAssess =
+    !hideAssessmentLink &&
+    session.assessment_enabled &&
+    (hasProposal || session.step === 'portrait');
   const hasProgress = session.step !== 'goal' || Boolean(session.answers.goal);
 
   if (variant === 'header-actions') {
@@ -88,9 +93,11 @@ export function FirstConversationEntryContent({
 export function FirstConversationEntry({
   userId,
   variant = 'card',
+  hideAssessmentLink = false,
 }: {
   userId: string;
   variant?: 'card' | 'header-actions' | undefined;
+  hideAssessmentLink?: boolean | undefined;
 }) {
   const location = useLocation();
   const { result } = useLoad('first-conversation-entry:' + userId, loadFirstConversation);
@@ -101,5 +108,11 @@ export function FirstConversationEntry({
     return <Navigate to={firstConversationPath} replace />;
   }
 
-  return <FirstConversationEntryContent session={session} variant={variant} />;
+  return (
+    <FirstConversationEntryContent
+      session={session}
+      variant={variant}
+      hideAssessmentLink={hideAssessmentLink}
+    />
+  );
 }

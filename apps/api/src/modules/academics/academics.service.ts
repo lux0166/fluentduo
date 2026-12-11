@@ -35,6 +35,7 @@ import {
   checkFirstPurchaseRoomRemoval,
 } from './first-purchase.policy';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
+import { bookingWindow, MINUTE_MS } from '../scheduling/scheduling.policy';
 import type {
   adminTeacherProfileApprovalInput,
   adminTeacherProfilePatch,
@@ -566,12 +567,13 @@ export class AcademicsService {
       return updated;
     });
   }
-  teachers(
+  async teachers(
     actor: Actor,
     input: {
       limit: number;
       cursor?: string | undefined;
       first_purchase?: 'true' | undefined;
+      duration_minutes?: number | undefined;
     },
   ) {
     const requireDefaultMeetingUrl =
@@ -586,12 +588,44 @@ export class AcademicsService {
       'users.view',
       'users.manage',
     );
-    return this.repo.teachers({
+    const viewerStudentId = !isAdmin && actor.roles.includes('student') ? actor.id : null;
+    const page = await this.repo.teachers({
       ...input,
       requireDefaultMeetingUrl,
       requireApprovedPublicOrMentor: !isAdmin,
-      viewerStudentId: !isAdmin && actor.roles.includes('student') ? actor.id : null,
+      viewerStudentId,
     });
+    if (!input.first_purchase || page.items.length === 0) {
+      return page;
+    }
+    const now = this.clock?.now() ?? new Date();
+    const policyConfig = await this.platformSettings?.getSchedulingPolicy();
+    const { earliest, latest } = bookingWindow(now, policyConfig);
+    const durationMinutes = input.duration_minutes ?? 60;
+    const to = new Date(latest.getTime() + durationMinutes * MINUTE_MS);
+    const enriched = await Promise.all(
+      page.items.map(async (row) => {
+        const slots = await this.availability.slots(
+          this.db,
+          viewerStudentId,
+          row.id,
+          earliest,
+          to,
+          earliest,
+          latest,
+          null,
+          durationMinutes,
+          !isAdmin,
+        );
+        const firstSlot = slots[0];
+        return {
+          ...row,
+          upcoming_slots_count: slots.length,
+          next_slot_at: firstSlot ? new Date(firstSlot.starts_at).toISOString() : null,
+        };
+      }),
+    );
+    return { ...page, items: enriched };
   }
   adminTeacherProfile(actor: Actor, teacherId: string) {
     requireAnyPermission(

@@ -479,11 +479,9 @@ test('Flow A: student completes interview, selects from 2-mode assessment (no po
   await expect(pricingHero.getByText('B1 → B2', { exact: true }).first()).toBeVisible();
   await expect(pricingHero.getByText('Dự kiến 8 tuần', { exact: true })).toBeVisible();
   await expect(pricingHero.getByText(/2 buổi\/tuần/)).toBeVisible();
+  await expect(pricingHero.getByText('Đề xuất AI sơ bộ · Chưa ghi danh')).toHaveCount(0);
   await expect(
-    pricingHero.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    pricingHero.getByRole('link', { name: 'Xem lại hồ sơ năng lực & các chặng học' }),
+    pricingHero.getByRole('link', { name: 'Xem hồ sơ năng lực & các chặng học' }),
   ).toHaveAttribute('href', '/student/bat-dau/danh-gia');
   await expect(page.getByRole('list', { name: 'Hoạt động được đề xuất' })).toHaveCount(0);
 

@@ -1376,8 +1376,9 @@ test('StudentRoadmapContent variant="bento" renders pure 1-screen pricing frame 
   assert.equal(html.includes('data-testid="pce-competency-radar"'), false);
   assert.equal(html.includes('pce-module-grid'), false);
   assert.ok(html.includes('href="/student/bat-dau/danh-gia"'));
-  assert.ok(html.includes('Xem lại hồ sơ năng lực &amp; các chặng học'));
-  assert.ok(html.includes('Đề xuất AI sơ bộ · Chưa ghi danh'));
+  assert.ok(html.includes('Xem hồ sơ năng lực &amp; các chặng học'));
+  assert.equal(html.includes('Đề xuất AI sơ bộ · Chưa ghi danh'), false);
+  assert.equal(html.includes('size-1.5 shrink-0 rounded-full'), false);
 
   // Post-test assessment variant hosts Competency Radar + 3–4 planned stages
   const assessmentHtml = renderToStaticMarkup(
@@ -1595,7 +1596,8 @@ test('StudentRoadmapContent renders real ai_live evaluation card on bento, opt-i
     ),
   );
   assert.ok(bentoHtml.includes('data-testid="pce-ai-evaluation-card"'));
-  assert.ok(bentoHtml.includes('Đã cập nhật từ bài kiểm tra'));
+  assert.ok(bentoHtml.includes('Nhận xét kết quả'));
+  assert.equal(bentoHtml.includes('Đã cập nhật từ bài kiểm tra'), false);
   assert.equal(bentoHtml.includes('Phân tích AI cá nhân hóa'), false);
   assert.ok(bentoHtml.includes(liveSummary.assessment_commentary));
   assert.ok(bentoHtml.includes(liveSummary.recommended_focus));

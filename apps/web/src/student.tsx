@@ -40,7 +40,7 @@ import {
 import type { Assignment, Enrollment, Input, Lesson, Output, Plan, User } from './api';
 import { useRealtimeStream } from './realtime';
 import { copy, errorCode, errorMessage } from './copy';
-import { fullDay, midnight, shiftDay, timeRange, weekStart } from './dates';
+import { fullDay, midnight, shiftDay, timeLabel, timeRange, weekStart } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
 import { loadScheduleLimits } from './availability-data';
 import { latestAssessment, loadAssessments, skillNames } from './assessment-data';
@@ -218,7 +218,20 @@ function bookingActionLabel(enrollment: Enrollment, available: number) {
 }
 
 function Today({ enrollment }: { enrollment: Enrollment }) {
+  const { state } = useLocation();
   const asideCtx = useLearnerAside();
+  const trialBooked =
+    typeof state === 'object' &&
+    state !== null &&
+    'trialBooked' in state &&
+    typeof (state as { trialBooked?: unknown }).trialBooked === 'object' &&
+    (state as { trialBooked?: unknown }).trialBooked !== null
+      ? (
+          state as {
+            trialBooked: { lessonId?: string | null; startsAt?: string; teacherName?: string };
+          }
+        ).trialBooked
+      : null;
   const [dashboardView, setDashboardView] = useState<'overview' | 'throughput' | 'insights'>(
     'overview',
   );
@@ -415,6 +428,18 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
           </Button>
         </div>
       </div>
+      {trialBooked && (
+        <div className="mb-3" data-testid="trial-booked-notice">
+          <Notice>
+            Đã đặt buổi học thử 1–1
+            {trialBooked.teacherName ? ` với ${trialBooked.teacherName}` : ''}
+            {trialBooked.startsAt
+              ? ` lúc ${timeLabel(trialBooked.startsAt)}, ${fullDay(trialBooked.startsAt)}`
+              : ''}
+            .
+          </Notice>
+        </div>
+      )}
       <StudentJourneyCards
         enrollment={enrollment}
         sharedCredits={result.state === 'ready' ? result.data.credits : null}

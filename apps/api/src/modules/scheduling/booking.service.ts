@@ -4,7 +4,7 @@ import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
 import { AppConfig } from '../../shared/config/app-config';
-import { Database } from '../../shared/database/database';
+import { Database, type SqlClient } from '../../shared/database/database';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { AppError } from '../../shared/errors/app-error';
 import {
@@ -151,6 +151,151 @@ export class BookingService {
       };
     });
   }
+  async bookLessonInTx(tx: SqlClient, actor: Actor, input: z.infer<typeof bookingInput>) {
+    const policyConfig = await this.platformSettings?.getSchedulingPolicy();
+    const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
+    if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
+    if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
+      throw new AppError(409, 'INVALID_STATE');
+    const availability = await this.availabilities.lock(tx, input.availability_id);
+    const isSchedulingAdmin = isAdminWithPermission(actor, 'scheduling.manage');
+    if (
+      !isSchedulingAdmin &&
+      actor.roles.includes('teacher') &&
+      enrollment.student_id !== actor.id &&
+      availability.teacher_id !== actor.id
+    ) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+    if (enrollment.student_id === availability.teacher_id)
+      throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
+    const teacherBookable =
+      typeof this.lessons.isBookableTeacher === 'function'
+        ? await this.lessons.isBookableTeacher(tx, availability.teacher_id, {
+            enrollmentMentorId: enrollment.mentor_id,
+            studentId: enrollment.student_id,
+            isAdmin: isSchedulingAdmin,
+          })
+        : await this.lessons.activeUserWithRole(tx, availability.teacher_id, 'teacher');
+    if (!teacherBookable) throw new AppError(409, 'TEACHER_UNAVAILABLE');
+    const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
+    if (input.duration_minutes !== undefined && input.duration_minutes !== durationMinutes) {
+      throw new AppError(422, 'INVALID_LESSON_DURATION');
+    }
+    const now = this.clock.now(),
+      start = new Date(input.starts_at),
+      end = new Date(start.getTime() + durationMinutes * MINUTE_MS);
+    const bufferMinutes =
+      typeof this.lessons.teacherBufferMinutes === 'function'
+        ? await this.lessons.teacherBufferMinutes(tx, availability.teacher_id)
+        : 0;
+    checkBookingTime(start, now, policyConfig);
+    checkAvailabilitySlot(
+      start,
+      end,
+      new Date(availability.starts_at),
+      new Date(availability.ends_at),
+      durationMinutes,
+      bufferMinutes,
+    );
+    await this.lessons.checkTeacherBufferAndDailyCap(tx, availability.teacher_id, start, end, null);
+    const lessonKind = checkOnboardingBooking({
+      onboardingStatus: enrollment.onboarding_status,
+      mentorId: enrollment.mentor_id,
+      teacherId: availability.teacher_id,
+    });
+    const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
+      tx,
+      availability.teacher_id,
+    );
+    const initialMeetingUrl = this.meetingLinks
+      ? this.meetingLinks.resolveInTransactionUrl(defaultMeetingUrl)
+      : defaultMeetingUrl;
+    checkFirstPurchaseBooking(
+      await firstPurchaseBooking(tx, enrollment.id),
+      enrollment,
+      availability.teacher_id,
+      initialMeetingUrl,
+      this.meetingLinks?.isAutoProvisionEnabled() ?? false,
+    );
+    const lesson = await this.lessons.create(
+      tx,
+      enrollment.id,
+      availability.id,
+      start,
+      lessonKind,
+      initialMeetingUrl,
+      durationMinutes,
+    );
+    const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id, now);
+    await scheduleLessonReminders(tx, lesson, now);
+    if (actor.id !== lesson.teacher_id) {
+      const teacherTz = await recipientTimezone(tx, lesson.teacher_id, 'teacher');
+      const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, teacherTz);
+      await deliverNotificationAndEmail(tx, {
+        userId: lesson.teacher_id,
+        lessonId: lesson.id,
+        dedupeKey: `lesson:${lesson.id}:booked:${lesson.teacher_id}`,
+        title: 'Buổi học mới đã được đặt',
+        body: `Bạn có một buổi học mới vừa được đặt trong lịch dạy lúc ${formattedTime}.`,
+        templateKey: 'lesson.booked',
+        category: 'booking',
+        actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
+        entityType: 'lesson',
+        entityId: lesson.id,
+        payload: { starts_at: lesson.starts_at },
+        now,
+      });
+    }
+    if (actor.id !== lesson.student_id) {
+      const studentTz = await recipientTimezone(tx, lesson.student_id, 'student');
+      const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, studentTz);
+      await deliverNotificationAndEmail(tx, {
+        userId: lesson.student_id,
+        lessonId: lesson.id,
+        dedupeKey: `lesson:${lesson.id}:booked:${lesson.student_id}`,
+        title: 'Buổi học mới đã được đặt',
+        body: `Một buổi học mới vừa được đặt vào lịch học của bạn lúc ${formattedTime}.`,
+        templateKey: 'lesson.booked',
+        category: 'booking',
+        actionUrl: `/student/lich-hoc/${lesson.id}`,
+        entityType: 'lesson',
+        entityId: lesson.id,
+        payload: { starts_at: lesson.starts_at },
+        now,
+      });
+    }
+    await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
+      version: lesson.version,
+    });
+    let meetingContext: LessonMeetingContext | null = null;
+    if (this.meetingLinks?.mode() === 'google_calendar') {
+      const participants = await this.lessons.lessonParticipants(tx, lesson.id);
+      meetingContext = {
+        lessonId: lesson.id,
+        teacherId: lesson.teacher_id,
+        startsAt: new Date(lesson.starts_at),
+        endsAt: new Date(lesson.ends_at),
+        ...participants,
+      };
+    }
+    return { lesson, credits, meetingContext };
+  }
+
+  async provisionBookedLessonMeeting(context: LessonMeetingContext) {
+    if (!this.meetingLinks) return null;
+    const provisioned = await this.meetingLinks.provisionForBookedLesson(context);
+    if (!provisioned) return null;
+    return this.db.transaction((tx) =>
+      this.lessons.attachProvisionedMeeting(
+        tx,
+        context.lessonId,
+        provisioned.meetingUrl,
+        provisioned.providerEventId,
+      ),
+    );
+  }
+
   async book(actor: Actor, input: z.infer<typeof bookingInput>, key: unknown) {
     if (
       !isAdminWithPermission(actor, 'scheduling.manage') &&
@@ -169,141 +314,10 @@ export class BookingService {
       key,
       input,
       async (tx) => {
-        const policyConfig = await this.platformSettings?.getSchedulingPolicy();
-        const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'book', true);
-        if (enrollment.status !== 'active') throw new AppError(409, 'INVALID_STATE');
-        if (!(await this.lessons.activeUserWithRole(tx, enrollment.student_id, 'student')))
-          throw new AppError(409, 'INVALID_STATE');
-        const availability = await this.availabilities.lock(tx, input.availability_id);
-        const isSchedulingAdmin = isAdminWithPermission(actor, 'scheduling.manage');
-        if (
-          !isSchedulingAdmin &&
-          actor.roles.includes('teacher') &&
-          enrollment.student_id !== actor.id &&
-          availability.teacher_id !== actor.id
-        ) {
-          throw new AppError(403, 'FORBIDDEN');
-        }
-        if (enrollment.student_id === availability.teacher_id)
-          throw new AppError(422, 'SELF_BOOKING_NOT_ALLOWED');
-        const teacherBookable =
-          typeof this.lessons.isBookableTeacher === 'function'
-            ? await this.lessons.isBookableTeacher(tx, availability.teacher_id, {
-                enrollmentMentorId: enrollment.mentor_id,
-                studentId: enrollment.student_id,
-                isAdmin: isSchedulingAdmin,
-              })
-            : await this.lessons.activeUserWithRole(tx, availability.teacher_id, 'teacher');
-        if (!teacherBookable) throw new AppError(409, 'TEACHER_UNAVAILABLE');
-        const durationMinutes = await this.lessons.courseDurationForEnrollment(tx, enrollment.id);
-        if (input.duration_minutes !== undefined && input.duration_minutes !== durationMinutes) {
-          throw new AppError(422, 'INVALID_LESSON_DURATION');
-        }
-        const now = this.clock.now(),
-          start = new Date(input.starts_at),
-          end = new Date(start.getTime() + durationMinutes * MINUTE_MS);
-        const bufferMinutes =
-          typeof this.lessons.teacherBufferMinutes === 'function'
-            ? await this.lessons.teacherBufferMinutes(tx, availability.teacher_id)
-            : 0;
-        checkBookingTime(start, now, policyConfig);
-        checkAvailabilitySlot(
-          start,
-          end,
-          new Date(availability.starts_at),
-          new Date(availability.ends_at),
-          durationMinutes,
-          bufferMinutes,
-        );
-        await this.lessons.checkTeacherBufferAndDailyCap(
-          tx,
-          availability.teacher_id,
-          start,
-          end,
-          null,
-        );
-        const lessonKind = checkOnboardingBooking({
-          onboardingStatus: enrollment.onboarding_status,
-          mentorId: enrollment.mentor_id,
-          teacherId: availability.teacher_id,
-        });
-        const defaultMeetingUrl = await this.lessons.teacherDefaultMeetingUrl(
-          tx,
-          availability.teacher_id,
-        );
-        const initialMeetingUrl = this.meetingLinks
-          ? this.meetingLinks.resolveInTransactionUrl(defaultMeetingUrl)
-          : defaultMeetingUrl;
-        checkFirstPurchaseBooking(
-          await firstPurchaseBooking(tx, enrollment.id),
-          enrollment,
-          availability.teacher_id,
-          initialMeetingUrl,
-          this.meetingLinks?.isAutoProvisionEnabled() ?? false,
-        );
-        const lesson = await this.lessons.create(
-          tx,
-          enrollment.id,
-          availability.id,
-          start,
-          lessonKind,
-          initialMeetingUrl,
-          durationMinutes,
-        );
-        const credits = await reserveCredit(tx, actor, enrollment.id, lesson.id, now);
-        await scheduleLessonReminders(tx, lesson, now);
-        if (actor.id !== lesson.teacher_id) {
-          const teacherTz = await recipientTimezone(tx, lesson.teacher_id, 'teacher');
-          const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, teacherTz);
-          await deliverNotificationAndEmail(tx, {
-            userId: lesson.teacher_id,
-            lessonId: lesson.id,
-            dedupeKey: `lesson:${lesson.id}:booked:${lesson.teacher_id}`,
-            title: 'Buổi học mới đã được đặt',
-            body: `Bạn có một buổi học mới vừa được đặt trong lịch dạy lúc ${formattedTime}.`,
-            templateKey: 'lesson.booked',
-            category: 'booking',
-            actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
-            entityType: 'lesson',
-            entityId: lesson.id,
-            payload: { starts_at: lesson.starts_at },
-            now,
-          });
-        }
-        if (actor.id !== lesson.student_id) {
-          const studentTz = await recipientTimezone(tx, lesson.student_id, 'student');
-          const formattedTime = formatLessonTimeForTimezone(lesson.starts_at, studentTz);
-          await deliverNotificationAndEmail(tx, {
-            userId: lesson.student_id,
-            lessonId: lesson.id,
-            dedupeKey: `lesson:${lesson.id}:booked:${lesson.student_id}`,
-            title: 'Buổi học mới đã được đặt',
-            body: `Một buổi học mới vừa được đặt vào lịch học của bạn lúc ${formattedTime}.`,
-            templateKey: 'lesson.booked',
-            category: 'booking',
-            actionUrl: `/student/lich-hoc/${lesson.id}`,
-            entityType: 'lesson',
-            entityId: lesson.id,
-            payload: { starts_at: lesson.starts_at },
-            now,
-          });
-        }
-        await appendAudit(tx, actor, 'lesson.booked', 'lesson', lesson.id, {
-          version: lesson.version,
-        });
-        postCommit.bookedLessonId = lesson.id;
-        const needsMeetingContext = this.meetingLinks?.mode() === 'google_calendar';
-        if (needsMeetingContext) {
-          const participants = await this.lessons.lessonParticipants(tx, lesson.id);
-          postCommit.context = {
-            lessonId: lesson.id,
-            teacherId: lesson.teacher_id,
-            startsAt: new Date(lesson.starts_at),
-            endsAt: new Date(lesson.ends_at),
-            ...participants,
-          };
-        }
-        return { status: 201, body: { ...lesson, credits } };
+        const booked = await this.bookLessonInTx(tx, actor, input);
+        postCommit.bookedLessonId = booked.lesson.id;
+        postCommit.context = booked.meetingContext;
+        return { status: 201, body: { ...booked.lesson, credits: booked.credits } };
       },
       async (tx) => {
         if (

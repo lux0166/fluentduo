@@ -7867,6 +7867,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 first_purchase?: "true";
+                duration_minutes?: number;
             };
             header?: never;
             path?: never;
@@ -7890,6 +7891,9 @@ export interface operations {
                             timezone: string;
                             /** Format: date-time */
                             created_at: string;
+                            upcoming_slots_count?: number;
+                            /** Format: date-time */
+                            next_slot_at?: string | null;
                         }[];
                         next_cursor: string | null;
                     };
@@ -9056,6 +9060,8 @@ export interface operations {
                             status: "pending" | "needs_change" | "approved" | "withdrawn";
                             /** Format: uuid */
                             enrollment_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string;
                             reason: string | null;
                             version: number;
                             /** Format: date-time */
@@ -9096,6 +9102,12 @@ export interface operations {
                     mentor_id: string;
                     /** @enum {string} */
                     request_kind?: "trial" | "standard" | "upgrade";
+                    initial_slot?: {
+                        /** Format: uuid */
+                        availability_id: string;
+                        /** Format: date-time */
+                        starts_at: string;
+                    };
                 };
             };
         };
@@ -9123,6 +9135,8 @@ export interface operations {
                         status: "pending" | "needs_change" | "approved" | "withdrawn";
                         /** Format: uuid */
                         enrollment_id: string | null;
+                        /** Format: uuid */
+                        booked_lesson_id?: string;
                         reason: string | null;
                         version: number;
                         /** Format: date-time */
@@ -9195,6 +9209,8 @@ export interface operations {
                         status: "pending" | "needs_change" | "approved" | "withdrawn";
                         /** Format: uuid */
                         enrollment_id: string | null;
+                        /** Format: uuid */
+                        booked_lesson_id?: string;
                         reason: string | null;
                         version: number;
                         /** Format: date-time */
@@ -9250,6 +9266,8 @@ export interface operations {
                             status: "pending" | "needs_change" | "approved" | "withdrawn";
                             /** Format: uuid */
                             enrollment_id: string | null;
+                            /** Format: uuid */
+                            booked_lesson_id?: string;
                             reason: string | null;
                             version: number;
                             /** Format: date-time */
@@ -9358,6 +9376,8 @@ export interface operations {
                         status: "pending" | "needs_change" | "approved" | "withdrawn";
                         /** Format: uuid */
                         enrollment_id: string | null;
+                        /** Format: uuid */
+                        booked_lesson_id?: string;
                         reason: string | null;
                         version: number;
                         /** Format: date-time */

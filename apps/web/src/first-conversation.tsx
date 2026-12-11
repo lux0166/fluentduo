@@ -117,10 +117,14 @@ function ConversationStep({
   const postCompletePath = isEnrolled ? '/student' : studentPreEnrollmentPath;
   const postCompleteLabel = isEnrolled ? 'Vào không gian học' : 'Xem đề xuất lộ trình';
   const trialCtaPath = trialOffer
-    ? catalogBase + '?hoc-thu=' + encodeURIComponent(trialOffer.course.id)
+    ? isEnrolled
+      ? catalogBase + '?hoc-thu=' + encodeURIComponent(trialOffer.course.id)
+      : studentPreEnrollmentPath
     : catalogBase;
   const trialCtaLabel = trialOffer
-    ? `Nhận ${trialOffer.units} buổi học thử miễn phí`
+    ? isEnrolled
+      ? `Nhận ${trialOffer.units} buổi học thử miễn phí`
+      : 'Chọn lịch học thử miễn phí'
     : 'Chọn gói học';
   const titleRef = useRef<HTMLHeadingElement>(null);
   const editorRef = useRef<HTMLFormElement>(null);

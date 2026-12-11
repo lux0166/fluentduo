@@ -415,7 +415,7 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 1-unit tria
   await page.setViewportSize({ width: 1366, height: 650 });
   await page.goto('/student/bat-dau');
 
-  const ctaBtn = page.getByRole('button', { name: /Nhận 1 buổi học thử miễn phí/ });
+  const ctaBtn = page.getByRole('button', { name: /Chọn lịch học thử miễn phí/ });
   await expect(ctaBtn).toBeVisible();
   const roadmap = page.getByTestId('pce-student-roadmap');
   await expect(roadmap).toBeVisible();
@@ -445,33 +445,28 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 1-unit tria
     .toBe(true);
   await maybeScreenshot(page, 'trial-proposal-390x844.png', true);
 
-  // Click primary CTA -> PATCH complete -> navigate to standalone /student/de-xuat/khoa-hoc -> modal auto-opens with 1-session cap
+  // Click primary CTA -> PATCH complete -> navigate directly to standalone /student/de-xuat with inline 1-step booking panel
   await page.setViewportSize({ width: 1366, height: 650 });
   await ctaBtn.click();
 
-  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
   expect(patchPayloads.some((p) => p.action === 'complete')).toBe(true);
   await expectStandalonePreEnrollmentShell(page);
 
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/Đăng ký học thử 1-1: Học thử 1-1 miễn phí/)).toBeVisible();
-  await expect(dialog.getByText(/1 buổi/).first()).toBeVisible();
-  await expect(dialog.getByText(/8 buổi/)).toHaveCount(0);
+  const trialPanel = page.getByTestId('trial-offer-card');
+  await expect(trialPanel).toBeVisible();
+  await expect(trialPanel.getByText('Đặt buổi học thử miễn phí')).toBeVisible();
+  await expect(trialPanel.getByText(/1–1 · 60 phút · 0 ₫/)).toBeVisible();
+  await expect(trialPanel.getByText(/8 buổi/)).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // Matched teacher with A2 & Business specialties ranks first with "Phù hợp" suffix
-  const teacherSelect = dialog.getByLabel('Giáo viên phụ trách');
-  await expect(teacherSelect.locator('option')).toHaveCount(3);
-  const optionTexts = await teacherSelect.locator('option').allTextContents();
-  expect(optionTexts[1]).toContain('Cô Hà');
-  expect(optionTexts[1]).toContain('Phù hợp');
-  expect(optionTexts[2]).toContain('Thầy Nam');
-  expect(optionTexts[2]).not.toContain('Phù hợp');
-
-  // Auto-selects the top-ranked matched teacher so upcoming slots and trial CTA are immediately ready
-  await expect(teacherSelect).toHaveValue(matchedTeacherId);
-  await expect(dialog.getByText('Giờ rảnh sắp tới')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /Xác nhận học thử miễn phí/ })).toBeEnabled();
+  // Matched teacher with A2 & Business specialties ranks first and is auto-selected inline
+  const matchedOption = trialPanel.getByTestId(`trial-teacher-option-${matchedTeacherId}`);
+  const generalOption = trialPanel.getByTestId(`trial-teacher-option-${generalTeacherId}`);
+  await expect(matchedOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(generalOption).toHaveAttribute('aria-pressed', 'false');
+  await expect(trialPanel.getByTestId('trial-slot-option').first()).toBeVisible();
+  await expect(trialPanel.getByTestId('trial-inline-submit')).toBeEnabled();
 });
 
 test('direct post-assessment landing opens standalone /student/de-xuat with 1x deduped fetches, zero LearnerShell chrome, minimal account menu, and Dark Mode AA contrast', async ({
@@ -573,6 +568,32 @@ test('direct post-assessment landing opens standalone /student/de-xuat with 1x d
     if (path === '/api/v1/enrollments') {
       return route.fulfill({ json: { items: [], next_cursor: null } });
     }
+    if (path === '/api/v1/teachers') {
+      return route.fulfill({
+        json: {
+          items: makeTeachers().items.map((t) => ({
+            ...t,
+            upcoming_slots_count: 2,
+            next_slot_at: new Date(Date.now() + 26 * 3_600_000).toISOString(),
+          })),
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/api/v1/lesson-slots') {
+      const start = new Date(Date.now() + 26 * 3_600_000);
+      const end = new Date(start.getTime() + 3_600_000);
+      return route.fulfill({
+        json: [
+          {
+            availability_id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+            teacher_id: matchedTeacherId,
+            starts_at: start.toISOString(),
+            ends_at: end.toISOString(),
+          },
+        ],
+      });
+    }
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
@@ -615,11 +636,9 @@ test('direct post-assessment landing opens standalone /student/de-xuat with 1x d
   expect(roadmapRequestsOnStudent).toBe(1);
   expect(firstConvRequestsOnStudent).toBe(1);
 
-  // Content integrity: 1-session free trial + companion paid package + concise Alex AI summary, ZERO radar/stages clutter
-  await expect(trialCard.getByText('1 buổi học thử 1–1 miễn phí · 0 ₫')).toBeVisible();
-  await expect(
-    trialCard.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' }),
-  ).toHaveAttribute('href', `/student/de-xuat/khoa-hoc?hoc-thu=${trialCourseId}`);
+  // Content integrity: inline 1-step trial booking + compact paid strip + clean Alex summary, ZERO radar/stages/eyebrow/jargon clutter
+  await expect(trialCard.getByRole('heading', { name: 'Đặt buổi học thử miễn phí' })).toBeVisible();
+  await expect(trialCard.getByTestId('trial-inline-submit')).toBeEnabled();
   await expect(paidCard.getByText('Tiếng Anh Công Việc A2 → B1')).toBeVisible();
   await expect(paidCard.getByText(/12 buổi 1–1/)).toBeVisible();
   await expect(paidCard.getByText(/3\.600\.000/)).toBeVisible();
@@ -627,15 +646,14 @@ test('direct post-assessment landing opens standalone /student/de-xuat with 1x d
     'href',
     `/student/de-xuat/khoa-hoc?goi=${paidCourseId}`,
   );
-  await expect(
-    roadmap.getByText('Đề xuất AI sơ bộ · Chưa ghi danh', { exact: true }),
-  ).toBeVisible();
+  await expect(roadmap.getByText('Đề xuất AI sơ bộ · Chưa ghi danh')).toHaveCount(0);
   await expect(roadmap.getByTestId('pce-ai-evaluation-card')).toBeVisible();
   await expect(roadmap.getByTestId('pce-competency-radar')).toHaveCount(0);
   await expect(roadmap.locator('.pce-module-card')).toHaveCount(0);
   await expect(
-    roadmap.getByRole('link', { name: 'Xem lại hồ sơ năng lực & các chặng học' }),
+    roadmap.getByRole('link', { name: 'Xem hồ sơ năng lực & các chặng học' }),
   ).toHaveAttribute('href', '/student/bat-dau/danh-gia');
+  await expect(roadmap.getByRole('link', { name: 'Xem kết quả đánh giá' })).toHaveCount(0);
 
   // Standalone 2-item header navigation (zero Lộ trình pre-enrollment tab, zero LearnerShell rail/dock/tabs)
   const nav = page.getByTestId('pre-enrollment-nav');
@@ -797,7 +815,30 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
       return route.fulfill({ json: { course_id: null, request: null } });
     }
     if (path === '/api/v1/teachers') {
-      return route.fulfill({ json: makeTeachers() });
+      return route.fulfill({
+        json: {
+          items: makeTeachers().items.map((t) => ({
+            ...t,
+            upcoming_slots_count: 1,
+            next_slot_at: new Date(Date.now() + 26 * 3_600_000).toISOString(),
+          })),
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/api/v1/lesson-slots') {
+      const start = new Date(Date.now() + 26 * 3_600_000);
+      const end = new Date(start.getTime() + 3_600_000);
+      return route.fulfill({
+        json: [
+          {
+            availability_id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc9',
+            teacher_id: matchedTeacherId,
+            starts_at: start.toISOString(),
+            ends_at: end.toISOString(),
+          },
+        ],
+      });
     }
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
@@ -808,7 +849,7 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
   await expect(page).toHaveURL(/\/student\/de-xuat$/);
   await expectStandalonePreEnrollmentShell(page);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Nhận 1 buổi học thử miễn phí' })).toBeVisible();
+  await expect(page.getByTestId('trial-inline-submit')).toBeEnabled();
   await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
   await expect(page.getByText(/Liên hệ quản trị/)).toHaveCount(0);
@@ -905,6 +946,356 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
   await expect(page.getByTestId('pre-enrollment-roadmap-fallback')).toBeVisible();
   await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
+});
+
+test('inline 1-step trial booking skips 0-slot teacher, recovers from 409 slot conflict, books atomically into /student, and supports zero-slot scheduling ticket + admin reply', async ({
+  page,
+}) => {
+  const openSlotStart = new Date(Date.now() + 26 * 3_600_000);
+  const openSlotEnd = new Date(openSlotStart.getTime() + 3_600_000);
+  const secondSlotStart = new Date(Date.now() + 28 * 3_600_000);
+  const secondSlotEnd = new Date(secondSlotStart.getTime() + 3_600_000);
+  const availabilityId = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
+  const bookedLessonId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1';
+
+  let mode: 'zero_slots' | 'conflict_then_book' = 'zero_slots';
+  let submitAttempts = 0;
+  let enrolled = false;
+  const submittedPayloads: Array<Record<string, unknown>> = [];
+  const createdTickets: Array<Record<string, unknown>> = [];
+  const ticketId = 'ffffffff-ffff-4fff-8fff-fffffffffff1';
+  let adminReplied = false;
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/api/v1/student/first-conversation') {
+      return route.fulfill({
+        json: {
+          available: true,
+          step: 'completed',
+          offer_pending: false,
+          answers: { goal: 'work' },
+          goal_hint: null,
+          guidance: null,
+          proposal: null,
+          version: 2,
+          assessment_enabled: true,
+          assessment_mode: 'full',
+          assessment_satisfied: true,
+          assessment_revision: 1,
+          assessment_pending: false,
+          assessment_consent: false,
+          stage1_framework_id: frameworkId,
+        },
+      });
+    }
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({
+        json: makeCatalog({
+          trialUsed: enrolled,
+          trialEnrollmentId: enrolled ? trialEnrollmentId : null,
+        }),
+      });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      return route.fulfill({ json: makeSampleRoadmap(enrolled ? trialEnrollmentId : null) });
+    }
+    if (path === '/api/v1/scheduling/limits') {
+      return route.fulfill({
+        json: { min_availability_ms: 3_600_000, max_range_ms: 30 * 86_400_000 },
+      });
+    }
+    if (path === '/api/v1/teachers') {
+      if (mode === 'zero_slots') {
+        return route.fulfill({
+          json: {
+            items: makeTeachers().items.map((t) => ({
+              ...t,
+              upcoming_slots_count: 0,
+              next_slot_at: null,
+            })),
+            next_cursor: null,
+          },
+        });
+      }
+      const [generalTeacher, matchedTeacher] = makeTeachers().items;
+      return route.fulfill({
+        json: {
+          items: [
+            ...(matchedTeacher
+              ? [
+                  {
+                    ...matchedTeacher, // matchedTeacherId (Cô Hà) -> 0 slots!
+                    upcoming_slots_count: 0,
+                    next_slot_at: null,
+                  },
+                ]
+              : []),
+            ...(generalTeacher
+              ? [
+                  {
+                    ...generalTeacher, // generalTeacherId (Thầy Nam) -> 2 slots!
+                    upcoming_slots_count: 2,
+                    next_slot_at: openSlotStart.toISOString(),
+                  },
+                ]
+              : []),
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/api/v1/lesson-slots') {
+      if (mode === 'zero_slots') return route.fulfill({ json: [] });
+      const teacherParam = url.searchParams.get('teacher_id');
+      if (teacherParam !== generalTeacherId) return route.fulfill({ json: [] });
+      const slots =
+        submitAttempts >= 1
+          ? [
+              {
+                availability_id: availabilityId,
+                teacher_id: generalTeacherId,
+                starts_at: secondSlotStart.toISOString(),
+                ends_at: secondSlotEnd.toISOString(),
+              },
+            ]
+          : [
+              {
+                availability_id: availabilityId,
+                teacher_id: generalTeacherId,
+                starts_at: openSlotStart.toISOString(),
+                ends_at: openSlotEnd.toISOString(),
+              },
+              {
+                availability_id: availabilityId,
+                teacher_id: generalTeacherId,
+                starts_at: secondSlotStart.toISOString(),
+                ends_at: secondSlotEnd.toISOString(),
+              },
+            ];
+      return route.fulfill({ json: slots });
+    }
+    if (path === '/api/v1/support-tickets' && req.method() === 'GET') {
+      if (createdTickets.length === 0) {
+        return route.fulfill({ json: { items: [], next_cursor: null } });
+      }
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: ticketId,
+              ticket_code: 'TKT-TRIAL01',
+              requester_id: studentId,
+              requester_name: studentUser.display_name,
+              requester_role: 'student',
+              category: 'scheduling',
+              status: adminReplied ? 'in_progress' : 'open',
+              priority: 'normal',
+              subject: 'Hỗ trợ xếp lịch buổi học thử 1-1',
+              enrollment_id: null,
+              lesson_id: null,
+              assigned_to: null,
+              assigned_name: null,
+              sla_due_at: NOW,
+              resolved_at: null,
+              closed_at: null,
+              version: 1,
+              created_at: NOW,
+              updated_at: NOW,
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/api/v1/support-tickets' && req.method() === 'POST') {
+      createdTickets.push(req.postDataJSON() as Record<string, unknown>);
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: ticketId,
+          ticket_code: 'TKT-TRIAL01',
+          status: 'open',
+          category: 'scheduling',
+        },
+      });
+    }
+    if (path === `/api/v1/support-tickets/${ticketId}` && req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          id: ticketId,
+          ticket_code: 'TKT-TRIAL01',
+          requester_id: studentId,
+          requester_name: studentUser.display_name,
+          requester_role: 'student',
+          category: 'scheduling',
+          status: adminReplied ? 'in_progress' : 'open',
+          priority: 'normal',
+          subject: 'Hỗ trợ xếp lịch buổi học thử 1-1',
+          messages: [
+            {
+              id: 'm1',
+              author_id: studentId,
+              author_name: studentUser.display_name,
+              body: 'Khung giờ rảnh mong muốn cho buổi học thử 1-1: Tối thứ 3 sau 19:00',
+              is_internal_note: false,
+              created_at: NOW,
+            },
+            ...(adminReplied
+              ? [
+                  {
+                    id: 'm2',
+                    author_id: 'admin-1',
+                    author_name: 'Quản trị FluentDuo',
+                    body: 'Trung tâm đã mở thêm khung giờ tối mai của Thầy Nam, bạn bấm kiểm tra lại lịch nhé.',
+                    is_internal_note: false,
+                    created_at: NOW,
+                  },
+                ]
+              : []),
+          ],
+        },
+      });
+    }
+    if (path === '/api/v1/student/enrollment-request' && req.method() === 'POST') {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      submittedPayloads.push(payload);
+      submitAttempts += 1;
+      if (submitAttempts === 1) {
+        return route.fulfill({
+          status: 409,
+          json: { code: 'SLOT_CONFLICT', message: 'Khung giờ này không còn trống.' },
+        });
+      }
+      enrolled = true;
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: '10101010-1010-4010-8010-101010101010',
+          student_id: studentId,
+          course_id: trialCourseId,
+          mentor_id: generalTeacherId,
+          request_kind: 'trial',
+          student_name: studentUser.display_name,
+          course_name: 'Học thử 1-1 miễn phí',
+          mentor_name: 'Thầy Nam',
+          status: 'approved',
+          enrollment_id: trialEnrollmentId,
+          booked_lesson_id: bookedLessonId,
+          reason: null,
+          version: 2,
+          created_at: NOW,
+        },
+      });
+    }
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({
+        json: {
+          items: enrolled
+            ? [
+                {
+                  id: trialEnrollmentId,
+                  student_id: studentId,
+                  mentor_id: generalTeacherId,
+                  course_id: trialCourseId,
+                  course_title_snapshot: 'Học thử 1-1 miễn phí',
+                  package_units_snapshot: 1,
+                  agreed_price_vnd: 0,
+                  onboarding_policy_snapshot: 'flexible',
+                  onboarding_status: 'not_applicable',
+                  status: 'active',
+                  version: 1,
+                  created_at: NOW,
+                },
+              ]
+            : [],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === `/api/v1/enrollments/${trialEnrollmentId}/credit-ledger`) {
+      return route.fulfill({
+        json: { totals: { available: 0, reserved: 1, consumed: 0 }, items: [], next_cursor: null },
+      });
+    }
+    if (path === '/api/v1/lessons') {
+      return route.fulfill({
+        json: {
+          items: enrolled
+            ? [
+                {
+                  id: bookedLessonId,
+                  enrollment_id: trialEnrollmentId,
+                  teacher_id: generalTeacherId,
+                  student_id: studentId,
+                  availability_id: availabilityId,
+                  starts_at: secondSlotStart.toISOString(),
+                  ends_at: secondSlotEnd.toISOString(),
+                  status: 'scheduled',
+                  lesson_kind: 'regular',
+                  meeting_url: 'https://meet.google.com/abc-defg-hij',
+                  version: 1,
+                  created_at: NOW,
+                },
+              ]
+            : [],
+          next_cursor: null,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  // 1. Zero-slot escape hatch: submits scheduling ticket & renders Admin reply inline after reload
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.goto('/student/de-xuat');
+  await expect(page.getByTestId('trial-no-slots-support')).toBeVisible();
+  await page.getByLabel('Khung giờ bạn rảnh').fill('Tối thứ 3 sau 19:00');
+  await page.getByRole('button', { name: 'Nhờ trung tâm xếp lịch' }).click();
+  await expect(page.getByText('TKT-TRIAL01')).toBeVisible();
+  expect(createdTickets).toHaveLength(1);
+  expect(createdTickets[0]?.category).toBe('scheduling');
+
+  adminReplied = true;
+  await page.reload();
+  await expect(page.getByTestId('trial-support-staff-reply')).toBeVisible();
+  await expect(page.getByText(/Trung tâm đã mở thêm khung giờ tối mai/)).toBeVisible();
+
+  // 2. Teacher slots open -> recheck picks bookable teacher (Thầy Nam), skips 0-slot Cô Hà
+  mode = 'conflict_then_book';
+  await page.getByRole('button', { name: 'Kiểm tra lại lịch trống' }).click();
+  await expect(page.getByTestId(`trial-teacher-option-${generalTeacherId}`)).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByTestId(`trial-teacher-option-${matchedTeacherId}`)).toBeDisabled();
+
+  // 3. First submit hits 409 SLOT_CONFLICT -> stays on /student/de-xuat, shows error, reloads slots
+  await page.getByTestId('trial-inline-submit').click();
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await expect(page.getByText(/Khung giờ này không còn trống/)).toBeVisible();
+
+  // 4. Retry books atomically with initial_slot and lands directly on /student
+  await page.getByTestId('trial-inline-submit').click();
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
+  await expect(page.getByTestId('trial-booked-notice')).toBeVisible();
+  expect(submittedPayloads).toHaveLength(2);
+  expect(submittedPayloads[1]).toEqual({
+    course_id: trialCourseId,
+    mentor_id: generalTeacherId,
+    request_kind: 'trial',
+    initial_slot: {
+      availability_id: availabilityId,
+      starts_at: secondSlotStart.toISOString(),
+    },
+  });
 });
 
 test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without FirstConversationEntry leakage, while unpaid standard enrollment hides trial stepper', async ({

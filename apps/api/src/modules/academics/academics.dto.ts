@@ -161,7 +161,14 @@ export const publicTeacherQuery = pageInput
   })
   .strict();
 export const teacherQuery = pageInput
-  .extend({ first_purchase: z.literal('true').optional() })
+  .extend({
+    first_purchase: z.literal('true').optional(),
+    duration_minutes: z.coerce
+      .number()
+      .int()
+      .refine((value) => (LESSON_DURATION_MINUTES as readonly number[]).includes(value))
+      .optional(),
+  })
   .strict();
 export const enrollmentInput = z
   .object({

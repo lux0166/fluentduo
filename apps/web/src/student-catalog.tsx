@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { IconBook2, IconCheck, IconClock, IconGift, IconRoute } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
+import { loadScheduleLimits } from './availability-data';
 import { formatVnd } from './billing-types';
 import { onboardingPolicies } from './copy';
 import {
@@ -16,6 +17,7 @@ import {
   isStudentPreEnrollmentPath,
   markStudentEnrolled,
   notifyStudentEnrollmentsChanged,
+  studentPreEnrollmentPath,
 } from './student-enrollment-gate';
 import {
   extractFrameworkProfile,
@@ -24,7 +26,15 @@ import {
   mapCefrToPlacementLevel,
   mapGoalToTrialTrack,
 } from './pce/pce-data';
-import { DAY_MS, fullDay, MAX_BOOKING_DAYS, timeRange } from './dates';
+import {
+  DAY_MS,
+  fullDay,
+  getUserTimezone,
+  MAX_BOOKING_DAYS,
+  timeLabelInTimezone,
+  timeRange,
+  timeRangeInTimezone,
+} from './dates';
 import {
   isTrialTrackId,
   TRIAL_TRACK_ORDER,
@@ -33,9 +43,13 @@ import {
 } from './trial-lesson-data';
 import {
   complimentaryTrialUnits,
+  formatCompactTrialDay,
+  groupSlotsByDay,
   rankTeachersForPlacement,
+  resolvePreferredTeacherId,
   type PlacementTarget,
 } from './trial-offer';
+import { cn } from './lib/utils';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import {
@@ -86,7 +100,11 @@ function EnrollCourseModal({
 }) {
   const canTrialThisCourse = course.is_trial_eligible && !trialUsed;
   const trialUnits = complimentaryTrialUnits(course);
+  const durationMinutes = course.lesson_duration_minutes ?? 60;
+  const viewerTimezone = getUserTimezone();
   const [teacherId, setTeacherId] = useState(initialTeacherId ?? '');
+  const [selectedDay, setSelectedDay] = useState('');
+  const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const autoSelectedTeacherRef = useRef(Boolean(initialTeacherId));
   const [requestKind, setRequestKind] = useState<'trial' | 'standard' | 'upgrade'>(
     initialRequestKind ??
@@ -94,24 +112,39 @@ function EnrollCourseModal({
   );
   const action = useAction();
 
-  const teachersLoad = useLoad('student-catalog:teachers', async (signal) => {
-    const teachers = await collectPages<TeacherOption>(
-      '/teachers',
-      { first_purchase: 'true' },
-      signal,
-    );
-    return teachers.filter((teacher) => teacher.id !== userId);
+  const teachersLoad = useLoad(`student-catalog:teachers:${durationMinutes}`, async (signal) => {
+    const [teachers, limits] = await Promise.all([
+      collectPages<TeacherOption>(
+        '/teachers',
+        { first_purchase: 'true', duration_minutes: String(durationMinutes) },
+        signal,
+      ),
+      loadScheduleLimits(signal).catch(() => null),
+    ]);
+    return {
+      teachers: teachers.filter((teacher) => teacher.id !== userId),
+      maxRangeMs: limits?.max_range_ms ?? MAX_BOOKING_DAYS * DAY_MS,
+    };
   });
 
-  const rankedTeachers =
+  const teachers = useMemo(
+    () => (teachersLoad.result.state === 'ready' ? teachersLoad.result.data.teachers : []),
+    [teachersLoad.result],
+  );
+  const maxRangeMs =
     teachersLoad.result.state === 'ready'
-      ? rankTeachersForPlacement(teachersLoad.result.data, placement)
-      : [];
+      ? teachersLoad.result.data.maxRangeMs
+      : MAX_BOOKING_DAYS * DAY_MS;
+
+  const rankedTeachers = useMemo(
+    () => rankTeachersForPlacement(teachers, placement),
+    [teachers, placement],
+  );
 
   useEffect(() => {
     if (teachersLoad.result.state !== 'ready') return;
     if (initialTeacherId) {
-      const exists = teachersLoad.result.data.some((t) => t.id === initialTeacherId);
+      const exists = teachers.some((t) => t.id === initialTeacherId);
       if (!exists && teacherId === initialTeacherId) {
         autoSelectedTeacherRef.current = false;
         setTeacherId('');
@@ -119,49 +152,91 @@ function EnrollCourseModal({
       }
     }
     if (!autoSelectedTeacherRef.current && !teacherId) {
-      const topRanked = rankTeachersForPlacement(teachersLoad.result.data, placement)[0];
-      if (topRanked) {
+      const preferred = resolvePreferredTeacherId(rankedTeachers, '');
+      if (preferred) {
         autoSelectedTeacherRef.current = true;
-        setTeacherId(topRanked.teacher.id);
+        setTeacherId(preferred);
       }
     }
-  }, [initialTeacherId, placement, teacherId, teachersLoad.result]);
+  }, [initialTeacherId, rankedTeachers, teacherId, teachers, teachersLoad.result.state]);
 
-  const slotsLoad = useLoad('student-catalog:slots:' + teacherId, (signal) => {
-    if (!teacherId) return Promise.resolve<Slot[]>([]);
-    const now = new Date();
-    const query = new URLSearchParams({
-      teacher_id: teacherId,
-      from: now.toISOString(),
-      to: new Date(now.getTime() + MAX_BOOKING_DAYS * DAY_MS).toISOString(),
-    });
-    return request<Slot[]>('/lesson-slots?' + query, { signal });
-  });
+  const slotsLoad = useLoad(
+    `student-catalog:slots:${teacherId}:${durationMinutes}:${maxRangeMs}`,
+    (signal) => {
+      if (!teacherId) return Promise.resolve<Slot[]>([]);
+      const now = new Date();
+      const query = new URLSearchParams({
+        teacher_id: teacherId,
+        duration_minutes: String(durationMinutes),
+        from: now.toISOString(),
+        to: new Date(now.getTime() + maxRangeMs).toISOString(),
+      });
+      return request<Slot[]>('/lesson-slots?' + query.toString(), { signal });
+    },
+  );
 
-  const teachers = teachersLoad.result.state === 'ready' ? teachersLoad.result.data : [];
   const selectedTeacher = teachers.find((t) => t.id === teacherId);
-  const slots = slotsLoad.result.state === 'ready' ? slotsLoad.result.data : [];
+  const slots = useMemo(
+    () =>
+      slotsLoad.result.state === 'ready' && Array.isArray(slotsLoad.result.data)
+        ? slotsLoad.result.data
+        : [],
+    [slotsLoad.result],
+  );
+  const dayGroups = useMemo(
+    () => groupSlotsByDay(slots, viewerTimezone, 7),
+    [slots, viewerTimezone],
+  );
+
+  useEffect(() => {
+    if (dayGroups.length === 0) {
+      if (selectedDay) setSelectedDay('');
+      if (selectedSlotKey) setSelectedSlotKey('');
+      return;
+    }
+    const activeGroup = dayGroups.find((g) => g.dayKey === selectedDay) ?? dayGroups[0];
+    if (!activeGroup) return;
+    if (activeGroup.dayKey !== selectedDay) {
+      setSelectedDay(activeGroup.dayKey);
+    }
+    const valid = activeGroup.slots.some(
+      (s) => `${s.availability_id}:${s.starts_at}` === selectedSlotKey,
+    );
+    if (!valid) {
+      const first = activeGroup.slots[0];
+      setSelectedSlotKey(first ? `${first.availability_id}:${first.starts_at}` : '');
+    }
+  }, [dayGroups, selectedDay, selectedSlotKey]);
+
+  const activeDayGroup = dayGroups.find((g) => g.dayKey === selectedDay) ?? dayGroups[0];
+  const selectedSlot =
+    activeDayGroup?.slots.find((s) => `${s.availability_id}:${s.starts_at}` === selectedSlotKey) ??
+    null;
+  const allTeachersNoSlots =
+    teachersLoad.result.state === 'ready' &&
+    teachers.length > 0 &&
+    teachers.every(
+      (t) => typeof t.upcoming_slots_count === 'number' && t.upcoming_slots_count === 0,
+    );
+  const showStartRecommendation =
+    Boolean(recommendation) && requestKind !== 'trial' && course.syllabus_json.length > 0;
 
   return (
     <Modal
-      title={
-        requestKind === 'trial'
-          ? `Đăng ký học thử 1-1: ${course.title}`
-          : `Đăng ký: ${course.title}`
-      }
+      title={requestKind === 'trial' ? 'Đặt buổi học thử 1–1 miễn phí' : `Đăng ký: ${course.title}`}
       busy={action.busy}
       close={onClose}
     >
       <div className="grid gap-4">
         <p className="text-sm text-muted-foreground">
           {requestKind === 'trial'
-            ? `Tặng ngay ${trialUnits} buổi học thử 1-1 miễn phí (0 ₫) để bạn đặt lịch học thật với giáo viên trước khi mua gói.`
+            ? `${trialUnits} buổi 1–1 miễn phí (${durationMinutes} phút · 0 ₫). Chọn giáo viên và khung giờ để đặt lịch ngay.`
             : `${course.package_units} buổi, ${
                 course.price_vnd === 0 ? 'Miễn phí' : formatVnd(course.price_vnd)
               } (${onboardingPolicies[course.onboarding_policy]})`}
         </p>
 
-        {recommendation && (
+        {showStartRecommendation && recommendation && (
           <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-foreground">
             <div className="font-semibold">
               Gợi ý điểm bắt đầu ({recommendation.level}): {recommendation.startingModuleTitle} ·
@@ -181,6 +256,7 @@ function EnrollCourseModal({
             onSubmit={(event) => {
               event.preventDefault();
               if (!selectedTeacher || !slots.length) return;
+              if (requestKind === 'trial' && !selectedSlot) return;
               void action.run(async () => {
                 const saved = await action.send<EnrollmentRequest>(
                   '/student/enrollment-request',
@@ -190,6 +266,14 @@ function EnrollCourseModal({
                       course_id: course.id,
                       mentor_id: selectedTeacher.id,
                       request_kind: requestKind,
+                      ...(requestKind === 'trial' && selectedSlot
+                        ? {
+                            initial_slot: {
+                              availability_id: selectedSlot.availability_id,
+                              starts_at: selectedSlot.starts_at,
+                            },
+                          }
+                        : {}),
                     },
                   },
                   true,
@@ -241,22 +325,34 @@ function EnrollCourseModal({
                 onChange={(event) => {
                   autoSelectedTeacherRef.current = true;
                   setTeacherId(event.target.value);
+                  setSelectedDay('');
+                  setSelectedSlotKey('');
                   action.clearError();
                 }}
               >
                 <option value="">Chọn giáo viên</option>
-                {rankedTeachers.map(({ teacher: row, matched }) => (
-                  <option key={row.id} value={row.id}>
-                    {row.display_name}
-                    {matched ? ' · Phù hợp' : ''}
-                  </option>
-                ))}
+                {rankedTeachers.map(({ teacher: row, matched }) => {
+                  const slotSuffix =
+                    typeof row.upcoming_slots_count === 'number'
+                      ? row.upcoming_slots_count > 0
+                        ? ` · ${row.upcoming_slots_count} giờ trống`
+                        : ' · Hết lịch'
+                      : '';
+                  return (
+                    <option key={row.id} value={row.id}>
+                      {row.display_name}
+                      {matched ? ' · Phù hợp' : ''}
+                      {slotSuffix}
+                    </option>
+                  );
+                })}
               </NativeSelect>
             </Field>
 
             {!teachers.length && (
               <Notice>
-                Hiện chưa có giáo viên sẵn sàng nhận học viên mới. Vui lòng thử lại sau.
+                Hiện chưa có giáo viên sẵn sàng nhận học viên mới. Bạn có thể gửi yêu cầu xếp lịch ở
+                trang Đề xuất.
               </Notice>
             )}
 
@@ -265,24 +361,112 @@ function EnrollCourseModal({
             )}
 
             {selectedTeacher && (
-              <div className="grid gap-2 rounded-lg border border-border p-3.5">
-                <h3 className="text-sm font-semibold text-foreground">Giờ rảnh sắp tới</h3>
+              <div className="grid gap-2.5 rounded-lg border border-border p-3.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {requestKind === 'trial' ? 'Chọn khung giờ học thử' : 'Giờ rảnh sắp tới'}
+                </h3>
                 {slotsLoad.result.state === 'loading' && <LoadState />}
                 {slotsLoad.result.state === 'error' && (
                   <LoadState message={slotsLoad.result.message} retry={slotsLoad.reload} />
                 )}
                 {slotsLoad.result.state === 'ready' &&
                   (slots.length ? (
-                    <ul className="grid gap-1 text-xs text-muted-foreground">
-                      {slots.slice(0, 6).map((slot) => (
-                        <li key={slot.availability_id + slot.starts_at}>
-                          {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)}
-                        </li>
-                      ))}
-                    </ul>
+                    requestKind === 'trial' ? (
+                      <div className="grid gap-2.5">
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn ngày">
+                          {dayGroups.map((group) => {
+                            const isSelected = group.dayKey === activeDayGroup?.dayKey;
+                            return (
+                              <button
+                                key={group.dayKey}
+                                type="button"
+                                disabled={action.busy}
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  setSelectedDay(group.dayKey);
+                                  const first = group.slots[0];
+                                  setSelectedSlotKey(
+                                    first ? `${first.availability_id}:${first.starts_at}` : '',
+                                  );
+                                  action.clearError();
+                                }}
+                                className={cn(
+                                  'inline-flex min-h-10 cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                                  isSelected
+                                    ? 'border-primary bg-primary text-primary-foreground'
+                                    : 'border-border bg-card text-foreground hover:bg-muted/60',
+                                )}
+                              >
+                                {formatCompactTrialDay(group.dayKey, viewerTimezone)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {activeDayGroup && (
+                          <div
+                            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+                            role="group"
+                            aria-label="Chọn giờ"
+                          >
+                            {activeDayGroup.slots.map((slot) => {
+                              const key = `${slot.availability_id}:${slot.starts_at}`;
+                              const isSelected = key === selectedSlotKey;
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  disabled={action.busy}
+                                  aria-pressed={isSelected}
+                                  onClick={() => {
+                                    setSelectedSlotKey(key);
+                                    action.clearError();
+                                  }}
+                                  className={cn(
+                                    'inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                                    isSelected
+                                      ? 'border-primary bg-learner-accent-soft font-semibold text-[color:var(--learner-accent-ink)]'
+                                      : 'border-border bg-card text-foreground hover:bg-muted/60',
+                                  )}
+                                >
+                                  {timeRangeInTimezone(
+                                    slot.starts_at,
+                                    slot.ends_at,
+                                    viewerTimezone,
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <ul className="grid gap-1 text-xs text-muted-foreground">
+                        {slots.slice(0, 6).map((slot) => (
+                          <li key={slot.availability_id + slot.starts_at}>
+                            {fullDay(slot.starts_at)} · {timeRange(slot.starts_at, slot.ends_at)}
+                          </li>
+                        ))}
+                      </ul>
+                    )
+                  ) : allTeachersNoSlots ? (
+                    <div className="flex flex-col gap-2 text-xs text-muted-foreground">
+                      <p className="m-0">
+                        Hiện chưa có khung giờ trống từ các giáo viên. Bạn có thể gửi khung giờ mong
+                        muốn để trung tâm xếp lịch.
+                      </p>
+                      <Button variant="outline" size="sm" className="self-start" asChild>
+                        <Link
+                          to={hasExistingEnrollment ? '/student/ho-tro' : studentPreEnrollmentPath}
+                          onClick={onClose}
+                        >
+                          Nhờ trung tâm xếp lịch
+                        </Link>
+                      </Button>
+                    </div>
                   ) : (
                     <p className="text-xs text-muted-foreground">
-                      Giáo viên này chưa có khung giờ khả dụng. Vui lòng chọn giáo viên khác.
+                      Giáo viên này chưa có khung giờ trống. Hãy chọn giáo viên khác có giờ trống
+                      trong danh sách trên.
                     </p>
                   ))}
               </div>
@@ -294,11 +478,21 @@ function EnrollCourseModal({
               <Button type="button" variant="outline" disabled={action.busy} onClick={onClose}>
                 Đóng
               </Button>
-              <Button type="submit" disabled={action.busy || !selectedTeacher || !slots.length}>
+              <Button
+                type="submit"
+                disabled={
+                  action.busy ||
+                  !selectedTeacher ||
+                  !slots.length ||
+                  (requestKind === 'trial' && !selectedSlot)
+                }
+              >
                 {action.busy
                   ? 'Đang xử lý…'
                   : requestKind === 'trial'
-                    ? 'Xác nhận học thử miễn phí & chọn lịch'
+                    ? selectedSlot && activeDayGroup
+                      ? `Đặt buổi học thử · ${formatCompactTrialDay(activeDayGroup.dayKey, viewerTimezone)} ${timeLabelInTimezone(selectedSlot.starts_at, viewerTimezone)}`
+                      : 'Chọn khung giờ để đặt lịch'
                     : 'Xác nhận và thanh toán'}
               </Button>
             </div>
@@ -414,9 +608,16 @@ export function StudentCatalogPage({
       const wasOnPreEnrollment = isStudentPreEnrollmentPath(pathname);
       markStudentEnrolled(userId, { silent: true });
       if (saved.request_kind === 'trial') {
-        void navigate(
-          '/student/lich-hoc?ho-so=' + encodeURIComponent(saved.enrollment_id) + '&dat=1',
-        );
+        if (saved.booked_lesson_id) {
+          void navigate('/student', {
+            replace: true,
+            state: { trialBooked: { lessonId: saved.booked_lesson_id } },
+          });
+        } else {
+          void navigate(
+            '/student/lich-hoc?ho-so=' + encodeURIComponent(saved.enrollment_id) + '&dat=1',
+          );
+        }
       } else {
         void navigate('/student/hoc-phi?ho-so=' + encodeURIComponent(saved.enrollment_id));
       }
@@ -495,7 +696,7 @@ export function StudentCatalogPage({
             <p className="text-xs text-muted-foreground">{course.description}</p>
           )}
 
-          {rec && (
+          {rec && !isFreeTrialOnly && course.syllabus_json.length > 0 && (
             <div className="rounded-lg border border-border/80 bg-muted/40 p-2.5 text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-foreground">
                 <IconRoute size={14} stroke={1.85} aria-hidden="true" />
@@ -508,7 +709,7 @@ export function StudentCatalogPage({
             </div>
           )}
 
-          {course.syllabus_json.length > 0 && (
+          {!isFreeTrialOnly && course.syllabus_json.length > 0 && (
             <ul className="grid gap-1 pl-4 text-xs text-muted-foreground list-disc">
               {course.syllabus_json.slice(0, 3).map((mod, idx) => (
                 <li key={idx}>

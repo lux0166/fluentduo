@@ -1,15 +1,32 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Optional,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ApiInput, ApiOutput, ApiQueryInput, id, pageInput, parse } from '../../bootstrap/input';
 import { pageOf } from '../../bootstrap/output-schemas';
 import { actorFrom, type AuthRequest } from '../../shared/authorization/actor';
+import {
+  MemoryThrottleStore,
+  Throttle,
+  ThrottleStore,
+} from '../../shared/authorization/throttle-store';
+import { Clock } from '../../shared/clock/clock';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
 import {
   enrollmentRequestOutput,
   firstPurchaseMetricsOutput,
   enrollmentRequestReview,
-  enrollmentSelection,
   enrollmentSelectionUpdate,
+  enrollmentSubmission,
   firstPurchaseOutput,
   studentCatalogOutput,
 } from './enrollment-requests.dto';
@@ -25,9 +42,15 @@ const requestId = {
 @ApiCookieAuth()
 @Controller()
 export class EnrollmentRequestsController {
+  private readonly bookingRequests: Throttle;
+
   constructor(
     @Inject(EnrollmentRequestsService) private readonly service: EnrollmentRequestsService,
-  ) {}
+    @Optional() @Inject(Clock) private readonly clock: Clock = new Clock(),
+    @Optional() @Inject(ThrottleStore) store: ThrottleStore = new MemoryThrottleStore(),
+  ) {
+    this.bookingRequests = new Throttle(store, 10, 60_000);
+  }
 
   @Get('student/catalog')
   @ApiOutput(studentCatalogOutput)
@@ -43,16 +66,15 @@ export class EnrollmentRequestsController {
 
   @Post('student/enrollment-request')
   @Idempotent()
-  @ApiInput(enrollmentSelection)
+  @ApiInput(enrollmentSubmission)
   @ApiOutput(enrollmentRequestOutput, 201)
   async submit(@Req() req: AuthRequest, @Body() body: unknown) {
-    return (
-      await this.service.submit(
-        actorFrom(req),
-        parse(enrollmentSelection, body),
-        req.get('idempotency-key'),
-      )
-    ).body;
+    const actor = actorFrom(req);
+    const parsed = parse(enrollmentSubmission, body);
+    if (parsed.initial_slot) {
+      await this.bookingRequests.hit(`booking:user:${actor.id}`, this.clock.now().getTime());
+    }
+    return (await this.service.submit(actor, parsed, req.get('idempotency-key'))).body;
   }
 
   @Patch('student/enrollment-request/:id')

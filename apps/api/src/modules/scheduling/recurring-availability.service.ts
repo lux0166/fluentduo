@@ -59,6 +59,7 @@ const RULE_COLUMNS = `
 `;
 
 const RECURRING_MATERIALIZE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const RECURRING_STARTUP_DELAY_MS = 15_000;
 
 function parseClockMinutes(clock: string): number {
   const [hh, mm] = clock.split(':');
@@ -69,16 +70,28 @@ function parseClockMinutes(clock: string): number {
 export class RecurringAvailabilityService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RecurringAvailabilityService.name);
   private timer: ReturnType<typeof setInterval> | null = null;
+  private startupTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AvailabilityRepository) private readonly availabilities: AvailabilityRepository,
     @Optional() private readonly skipBackgroundTimer = false,
+    @Optional() private readonly startupDelayMs = RECURRING_STARTUP_DELAY_MS,
   ) {}
 
   onModuleInit(): void {
     if (this.skipBackgroundTimer || process.env.NODE_ENV === 'test') return;
+    this.startupTimer = setTimeout(() => {
+      this.startupTimer = null;
+      void this.materializeAllActiveRules().catch((error: unknown) => {
+        this.logger.warn(
+          `Recurring availability startup materialization failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    }, this.startupDelayMs);
+    this.startupTimer.unref();
+
     this.timer = setInterval(() => {
       void this.materializeAllActiveRules().catch((error: unknown) => {
         this.logger.warn(
@@ -90,6 +103,10 @@ export class RecurringAvailabilityService implements OnModuleInit, OnModuleDestr
   }
 
   onModuleDestroy(): void {
+    if (this.startupTimer) {
+      clearTimeout(this.startupTimer);
+      this.startupTimer = null;
+    }
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;

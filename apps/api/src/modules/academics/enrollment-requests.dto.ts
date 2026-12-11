@@ -11,6 +11,17 @@ export const enrollmentSelection = z.strictObject({
   mentor_id: id,
   request_kind: enrollmentRequestKind.optional(),
 });
+export const initialTrialSlotInput = z.strictObject({
+  availability_id: id,
+  starts_at: instant,
+});
+export const enrollmentSubmission = enrollmentSelection
+  .extend({
+    initial_slot: initialTrialSlotInput.optional(),
+  })
+  .refine((v) => !v.initial_slot || v.request_kind === 'trial', {
+    path: ['initial_slot'],
+  });
 export const enrollmentSelectionUpdate = z.union([
   enrollmentSelection.extend({ version }),
   z.strictObject({ action: z.literal('withdraw'), version }),
@@ -30,6 +41,7 @@ export const enrollmentRequestOutput = z.strictObject({
   mentor_name: z.string(),
   status: z.enum(['pending', 'needs_change', 'approved', 'withdrawn']),
   enrollment_id: id.nullable(),
+  booked_lesson_id: id.optional(),
   reason: z.string().nullable(),
   version,
   created_at: instant,
@@ -84,6 +96,7 @@ export const studentCatalogOutput = z.strictObject({
 
 export type EnrollmentRequestKind = z.infer<typeof enrollmentRequestKind>;
 export type EnrollmentSelection = z.infer<typeof enrollmentSelection>;
+export type EnrollmentSubmission = z.infer<typeof enrollmentSubmission>;
 export type EnrollmentSelectionUpdate = z.infer<typeof enrollmentSelectionUpdate>;
 export type EnrollmentRequestReview = z.infer<typeof enrollmentRequestReview>;
 export type EnrollmentRequest = z.infer<typeof enrollmentRequestOutput>;
