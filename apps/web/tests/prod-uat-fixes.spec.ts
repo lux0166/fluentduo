@@ -1519,8 +1519,8 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
   page,
 }) => {
   const liveLesson = makeLiveLesson();
-  const futureStart = new Date(Date.now() + 2 * 86_400_000).toISOString();
-  const futureEnd = new Date(Date.now() + 2 * 86_400_000 + 3600_000).toISOString();
+  const futureStart = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  const futureEnd = new Date(Date.now() + 4 * 3_600_000).toISOString();
   const newBookedLessonId = '00000000-0000-4000-8000-000000009199';
   const assignmentId = '00000000-0000-4000-8000-000000009177';
   const submissionId = '00000000-0000-4000-8000-000000009178';
@@ -2071,6 +2071,13 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
 
   // 2. Booking confirmation renders direct "Xem buổi học vừa đặt" link
   await page.goto(`/student/lich-hoc?ho-so=${enrollmentId}&dat=1`);
+  await expect(page.getByRole('heading', { name: /Đặt buổi học/ })).toBeVisible();
+  if ((await page.locator('.time-grid button').count()) === 0) {
+    const nextWeekBtn = page.getByRole('button', { name: 'Tuần sau' });
+    if (await nextWeekBtn.isEnabled()) {
+      await nextWeekBtn.click();
+    }
+  }
   await page.locator('.time-grid button').first().click();
   await page.getByRole('button', { name: 'Xác nhận đặt buổi', exact: true }).click();
   const viewBookedLink = page.getByRole('link', { name: 'Xem buổi học vừa đặt', exact: true });
