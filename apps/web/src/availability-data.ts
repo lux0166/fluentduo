@@ -1,4 +1,4 @@
-import { registerSessionCacheClearer, request } from './api';
+import { isSessionLogoutTransitionActive, registerSessionCacheClearer, request } from './api';
 import type { Output } from './api';
 import {
   DAY_MS,
@@ -127,7 +127,12 @@ async function loadScheduleLimitsAttempt(
         if (settled) return;
         settled = true;
         signal.removeEventListener('abort', onAbort);
-        if (allowRetry && !signal.aborted && limitsCacheGeneration !== activeEntry.generation) {
+        if (
+          allowRetry &&
+          !signal.aborted &&
+          !isSessionLogoutTransitionActive() &&
+          limitsCacheGeneration !== activeEntry.generation
+        ) {
           loadScheduleLimitsAttempt(signal, false).then(resolve, reject);
           return;
         }

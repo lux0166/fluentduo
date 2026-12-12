@@ -1,4 +1,9 @@
-import { registerSessionCacheClearer, request, useLoad } from './api';
+import {
+  isSessionLogoutTransitionActive,
+  registerSessionCacheClearer,
+  request,
+  useLoad,
+} from './api';
 import type { Output } from './api';
 import {
   formatAllowedMeetingHosts,
@@ -128,7 +133,12 @@ async function loadPlatformPolicyAttempt(
         if (settled) return;
         settled = true;
         signal.removeEventListener('abort', onAbort);
-        if (allowRetry && !signal.aborted && policyCacheGeneration !== activeEntry.generation) {
+        if (
+          allowRetry &&
+          !signal.aborted &&
+          !isSessionLogoutTransitionActive() &&
+          policyCacheGeneration !== activeEntry.generation
+        ) {
           loadPlatformPolicyAttempt(signal, false).then(resolve, reject);
           return;
         }

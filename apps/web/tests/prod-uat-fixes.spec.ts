@@ -815,6 +815,7 @@ test('Bug 10 real streaming SSE: logout finishes live open SSE stream with zero 
     for (const stream of [...openStreams]) {
       if (!stream.writableEnded) stream.end();
     }
+    proxyServer.closeAllConnections?.();
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
   }
 });
@@ -1105,6 +1106,7 @@ test('Bug 10 classroom direct logout (Student & Teacher): cleanly leaves room be
     for (const stream of [...openStreams]) {
       if (!stream.writableEnded) stream.end();
     }
+    proxyServer.closeAllConnections?.();
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
   }
 });
@@ -1478,6 +1480,7 @@ test('Bug 10 adversarial classroom logout: drains in-flight chat/attendance requ
     for (const stream of [...openStreams]) {
       if (!stream.writableEnded) stream.end();
     }
+    proxyServer.closeAllConnections?.();
     await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
   }
 });
