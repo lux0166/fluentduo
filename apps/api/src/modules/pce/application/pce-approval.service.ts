@@ -878,6 +878,9 @@ export class PceApprovalService {
         dedupeKey: `pce:module:${moduleId}:approved:${planId}`,
         title: `Giáo trình Module ${ctx.module.module_index} đã được giáo viên phê duyệt`,
         body: `Giáo viên đã xác nhận "${finalTitle}" và đồng bộ vào lộ trình học tập của bạn.`,
+        actionUrl: `/student/lo-trinh?ho-so=${ctx.enrollment_id}`,
+        entityType: 'enrollment',
+        entityId: ctx.enrollment_id,
         now,
       });
 
@@ -1216,12 +1219,20 @@ export class PceApprovalService {
               : result.package.stage === 'stage_6_final_report'
                 ? 'Báo cáo năng lực cuối chương trình đã sẵn sàng'
                 : 'Bài luyện củng cố sau buổi học đã được duyệt';
+        const approvedActionUrl = result.package.booked_lesson_id
+          ? `/student/lich-hoc/${result.package.booked_lesson_id}`
+          : result.package.enrollment_id
+            ? `/student/lo-trinh?ho-so=${result.package.enrollment_id}`
+            : '/student/lo-trinh';
         await deliverNotification(tx, {
           userId: result.package.student_id,
           lessonId: result.package.booked_lesson_id ?? null,
           dedupeKey: `pce:package:${result.package.id}:approved:v${result.package.version}`,
           title: approvedNotifTitle,
           body: `Giáo viên đã phê duyệt "${result.package.title}".`,
+          actionUrl: approvedActionUrl,
+          entityType: result.package.booked_lesson_id ? 'lesson' : 'enrollment',
+          entityId: result.package.booked_lesson_id ?? result.package.enrollment_id ?? null,
           now,
         });
       }
@@ -1448,6 +1459,9 @@ export class PceApprovalService {
         dedupeKey: `pce:eval:${evaluationId}:graded`,
         title: `Kết quả đánh giá Chặng ${evalCtx.module_index}`,
         body: `Giáo viên đã chấm điểm Chặng ${evalCtx.module_index}: ${Math.round(computedOverall)}/100 (${adaptationResult.summary.achieved_cefr}).`,
+        actionUrl: `/student/tien-bo?ho-so=${modCtx.enrollment.id}`,
+        entityType: 'enrollment',
+        entityId: modCtx.enrollment.id,
         now,
       });
       return graded;

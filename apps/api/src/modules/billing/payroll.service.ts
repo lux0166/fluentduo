@@ -248,6 +248,7 @@ export class PayrollService {
             body: `Phiếu lương kỳ ${run.period_month} của bạn đã được phê duyệt với tổng thù lao ${formatVndLabel(item.final_payout_vnd)}.`,
             templateKey: 'payroll.approved',
             category: 'billing',
+            actionUrl: '/teacher/thu-nhap',
             payload: {
               run_id: run.id,
               item_id: item.id,
@@ -313,6 +314,7 @@ export class PayrollService {
           body: `Thù lao kỳ ${found.run.period_month} (${formatVndLabel(settled.item.final_payout_vnd)}) đã được chuyển khoản. Mã tham chiếu: ${input.payout_reference}.`,
           templateKey: 'payroll.paid',
           category: 'billing',
+          actionUrl: '/teacher/thu-nhap',
           payload: {
             run_id: found.run.id,
             item_id: settled.item.id,

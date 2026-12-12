@@ -1856,6 +1856,15 @@ export class PceRepository {
     sql: SqlClient,
     input: Stage3PersistInput,
   ): Promise<{ packageId: string; curriculumLessonId: string | null; version: number }> {
+    const lessonStatusRow = (
+      await sql.query<{ status: string }>('SELECT status FROM lessons WHERE id = $1 FOR SHARE', [
+        input.bookedLessonId,
+      ])
+    ).rows[0];
+    if (!lessonStatusRow || lessonStatusRow.status !== 'scheduled') {
+      throw new AppError(409, 'INVALID_STATE');
+    }
+
     if (input.curriculumLessonId) {
       await sql.query(
         `UPDATE curriculum_lessons
@@ -2275,6 +2284,7 @@ export class PceRepository {
        WHERE (lp.stage IN ('stage_3_pre_lesson', 'stage_4_remedial')
               OR lp.stage IN ('stage_5_module_eval', 'stage_6_final_report'))
          AND lp.review_status = 'pending_review'
+         AND (lp.stage <> 'stage_3_pre_lesson' OR lp.booked_lesson_id IS NULL OR l.status = 'scheduled')
          AND ($1::boolean OR ((l.teacher_id = $2 OR e.mentor_id = $2) AND lp.student_id <> $2))
        ORDER BY lp.updated_at DESC, lp.id DESC
        LIMIT 100`,

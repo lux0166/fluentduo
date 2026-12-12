@@ -8,13 +8,20 @@ import {
   requireFirstPurchaseSlots,
   requireFirstPurchaseTeacher,
 } from '../../apps/api/src/modules/academics/first-purchase.policy';
+import { CreditExpiryWorkerService } from '../../apps/api/src/modules/billing/credit-expiry-worker.service';
 import { TicketsService } from '../../apps/api/src/modules/messaging/tickets.service';
 import type { TicketsRepository } from '../../apps/api/src/modules/messaging/tickets.repository';
 import { renderOutboxEmailContent } from '../../apps/api/src/modules/notifications/notification-email';
 import {
+  inferNotificationDeepLink,
   sendLowFitAlerts,
   sendLowQualityAlerts,
 } from '../../apps/api/src/modules/notifications/notifications.public';
+import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service';
+import type { NotificationsRepository } from '../../apps/api/src/modules/notifications/infrastructure/notifications.repository';
+import { PceAsyncTriggerService } from '../../apps/api/src/modules/pce/application/pce-async-trigger.service';
+import type { CurriculumPlannerService } from '../../apps/api/src/modules/pce/application/curriculum-planner.service';
+import { PceRepository } from '../../apps/api/src/modules/pce/infrastructure/pce.repository';
 import type { AvailabilityRepository } from '../../apps/api/src/modules/scheduling/availability.repository';
 import type { Stage3PreLessonTrigger } from '../../apps/api/src/modules/scheduling/booking.service';
 import type { LessonRepository } from '../../apps/api/src/modules/scheduling/lesson.repository';
@@ -425,6 +432,10 @@ test('Fix 2: SubstitutesService.approve cancels both reminder and preclass_15m n
     .map((q) => q.values[7]);
   assert.ok(insertedUrls.includes(`/student/lich-hoc/${lessonId}`));
   assert.ok(insertedUrls.includes(`/teacher/buoi-hoc/${lessonId}`));
+  assert.ok(
+    insertedUrls.includes('/teacher/hom-nay'),
+    'Handed-off previous teacher must be routed to /teacher/hom-nay instead of a potentially 404 lesson URL',
+  );
 });
 
 test('Fix 3: RescheduleService relinks curriculum_lessons & stage_3_pre_lesson packages and triggers Stage 3 only when none existed', async () => {
@@ -865,4 +876,257 @@ test('Fix 5: renderOutboxEmailContent resolves relative action_url against appOr
   });
   assert.ok(withoutOrigin.text.includes('Xem chi tiết: /student/lich-hoc/123'));
   assert.equal(withoutOrigin.html.includes('<a '), false);
+});
+
+test('Review Fix A: inferNotificationDeepLink routes submitted/needs_grading exams to teacher and graded/assigned exams to student', () => {
+  const attemptId = randomUUID();
+  const paperId = randomUUID();
+
+  assert.equal(
+    inferNotificationDeepLink({ dedupeKey: `exam_attempt:${attemptId}:submitted` }).actionUrl,
+    '/teacher/de-thi',
+  );
+  assert.equal(
+    inferNotificationDeepLink({ dedupeKey: `exam_attempt:${attemptId}:needs_grading:t1` })
+      .actionUrl,
+    '/teacher/de-thi',
+  );
+  assert.equal(
+    inferNotificationDeepLink({ dedupeKey: `exam_attempt:${attemptId}:graded:2` }).actionUrl,
+    '/student/de-thi',
+  );
+  assert.equal(
+    inferNotificationDeepLink({ dedupeKey: `exam:${paperId}:assigned:e1:2026-12-12T00:00:00Z` })
+      .actionUrl,
+    '/student/de-thi',
+  );
+});
+
+test('Review Fix B: NotificationsService.list maps /thong-bao to /admin/thong-bao (never 403 gui-hang-loat) and preserves lessonId on /lich-hoc/:id', async () => {
+  const auditor = makeActor('admin', ['dashboard.view', 'audit.view']);
+  const lessonId = randomUUID();
+
+  const repo = {
+    list: async () => [
+      {
+        id: randomUUID(),
+        lesson_id: null,
+        title: 'Thông báo chung',
+        body: 'Nội dung',
+        due_at: '2026-12-12T08:00:00.000Z',
+        status: 'delivered',
+        delivered_at: '2026-12-12T08:00:00.000Z',
+        read_at: null,
+        created_at: '2026-12-12T08:00:00.000Z',
+        action_url: '/thong-bao',
+        entity_type: 'broadcast',
+        entity_id: randomUUID(),
+      },
+      {
+        id: randomUUID(),
+        lesson_id: lessonId,
+        title: 'Buổi học cũ',
+        body: 'Chi tiết',
+        due_at: '2026-12-12T08:00:00.000Z',
+        status: 'delivered',
+        delivered_at: '2026-12-12T08:00:00.000Z',
+        read_at: null,
+        created_at: '2026-12-12T08:00:00.000Z',
+        action_url: `/lich-hoc/${lessonId}`,
+        entity_type: 'lesson',
+        entity_id: lessonId,
+      },
+    ],
+    countUnread: async () => 2,
+  } as unknown as NotificationsRepository;
+
+  const pages = {
+    read: () => null,
+    page: <T>(rows: T[]) => ({ items: rows, next_cursor: null }),
+  } as unknown as Pagination;
+
+  const service = new NotificationsService({} as Database, new FixedClock(), pages, repo);
+
+  const listed = await service.list(auditor, { limit: 20 }, true);
+  assert.equal(listed.items[0]?.action_url, '/admin/thong-bao');
+  assert.equal(listed.items[1]?.action_url, `/admin/buoi-hoc/${lessonId}`);
+});
+
+test('Review Fix C: PceRepository.upsertStage3PreLessonPackage & PceAsyncTriggerService abort on cancelled lessons before touching curriculum_lessons or learning_packages', async () => {
+  const repo = new PceRepository();
+  const lessonId = randomUUID();
+  const mutations: string[] = [];
+
+  const cancelledSql: SqlClient = {
+    query: async <T extends object>(sql: string) => {
+      if (sql.includes('SELECT status FROM lessons WHERE id = $1')) {
+        return { rows: [{ status: 'cancelled' }] as unknown as T[], rowCount: 1 };
+      }
+      mutations.push(sql);
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+
+  await assert.rejects(
+    repo.upsertStage3PreLessonPackage(cancelledSql, {
+      bookedLessonId: lessonId,
+      enrollmentId: randomUUID(),
+      studentId: randomUUID(),
+      frameworkId: randomUUID(),
+      moduleId: randomUUID(),
+      curriculumLessonId: randomUUID(),
+      title: 'Pre-lesson',
+      content: {
+        duration_minutes: 60,
+        objectives: ['Obj'],
+        warm_up: { minutes: 5, prompt: 'Warm up', focus: 'Speaking' },
+        core_tasks: [
+          { minutes: 45, title: 'Core', teacher_cue: 'Guide', student_task: 'Practice' },
+        ],
+        wrap_up: { minutes: 10, takeaway_check: 'Check' },
+        student_prep: 'Prep',
+        practice_drills: [],
+        target_cefr: 'B1',
+        focus_skills: ['speaking'],
+      },
+      retrievedItems: [],
+      provenance: 'deterministic_fallback',
+      validationReport: {
+        passed: true,
+        validated_at: '2026-12-12T08:00:00.000Z',
+        axes: {
+          difficulty: { passed: true, score: 100, notes: [], issues: [] },
+          accuracy: { passed: true, score: 100, notes: [], issues: [] },
+          copyright: { passed: true, score: 100, notes: [], issues: [] },
+          rubric: { passed: true, score: 100, notes: [], issues: [] },
+        },
+        issues: [],
+      },
+    }),
+    (err: unknown) => err instanceof AppError && err.code === 'INVALID_STATE',
+  );
+  assert.equal(mutations.length, 0, 'Must not mutate curriculum_lessons or learning_packages');
+
+  let plannerCalled = false;
+  const asyncTrigger = new PceAsyncTriggerService(
+    {
+      query: async () => ({
+        rows: [{ enrollment_id: randomUUID(), student_id: randomUUID(), status: 'cancelled' }],
+        rowCount: 1,
+      }),
+    } as unknown as Database,
+    {
+      generateStage3PreLesson: async () => {
+        plannerCalled = true;
+        throw new Error('should not run');
+      },
+    } as unknown as CurriculumPlannerService,
+  );
+  const skipped = await asyncTrigger.triggerStage3PreLesson(lessonId);
+  assert.equal(skipped.status, 'failed');
+  await asyncTrigger.drain();
+  assert.equal(plannerCalled, false, 'Must not schedule detached Stage 3 job for cancelled lesson');
+});
+
+test('Review Fix D: CreditExpiryWorkerService formats expiry dates in Vietnam DD/MM/YYYY and attaches /student/hoc-phi actionUrl', async () => {
+  const lotId = randomUUID();
+  const enrollmentId = randomUUID();
+  const studentId = randomUUID();
+  const notifications: Array<{ body: string; actionUrl: unknown }> = [];
+  const emails: Array<{ payload: Record<string, unknown> }> = [];
+  // 2026-12-15 18:30 UTC == 2026-12-16 01:30 GMT+7 (must display 16/12/2026, NOT 2026-12-15!)
+  const expiresAt = new Date('2026-12-15T18:30:00.000Z');
+  const now = new Date('2026-12-14T08:00:00.000Z');
+  const clock = new FixedClock();
+  clock.instant = now;
+
+  const tx: SqlClient = {
+    query: async <T extends object>(sql: string, values: readonly unknown[] = []) => {
+      if (sql.includes('FROM payment_credit_lots') && sql.includes('FOR UPDATE SKIP LOCKED')) {
+        return {
+          rows: [
+            {
+              id: lotId,
+              remaining_units: 3,
+              expires_at: expiresAt,
+              expiry_reminded_14d_at: null,
+              expiry_reminded_3d_at: null,
+            },
+          ] as unknown as T[],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('INSERT INTO notifications')) {
+        notifications.push({ body: String(values[5]), actionUrl: values[7] });
+        return { rows: [{ id: String(values[0]) }] as unknown as T[], rowCount: 1 };
+      }
+      if (sql.includes('SELECT email FROM users WHERE id=$1')) {
+        return { rows: [{ email: 'hv@example.invalid' }] as unknown as T[], rowCount: 1 };
+      }
+      if (sql.includes('FROM notification_preferences')) {
+        return { rows: [{ email_billing_enabled: true }] as unknown as T[], rowCount: 1 };
+      }
+      if (sql.includes('INSERT INTO email_outbox')) {
+        emails.push({ payload: JSON.parse(String(values[5])) as Record<string, unknown> });
+        return { rows: [{ id: String(values[0]) }] as unknown as T[], rowCount: 1 };
+      }
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+
+  const db = {
+    query: async <T extends object>(sql: string) => {
+      if (sql.includes('FROM payment_credit_lots l') && sql.includes('expiry_reminded_14d_at')) {
+        return {
+          rows: [
+            {
+              lot_id: lotId,
+              enrollment_id: enrollmentId,
+              student_id: studentId,
+              course_title: 'IELTS Intensive',
+              expires_at: expiresAt,
+              expiry_reminded_14d_at: null,
+              expiry_reminded_3d_at: null,
+            },
+          ] as unknown as T[],
+          rowCount: 1,
+        };
+      }
+      return { rows: [] as T[], rowCount: 0 };
+    },
+    transaction: async <T>(fn: (client: Transaction) => Promise<T>) => fn(tx as Transaction),
+  } as unknown as Database;
+
+  const worker = new CreditExpiryWorkerService(db, undefined, clock);
+  const result = await worker.runTick();
+  assert.equal(result.reminded3d, 1);
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0]?.body ?? '', /16\/12\/2026/);
+  assert.equal(notifications[0]?.body.includes('2026-12-15'), false);
+  assert.equal(notifications[0]?.actionUrl, `/student/hoc-phi?ho-so=${enrollmentId}`);
+  assert.equal(emails[0]?.payload.action_url, `/student/hoc-phi?ho-so=${enrollmentId}`);
+});
+
+test('Review Fix E: requireFirstPurchaseTeacher fails CLOSED when is_listed_publicly is omitted/null', async () => {
+  const teacherId = randomUUID();
+  const studentId = randomUUID();
+
+  const missingFlagSql: SqlClient = {
+    query: async <T extends object>(sql: string) => {
+      if (sql.includes('SELECT p.default_meeting_url')) {
+        return {
+          rows: [{ default_meeting_url: 'https://meet.google.com/abc-defg-hij' }] as unknown as T[],
+          rowCount: 1,
+        };
+      }
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+
+  await assert.rejects(
+    requireFirstPurchaseTeacher(missingFlagSql, teacherId, false, false, {
+      requirePublicOrExistingMentorForStudentId: studentId,
+    }),
+    (err: unknown) => err instanceof AppError && err.code === 'TEACHER_UNAVAILABLE',
+  );
 });

@@ -174,6 +174,9 @@ export class CreditTransfersService {
           body: `${input.units} buổi học đã được chuyển từ "${fromEnrollment.course_title_snapshot}" sang "${toEnrollment.course_title_snapshot}".`,
           templateKey: 'credit.transferred',
           category: 'billing',
+          actionUrl: `/student/hoc-phi?ho-so=${toEnrollment.id}`,
+          entityType: 'enrollment',
+          entityId: toEnrollment.id,
           payload: {
             transfer_id: transferRow.id,
             from_enrollment_id: fromEnrollment.id,

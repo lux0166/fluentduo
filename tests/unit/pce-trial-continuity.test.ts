@@ -263,7 +263,9 @@ function makeEnrollmentService(
       }
       if (q.includes('teacher_profiles')) {
         return {
-          rows: [{ default_meeting_url: 'https://meet.example.invalid/r' }] as T[],
+          rows: [
+            { default_meeting_url: 'https://meet.example.invalid/r', is_listed_publicly: true },
+          ] as T[],
           rowCount: 1,
         };
       }

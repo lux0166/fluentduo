@@ -27,6 +27,7 @@ export default defineConfig(baseConfig, {
     '**/messaging-support.spec.ts',
     '**/public-design.spec.ts',
     '**/quality-period.spec.ts',
+    '**/remaining-audit-fixes.spec.ts',
     '**/remaining-workflows.spec.ts',
     '**/resubmit-and-refund.spec.ts',
     '**/sprint5-7-ui.spec.ts',

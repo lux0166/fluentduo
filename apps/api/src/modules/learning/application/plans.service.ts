@@ -226,6 +226,9 @@ export class PlansService {
           dedupeKey: `plan:${id}:published:${enrollment.student_id}`,
           title: 'Lộ trình học mới đã được công bố',
           body: 'Giáo viên vừa công bố lộ trình học tập mới cho bạn.',
+          actionUrl: `/student/lo-trinh?ho-so=${current.enrollment_id}`,
+          entityType: 'enrollment',
+          entityId: current.enrollment_id,
           now: this.clock.now(),
         });
         await this.kanban?.syncEnrollmentRoadmap(tx, current.enrollment_id);

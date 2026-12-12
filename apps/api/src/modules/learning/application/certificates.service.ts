@@ -593,6 +593,9 @@ export class CertificatesService {
         dedupeKey: `certificate:${row.id}:issued`,
         title: 'Chứng chỉ hoàn thành khóa học đã sẵn sàng',
         body: `Chúc mừng bạn đã nhận chứng chỉ hoàn thành khóa "${row.course_title_snapshot}" (Mã: ${row.certificate_code}).`,
+        actionUrl: `/chung-chi/${row.certificate_code}`,
+        entityType: 'enrollment',
+        entityId: enrollmentId,
         now,
       });
 

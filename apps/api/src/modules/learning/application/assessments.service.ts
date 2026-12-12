@@ -207,6 +207,9 @@ export class AssessmentsService {
             dedupeKey: `assessment:${id}:published:${target.student_id}`,
             title: 'Kết quả đánh giá năng lực mới',
             body: 'Giáo viên vừa công bố kết quả đánh giá năng lực cho bạn.',
+            actionUrl: `/student/tien-bo?ho-so=${current.enrollment_id}`,
+            entityType: 'enrollment',
+            entityId: current.enrollment_id,
             now: this.clock.now(),
           });
         }

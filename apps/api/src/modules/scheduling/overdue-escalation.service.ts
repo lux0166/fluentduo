@@ -150,6 +150,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
           dedupeKey,
           title,
           body,
+          actionUrl: `/teacher/buoi-hoc/${row.id}`,
+          entityType: 'lesson',
+          entityId: row.id,
           now,
         });
 
@@ -157,6 +160,7 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
           title,
           body,
           lesson_id: row.id,
+          action_url: `/teacher/buoi-hoc/${row.id}`,
           starts_at: row.starts_at.toISOString(),
           ends_at: row.ends_at.toISOString(),
         };

@@ -117,6 +117,17 @@ export class LessonStateService {
           [row.id, now],
         );
         await tx.query(
+          `UPDATE learning_packages
+           SET review_status = 'rejected',
+               review_note = COALESCE(review_note, 'Buổi học đã bị hủy'),
+               version = version + 1,
+               updated_at = $2
+           WHERE booked_lesson_id = $1
+             AND stage = 'stage_3_pre_lesson'
+             AND review_status = 'pending_review'`,
+          [row.id, now],
+        );
+        await tx.query(
           `UPDATE lesson_substitute_requests
            SET status = 'cancelled', version = version + 1
            WHERE lesson_id = $1 AND status IN ('open', 'accepted_by_teacher')`,
@@ -226,6 +237,19 @@ export class LessonStateService {
             now,
             recordAutoGoalEvidence: false,
           });
+          if (input.attendance === 'no_show') {
+            await tx.query(
+              `UPDATE learning_packages
+               SET review_status = 'rejected',
+                   review_note = COALESCE(review_note, 'Buổi học đã kết thúc (vắng mặt)'),
+                   version = version + 1,
+                   updated_at = $2
+               WHERE booked_lesson_id = $1
+                 AND stage = 'stage_3_pre_lesson'
+                 AND review_status = 'pending_review'`,
+              [row.id, now],
+            );
+          }
           if (input.attendance === 'attended' && input.summary && input.summary.trim().length > 0) {
             stage4LessonId = row.id;
           }

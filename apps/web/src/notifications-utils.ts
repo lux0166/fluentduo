@@ -122,6 +122,15 @@ function labelForNotificationPath(path: string, entityType?: string | null): str
   if (path.includes('/day-thay')) return 'Xem dạy thay';
   if (path.includes('/dang-ky')) return 'Xem hồ sơ đăng ký';
   if (path.includes('/thanh-toan')) return 'Xem thanh toán';
+  if (path.includes('/hoc-phi')) return 'Xem học phí';
+  if (path.includes('/thu-nhap')) return 'Xem thu nhập';
+  if (path.includes('/lo-trinh')) return 'Xem lộ trình học';
+  if (path.includes('/tien-bo')) return 'Xem tiến bộ học tập';
+  if (path.includes('/on-tap')) return 'Mở sổ từ vựng';
+  if (path.includes('/chung-chi')) return 'Xem chứng chỉ';
+  if (path.includes('/tai-khoan')) return 'Xem tài khoản';
+  if (path.includes('/thong-tin')) return 'Xem hồ sơ';
+  if (path.includes('/hom-nay')) return 'Xem lịch hôm nay';
   if (path.includes('/yeu-cau-ghi-danh')) return 'Xem yêu cầu học vụ';
   if (path.includes('/thong-bao') || entityType === 'broadcast') return 'Xem thông báo';
   if (path.includes('/lich-hoc/') || path.includes('/buoi-hoc/') || entityType === 'lesson') {

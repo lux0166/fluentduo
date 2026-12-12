@@ -622,7 +622,7 @@ export class SubstitutesService {
           body: `Yêu cầu dạy thay buổi học lúc ${oldTeacherTime} đã được duyệt và bàn giao cho ${updated.candidate_teacher_name ?? 'giáo viên dạy thay'}.`,
           templateKey: 'substitute.approved',
           category: 'booking',
-          actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
+          actionUrl: '/teacher/hom-nay',
           entityType: 'lesson',
           entityId: lesson.id,
           payload: { substitute_request_id: req.id, candidate_teacher_id: candidateId },

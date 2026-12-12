@@ -318,6 +318,7 @@ test('M-P2-03: PceAsyncTriggerService returns non-blocking in <100ms while backg
             {
               enrollment_id: '33333333-3333-4333-8333-333333333333',
               student_id: '11111111-1111-4111-8111-111111111111',
+              status: 'scheduled',
             },
           ],
           rowCount: 1,

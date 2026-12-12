@@ -292,6 +292,23 @@ export class DisputesService {
 
         const updated = await this.lessons.markTeacherNoShow(tx, row, now);
         await cancelLessonReminders(tx, row.id);
+        await tx.query(
+          `UPDATE curriculum_lessons
+           SET booked_lesson_id = NULL, updated_at = $2
+           WHERE booked_lesson_id = $1 AND status <> 'delivered'`,
+          [row.id, now],
+        );
+        await tx.query(
+          `UPDATE learning_packages
+           SET review_status = 'rejected',
+               review_note = COALESCE(review_note, 'Buổi học bị hủy do giáo viên vắng mặt'),
+               version = version + 1,
+               updated_at = $2
+           WHERE booked_lesson_id = $1
+             AND stage = 'stage_3_pre_lesson'
+             AND review_status = 'pending_review'`,
+          [row.id, now],
+        );
 
         const resolutionNote = 'Quản trị viên xác nhận giáo viên vắng mặt và hoàn lại 1 buổi học.';
 
@@ -597,6 +614,23 @@ export class DisputesService {
               : await this.lessons.markTeacherNoShow(tx, lesson, now);
           await cancelLessonReminders(tx, lesson.id);
           await cancelPendingSpacedReview(tx, lesson);
+          await tx.query(
+            `UPDATE curriculum_lessons
+             SET booked_lesson_id = NULL, updated_at = $2
+             WHERE booked_lesson_id = $1 AND status <> 'delivered'`,
+            [lesson.id, now],
+          );
+          await tx.query(
+            `UPDATE learning_packages
+             SET review_status = 'rejected',
+                 review_note = COALESCE(review_note, 'Buổi học đã được hoàn lại theo khiếu nại'),
+                 version = version + 1,
+                 updated_at = $2
+             WHERE booked_lesson_id = $1
+               AND stage = 'stage_3_pre_lesson'
+               AND review_status = 'pending_review'`,
+            [lesson.id, now],
+          );
         }
 
         await tx.query(

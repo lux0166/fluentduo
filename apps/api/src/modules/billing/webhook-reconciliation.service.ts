@@ -622,6 +622,9 @@ export class WebhookReconciliationService {
       body: `Khoản thanh toán ${creditUnits} buổi học đã được xác nhận và cộng vào số buổi còn lại của bạn.`,
       templateKey: 'payment.confirmed',
       category: 'billing',
+      actionUrl: `/student/hoc-phi?ho-so=${enrollmentId}`,
+      entityType: 'enrollment',
+      entityId: enrollmentId,
       payload: { payment_id: paymentId, credit_units: creditUnits },
       now,
     });

@@ -516,8 +516,19 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
               `SELECT u.id FROM users u
                JOIN teacher_profiles p ON p.user_id = u.id
                JOIN user_roles r ON r.user_id = u.id AND r.role = 'teacher'
-               WHERE u.id = $1 AND u.status = 'active' AND p.profile_review_status = 'approved'`,
-              [newMentorId],
+               WHERE u.id = $1
+                 AND u.status = 'active'
+                 AND p.profile_review_status = 'approved'
+                 AND (
+                   p.is_listed_publicly = TRUE
+                   OR EXISTS (
+                     SELECT 1 FROM enrollments e2
+                     WHERE e2.student_id = $2
+                       AND e2.mentor_id = u.id
+                       AND e2.status IN ('active', 'paused')
+                   )
+                 )`,
+              [newMentorId, enrollment.student_id],
             );
             if (!approvedMentor.rowCount) {
               throw new AppError(409, 'TEACHER_UNAVAILABLE');
@@ -687,6 +698,17 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
                   `UPDATE curriculum_lessons
                    SET booked_lesson_id = NULL, updated_at = $2
                    WHERE booked_lesson_id = $1 AND status <> 'delivered'`,
+                  [lesson.id, now],
+                );
+                await tx.query(
+                  `UPDATE learning_packages
+                   SET review_status = 'rejected',
+                       review_note = COALESCE(review_note, 'Buổi học bị hủy do học viên bảo lưu khóa học'),
+                       version = version + 1,
+                       updated_at = $2
+                   WHERE booked_lesson_id = $1
+                     AND stage = 'stage_3_pre_lesson'
+                     AND review_status = 'pending_review'`,
                   [lesson.id, now],
                 );
                 await tx.query(

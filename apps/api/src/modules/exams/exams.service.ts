@@ -1180,6 +1180,9 @@ export class ExamsService {
         dedupeKey: `exam:${paper.id}:assigned:${enrollment.id}:${assignment.created_at.toISOString()}`,
         title: `Đề kiểm tra mới: ${paper.title}`,
         body: `Giảng viên đã giao đề kiểm tra (${paper.question_count} câu · ${paper.duration_minutes} phút). Hãy vào mục Thi & Luyện đề để làm bài.`,
+        actionUrl: '/student/de-thi',
+        entityType: 'exam_attempt',
+        entityId: paper.id,
         now,
       });
       await appendAudit(tx, actor, 'exam.assigned', 'exam_assignment', assignment.id, {
@@ -1632,6 +1635,9 @@ export class ExamsService {
           dedupeKey: `exam:${published.id}:assigned:${enrollment.id}:${row.created_at.toISOString()}`,
           title: `Đề kiểm tra mới: ${published.title}`,
           body: `Giảng viên đã giao đề kiểm tra (${published.question_count} câu · ${published.duration_minutes} phút). Hãy vào mục Thi & Luyện đề để làm bài.`,
+          actionUrl: '/student/de-thi',
+          entityType: 'exam_attempt',
+          entityId: published.id,
           now,
         });
         assignments.push({
@@ -2985,6 +2991,9 @@ export class ExamsService {
             dedupeKey: `exam_attempt:${locked.id}:submitted`,
             title: `Bài thi chờ chấm tự luận: ${raw.paper.title}`,
             body: `Học viên đã nộp bài kiểm tra có phần tự luận cần giảng viên chấm điểm.`,
+            actionUrl: '/teacher/de-thi',
+            entityType: 'exam_attempt',
+            entityId: locked.id,
             now: submittedAt,
           });
         }
@@ -3193,6 +3202,9 @@ export class ExamsService {
             dedupeKey: `exam_attempt:${locked.id}:graded:${nextRow.version}`,
             title: `Đã có điểm bài kiểm tra: ${raw.paper.title}`,
             body: `Giảng viên đã chấm xong phần tự luận (${computed.percentScore}%). Vào Thi & Luyện đề để xem nhận xét chi tiết.`,
+            actionUrl: '/student/de-thi',
+            entityType: 'exam_attempt',
+            entityId: locked.id,
             now,
           });
         }

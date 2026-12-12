@@ -405,7 +405,7 @@ export class AcademicsService {
             body: `${updated.display_name} vừa cập nhật hồ sơ công khai và đang chờ phê duyệt.`,
             now,
             permissions: ['academics.manage'],
-            actionUrl: '/admin/tai-khoan',
+            actionUrl: `/admin/tai-khoan?vai-tro=teacher&tai-khoan=${actor.id}`,
           });
         }
         return updated;
@@ -536,6 +536,7 @@ export class AcademicsService {
         now,
         templateKey: 'teacher_profile_reviewed',
         category: 'learning',
+        actionUrl: '/teacher/thong-tin',
         payload: {
           decision: input.decision,
           ...(input.reason ? { reason: input.reason } : {}),

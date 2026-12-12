@@ -315,10 +315,7 @@ export function EnrollmentRequestsAdmin() {
   const [changeFilter, setChangeFilter] = useState<'pending' | 'all'>('pending');
 
   useEffect(() => {
-    const paramTab = searchParams.get('tab');
-    if (paramTab === 'changes' || paramTab === 'enrollments') {
-      setActiveTab(paramTab);
-    }
+    setActiveTab(searchParams.get('tab') === 'changes' ? 'changes' : 'enrollments');
   }, [searchParams]);
 
   const rows = useLoad(queue, (signal) => collectPages<Request>(queue, {}, signal));

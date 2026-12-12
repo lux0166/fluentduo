@@ -162,3 +162,62 @@ test('StudentJourneyCards keeps 0 VND free trial recognized even if bonus credit
   const src = readWebSrc('trial-offer-cta.tsx');
   assert.match(src, /trialCourse\.price_vnd\s*===\s*0\s*\|\|\s*totalCredits\s*<=\s*trialUnits/);
 });
+
+test('Review fixes: resolveNotificationDeepLink labels billing/payroll/roadmap/progress/vocab/certificate/profile routes, AdminArea allows quality.view on buoi-hoc/:id, and catalog reloads retain state', () => {
+  assert.deepEqual(
+    resolveNotificationDeepLink({ action_url: '/student/hoc-phi?ho-so=e1' }, 'student'),
+    { to: '/student/hoc-phi?ho-so=e1', label: 'Xem học phí' },
+  );
+  assert.deepEqual(resolveNotificationDeepLink({ action_url: '/teacher/thu-nhap' }, 'teacher'), {
+    to: '/teacher/thu-nhap',
+    label: 'Xem thu nhập',
+  });
+  assert.deepEqual(
+    resolveNotificationDeepLink({ action_url: '/student/lo-trinh?ho-so=e1' }, 'student'),
+    { to: '/student/lo-trinh?ho-so=e1', label: 'Xem lộ trình học' },
+  );
+  assert.deepEqual(
+    resolveNotificationDeepLink({ action_url: '/student/tien-bo?ho-so=e1' }, 'student'),
+    { to: '/student/tien-bo?ho-so=e1', label: 'Xem tiến bộ học tập' },
+  );
+  assert.deepEqual(
+    resolveNotificationDeepLink({ action_url: '/student/on-tap?ho-so=e1' }, 'student'),
+    { to: '/student/on-tap?ho-so=e1', label: 'Mở sổ từ vựng' },
+  );
+  assert.deepEqual(resolveNotificationDeepLink({ action_url: '/chung-chi/FD-001' }, 'student'), {
+    to: '/chung-chi/FD-001',
+    label: 'Xem chứng chỉ',
+  });
+  assert.deepEqual(resolveNotificationDeepLink({ action_url: '/teacher/hom-nay' }, 'teacher'), {
+    to: '/teacher/hom-nay',
+    label: 'Xem lịch hôm nay',
+  });
+  assert.deepEqual(
+    resolveNotificationDeepLink(
+      { action_url: '/admin/tai-khoan?vai-tro=teacher&tai-khoan=t1' },
+      'admin',
+    ),
+    { to: '/admin/tai-khoan?vai-tro=teacher&tai-khoan=t1', label: 'Xem tài khoản' },
+  );
+
+  const adminSrc = readWebSrc('admin.tsx');
+  assert.match(
+    adminSrc,
+    /path="buoi-hoc\/:id"[\s\S]*?'quality\.view'/,
+    'Admin buoi-hoc/:id route must permit quality.view matching backend & low-quality alerts',
+  );
+
+  const catalogSrc = readWebSrc('student-catalog.tsx');
+  const retainMatches = catalogSrc.match(/retainOnReload:\s*true/g) ?? [];
+  assert.ok(
+    retainMatches.length >= 2,
+    'EnrollCourseModal must set retainOnReload: true on both teachersLoad and slotsLoad',
+  );
+
+  const reqSrc = readWebSrc('admin/enrollment-requests.tsx');
+  assert.match(
+    reqSrc,
+    /setActiveTab\(searchParams\.get\('tab'\)\s*===\s*'changes'\s*\?\s*'changes'\s*:\s*'enrollments'\)/,
+    'EnrollmentRequestsAdmin must reset tab to enrollments when ?tab is cleared',
+  );
+});

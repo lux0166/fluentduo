@@ -57,7 +57,7 @@ export async function requireFirstPurchaseTeacher(
     throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
   }
   const studentId = options?.requirePublicOrExistingMentorForStudentId;
-  if (studentId && teacher.is_listed_publicly === false) {
+  if (studentId && !teacher.is_listed_publicly) {
     const existingMentor = await sql.query(
       `SELECT 1 FROM enrollments
        WHERE student_id = $1 AND mentor_id = $2 AND status IN ('active', 'paused')

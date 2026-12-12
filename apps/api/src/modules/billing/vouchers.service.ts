@@ -667,6 +667,7 @@ export async function rewardReferrerOnFirstPaymentInTx(
     body: `Người bạn giới thiệu đã hoàn tất thanh toán đầu tiên. Mã ưu đãi của bạn là ${rewardCode} (giảm 100.000 VND).`,
     templateKey: 'referral.rewarded',
     category: 'billing',
+    actionUrl: '/student/hoc-phi',
     payload: { referral_reward_id: pending.id, voucher_code: rewardCode },
     now: params.now,
   });

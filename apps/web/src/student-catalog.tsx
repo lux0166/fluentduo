@@ -118,20 +118,24 @@ function EnrollCourseModal({
   );
   const action = useAction();
 
-  const teachersLoad = useLoad(`student-catalog:teachers:${durationMinutes}`, async (signal) => {
-    const [teachers, limits] = await Promise.all([
-      collectPages<TeacherOption>(
-        '/teachers',
-        { first_purchase: 'true', duration_minutes: String(durationMinutes) },
-        signal,
-      ),
-      loadScheduleLimits(signal).catch(() => null),
-    ]);
-    return {
-      teachers: teachers.filter((teacher) => teacher.id !== userId),
-      maxRangeMs: limits?.max_range_ms ?? MAX_BOOKING_DAYS * DAY_MS,
-    };
-  });
+  const teachersLoad = useLoad(
+    `student-catalog:teachers:${durationMinutes}`,
+    async (signal) => {
+      const [teachers, limits] = await Promise.all([
+        collectPages<TeacherOption>(
+          '/teachers',
+          { first_purchase: 'true', duration_minutes: String(durationMinutes) },
+          signal,
+        ),
+        loadScheduleLimits(signal).catch(() => null),
+      ]);
+      return {
+        teachers: teachers.filter((teacher) => teacher.id !== userId),
+        maxRangeMs: limits?.max_range_ms ?? MAX_BOOKING_DAYS * DAY_MS,
+      };
+    },
+    { retainOnReload: true },
+  );
 
   const teachers = useMemo(
     () => (teachersLoad.result.state === 'ready' ? teachersLoad.result.data.teachers : []),
@@ -149,13 +153,13 @@ function EnrollCourseModal({
 
   useEffect(() => {
     if (teachersLoad.result.state !== 'ready') return;
-    if (initialTeacherId) {
-      const exists = teachers.some((t) => t.id === initialTeacherId);
-      if (!exists && teacherId === initialTeacherId) {
-        autoSelectedTeacherRef.current = false;
-        setTeacherId('');
-        return;
-      }
+    if (teacherId && !teachers.some((t) => t.id === teacherId)) {
+      const fallback = resolvePreferredTeacherId(rankedTeachers, '');
+      autoSelectedTeacherRef.current = Boolean(fallback);
+      setTeacherId(fallback);
+      setSelectedDay('');
+      setSelectedSlotKey('');
+      return;
     }
     if (!autoSelectedTeacherRef.current && !teacherId) {
       const preferred = resolvePreferredTeacherId(rankedTeachers, '');
@@ -164,7 +168,7 @@ function EnrollCourseModal({
         setTeacherId(preferred);
       }
     }
-  }, [initialTeacherId, rankedTeachers, teacherId, teachers, teachersLoad.result.state]);
+  }, [rankedTeachers, teacherId, teachers, teachersLoad.result.state]);
 
   const slotsLoad = useLoad(
     `student-catalog:slots:${teacherId}:${durationMinutes}:${maxRangeMs}`,
@@ -179,6 +183,7 @@ function EnrollCourseModal({
       });
       return request<Slot[]>('/lesson-slots?' + query.toString(), { signal });
     },
+    { retainOnReload: true },
   );
 
   const selectedTeacher = teachers.find((t) => t.id === teacherId);

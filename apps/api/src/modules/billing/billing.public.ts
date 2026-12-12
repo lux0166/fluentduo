@@ -162,6 +162,9 @@ export async function expirePastDueCreditLotsInTx(
         body: `${unusedUnits} buổi học chưa sử dụng của khóa "${enrollmentRow.course_title_snapshot}" đã hết hạn sử dụng.`,
         templateKey: 'credit.expired',
         category: 'billing',
+        actionUrl: `/student/hoc-phi?ho-so=${enrollmentId}`,
+        entityType: 'enrollment',
+        entityId: enrollmentId,
         payload: { lot_id: lot.id, expired_units: unusedUnits },
         now,
       });

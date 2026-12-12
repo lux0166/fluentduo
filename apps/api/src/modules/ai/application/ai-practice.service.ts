@@ -2343,6 +2343,9 @@ export class AiPracticeService {
             dedupeKey: `lesson:${lesson.id}:vocab:${String(idempotencyKey)}`,
             title: 'Từ vựng mới từ buổi học',
             body: `Giáo viên vừa gửi ${created.length} thẻ từ vựng mới vào Sổ Active Recall của bạn.`,
+            actionUrl: `/student/on-tap?ho-so=${lesson.enrollment_id}`,
+            entityType: 'lesson',
+            entityId: lesson.id,
             now,
           });
           await appendAudit(tx, actor, 'lesson.vocab_pushed', 'lesson', lesson.id, {

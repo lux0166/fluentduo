@@ -426,7 +426,10 @@ test('PceAsyncTriggerService.triggerStage2ThenStage3 waits for Stage 2 before ru
   const fakeDb = {
     query: async (sql: string) => {
       if (sql.includes('FROM lessons l')) {
-        return { rows: [{ enrollment_id: enrollmentId, student_id: studentId }], rowCount: 1 };
+        return {
+          rows: [{ enrollment_id: enrollmentId, student_id: studentId, status: 'scheduled' }],
+          rowCount: 1,
+        };
       }
       return { rows: [], rowCount: 0 };
     },

@@ -646,6 +646,9 @@ export class CurriculumPlannerService
     if (!ctx) {
       throw new AppError(404, 'NOT_FOUND');
     }
+    if (ctx.lesson.status !== 'scheduled') {
+      throw new AppError(409, 'INVALID_STATE');
+    }
 
     const frameworkId = await this.ensureFrameworkForLesson(
       ctx.lesson.student_id,
@@ -881,6 +884,9 @@ export class CurriculumPlannerService
           dedupeKey: `pce:stage4:${saved.packageId}:auto_released`,
           title: 'Bài luyện củng cố sau buổi học đã sẵn sàng',
           body: `Hệ thống đã phát hành gói bài củng cố "${stage4.title}" cho buổi học vừa qua.`,
+          actionUrl: `/student/lich-hoc/${ctx.lesson.id}`,
+          entityType: 'lesson',
+          entityId: ctx.lesson.id,
           now,
         });
       }

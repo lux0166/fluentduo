@@ -393,6 +393,9 @@ export class RefundsService {
           body: 'Yêu cầu hoàn buổi học của bạn đã được phê duyệt và đang chờ chuyển khoản.',
           templateKey: 'refund.approved',
           category: 'billing',
+          actionUrl: `/student/hoc-phi?ho-so=${enrollment.id}`,
+          entityType: 'enrollment',
+          entityId: enrollment.id,
           payload: {
             refund_id: refund.id,
             units: refund.units,
@@ -475,6 +478,9 @@ export class RefundsService {
           body: 'Yêu cầu hoàn buổi học của bạn không được phê duyệt. Số buổi đã được trả lại vào tài khoản.',
           templateKey: 'refund.rejected',
           category: 'billing',
+          actionUrl: `/student/hoc-phi?ho-so=${enrollment.id}`,
+          entityType: 'enrollment',
+          entityId: enrollment.id,
           payload: { refund_id: refund.id, units: refund.units },
           now,
         });
@@ -531,6 +537,9 @@ export class RefundsService {
           body: 'Khoản hoàn tiền cho yêu cầu hoàn buổi học của bạn đã được thanh toán.',
           templateKey: 'refund.paid',
           category: 'billing',
+          actionUrl: `/student/hoc-phi?ho-so=${enrollment.id}`,
+          entityType: 'enrollment',
+          entityId: enrollment.id,
           payload: {
             refund_id: refund.id,
             units: refund.units,

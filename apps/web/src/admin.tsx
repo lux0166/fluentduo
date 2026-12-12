@@ -184,7 +184,7 @@ export function AdminArea(props: AccountsProps) {
       <Route
         path="buoi-hoc/:id"
         element={guard(
-          ['scheduling.view', 'scheduling.manage'],
+          ['scheduling.view', 'scheduling.manage', 'quality.view'],
           <AdminLesson actor={props.actor} />,
         )}
       />

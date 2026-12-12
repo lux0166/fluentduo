@@ -138,6 +138,9 @@ export class BillingRepository {
         body: `Khoản thanh toán ${updated.credit_units} buổi học đã được xác nhận và cộng vào số buổi còn lại của bạn.`,
         templateKey: 'payment.confirmed',
         category: 'billing',
+        actionUrl: `/student/hoc-phi?ho-so=${payment.enrollment_id}`,
+        entityType: 'enrollment',
+        entityId: payment.enrollment_id,
         payload: {
           payment_id: payment.id,
           credit_units: updated.credit_units,

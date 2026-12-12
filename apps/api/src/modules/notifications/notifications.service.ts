@@ -36,7 +36,7 @@ function resolveRoleScopedActionUrl(actor: Actor, actionUrl: string | null): str
     const lessonId = actionUrl.slice('/lich-hoc/'.length);
     if (isStudent) return `/student/lich-hoc/${lessonId}`;
     if (isTeacher) return `/teacher/buoi-hoc/${lessonId}`;
-    if (isAdmin) return '/admin/lich-hoc';
+    if (isAdmin) return `/admin/buoi-hoc/${lessonId}`;
   }
   if (actionUrl.startsWith('/bai-tap')) {
     if (isStudent) return `/student${actionUrl}`;
@@ -55,7 +55,7 @@ function resolveRoleScopedActionUrl(actor: Actor, actionUrl: string | null): str
   if (actionUrl === '/thong-bao') {
     if (isStudent) return '/student/thong-bao';
     if (isTeacher) return '/teacher/thong-bao';
-    if (isAdmin) return '/admin/thong-bao/gui-hang-loat';
+    if (isAdmin) return '/admin/thong-bao';
   }
   return actionUrl;
 }

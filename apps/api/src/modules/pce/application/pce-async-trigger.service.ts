@@ -301,10 +301,10 @@ export class PceAsyncTriggerService
 
   private async resolveLessonScope(
     bookedLessonId: string,
-  ): Promise<{ enrollment_id: string; student_id: string } | null> {
+  ): Promise<{ enrollment_id: string; student_id: string; status: string } | null> {
     const row = (
-      await this.db.query<{ enrollment_id: string; student_id: string }>(
-        `SELECT l.enrollment_id, e.student_id
+      await this.db.query<{ enrollment_id: string; student_id: string; status: string }>(
+        `SELECT l.enrollment_id, e.student_id, l.status
          FROM lessons l
          JOIN enrollments e ON e.id = l.enrollment_id
          WHERE l.id = $1
@@ -340,6 +340,15 @@ export class PceAsyncTriggerService
     }
 
     const scope = await this.resolveLessonScope(bookedLessonId);
+    if (scope && scope.status !== 'scheduled') {
+      return {
+        job_id: jobId,
+        stage: 'stage_3_pre_lesson',
+        status: 'failed',
+        enrollment_id: scope.enrollment_id,
+        lesson_id: bookedLessonId,
+      };
+    }
     if (scope) {
       await this.insertJobRow({
         jobId,

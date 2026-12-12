@@ -114,7 +114,10 @@ export function inferNotificationDeepLink(input: {
       actionUrl = entityId ? `/bai-tap/${entityId}` : '/bai-tap';
     } else if (entityType === 'exam_attempt') {
       actionUrl =
-        keyLower.includes('grade') || keyLower.includes('grading') || keyLower.includes('teacher')
+        keyLower.includes('needs_grading') ||
+        keyLower.includes('grading') ||
+        keyLower.includes(':submitted') ||
+        keyLower.includes('teacher')
           ? '/teacher/de-thi'
           : '/student/de-thi';
     } else if (entityType === 'dispute') {

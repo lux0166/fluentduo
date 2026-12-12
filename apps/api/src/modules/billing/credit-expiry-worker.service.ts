@@ -9,6 +9,13 @@ import { RefundsRepository } from './refunds.repository';
 
 const DAY_MS = 86_400_000;
 const EXPIRY_SWEEP_INTERVAL_MS = 6 * 3_600_000;
+const VIETNAM_OFFSET_MS = 7 * 3_600_000;
+
+function formatVietnamExpiryDate(date: Date): string {
+  const iso = new Date(date.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
+  const [year, month, day] = iso.split('-');
+  return `${day}/${month}/${year}`;
+}
 
 @Injectable()
 export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy {
@@ -139,6 +146,7 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
         ).rows[0];
         if (!lot || lot.remaining_units <= 0 || lot.expires_at <= now) return;
 
+        const expiryLabel = formatVietnamExpiryDate(lot.expires_at);
         const isWithin3d = lot.expires_at <= in3Days;
         if (isWithin3d && !lot.expiry_reminded_3d_at) {
           await tx.query(
@@ -152,9 +160,12 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
             userId: candidate.student_id,
             dedupeKey: `credit_lot:${lot.id}:expiry_3d:${candidate.student_id}`,
             title: 'Buổi học sắp hết hạn trong 3 ngày',
-            body: `Gói buổi học khóa "${candidate.course_title}" sẽ hết hạn vào ngày ${lot.expires_at.toISOString().slice(0, 10)}. Hãy đặt lịch học sớm để không bị mất buổi.`,
+            body: `Gói buổi học khóa "${candidate.course_title}" sẽ hết hạn vào ngày ${expiryLabel}. Hãy đặt lịch học sớm để không bị mất buổi.`,
             templateKey: 'credit.expiry_reminder_3d',
             category: 'billing',
+            actionUrl: `/student/hoc-phi?ho-so=${candidate.enrollment_id}`,
+            entityType: 'enrollment',
+            entityId: candidate.enrollment_id,
             payload: { lot_id: lot.id, expires_at: lot.expires_at.toISOString() },
             now,
           });
@@ -168,9 +179,12 @@ export class CreditExpiryWorkerService implements OnModuleInit, OnModuleDestroy 
             userId: candidate.student_id,
             dedupeKey: `credit_lot:${lot.id}:expiry_14d:${candidate.student_id}`,
             title: 'Nhắc hạn sử dụng buổi học (còn 14 ngày)',
-            body: `Gói buổi học khóa "${candidate.course_title}" sẽ hết hạn vào ngày ${lot.expires_at.toISOString().slice(0, 10)}.`,
+            body: `Gói buổi học khóa "${candidate.course_title}" sẽ hết hạn vào ngày ${expiryLabel}.`,
             templateKey: 'credit.expiry_reminder_14d',
             category: 'billing',
+            actionUrl: `/student/hoc-phi?ho-so=${candidate.enrollment_id}`,
+            entityType: 'enrollment',
+            entityId: candidate.enrollment_id,
             payload: { lot_id: lot.id, expires_at: lot.expires_at.toISOString() },
             now,
           });
