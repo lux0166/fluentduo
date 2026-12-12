@@ -3,7 +3,7 @@ import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { errorCode } from './copy';
 import { fullDay, timeLabel } from './dates';
-import { formatScoreWithUnit, resolveRubricMetadata } from './rubric-catalog';
+import { formatEvidenceScore, useRubrics, type RubricMetadata } from './rubric-catalog';
 import { Empty, Field, LoadState, Notice } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,23 +34,21 @@ export const evidenceNames = {
 const sourceKey = (source: Source) => source.source_kind + ':' + source.source_id;
 const path = (itemId: string) => '/learning-plan-items/' + itemId + '/evidence';
 
-function formatEvidenceScore(
-  score: number,
-  source: { source_rubric_version?: string | null; source_unit_label?: string | null },
-) {
-  if (source.source_rubric_version && source.source_unit_label === 'band') {
-    return formatScoreWithUnit(score, resolveRubricMetadata(source.source_rubric_version));
-  }
-  return score + '/100';
-}
-
-export function EvidenceContent({ evidence }: { evidence: Observation }) {
+export function EvidenceContent({
+  evidence,
+  rubrics,
+}: {
+  evidence: Observation;
+  rubrics?: readonly RubricMetadata[] | undefined;
+}) {
   return (
     <article className="goal-evidence-entry">
       <div className="goal-evidence-heading">
         <strong>{attainmentNames[evidence.attainment]}</strong>
         {evidence.source_score !== null && (
-          <Badge variant="outline">{formatEvidenceScore(evidence.source_score, evidence)}</Badge>
+          <Badge variant="outline">
+            {formatEvidenceScore(evidence.source_score, evidence, rubrics)}
+          </Badge>
         )}
       </div>
       <p className="prose">{evidence.comment}</p>
@@ -228,6 +226,8 @@ export function GoalEvidence({
   const [previous, setPrevious] = useState<string[]>([]);
   const [writing, setWriting] = useState(false);
   const [message, setMessage] = useState('');
+  const rubricsLoad = useRubrics(true);
+  const rubrics = rubricsLoad.result.state === 'ready' ? rubricsLoad.result.data : undefined;
   const { result, reload } = useLoad(itemId + ':' + cursor, (signal) =>
     request<Evidence>(
       path(itemId) + '?limit=20' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
@@ -258,7 +258,7 @@ export function GoalEvidence({
         </details>
       )}
       {data.items.length ? (
-        data.items.map((row) => <EvidenceContent evidence={row} key={row.id} />)
+        data.items.map((row) => <EvidenceContent evidence={row} rubrics={rubrics} key={row.id} />)
       ) : (
         <Empty>Chưa có bằng chứng được ghi cho mục tiêu này.</Empty>
       )}

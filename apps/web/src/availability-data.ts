@@ -8,8 +8,21 @@ import {
   isValidTimezone,
   timeLabel,
 } from './dates';
+import { setLatestSchedulingPolicy } from './platform-policy';
 export type Availability = Output<'/api/v1/teacher-availabilities/{id}'>;
 type ScheduleLimits = Output<'/api/v1/scheduling/limits'>;
+
+const PREVIEW_SLOT_WINDOW_MS = 14 * DAY_MS;
+
+export function resolveSlotQueryRangeMs(
+  limits: Partial<ScheduleLimits> | null | undefined,
+): number {
+  const maxRange = limits?.max_range_ms;
+  if (typeof maxRange === 'number' && Number.isFinite(maxRange) && maxRange > 0) {
+    return maxRange;
+  }
+  return PREVIEW_SLOT_WINDOW_MS;
+}
 
 const LIMITS_CACHE_TTL_MS = 60_000;
 let cachedLimits: { value: ScheduleLimits; expiresAt: number } | undefined;
@@ -53,6 +66,28 @@ export async function loadScheduleLimits(signal: AbortSignal): Promise<ScheduleL
       .then((value) => {
         if (limitsCacheGeneration === generation) {
           cachedLimits = { value, expiresAt: Date.now() + LIMITS_CACHE_TTL_MS };
+          if (
+            typeof value.min_advance_booking_hours === 'number' &&
+            typeof value.max_booking_days === 'number' &&
+            typeof value.refund_notice_hours === 'number' &&
+            typeof value.reschedule_notice_hours === 'number' &&
+            typeof value.max_student_reschedules === 'number' &&
+            Array.isArray(value.allowed_meeting_hosts)
+          ) {
+            setLatestSchedulingPolicy({
+              min_advance_booking_hours: value.min_advance_booking_hours,
+              max_booking_days: value.max_booking_days,
+              refund_notice_hours: value.refund_notice_hours,
+              reschedule_notice_hours: value.reschedule_notice_hours,
+              max_student_reschedules: value.max_student_reschedules,
+              ...(typeof value.noshow_grace_minutes === 'number' &&
+              Number.isFinite(value.noshow_grace_minutes) &&
+              value.noshow_grace_minutes >= 0
+                ? { noshow_grace_minutes: value.noshow_grace_minutes }
+                : {}),
+              allowed_meeting_hosts: value.allowed_meeting_hosts,
+            });
+          }
         }
         return value;
       })
@@ -218,7 +253,7 @@ export function availabilityTimeLabel(value: string) {
 }
 export function availabilityInput(
   values: { starts_at: string; ends_at: string },
-  limits: ScheduleLimits,
+  limits: Pick<ScheduleLimits, 'min_availability_ms' | 'max_range_ms'>,
   initial?: Availability | undefined,
   tz: string = getUserTimezone(),
 ) {

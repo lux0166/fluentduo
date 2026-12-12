@@ -8,9 +8,11 @@ import {
   formatCheckpointDelta,
   formatCheckpointScore,
   formatScaleSubtitle,
+  loadRubrics,
   resolveRubricMetadata,
+  type CheckpointWithRubric,
+  type RubricMetadata,
 } from './rubric-catalog';
-import type { CheckpointWithRubric } from './rubric-catalog';
 import { CancelCycle } from './submission-history';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
 import { Badge } from '@/components/ui/badge';
@@ -32,12 +34,18 @@ const statusNames = {
 };
 const listPath = (id: string) => '/enrollments/' + id + '/reassessment-checkpoints';
 
-function CheckpointComparison({ checkpoint }: { checkpoint: Checkpoint }) {
+function CheckpointComparison({
+  checkpoint,
+  rubrics,
+}: {
+  checkpoint: Checkpoint;
+  rubrics?: readonly RubricMetadata[] | undefined;
+}) {
   if (!checkpoint.comparison) return null;
   const comparison = checkpoint.comparison;
   const rubric = resolveRubricMetadata(
     checkpoint.rubric_version,
-    undefined,
+    rubrics,
     comparison.rubric ?? checkpoint.rubric,
   );
   return (
@@ -89,14 +97,18 @@ export function ReassessmentCheckpoints({
     [completing, setCompleting] = useState<Checkpoint>(),
     [cancelling, setCancelling] = useState<Checkpoint>(),
     [message, setMessage] = useState('');
-  const { result, reload } = useLoad(enrollmentId + revision + cursor, (signal) =>
-    request<Page>(
-      listPath(enrollmentId) +
-        '?limit=10' +
-        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
-      { signal },
-    ),
-  );
+  const { result, reload } = useLoad(enrollmentId + revision + cursor, async (signal) => {
+    const [page, rubrics] = await Promise.all([
+      request<Page>(
+        listPath(enrollmentId) +
+          '?limit=10' +
+          (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+        { signal },
+      ),
+      loadRubrics(signal, true).catch(() => []),
+    ]);
+    return { ...page, rubrics };
+  });
   function saved() {
     setCreating(false);
     setCompleting(undefined);
@@ -172,7 +184,7 @@ export function ReassessmentCheckpoints({
                     {row.plan_progress.completed}/{row.plan_progress.total} mục tiêu.
                   </p>
                 )}
-                <CheckpointComparison checkpoint={row} />
+                <CheckpointComparison checkpoint={row} rubrics={result.data.rubrics} />
                 {row.cancellation_reason && <p className="prose">{row.cancellation_reason}</p>}
                 {canManage && ['upcoming', 'due'].includes(row.status) && (
                   <div className="form-actions flex flex-wrap gap-2">
@@ -252,6 +264,7 @@ export function ReassessmentCheckpoints({
               <CheckpointForm
                 enrollmentId={enrollmentId}
                 options={result.data.measurement_options}
+                rubrics={result.data.rubrics}
                 close={() => setCreating(false)}
                 saved={() => {
                   saved();
@@ -263,6 +276,7 @@ export function ReassessmentCheckpoints({
               <CompleteCheckpoint
                 checkpoint={completing}
                 options={result.data.measurement_options}
+                rubrics={result.data.rubrics}
                 close={() => setCompleting(undefined)}
                 saved={() => {
                   saved();
@@ -290,11 +304,13 @@ export function ReassessmentCheckpoints({
 function CheckpointForm({
   enrollmentId,
   options,
+  rubrics,
   close,
   saved,
 }: {
   enrollmentId: string;
   options: Measurement[];
+  rubrics: readonly RubricMetadata[];
   close: () => void;
   saved: () => void;
 }) {
@@ -342,7 +358,7 @@ function CheckpointForm({
             onChange={(event) => setBase(event.target.value)}
           >
             {options.map((row) => {
-              const rubric = resolveRubricMetadata(row.rubric_version);
+              const rubric = resolveRubricMetadata(row.rubric_version, rubrics);
               return (
                 <option key={row.id} value={row.id}>
                   {fullDay(row.assessed_at)} · {timeLabel(row.assessed_at)}
@@ -421,11 +437,13 @@ function CheckpointForm({
 function CompleteCheckpoint({
   checkpoint,
   options,
+  rubrics,
   close,
   saved,
 }: {
   checkpoint: Checkpoint;
   options: Measurement[];
+  rubrics: readonly RubricMetadata[];
   close: () => void;
   saved: () => void;
 }) {
@@ -464,7 +482,7 @@ function CompleteCheckpoint({
             disabled={action.busy}
           >
             {candidates.map((row) => {
-              const rubric = resolveRubricMetadata(row.rubric_version);
+              const rubric = resolveRubricMetadata(row.rubric_version, rubrics);
               return (
                 <option key={row.id} value={row.id}>
                   {fullDay(row.assessed_at)} · {timeLabel(row.assessed_at)}
@@ -477,7 +495,7 @@ function CompleteCheckpoint({
         <p className="muted">
           Kết quả này được dùng để đối chiếu với lần đánh giá làm mốc (
           {formatScaleSubtitle(
-            resolveRubricMetadata(checkpoint.rubric_version, undefined, checkpoint.rubric),
+            resolveRubricMetadata(checkpoint.rubric_version, rubrics, checkpoint.rubric),
           )}
           ).
         </p>

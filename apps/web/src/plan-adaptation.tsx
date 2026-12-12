@@ -4,7 +4,7 @@ import type { Input, Plan } from './api';
 import { skillNames } from './assessment-data';
 import { errorCode } from './copy';
 import {
-  FALLBACK_RUBRICS,
+  DEFAULT_NUMERIC_SCALE_RUBRIC,
   formatNumberVi,
   formatScoreWithUnit,
   type RubricMetadata,
@@ -50,7 +50,7 @@ export function PlanAdaptation({
   close: () => void;
   created: (row: Plan, message: string) => void;
 }) {
-  const activeRubric = rubric ?? (FALLBACK_RUBRICS['internal-v1'] as RubricMetadata);
+  const activeRubric = rubric ?? DEFAULT_NUMERIC_SCALE_RUBRIC;
   const maxBoost = maxTargetBoostForRubric(activeRubric);
   const [mode, setMode] = useState<AdaptationMode>(initialMode);
   const [days, setDays] = useState('7');

@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
+import { loadScheduleLimits, resolveSlotQueryRangeMs } from './availability-data';
 import { formatVnd } from './billing-types';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
 import { NativeSelect } from './components/ui/native-select';
 import type { Course } from './courses';
-import { DAY_MS, fullDay, MAX_BOOKING_DAYS, timeRange } from './dates';
+import { fullDay, timeRange } from './dates';
 import {
   isStudentPreEnrollmentPath,
   markStudentEnrolled,
@@ -80,29 +81,37 @@ function TeacherSelection({
   const [teacherId, chooseTeacher] = useState(current?.mentor_id ?? '');
   const action = useAction();
   const options = useLoad('first-purchase-options:' + courseId, async (signal) => {
-    const [courses, teachers] = await Promise.all([
+    const [courses, teachers, limits] = await Promise.all([
       collectPages<Course>('/courses', { status: 'active' }, signal),
       collectPages<Output<'/api/v1/teachers'>['items'][number]>(
         '/teachers',
         { first_purchase: 'true' },
         signal,
       ),
+      loadScheduleLimits(signal).catch(() => null),
     ]);
     return {
       course: courses.find((course) => course.id === courseId),
       teachers: teachers.filter((teacher) => teacher.id !== userId),
+      maxRangeMs: resolveSlotQueryRangeMs(limits),
     };
   });
-  const preview = useLoad('first-purchase-preview:' + teacherId, (signal) => {
-    if (!teacherId) return Promise.resolve<Slot[]>([]);
-    const now = new Date();
-    const query = new URLSearchParams({
-      teacher_id: teacherId,
-      from: now.toISOString(),
-      to: new Date(now.getTime() + MAX_BOOKING_DAYS * DAY_MS).toISOString(),
-    });
-    return request<Slot[]>('/lesson-slots?' + query, { signal });
-  });
+  const maxRangeMs = options.result.state === 'ready' ? options.result.data.maxRangeMs : null;
+  const preview = useLoad(
+    teacherId && maxRangeMs !== null
+      ? `first-purchase-preview:${teacherId}:${maxRangeMs}`
+      : 'first-purchase-preview:skip',
+    (signal) => {
+      if (!teacherId || maxRangeMs === null) return Promise.resolve<Slot[]>([]);
+      const now = new Date();
+      const query = new URLSearchParams({
+        teacher_id: teacherId,
+        from: now.toISOString(),
+        to: new Date(now.getTime() + maxRangeMs).toISOString(),
+      });
+      return request<Slot[]>('/lesson-slots?' + query, { signal });
+    },
+  );
   if (options.result.state === 'loading') return <LoadState />;
   if (options.result.state === 'error')
     return <LoadState message={options.result.message} retry={options.reload} />;

@@ -327,8 +327,8 @@ function Results({
 }) {
   const [replayOpen, setReplayOpen] = useState(false);
   const pending = session.speaking_status === 'queued' || session.speaking_status === 'grading';
-  const grade = session.speaking_result;
-  const speakingMode = view.speaking_mode;
+  const grade = session.speaking_result?.source === 'ai' ? session.speaking_result : null;
+  const speakingLiveEnabled = view.speaking_mode === 'live';
   const gist = session.listening_result?.gist ?? 0;
   const details = session.listening_result?.details ?? 0;
   const listeningTotal = gist + details;
@@ -351,13 +351,7 @@ function Results({
   const quickSummaryText = liveAiText ?? fallbackSummary;
 
   const speakingBadgeState = grade ? 'done' : pending ? 'pending' : 'idle';
-  const speakingBadgeText = grade
-    ? grade.source === 'fixture'
-      ? 'Minh họa'
-      : 'Đã chấm'
-    : pending
-      ? 'Đang chấm…'
-      : 'Buổi 1–1';
+  const speakingBadgeText = grade ? 'Đã chấm' : pending ? 'Đang chấm…' : 'Buổi 1–1';
 
   return (
     <div className="flex flex-col gap-5">
@@ -474,9 +468,7 @@ function Results({
                     className="text-xs font-semibold text-[color:var(--aw-muted)]"
                     role="status"
                   >
-                    {grade.source === 'fixture'
-                      ? 'Kết quả Nói minh họa.'
-                      : 'Đã có kết quả phần Nói.'}
+                    Đã có kết quả phần Nói.
                   </span>
                 ) : pending ? (
                   <span
@@ -533,23 +525,19 @@ function Results({
                 </div>
               ))}
             </dl>
-          ) : !pending && speakingMode !== 'unavailable' ? (
+          ) : !pending && speakingLiveEnabled ? (
             !session.consent_matches_mode ? (
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <span className="text-xs text-[color:var(--aw-muted)]">
-                  {speakingMode === 'fixture'
-                    ? 'Chế độ demo · chỉ minh họa hiển thị.'
-                    : 'Cần đồng ý gửi bản ghi AI để chấm Nói.'}
+                  Cần đồng ý gửi bản ghi AI để chấm Nói.
                 </span>
                 <button
                   type="button"
                   className="journey-button button-outline"
                   disabled={busy}
-                  onClick={() => onConsent(speakingMode)}
+                  onClick={() => onConsent('live')}
                 >
-                  {speakingMode === 'fixture'
-                    ? 'Đồng ý gửi bản ghi demo'
-                    : 'Đồng ý gửi bản ghi cho AI'}
+                  Đồng ý gửi bản ghi cho AI
                 </button>
               </div>
             ) : session.can_upload ? (
@@ -666,12 +654,6 @@ function Results({
   );
 }
 
-const AI_GEN_STEPS = [
-  'Đang chuẩn bị phần Ngữ pháp và Điền đoạn',
-  'Đang soạn bài Đọc hiểu và tình huống giao tiếp',
-  'Đang hoàn tất đề Viết và mở phòng thi',
-] as const;
-
 const AI_PLACEMENT_TIMEOUT_MS = 120_000;
 
 export function QuickCheckPage({ userId }: { userId: string }) {
@@ -704,7 +686,6 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   const [saveState, setSaveState] = useState<SaveSyncState>('idle');
   const [resultsTab, setResultsTab] = useState<'overview' | 'review'>('overview');
   const [generatingAi, setGeneratingAi] = useState(false);
-  const [genStepIndex, setGenStepIndex] = useState(0);
   const [retryingGrading, setRetryingGrading] = useState(false);
   const view = result.state === 'ready' ? result.data : null;
   const session = view?.session;
@@ -766,16 +747,6 @@ export function QuickCheckPage({ userId }: { userId: string }) {
       setRegeneratingRoadmap(false);
     }
   }
-  useEffect(() => {
-    if (!generatingAi) {
-      setGenStepIndex(0);
-      return;
-    }
-    const id = window.setInterval(() => {
-      setGenStepIndex((prev) => (prev < AI_GEN_STEPS.length - 1 ? prev + 1 : prev));
-    }, 3_600);
-    return () => window.clearInterval(id);
-  }, [generatingAi]);
   useEffect(() => {
     if (ready) title.current?.focus();
   }, [ready, phase]);
@@ -1144,32 +1115,19 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                 className="aw-ai-gen-stepper"
                 role="status"
                 aria-live="polite"
+                aria-busy="true"
                 data-testid="ai-exam-generating-banner"
               >
                 <span className="text-sm font-semibold text-[color:var(--aw-text)]">
-                  Đang khởi tạo đề thi riêng
+                  Đang khởi tạo bài kiểm tra năng lực trên máy chủ…
                 </span>
                 <div className="aw-ai-gen-bar" aria-hidden="true">
-                  <div
-                    className="aw-ai-gen-bar-fill"
-                    style={{ transform: `scaleX(${Math.min(94, (genStepIndex + 1) * 31) / 100})` }}
-                  />
+                  <div className="aw-ai-gen-bar-fill aw-ai-gen-bar-indeterminate" />
                 </div>
-                <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
-                  {AI_GEN_STEPS.map((label, idx) => (
-                    <li
-                      key={label}
-                      className="aw-ai-gen-step"
-                      data-state={
-                        idx < genStepIndex ? 'done' : idx === genStepIndex ? 'active' : 'pending'
-                      }
-                    >
-                      <span>
-                        {idx + 1}. {label}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+                <p className="m-0 text-xs text-[color:var(--aw-muted)]">
+                  Hệ thống đang biên soạn 30 câu trắc nghiệm và 2 đề Viết theo hồ sơ của bạn. Vui
+                  lòng giữ trang mở.
+                </p>
               </div>
             )}
 
@@ -1315,9 +1273,9 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                 Kết quả giúp chúng tôi chọn nội dung học phù hợp với bạn. Bạn có thể dừng sau phần
                 Nghe hoặc bổ sung phần Nói bất kỳ lúc nào.
               </p>
-              {view.speaking_mode === 'unavailable' && (
+              {view.speaking_mode !== 'live' && (
                 <p className="text-sm text-[color:var(--aw-muted)]">
-                  Phần Nghe đã sẵn sàng. Phần Nói có thể làm sau.
+                  Phần Nghe đã sẵn sàng. Phần Nói sẽ được đánh giá trực tiếp trong buổi 1–1.
                 </p>
               )}
             </div>

@@ -30,6 +30,7 @@ import {
   DISPUTE_WINDOW_MS,
   HOUR_MS,
   LESSON_REASON_MAX_LENGTH,
+  MINUTE_MS,
   resolveSchedulingPolicyMs,
   TEACHER_NOSHOW_REPORT_WINDOW_MS,
 } from './scheduling.policy';
@@ -178,6 +179,8 @@ export class LessonQueryService {
           reschedule_block: rescheduleBlock,
           reschedule_limit: staff ? null : policyMs.maxStudentReschedules,
           reschedule_notice_hours: staff ? null : policyMs.rescheduleNoticeMs / HOUR_MS,
+          refund_notice_hours: staff ? null : policyMs.refundNoticeMs / HOUR_MS,
+          noshow_grace_minutes: Math.round(policyMs.noshowGraceMs / MINUTE_MS),
           reschedule_teacher_id:
             staff && !isSchedulingAdmin
               ? lesson.teacher_id

@@ -34,7 +34,7 @@ import {
 } from './payment.policy';
 import type { GatewayProvider } from './payment.policy';
 import { GatewayAdapterRegistry } from './gateways/payment-gateway.adapter';
-import { rewardReferrerOnFirstPaymentInTx } from './vouchers.service';
+import { resolveReferralRewardPolicy, rewardReferrerOnFirstPaymentInTx } from './vouchers.service';
 import { PCE_PAYMENT_SETTLED_TRIGGER, type PaidEnrollmentPceTrigger } from './billing.public';
 import { WebhookReconciliationRepository } from './webhook-reconciliation.repository';
 import type { CreditLotRow, WebhookEventRow } from './webhook-reconciliation.repository';
@@ -394,6 +394,7 @@ export class WebhookReconciliationService {
       enrollmentId: order.enrollment_id,
       paymentId,
       now,
+      policy: resolveReferralRewardPolicy(this.config),
     });
     const matched = await this.repo.markWebhookMatched(tx, event.id, order.id, paymentId);
     await appendAudit(tx, null, 'payment.webhook_matched', 'payment', paymentId, {
@@ -527,6 +528,7 @@ export class WebhookReconciliationService {
           enrollmentId: order.enrollment_id,
           paymentId,
           now,
+          policy: resolveReferralRewardPolicy(this.config),
         });
         const reconciled = await this.repo.markWebhookReconciled(
           tx,

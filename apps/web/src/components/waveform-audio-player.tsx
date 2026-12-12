@@ -9,15 +9,14 @@ import {
 } from '@tabler/icons-react';
 
 const BAR_COUNT = 48;
+const SILENT_BAR_LEVEL = 0.08;
 const SPEEDS = [1, 0.85, 1.15] as const;
 const MAX_WAVEFORM_CACHE = 64;
 const waveformCache = new Map<string, { bars: readonly number[]; duration: number }>();
 
-const FALLBACK_BARS: readonly number[] = Array.from({ length: BAR_COUNT }, (_, i) => {
-  const wave =
-    0.42 + 0.26 * Math.sin(i * 0.55) + 0.18 * Math.cos(i * 1.15) + 0.12 * Math.sin(i * 0.23 + 1.1);
-  return Math.max(0.18, Math.min(0.95, Number(wave.toFixed(3))));
-});
+function silentBaselineBars(count: number): number[] {
+  return Array.from({ length: count }, () => SILENT_BAR_LEVEL);
+}
 
 function formatAudioTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
@@ -30,7 +29,7 @@ function formatAudioTime(seconds: number): string {
 function extractWaveformPeaks(buffer: AudioBuffer, bars: number): number[] {
   const channel = buffer.getChannelData(0);
   const length = channel.length;
-  if (length === 0) return [...FALLBACK_BARS];
+  if (length === 0) return silentBaselineBars(bars);
   const blockSize = Math.max(1, Math.floor(length / bars));
   const raw: number[] = [];
   let maxRms = 0;
@@ -49,7 +48,7 @@ function extractWaveformPeaks(buffer: AudioBuffer, bars: number): number[] {
     if (rms > maxRms) maxRms = rms;
   }
 
-  if (maxRms <= 0.0001) return [...FALLBACK_BARS];
+  if (maxRms <= 0.0001) return silentBaselineBars(bars);
   return raw.map((val) => {
     const normalized = Math.pow(val / maxRms, 0.72);
     return Math.max(0.16, Math.min(1, Number(normalized.toFixed(3))));
@@ -73,7 +72,9 @@ export function WaveformAudioPlayer({
   const sliderRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
 
-  const [bars, setBars] = useState<readonly number[]>(FALLBACK_BARS);
+  const [bars, setBars] = useState<readonly number[] | null>(
+    () => waveformCache.get(src)?.bars ?? null,
+  );
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speedIndex, setSpeedIndex] = useState(0);
@@ -98,7 +99,7 @@ export function WaveformAudioPlayer({
       el.currentTime = 0;
     }
     const cached = waveformCache.get(src);
-    setBars(cached ? cached.bars : FALLBACK_BARS);
+    setBars(cached ? cached.bars : null);
     setPlaying(false);
     setCurrentTime(0);
     setDuration(cached ? cached.duration : 0);
@@ -137,7 +138,7 @@ export function WaveformAudioPlayer({
           setDuration((prev) => (prev > 0 ? prev : dur));
         }
       } catch {
-        // Fallback bars stay rendered cleanly if offline/aborted/unsupported.
+        // Keep the plain linear scrub track when offline/aborted/AudioContext unavailable.
       } finally {
         if (ctx) await ctx.close().catch(() => undefined);
       }
@@ -354,24 +355,33 @@ export function WaveformAudioPlayer({
             }
           }}
         >
-          {bars.map((amp, idx) => {
-            const barCenter = (idx + 0.5) / BAR_COUNT;
-            const state =
-              idx === activeBarIndex
-                ? 'head'
-                : barCenter <= progress && progress > 0
-                  ? 'played'
-                  : 'idle';
-            return (
+          {bars ? (
+            bars.map((amp, idx) => {
+              const barCenter = (idx + 0.5) / BAR_COUNT;
+              const state =
+                idx === activeBarIndex
+                  ? 'head'
+                  : barCenter <= progress && progress > 0
+                    ? 'played'
+                    : 'idle';
+              return (
+                <span
+                  key={idx}
+                  className="aw-wave-bar"
+                  data-state={state}
+                  style={{ height: `${Math.round(amp * 100)}%` }}
+                  aria-hidden="true"
+                />
+              );
+            })
+          ) : (
+            <span className="aw-wave-track" aria-hidden="true">
               <span
-                key={idx}
-                className="aw-wave-bar"
-                data-state={state}
-                style={{ height: `${Math.round(amp * 100)}%` }}
-                aria-hidden="true"
+                className="aw-wave-track-fill"
+                style={{ width: `${Math.round(progress * 1000) / 10}%` }}
               />
-            );
-          })}
+            </span>
+          )}
         </div>
 
         <div className="aw-wave-actions">

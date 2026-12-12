@@ -152,7 +152,7 @@ test('student visiting /student/thong-tin redirects to /student/ho-so without 40
   await expect(page.getByText('Trình độ CEFR mục tiêu')).toBeVisible();
 });
 
-test('student sees explicit CVV test preset convention on sandbox demo card checkout', async ({
+test('student billing hides demo card checkout UI and displays real VietQR transfer info', async ({
   page,
 }) => {
   const student = makeUser('student');
@@ -177,7 +177,11 @@ test('student sees explicit CVV test preset convention on sandbox demo card chec
     id: orderId,
     enrollment_id: enrollmentId,
     created_by: studentId,
-    provider: 'vietqr_sandbox',
+    provider: 'vietqr_sepay',
+    gateway_provider: 'vietqr_sepay',
+    checkout_url: null,
+    voucher_code: null,
+    discount_vnd: 0,
     order_code: 'FDS8DEMO01',
     bank_bin: '970422',
     account_number: '0000123456789',
@@ -258,9 +262,7 @@ test('student sees explicit CVV test preset convention on sandbox demo card chec
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`/student/hoc-phi?ho-so=${enrollmentId}`);
-  const cvvHint = page.getByTestId('demo-cvv-hint');
-  await expect(cvvHint).toBeVisible();
-  await expect(cvvHint).toContainText('123');
-  await expect(cvvHint).toContainText('000');
-  await expect(cvvHint).toContainText('999');
+  await expect(page.getByTestId('vietqr-card')).toContainText('FDS8DEMO01');
+  await expect(page.getByTestId('demo-card-checkout')).toHaveCount(0);
+  await expect(page.getByTestId('demo-cvv-hint')).toHaveCount(0);
 });

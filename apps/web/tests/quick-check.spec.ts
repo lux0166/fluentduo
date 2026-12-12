@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { activateSignup, secret } from './personalized-flow';
 
-test('email-verified learner completes Deep 7-Part entry assessment, reviews transcript, submits optional demo Speaking, and lands on standalone /student/de-xuat', async ({
+test('email-verified learner completes Deep 7-Part entry assessment, reviews transcript, hides fixture speaking demo, and lands on standalone /student/de-xuat', async ({
   browser,
   baseURL,
 }) => {
@@ -200,48 +198,11 @@ test('email-verified learner completes Deep 7-Part entry assessment, reviews tra
     await expect(learner.getByText('Bản dịch tiếng Việt')).toBeVisible();
     await expect(learner.getByText('Giải thích:').first()).toBeVisible();
 
-    // Optional Speaking demo consent + upload + polling
+    // Fixture/demo speaking mode is never exposed on student-facing UI (deferred to real 1-1 lesson)
     await learner.getByRole('tab', { name: 'Tổng quan & Lộ trình' }).click();
-    await learner.getByRole('button', { name: 'Đồng ý gửi bản ghi demo' }).click();
-    await learner.getByRole('button', { name: 'Bắt đầu thu âm' }).click();
-    await expect(learner.getByRole('timer')).toHaveText('1 / 90 giây');
-    await learner.getByRole('button', { name: 'Dừng thu âm' }).click();
-    const recording = learner.getByLabel('Nghe lại bản ghi của bạn');
-    await expect
-      .poll(() => recording.evaluate((element: HTMLAudioElement) => element.duration))
-      .toBeGreaterThan(0);
-    await learner
-      .getByLabel('Hoặc chọn bản ghi WAV')
-      .setInputFiles(resolve(import.meta.dirname, '../public/audio/quick-check-listening-v1.wav'));
-    let assessmentReads = 0;
-    const assessmentRoute = '**/api/v1/student/first-conversation/assessment';
-    await learner.route(assessmentRoute, async (route) => {
-      if (route.request().method() !== 'GET') return route.continue();
-      const response = await route.fetch();
-      if (++assessmentReads === 1) {
-        const view = await response.json();
-        return route.fulfill({
-          status: response.status(),
-          json: {
-            ...view,
-            session: {
-              ...view.session,
-              speaking_status: 'grading',
-              speaking_result: null,
-              can_upload: false,
-            },
-          },
-        });
-      }
-      await delay(3_000);
-      return route.fulfill({ response });
-    });
-    await learner.getByRole('button', { name: 'Nộp bản ghi' }).click();
-    await expect(learner.getByText(/Đang xử lý bản ghi/)).toBeVisible();
-    await expect(learner.getByText('Kết quả Nói minh họa.', { exact: true })).toBeVisible({
-      timeout: 15_000,
-    });
-    await learner.unroute(assessmentRoute);
+    await expect(learner.getByRole('button', { name: 'Đồng ý gửi bản ghi demo' })).toHaveCount(0);
+    await expect(learner.getByText('Chế độ demo · chỉ minh họa hiển thị.')).toHaveCount(0);
+    await expect(learner.getByText('Buổi 1–1', { exact: true }).first()).toBeVisible();
 
     // Zero horizontal overflow on desktop 1440x900 and mobile 390x844
     expect(

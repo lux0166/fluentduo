@@ -457,6 +457,24 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   transform: scaleY(1.08);
 }
 
+.aw-wave-track {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  block-size: 0.375rem;
+  border-radius: 999px;
+  background: var(--aw-wave-idle);
+  overflow: hidden;
+}
+
+.aw-wave-track-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: 999px;
+  background: var(--aw-coral);
+  transition: width 90ms linear;
+}
+
 .aw-wave-actions {
   flex: 0 0 auto;
   display: inline-flex;
@@ -3275,6 +3293,20 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   transition: transform 240ms var(--aw-ease-out);
 }
 
+.aw-ai-gen-bar-indeterminate {
+  inline-size: 40%;
+  animation: aw-indeterminate-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes aw-indeterminate-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
 .aw-ai-gen-step {
   display: flex;
   align-items: center;
@@ -3822,6 +3854,7 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   .aw-writing-meter-fill,
   .aw-dialog {
     transition: none;
+    animation: none;
   }
 
   .aw-main[data-mode='ai_unique'] .journey-button:active:not(:disabled),

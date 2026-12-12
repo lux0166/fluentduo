@@ -1,7 +1,7 @@
 import type { Output, Plan } from './api';
 import { skillNames } from './assessment-data';
 import {
-  FALLBACK_RUBRICS,
+  DEFAULT_NUMERIC_SCALE_RUBRIC,
   formatNumberVi,
   scoreValidationMessage,
   toHundredths,
@@ -13,7 +13,7 @@ export type StageTargetRubric = Pick<
   RubricMetadata,
   'scale_min' | 'scale_max' | 'step' | 'unit_label'
 >;
-const DEFAULT_STAGE_RUBRIC = FALLBACK_RUBRICS['internal-v1'] as StageTargetRubric;
+const DEFAULT_STAGE_RUBRIC: StageTargetRubric = DEFAULT_NUMERIC_SCALE_RUBRIC;
 
 export function maxTargetBoostForRubric(rubric: StageTargetRubric = DEFAULT_STAGE_RUBRIC): number {
   return Math.min(20, Math.max(0, rubric.scale_max - rubric.scale_min));

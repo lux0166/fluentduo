@@ -1261,7 +1261,7 @@ test('admin command palette searches users and admissions by display_name and em
   await expect(page).toHaveURL('/admin/dang-ky?q=baoan%40example.invalid');
 });
 
-test('F2.2: student sandbox demo card checkout settles pending VietQR order on /student/hoc-phi', async ({
+test('F2.2: student /student/hoc-phi renders real VietQR order without sandbox demo card checkout UI', async ({
   page,
 }) => {
   const orderId = id(201);
@@ -1270,6 +1270,10 @@ test('F2.2: student sandbox demo card checkout settles pending VietQR order on /
     enrollment_id: enrollment.id,
     created_by: student.id,
     provider: 'vietqr_sandbox',
+    gateway_provider: 'vietqr_sandbox',
+    checkout_url: null,
+    voucher_code: null,
+    discount_vnd: 0,
     order_code: 'FDS2STUDENT01',
     bank_bin: '970422',
     account_number: '0000123456789',
@@ -1289,12 +1293,9 @@ test('F2.2: student sandbox demo card checkout settles pending VietQR order on /
     version: 1,
     created_at: timestamp,
   };
-  let paid = false;
-  let submittedBody: Record<string, unknown> | undefined;
 
   await page.route('**/api/v1/**', async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
+    const url = new URL(route.request().url());
     const path = url.pathname;
     if (path.endsWith('/auth/me')) return route.fulfill({ json: student });
     if (path.endsWith('/auth/csrf')) return route.fulfill({ json: { csrf_token: 'test' } });
@@ -1314,60 +1315,16 @@ test('F2.2: student sandbox demo card checkout settles pending VietQR order on /
         },
       });
     }
-    if (path.endsWith('/payment-orders/' + orderId + '/demo-checkout') && req.method() === 'POST') {
-      submittedBody = req.postDataJSON();
-      paid = true;
-      return route.fulfill({
-        status: 200,
-        json: {
-          order: {
-            ...pendingOrder,
-            status: 'paid',
-            can_cancel: false,
-            sandbox_checkout_available: false,
-            payment_id: id(202),
-            paid_at: timestamp,
-            version: 2,
-          },
-          webhook_event: {
-            id: id(203),
-            status: 'matched',
-            duplicate: false,
-            order_id: orderId,
-            payment_id: id(202),
-            exception_code: null,
-          },
-          scenario: 'approved',
-        },
-      });
-    }
     if (path.endsWith('/payment-orders')) {
-      return route.fulfill({
-        json: {
-          ...empty,
-          items: [
-            paid
-              ? {
-                  ...pendingOrder,
-                  status: 'paid',
-                  can_cancel: false,
-                  sandbox_checkout_available: false,
-                  payment_id: id(202),
-                  paid_at: timestamp,
-                  version: 2,
-                }
-              : pendingOrder,
-          ],
-        },
-      });
+      return route.fulfill({ json: { ...empty, items: [pendingOrder] } });
     }
     if (path.endsWith('/credit-ledger')) {
       return route.fulfill({
         json: {
           ...empty,
-          totals: { available: paid ? 2 : 0, reserved: 0, consumed: 0 },
+          totals: { available: 0, reserved: 0, consumed: 0 },
           detailed_totals: {
-            available: paid ? 2 : 0,
+            available: 0,
             lesson_reserved: 0,
             refund_held: 0,
             consumed: 0,
@@ -1383,7 +1340,7 @@ test('F2.2: student sandbox demo card checkout settles pending VietQR order on /
           legacy_blocked: false,
           blocking_payment_ids: [],
           balance: {
-            available: paid ? 2 : 0,
+            available: 0,
             lesson_reserved: 0,
             refund_held: 0,
             consumed: 0,
@@ -1403,7 +1360,7 @@ test('F2.2: student sandbox demo card checkout settles pending VietQR order on /
           legacy_blocked: false,
           blocking_payment_ids: [],
           balance: {
-            available: paid ? 2 : 0,
+            available: 0,
             lesson_reserved: 0,
             refund_held: 0,
             consumed: 0,
@@ -1421,19 +1378,11 @@ test('F2.2: student sandbox demo card checkout settles pending VietQR order on /
   });
 
   await page.goto('/student/hoc-phi?ho-so=' + enrollment.id);
-  const demoPanel = page.getByTestId('demo-card-checkout');
-  await expect(demoPanel).toBeVisible();
-  await demoPanel.getByRole('button', { name: /Thẻ thành công/ }).click();
-  await demoPanel.getByRole('button', { name: /Thanh toán thử/ }).click();
-
-  await expect.poll(() => submittedBody?.card_number).toBe('4242 4242 4242 4242');
-  await expect(
-    page.getByText(/Thanh toán thẻ demo thành công cho lệnh FDS2STUDENT01/),
-  ).toBeVisible();
-  await expect(page.getByTestId('vietqr-card')).toContainText('Đã thanh toán');
+  await expect(page.getByTestId('vietqr-card')).toContainText('FDS2STUDENT01');
+  await expect(page.getByTestId('demo-card-checkout')).toHaveCount(0);
 });
 
-test('F2.2: admin sandbox demo card checkout settles pending order on /admin/thanh-toan', async ({
+test('F2.2: admin /admin/thanh-toan renders real VietQR order without sandbox demo card checkout UI', async ({
   page,
 }) => {
   const orderId = id(211);
@@ -1442,6 +1391,10 @@ test('F2.2: admin sandbox demo card checkout settles pending order on /admin/tha
     enrollment_id: enrollment.id,
     created_by: student.id,
     provider: 'vietqr_sandbox',
+    gateway_provider: 'vietqr_sandbox',
+    checkout_url: null,
+    voucher_code: null,
+    discount_vnd: 0,
     order_code: 'FDS2ADMIN001',
     bank_bin: '970422',
     account_number: '0000123456789',
@@ -1461,11 +1414,9 @@ test('F2.2: admin sandbox demo card checkout settles pending order on /admin/tha
     version: 1,
     created_at: timestamp,
   };
-  let settled = false;
 
   await page.route('**/api/v1/**', async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
+    const url = new URL(route.request().url());
     const path = url.pathname;
     if (path.endsWith('/auth/me'))
       return route.fulfill({
@@ -1489,51 +1440,8 @@ test('F2.2: admin sandbox demo card checkout settles pending order on /admin/tha
         },
       });
     }
-    if (path.endsWith('/payment-orders/' + orderId + '/demo-checkout') && req.method() === 'POST') {
-      settled = true;
-      return route.fulfill({
-        status: 200,
-        json: {
-          order: {
-            ...pendingOrder,
-            status: 'paid',
-            can_cancel: false,
-            sandbox_checkout_available: false,
-            payment_id: id(212),
-            paid_at: timestamp,
-            version: 2,
-          },
-          webhook_event: {
-            id: id(213),
-            status: 'matched',
-            duplicate: false,
-            order_id: orderId,
-            payment_id: id(212),
-            exception_code: null,
-          },
-          scenario: 'approved',
-        },
-      });
-    }
     if (path.endsWith('/payment-orders')) {
-      return route.fulfill({
-        json: {
-          ...empty,
-          items: [
-            settled
-              ? {
-                  ...pendingOrder,
-                  status: 'paid',
-                  can_cancel: false,
-                  sandbox_checkout_available: false,
-                  payment_id: id(212),
-                  paid_at: timestamp,
-                  version: 2,
-                }
-              : pendingOrder,
-          ],
-        },
-      });
+      return route.fulfill({ json: { ...empty, items: [pendingOrder] } });
     }
     if (path.endsWith('/credit-ledger')) {
       return route.fulfill({
@@ -1547,7 +1455,7 @@ test('F2.2: admin sandbox demo card checkout settles pending order on /admin/tha
           legacy_blocked: false,
           blocking_payment_ids: [],
           balance: {
-            available: settled ? 2 : 0,
+            available: 0,
             lesson_reserved: 0,
             refund_held: 0,
             consumed: 0,
@@ -1567,7 +1475,7 @@ test('F2.2: admin sandbox demo card checkout settles pending order on /admin/tha
           legacy_blocked: false,
           blocking_payment_ids: [],
           balance: {
-            available: settled ? 2 : 0,
+            available: 0,
             lesson_reserved: 0,
             refund_held: 0,
             consumed: 0,
@@ -1587,15 +1495,8 @@ test('F2.2: admin sandbox demo card checkout settles pending order on /admin/tha
   });
 
   await page.goto('/admin/thanh-toan?ho-so=' + enrollment.id);
-  const demoPanel = page.getByTestId('demo-card-checkout');
-  await expect(demoPanel).toBeVisible();
-  await demoPanel.getByRole('button', { name: /Thẻ thành công/ }).click();
-  await demoPanel.getByRole('button', { name: /Thanh toán thử/ }).click();
-
-  await expect(
-    page.getByText(/Thanh toán thẻ demo thành công cho lệnh FDS2ADMIN001/),
-  ).toBeVisible();
-  await expect(page.getByTestId('vietqr-card')).toContainText('Đã thanh toán');
+  await expect(page.getByTestId('vietqr-card')).toContainText('FDS2ADMIN001');
+  await expect(page.getByTestId('demo-card-checkout')).toHaveCount(0);
 });
 
 test('F2.3: admin schedule reads ?ho-so= into enrollment_id filter and lesson detail renders teacher_display_name with overdue completion', async ({

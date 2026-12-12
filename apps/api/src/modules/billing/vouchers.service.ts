@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DatabaseError } from 'pg';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
@@ -9,6 +9,7 @@ import {
   requirePermission,
 } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
+import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import type { SqlClient } from '../../shared/database/database';
 import { Pagination } from '../../shared/database/pagination';
@@ -75,6 +76,31 @@ function generateReferralCode(): string {
   return `FDREF${suffix}`;
 }
 
+export interface ReferralRewardPolicy {
+  discount_vnd: number;
+  min_order_vnd: number;
+  valid_days: number;
+}
+
+export const DEFAULT_REFERRAL_REWARD_POLICY: ReferralRewardPolicy = {
+  discount_vnd: 100_000,
+  min_order_vnd: 200_000,
+  valid_days: 90,
+};
+
+export function resolveReferralRewardPolicy(config?: AppConfig): ReferralRewardPolicy {
+  if (!config) return { ...DEFAULT_REFERRAL_REWARD_POLICY };
+  return {
+    discount_vnd: config.env.REFERRAL_REWARD_VND,
+    min_order_vnd: config.env.REFERRAL_MIN_ORDER_VND,
+    valid_days: config.env.REFERRAL_VALID_DAYS,
+  };
+}
+
+function formatVndLabel(amountVnd: number): string {
+  return `${new Intl.NumberFormat('vi-VN').format(amountVnd)} VND`;
+}
+
 @Injectable()
 export class VouchersService {
   constructor(
@@ -82,6 +108,7 @@ export class VouchersService {
     @Inject(Pagination) private readonly pages: Pagination,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(Clock) private readonly clock: Clock,
+    @Optional() @Inject(AppConfig) private readonly config?: AppConfig,
   ) {}
 
   async listVouchers(actor: Actor, input: z.infer<typeof promoVoucherQuery>) {
@@ -481,6 +508,7 @@ export class VouchersService {
         applied_referral_code: appliedRow?.code ?? null,
         referral_count: rewards.length,
         rewarded_count: rewards.filter((r) => r.status === 'rewarded').length,
+        reward_policy: resolveReferralRewardPolicy(this.config),
         rewards,
       };
     });
@@ -602,8 +630,10 @@ export async function rewardReferrerOnFirstPaymentInTx(
     enrollmentId: string;
     paymentId: string;
     now: Date;
+    policy?: ReferralRewardPolicy;
   },
 ): Promise<void> {
+  const rewardPolicy = params.policy ?? DEFAULT_REFERRAL_REWARD_POLICY;
   const paymentRow = (
     await tx.query<{ method: string; amount_vnd: number }>(
       'SELECT method, amount_vnd FROM payment_records WHERE id = $1',
@@ -640,13 +670,20 @@ export async function rewardReferrerOnFirstPaymentInTx(
 
   const voucherId = randomUUID();
   const rewardCode = `REF-${randomBytes(4).toString('hex').toUpperCase()}`;
-  const validUntil = new Date(params.now.getTime() + 90 * 86_400_000);
+  const validUntil = new Date(params.now.getTime() + rewardPolicy.valid_days * 86_400_000);
   await tx.query(
     `INSERT INTO promo_vouchers (
        id, code, discount_type, discount_value, min_order_vnd, max_uses,
        valid_from, valid_until, active, created_at, updated_at
-     ) VALUES ($1,$2,'fixed_vnd',100000,200000,1,$3,$4,TRUE,$3,$3)`,
-    [voucherId, rewardCode, params.now, validUntil],
+     ) VALUES ($1,$2,'fixed_vnd',$3,$4,1,$5,$6,TRUE,$5,$5)`,
+    [
+      voucherId,
+      rewardCode,
+      rewardPolicy.discount_vnd,
+      rewardPolicy.min_order_vnd,
+      params.now,
+      validUntil,
+    ],
   );
 
   await tx.query(
@@ -664,7 +701,7 @@ export async function rewardReferrerOnFirstPaymentInTx(
     userId: pending.referrer_student_id,
     dedupeKey: `referral:${pending.id}:rewarded:${pending.referrer_student_id}`,
     title: 'Bạn nhận được mã ưu đãi giới thiệu bạn bè',
-    body: `Người bạn giới thiệu đã hoàn tất thanh toán đầu tiên. Mã ưu đãi của bạn là ${rewardCode} (giảm 100.000 VND).`,
+    body: `Người bạn giới thiệu đã hoàn tất thanh toán đầu tiên. Mã ưu đãi của bạn là ${rewardCode} (giảm ${formatVndLabel(rewardPolicy.discount_vnd)}).`,
     templateKey: 'referral.rewarded',
     category: 'billing',
     actionUrl: '/student/hoc-phi',

@@ -1,67 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildPersonalizedCurriculum,
   computeStartingLesson,
-  estimatePlacementLevel,
-  PLACEMENT_STORAGE_KEY,
-  readPlacementSnapshot,
+  filterAndRankTrialCourses,
+  isPlacementCefrLevel,
   recommendCoursesForPlacement,
-  writePlacementSnapshot,
   type RecommendableCourse,
 } from '../src/curriculum-recommendation';
 
-function createMemoryStorage() {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-  };
-}
-
-test('estimatePlacementLevel maps 4-skill quick-check scores cleanly into A1..B2 bands', () => {
-  assert.equal(
-    estimatePlacementLevel({
-      listeningCorrect: 0,
-      listeningTotal: 2,
-      readingCorrect: 0,
-      readingTotal: 2,
-      writingStatus: 'incomplete',
-    }).level,
-    'A1',
-  );
-  assert.equal(
-    estimatePlacementLevel({
-      listeningCorrect: 1,
-      listeningTotal: 2,
-      readingCorrect: 1,
-      readingTotal: 2,
-      writingStatus: 'needs_revision',
-    }).level,
-    'A2',
-  );
-  assert.equal(
-    estimatePlacementLevel({
-      listeningCorrect: 2,
-      listeningTotal: 2,
-      readingCorrect: 1,
-      readingTotal: 2,
-      writingStatus: 'needs_revision',
-    }).level,
-    'B1',
-  );
-  assert.equal(
-    estimatePlacementLevel({
-      listeningCorrect: 2,
-      listeningTotal: 2,
-      readingCorrect: 2,
-      readingTotal: 2,
-      writingStatus: 'strong',
-    }).level,
-    'B2',
-  );
+test('isPlacementCefrLevel validates supported placement levels strictly', () => {
+  for (const valid of ['A1', 'A2', 'B1', 'B2']) {
+    assert.equal(isPlacementCefrLevel(valid), true);
+  }
+  for (const invalid of ['Pre-A1', 'C1', 'C2', '', null, undefined, 123]) {
+    assert.equal(isPlacementCefrLevel(invalid), false);
+  }
 });
 
 test('computeStartingLesson chooses exact module and lesson offset from CEFR delta', () => {
@@ -129,65 +82,70 @@ test('recommendCoursesForPlacement prioritizes CEFR match, track keyword, and tr
   assert.ok(ranked[0]?.matchReason.includes('học thử 1-1 miễn phí'));
 });
 
-test('placement snapshot storage roundtrips safely and discards malformed data', () => {
-  const storage = createMemoryStorage();
-  assert.equal(readPlacementSnapshot(storage), null);
-
-  storage.setItem(PLACEMENT_STORAGE_KEY, '{bad-json');
-  assert.equal(readPlacementSnapshot(storage), null);
-
-  writePlacementSnapshot(
+test('filterAndRankTrialCourses filters strictly by goal without inventing an A2 placement level', () => {
+  const courses: RecommendableCourse[] = [
     {
-      trackId: 'career',
-      level: 'B1',
-      listeningCorrect: 2,
-      listeningTotal: 2,
-      readingCorrect: 1,
-      readingTotal: 2,
-      writingStatus: 'strong',
-      speakingCheckedCount: 2,
-      savedAt: '2026-12-03T10:00:00.000Z',
+      id: 'career-a2',
+      code: 'TRIAL-CAREER',
+      title: 'Tiếng Anh Công Việc & Phỏng Vấn 1-1',
+      description: 'Luyện báo cáo dự án và phỏng vấn 1 kèm 1.',
+      cefr_from: 'A2',
+      cefr_to: 'B2',
+      package_units: 1,
+      price_vnd: 0,
+      is_trial_eligible: true,
     },
-    storage,
+    {
+      id: 'ielts-b2',
+      code: 'IELTS-TRIAL',
+      title: 'Luyện Thi IELTS Học Thuật 1-1',
+      description: 'Ôn luyện 4 kỹ năng theo tiêu chí IELTS.',
+      cefr_from: 'B2',
+      cefr_to: 'C1',
+      package_units: 12,
+      price_vnd: 3_600_000,
+      is_trial_eligible: true,
+    },
+    {
+      id: 'starter-a1',
+      code: 'STARTER-A1',
+      title: 'Giao Tiếp Hằng Ngày Cơ Bản',
+      description: 'Phát âm và hội thoại hằng ngày cho người mới.',
+      cefr_from: 'A1',
+      cefr_to: 'A1',
+      package_units: 8,
+      price_vnd: 1_800_000,
+      is_trial_eligible: true,
+    },
+  ];
+
+  // Unfiltered returns all courses with no synthetic matchReason
+  const all = filterAndRankTrialCourses(courses, { goalFilter: '', cefrFilter: '' });
+  assert.equal(all.length, 3);
+  assert.ok(all.every((entry) => entry.matchReason === null));
+
+  // Goal-only ('exam') excludes non-exam career/communication courses and never fabricates A2
+  const examOnly = filterAndRankTrialCourses(courses, { goalFilter: 'exam', cefrFilter: '' });
+  assert.deepEqual(
+    examOnly.map((e) => e.course.id),
+    ['ielts-b2'],
   );
-  const restored = readPlacementSnapshot(storage);
-  assert.equal(restored?.trackId, 'career');
-  assert.equal(restored?.level, 'B1');
-  assert.equal(restored?.listeningCorrect, 2);
-  assert.equal(restored?.speakingCheckedCount, 2);
-});
+  assert.equal(examOnly[0]?.matchReason, 'Đúng mục tiêu đã chọn');
+  assert.doesNotMatch(examOnly[0]?.matchReason ?? '', /A2/);
 
-test('buildPersonalizedCurriculum adapts priority skills and 3 phases to weak vs strong diagnostics', () => {
-  const weakCurriculum = buildPersonalizedCurriculum({
-    trackId: 'career',
-    level: 'A2',
-    listeningCorrect: 0,
-    listeningTotal: 2,
-    readingCorrect: 2,
-    readingTotal: 2,
-    writingStatus: 'needs_revision',
-    speakingCheckedCount: 1,
-  });
+  // Goal-only ('career') excludes IELTS course
+  const careerOnly = filterAndRankTrialCourses(courses, { goalFilter: 'career', cefrFilter: '' });
+  assert.deepEqual(
+    careerOnly.map((e) => e.course.id),
+    ['career-a2'],
+  );
 
-  assert.equal(weakCurriculum.targetLevel, 'B1');
-  assert.equal(weakCurriculum.phases.length, 3);
-  assert.deepEqual(weakCurriculum.prioritySkills, ['Nghe hiểu', 'Viết câu', 'Phản xạ Nói']);
-  assert.match(weakCurriculum.firstTrialLessonTitle, /Nghe hiểu/);
-  assert.equal(weakCurriculum.phases[0]?.focusSkill, 'Nghe hiểu');
-
-  const strongCurriculum = buildPersonalizedCurriculum({
-    trackId: 'exam',
-    level: 'B2',
-    listeningCorrect: 2,
-    listeningTotal: 2,
-    readingCorrect: 2,
-    readingTotal: 2,
-    writingStatus: 'strong',
-    speakingCheckedCount: 3,
-  });
-
-  assert.equal(strongCurriculum.targetLevel, 'C1');
-  assert.ok(strongCurriculum.skillDiagnoses.every((d) => d.status === 'solid'));
-  assert.equal(strongCurriculum.estimatedWeeks, 8);
-  assert.match(strongCurriculum.phases[2]?.lessonRange ?? '', /Buổi \d+ – 16/);
+  // CEFR-only ('B2') excludes far-out-of-range A1-only course and uses real selected B2 level
+  const b2Only = filterAndRankTrialCourses(courses, { goalFilter: '', cefrFilter: 'B2' });
+  assert.equal(
+    b2Only.some((e) => e.course.id === 'starter-a1'),
+    false,
+  );
+  assert.equal(b2Only.length, 2);
+  assert.ok(b2Only.every((e) => (e.matchReason ?? '').includes('B2')));
 });

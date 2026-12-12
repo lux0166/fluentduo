@@ -1,6 +1,5 @@
-import { IconCheck, IconCircle, IconLoader2 } from '@tabler/icons-react';
+import { IconLoader2 } from '@tabler/icons-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
 import {
   resolveExamGenerationModeLabel,
@@ -104,14 +103,6 @@ export const STUDIO_SKILL_BAR_CLASSES: Record<ExamSkill, string> = {
   writing: 'bg-primary/90',
 };
 
-export const STUDIO_PROGRESS_STAGES = [
-  { id: 'analyze', label: 'Phân tích mục tiêu và cấp độ', targetPercent: 22 },
-  { id: 'blueprint', label: 'Xác định cấu trúc đề thi', targetPercent: 45 },
-  { id: 'content', label: 'Truy xuất kho đề chuẩn hóa & tạo nội dung câu hỏi', targetPercent: 72 },
-  { id: 'validate', label: 'Kiểm tra độ khó và tính cân bằng', targetPercent: 89 },
-  { id: 'finalize', label: 'Hoàn tất bản đề thi', targetPercent: 100 },
-] as const;
-
 export function ExamStudioBlueprintCard({
   track,
   cefrBadge,
@@ -189,62 +180,37 @@ export function ExamStudioBlueprintCard({
 }
 
 export function ExamStudioProgressCard({
-  progressPercent,
   title = 'Đang lắp ráp đề thi từ kho đề chuẩn hóa & AI…',
-  description = 'Hệ thống đang truy xuất câu hỏi chuẩn hóa, tạo câu bổ sung và kiểm định độ khó.',
+  description = 'Hệ thống đang truy xuất câu hỏi chuẩn hóa, tạo câu bổ sung và kiểm định độ khó trên máy chủ.',
 }: {
-  progressPercent: number;
   title?: string;
   description?: string;
 }) {
   return (
-    <Card className="border-border bg-card shadow-xs">
+    <Card
+      className="border-border bg-card shadow-xs"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <IconLoader2
+            size={18}
+            className="shrink-0 animate-spin text-primary motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          <span>{title}</span>
+        </CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex items-center justify-between text-sm font-semibold text-foreground tabular-nums">
-          <span>Tiến độ xử lý</span>
-          <span>{progressPercent}%</span>
+      <CardContent className="flex flex-col gap-3">
+        <div className="h-2 w-full overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+          <div className="h-full w-2/5 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
         </div>
-        <Progress value={progressPercent} className="h-2.5" />
-        <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-sm">
-          {STUDIO_PROGRESS_STAGES.map((stage) => {
-            const done = progressPercent >= stage.targetPercent;
-            const active = !done && progressPercent >= stage.targetPercent - 25;
-            return (
-              <li
-                key={stage.id}
-                className={cn(
-                  'flex items-center gap-2.5 rounded-lg border px-3 py-2',
-                  done
-                    ? 'border-primary/30 bg-primary/5 text-foreground'
-                    : active
-                      ? 'border-border bg-muted/40 text-foreground'
-                      : 'border-border/60 text-muted-foreground',
-                )}
-              >
-                {done ? (
-                  <IconCheck size={16} className="shrink-0 text-primary" aria-hidden="true" />
-                ) : active ? (
-                  <IconLoader2
-                    size={16}
-                    className="shrink-0 animate-spin text-primary"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <IconCircle
-                    size={16}
-                    className="shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                )}
-                <span>{stage.label}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <p className="m-0 text-xs text-muted-foreground">
+          Đang chờ máy chủ hoàn tất và trả về bộ câu hỏi. Vui lòng giữ trang mở.
+        </p>
       </CardContent>
     </Card>
   );

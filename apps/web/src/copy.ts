@@ -1,4 +1,9 @@
 import type { Role } from './api';
+import {
+  formatAllowedMeetingHosts,
+  getLatestSchedulingPolicy,
+  type SchedulingPolicySummary,
+} from './platform-policy-store';
 
 export const roles: Record<Role, string> = {
   student: 'Học viên',
@@ -34,9 +39,9 @@ const errors: Record<string, string> = {
     'Khóa học này yêu cầu buổi đầu tiên (đánh giá đầu vào) phải đặt với giáo viên phụ trách lộ trình.',
   ONBOARDING_INCOMPLETE:
     'Hồ sơ cần hoàn thành đánh giá đầu vào và công bố lộ trình học trước khi đặt thêm buổi học mới.',
-  RESCHEDULE_WINDOW_CLOSED: 'Chỉ có thể đổi giờ học trước giờ bắt đầu ít nhất 12 giờ.',
+  RESCHEDULE_WINDOW_CLOSED: 'Đã quá thời hạn cho phép đổi giờ học trước giờ bắt đầu.',
   RESCHEDULE_LIMIT_REACHED:
-    'Buổi học đã đạt giới hạn đổi giờ tối đa (2 lần). Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
+    'Buổi học đã đạt giới hạn đổi giờ tối đa. Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
   DISPUTE_WINDOW_CLOSED: 'Đã quá thời hạn báo giáo viên vắng hoặc gửi khiếu nại cho buổi học này.',
   CLASSROOM_NOT_OPEN_YET:
     'Phòng học chỉ mở từ 15 phút trước giờ bắt đầu đến 30 phút sau giờ kết thúc buổi học.',
@@ -89,7 +94,7 @@ const errors: Record<string, string> = {
   UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.',
   CSRF_FAILED: 'Chưa xác nhận được thao tác. Hãy thử gửi lại.',
   PASSWORD_CHANGE_REQUIRED: 'Hãy đổi mật khẩu để tiếp tục.',
-  INVALID_BOOKING_TIME: 'Bạn có thể đặt buổi học trước ít nhất 2 giờ và tối đa 30 ngày.',
+  INVALID_BOOKING_TIME: 'Thời điểm đặt buổi học nằm ngoài khung thời gian đặt lịch cho phép.',
   SLOT_CONFLICT: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
   OUTSIDE_AVAILABILITY: 'Khung giờ này không còn trống. Hãy chọn giờ khác.',
   SELF_BOOKING_NOT_ALLOWED: 'Học viên và giáo viên của buổi học phải là hai tài khoản khác nhau.',
@@ -253,7 +258,7 @@ const errors: Record<string, string> = {
   DEFAULT_MEETING_URL_NOT_SET:
     'Bạn chưa cài đặt liên kết phòng học mặc định. Hãy vào Thông tin cá nhân để thiết lập.',
   INVALID_MEETING_URL:
-    'Liên kết phòng học chưa hợp lệ. Hãy dùng liên kết HTTPS từ meet.google.com hoặc zoom.us.',
+    'Liên kết phòng học chưa hợp lệ hoặc tên miền không nằm trong danh sách được phép.',
   OVERLAP: 'Khoảng thời gian này trùng với giờ rảnh đã có. Hãy chọn thời gian khác.',
   CONTAINS_LESSONS: 'Khung giờ này đã có buổi học nên không thể xóa hoặc thu hẹp.',
   BATCH_LIMIT_EXCEEDED: 'Số lượng khung giờ vượt quá giới hạn tối đa 60 khung mỗi lần tạo.',
@@ -347,8 +352,33 @@ export function errorCode(error: unknown) {
   return error instanceof Error && 'code' in error ? String(error.code) : '';
 }
 
+export function formatDynamicPolicyError(
+  code: string,
+  policy: SchedulingPolicySummary | undefined = getLatestSchedulingPolicy(),
+): string | undefined {
+  if (!policy) return undefined;
+  if (code === 'RESCHEDULE_WINDOW_CLOSED') {
+    return `Chỉ có thể đổi giờ học trước giờ bắt đầu ít nhất ${policy.reschedule_notice_hours} giờ.`;
+  }
+  if (code === 'RESCHEDULE_LIMIT_REACHED') {
+    return `Buổi học đã đạt giới hạn đổi giờ tối đa (${policy.max_student_reschedules} lần). Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.`;
+  }
+  if (code === 'INVALID_BOOKING_TIME') {
+    return `Bạn có thể đặt buổi học trước ít nhất ${policy.min_advance_booking_hours} giờ và tối đa ${policy.max_booking_days} ngày.`;
+  }
+  if (code === 'INVALID_MEETING_URL') {
+    const hostsLabel = formatAllowedMeetingHosts(policy.allowed_meeting_hosts);
+    if (hostsLabel) {
+      return `Liên kết phòng học chưa hợp lệ. Hãy dùng liên kết HTTPS từ ${hostsLabel}.`;
+    }
+  }
+  return undefined;
+}
+
 export function errorMessage(error: unknown) {
   const code = errorCode(error);
+  const dynamic = formatDynamicPolicyError(code);
+  if (dynamic) return dynamic;
   if (errors[code]) return errors[code];
   if (error instanceof Error && 'status' in error) {
     if (error.status === 403) return 'Tài khoản này không có quyền thực hiện thao tác.';

@@ -4,8 +4,6 @@ export type PaymentOrder =
   paths['/api/v1/payment-orders/{id}']['get']['responses'][200]['content']['application/json'];
 export type PaymentOrderStatus = PaymentOrder['status'];
 export type GatewayProvider = PaymentOrder['gateway_provider'];
-export type DemoCheckoutResponse =
-  paths['/api/v1/payment-orders/{id}/demo-checkout']['post']['responses'][200]['content']['application/json'];
 export type PromoVoucher =
   paths['/api/v1/admin/vouchers']['get']['responses'][200]['content']['application/json']['items'][number];
 export type VoucherValidation =
@@ -132,13 +130,6 @@ const BILLING_ERRORS: Record<string, string> = {
     'Hồ sơ có giao dịch cũ chưa đối soát nguồn thu. Cần quản trị xác minh trước khi hoàn tiền.',
   PAYOUT_REFERENCE_EXISTS: 'Mã chi trả này đã được sử dụng cho một giao dịch hoàn tiền khác.',
   INVALID_WEBHOOK_SIGNATURE: 'Chữ ký webhook không hợp lệ.',
-  DEMO_CARD_DECLINED:
-    'Thẻ demo bị từ chối giao dịch (mô phỏng ngân hàng từ chối / không đủ số dư). Lệnh vẫn ở trạng thái chờ để bạn thử lại.',
-  DEMO_CARD_EXPIRED:
-    'Ngày hết hạn thẻ demo không hợp lệ hoặc đã hết hạn (dùng dạng MM/YY, ví dụ 12/29).',
-  DEMO_CARD_UNSUPPORTED:
-    'Chỉ chấp nhận các số thẻ demo thử nghiệm được liệt kê bên trên; không nhập thẻ thật.',
-  INVALID_DEMO_CVV: 'Mã CVV demo phải gồm đúng 3 chữ số (ví dụ 123, 000 hoặc 999).',
   VOUCHER_NOT_FOUND: 'Mã giảm giá không tồn tại.',
   VOUCHER_INACTIVE: 'Mã giảm giá hiện đã ngừng áp dụng.',
   VOUCHER_NOT_STARTED: 'Mã giảm giá chưa đến thời gian áp dụng.',

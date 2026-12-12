@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   IconArrowDown,
@@ -113,8 +113,6 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
   const [step, setStep] = useState<StudioStep>(editPaperId ? 3 : 1);
   const [loadingExisting, setLoadingExisting] = useState<boolean>(Boolean(editPaperId));
   const [loadError, setLoadError] = useState('');
-  const [progressPercent, setProgressPercent] = useState(0);
-  const progressTimerRef = useRef<number | null>(null);
 
   const [paperId, setPaperId] = useState<string | null>(editPaperId);
   const [paperVersion, setPaperVersion] = useState<number>(1);
@@ -192,14 +190,6 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
   }
 
   useEffect(() => {
-    return () => {
-      if (progressTimerRef.current !== null) {
-        window.clearInterval(progressTimerRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
     if (!editPaperId) {
       setLoadingExisting(false);
       return;
@@ -273,24 +263,6 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
     setTopicDraft('');
   }
 
-  function startProgressTicker() {
-    if (progressTimerRef.current !== null) {
-      window.clearInterval(progressTimerRef.current);
-    }
-    setProgressPercent(18);
-    progressTimerRef.current = window.setInterval(() => {
-      setProgressPercent((prev) => (prev >= 90 ? prev : Math.min(90, prev + 8)));
-    }, 600);
-  }
-
-  function stopProgressTicker(finalVal: number) {
-    if (progressTimerRef.current !== null) {
-      window.clearInterval(progressTimerRef.current);
-      progressTimerRef.current = null;
-    }
-    setProgressPercent(finalVal);
-  }
-
   function handleGenerateDraft() {
     const effectiveDuration =
       durationDraft !== null
@@ -303,7 +275,6 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
     setNoticeText('');
     setValidationError('');
     setStep(2);
-    startProgressTicker();
 
     void action.run(async () => {
       try {
@@ -322,13 +293,11 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
             generation_mode: generationMode,
           },
         });
-        stopProgressTicker(100);
         hydratePaperIntoWorkbench(created);
         setNoticeText(
           'Đã tạo bản nháp từ kho đề chuẩn hóa & AI. Thầy/cô có thể chỉnh sửa trực tiếp từng câu hỏi rồi lưu hoặc giao học viên.',
         );
       } catch (err) {
-        stopProgressTicker(0);
         setStep(1);
         throw err;
       }
@@ -872,7 +841,6 @@ export function TeacherExamGeneratorPage({ user }: { user: User }) {
 
           {step === 2 && (
             <ExamStudioProgressCard
-              progressPercent={progressPercent}
               title="Đang tạo bản nháp đề kiểm tra…"
               description="Hệ thống đang chọn câu hỏi chuẩn từ Kho đề chuẩn hóa, bổ sung câu hỏi theo mục tiêu và bảo toàn tệp âm thanh."
             />

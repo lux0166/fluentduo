@@ -6,7 +6,7 @@ import { errorCode } from './copy';
 import { AssessmentResult } from './competency-profile';
 import { StructuredNoteDetails } from './lesson-notes';
 import { PlanContent } from './plan-content';
-import { resolveRubricMetadata } from './rubric-catalog';
+import { loadRubrics, resolveRubricMetadata, type RubricMetadata } from './rubric-catalog';
 import { fullDay, timeLabel, timeRange } from './dates';
 import { Empty, LoadState } from './ui';
 import './lesson-workbench.css';
@@ -64,9 +64,13 @@ export function TeachingContext({
     enrollmentId + ':teaching-context:' + revision,
     async (signal) => {
       try {
-        return await request<Context>('/enrollments/' + enrollmentId + '/teaching-context', {
-          signal,
-        });
+        const [context, rubrics] = await Promise.all([
+          request<Context>('/enrollments/' + enrollmentId + '/teaching-context', {
+            signal,
+          }),
+          loadRubrics(signal, true).catch(() => []),
+        ]);
+        return { context, rubrics };
       } catch (error) {
         if (errorCode(error) === 'NOT_FOUND') return null;
         throw error;
@@ -84,7 +88,12 @@ export function TeachingContext({
           trách.
         </Empty>
       ) : (
-        <ContextContent enrollmentId={enrollmentId} context={result.data} sections={sections} />
+        <ContextContent
+          enrollmentId={enrollmentId}
+          context={result.data.context}
+          rubrics={result.data.rubrics}
+          sections={sections}
+        />
       )}
     </section>
   );
@@ -145,16 +154,20 @@ function TeacherKnowledgeGraphLoader({ enrollmentId }: { enrollmentId: string })
 function ContextContent({
   enrollmentId,
   context,
+  rubrics,
   sections,
 }: {
   enrollmentId: string;
   context: Context;
+  rubrics: readonly RubricMetadata[];
   sections: readonly TeachingContextSection[];
 }) {
   const practice = context.recent_practice_summary;
   const recentLessons = context.recent_lessons ?? [];
-  const activeRubric = context.latest_assessment
-    ? resolveRubricMetadata(context.latest_assessment.rubric_version)
+  const latestWithRubric = context.latest_assessment as
+    (NonNullable<Context['latest_assessment']> & { rubric?: RubricMetadata }) | null;
+  const activeRubric = latestWithRubric
+    ? resolveRubricMetadata(latestWithRubric.rubric_version, rubrics, latestWithRubric.rubric)
     : undefined;
   const has = (section: TeachingContextSection) => sections.includes(section);
   return (
@@ -190,7 +203,7 @@ function ContextContent({
         <details className="panel teaching-context-details">
           <summary>Đánh giá năng lực gần nhất</summary>
           {context.latest_assessment ? (
-            <AssessmentResult assessment={context.latest_assessment} />
+            <AssessmentResult assessment={context.latest_assessment} rubrics={rubrics} />
           ) : (
             <Empty>Chưa có đánh giá năng lực được công bố.</Empty>
           )}

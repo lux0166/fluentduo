@@ -5,7 +5,7 @@ import {
   computeAssessmentOverallSummaryClient,
   computeIeltsOverallBandClient,
   computeWeightedIeltsWritingBandClient,
-  FALLBACK_RUBRICS,
+  DEFAULT_NUMERIC_SCALE_RUBRIC,
   formatCheckpointDelta,
   formatCheckpointScore,
   formatDeltaWithUnit,
@@ -16,13 +16,31 @@ import {
   mapIeltsBandToCefrClient,
   validateScoreText,
 } from '../src/rubric-catalog';
-import type { AssessmentWithRubric, RubricDefinition } from '../src/rubric-catalog';
+import type { AssessmentWithRubric, RubricDefinition, RubricMetadata } from '../src/rubric-catalog';
 
-const internal = FALLBACK_RUBRICS['internal-v1'];
-const general = FALLBACK_RUBRICS['general-comm-v1'];
-const ielts = FALLBACK_RUBRICS['ielts-academic-v1'];
-
-if (!internal || !general || !ielts) throw new Error('Missing fallback rubrics');
+const internal: RubricMetadata = DEFAULT_NUMERIC_SCALE_RUBRIC;
+const general: RubricMetadata = {
+  version: 'general-comm-v1',
+  program: 'general_communication',
+  title: 'General Communication v1',
+  scale_min: 0,
+  scale_max: 100,
+  step: 1,
+  unit_label: 'điểm',
+  aggregation_rule: 'mean_integer',
+  review_status: 'pending_specialist_review',
+};
+const ielts: RubricMetadata = {
+  version: 'ielts-academic-v1',
+  program: 'ielts_academic',
+  title: 'IELTS Academic v1',
+  scale_min: 0,
+  scale_max: 9,
+  step: 0.5,
+  unit_label: 'band',
+  aggregation_rule: 'mean_half_band',
+  review_status: 'pending_specialist_review',
+};
 
 test('rubric input validation accepts Vietnamese decimals and rejects out-of-step scores', () => {
   assert.equal(validateScoreText('72,5', internal).value, 72.5);

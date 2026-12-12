@@ -58,18 +58,8 @@ export function TeacherGoogleCalendarCard({
       const res = await request<GoogleCalendarConnect>(
         '/teacher/integrations/google-calendar/connect',
       );
-      if (res.mode === 'sandbox') {
-        const cb = await fetch(res.auth_url, {
-          headers: { Accept: 'application/json' },
-          credentials: 'same-origin',
-        });
-        if (!cb.ok) {
-          throw new Error('Không thể kết nối Google Calendar (sandbox).');
-        }
-        setNotice('Đã kết nối Google Calendar thành công.');
-        statusLoad.reload();
-        onSynced?.();
-        return;
+      if (res.mode !== 'live') {
+        throw new ApiError('GOOGLE_OAUTH_NOT_CONFIGURED', 503);
       }
       window.location.assign(res.auth_url);
     });

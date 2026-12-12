@@ -221,7 +221,7 @@ function CompletionFields({
           label="Tình trạng tham gia"
           help={
             !eligibility.canMarkAttended
-              ? `Trước giờ kết thúc buổi học (${timeLabel(lesson.ends_at)}), bạn có thể báo học viên vắng mặt sau 15 phút chờ. Lựa chọn "Đã học" mở từ ${timeLabel(lesson.ends_at)}.`
+              ? `Trước giờ kết thúc buổi học (${timeLabel(lesson.ends_at)}), bạn có thể báo học viên vắng mặt sau ${eligibility.noshowGraceMinutes} phút chờ. Lựa chọn "Đã học" mở từ ${timeLabel(lesson.ends_at)}.`
               : undefined
           }
         >

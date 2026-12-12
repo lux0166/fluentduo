@@ -3,7 +3,19 @@ import { test } from 'node:test';
 import { ApiError } from '../src/api';
 import { planFieldErrors, validatePlan } from '../src/plan-form';
 import type { PlanValues } from '../src/plan-form';
-import { FALLBACK_RUBRICS } from '../src/rubric-catalog';
+import type { RubricMetadata } from '../src/rubric-catalog';
+
+const IELTS_RUBRIC: RubricMetadata = {
+  version: 'ielts-academic-v1',
+  program: 'ielts_academic',
+  title: 'IELTS Academic v1',
+  scale_min: 0,
+  scale_max: 9,
+  step: 0.5,
+  unit_label: 'band',
+  aggregation_rule: 'mean_half_band',
+  review_status: 'approved',
+};
 
 function values(score = ''): PlanValues {
   return {
@@ -68,8 +80,7 @@ test('server array paths map to stable form keys after reordering', () => {
   );
 });
 test('plan target_score validation respects IELTS 0-9 half-band rubric scale', () => {
-  const ielts = FALLBACK_RUBRICS['ielts-academic-v1'];
-  assert.ok(ielts);
+  const ielts = IELTS_RUBRIC;
   assert.equal(validatePlan(values('6,5'), ielts).data.items[0]?.target_score, 6.5);
   assert.deepEqual(validatePlan(values('7.5'), ielts).errors, {});
   assert.ok(validatePlan(values('7.25'), ielts).errors['item-stable-target_score']);

@@ -13,9 +13,22 @@ import {
   findBaselineAssessment,
   normalizeScore,
 } from '../src/learner-charts-utils';
-import { FALLBACK_RUBRICS } from '../src/rubric-catalog';
-import type { ProgressWithRubric } from '../src/rubric-catalog';
+import { DEFAULT_NUMERIC_SCALE_RUBRIC } from '../src/rubric-catalog';
+import type { ProgressWithRubric, RubricMetadata } from '../src/rubric-catalog';
 import type { StageReport } from '../src/stage-data';
+
+const INTERNAL_RUBRIC: RubricMetadata = DEFAULT_NUMERIC_SCALE_RUBRIC;
+const IELTS_RUBRIC: RubricMetadata = {
+  version: 'ielts-academic-v1',
+  program: 'ielts_academic',
+  title: 'IELTS Academic v1',
+  scale_min: 0,
+  scale_max: 9,
+  step: 0.5,
+  unit_label: 'band',
+  aggregation_rule: 'mean_half_band',
+  review_status: 'approved',
+};
 
 function makeAssessment(overrides: Partial<Assessment> = {}): Assessment {
   return {
@@ -87,9 +100,8 @@ function makePlan(overrides: Partial<Plan> = {}): Plan {
 }
 
 test('normalizeScore and cefrBandIndex handle boundaries, IELTS bands, and invalid scales', () => {
-  const internal = FALLBACK_RUBRICS['internal-v1'];
-  const ielts = FALLBACK_RUBRICS['ielts-academic-v1'];
-  if (!internal || !ielts) throw new Error('Missing fallback rubrics');
+  const internal = INTERNAL_RUBRIC;
+  const ielts = IELTS_RUBRIC;
 
   assert.equal(normalizeScore(null, internal), null);
   assert.equal(normalizeScore(undefined, internal), null);
@@ -151,8 +163,7 @@ test('effectivePublishedAssessments & findBaselineAssessment filter drafts, supe
 });
 
 test('buildRadarPolygonPoints computes deterministic axis coordinates in listening-speaking-reading-writing order', () => {
-  const internal = FALLBACK_RUBRICS['internal-v1'];
-  if (!internal) throw new Error('Missing internal rubric');
+  const internal = INTERNAL_RUBRIC;
 
   const points = buildRadarPolygonPoints(
     new Map([
@@ -175,9 +186,8 @@ test('buildRadarPolygonPoints computes deterministic axis coordinates in listeni
 });
 
 test('buildTrendSeries handles 0, 1, same-day, and IELTS half-band assessments cleanly', () => {
-  const internal = FALLBACK_RUBRICS['internal-v1'];
-  const ielts = FALLBACK_RUBRICS['ielts-academic-v1'];
-  if (!internal || !ielts) throw new Error('Missing fallback rubrics');
+  const internal = INTERNAL_RUBRIC;
+  const ielts = IELTS_RUBRIC;
 
   assert.deepEqual(buildTrendSeries([], internal), []);
 
@@ -222,8 +232,7 @@ test('buildTrendSeries handles 0, 1, same-day, and IELTS half-band assessments c
 });
 
 test('computeEfficacyMetrics avoids zero-denominator NaNs and gates deltas on comparison_available', () => {
-  const internal = FALLBACK_RUBRICS['internal-v1'];
-  if (!internal) throw new Error('Missing internal rubric');
+  const internal = INTERNAL_RUBRIC;
 
   const singleProgress: ProgressWithRubric = {
     enrollment_id: 'enr-1',

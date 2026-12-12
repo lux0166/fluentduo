@@ -705,10 +705,12 @@ export function LearnerDashboard({
   const resolvedScaleVersion = hasRealSkillScores
     ? (progress?.rubric_version ?? 'internal-v1')
     : (recs?.resolved_rubric?.version ?? progress?.rubric_version ?? 'internal-v1');
-  const progressRubric = hasRealSkillScores ? progress?.rubric : undefined;
+  const attachedRubric = hasRealSkillScores
+    ? (progress?.rubric ?? recs?.resolved_rubric)
+    : (recs?.resolved_rubric ?? progress?.rubric);
   const scale: RubricMetadata = useMemo(
-    () => resolveRubricMetadata(resolvedScaleVersion, undefined, progressRubric),
-    [resolvedScaleVersion, progressRubric],
+    () => resolveRubricMetadata(resolvedScaleVersion, undefined, attachedRubric),
+    [resolvedScaleVersion, attachedRubric],
   );
   const scaleSpan = Math.max(1, scale.scale_max - scale.scale_min);
 

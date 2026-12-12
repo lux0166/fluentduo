@@ -169,7 +169,6 @@ export function AiAssessmentWorkspace({
   const [mobileMatrixOpen, setMobileMatrixOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submitStepIndex, setSubmitStepIndex] = useState(0);
   const [submitError, setSubmitError] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(() =>
     computeInitialElapsedSeconds(session.started_at),
@@ -190,17 +189,6 @@ export function AiAssessmentWorkspace({
   const onSubmittedRef = useRef(onSubmitted);
   onSubmittedRef.current = onSubmitted;
 
-  const submitSteps = useMemo(
-    () => [
-      `Đang chấm ${exam.total_questions} câu trắc nghiệm theo mã đề`,
-      hasDualWriting
-        ? 'Đang đánh giá 2 bài Viết theo 4 tiêu chí'
-        : 'Đang đánh giá bài Viết theo 4 tiêu chí',
-      'Đang tổng hợp kết quả CEFR và lộ trình học',
-    ],
-    [exam.total_questions, hasDualWriting],
-  );
-
   useEffect(() => {
     if (!flushingRef.current && session.version > versionRef.current) {
       versionRef.current = session.version;
@@ -213,17 +201,6 @@ export function AiAssessmentWorkspace({
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
-
-  useEffect(() => {
-    if (!submitting) {
-      setSubmitStepIndex(0);
-      return;
-    }
-    const id = window.setInterval(() => {
-      setSubmitStepIndex((prev) => (prev < submitSteps.length - 1 ? prev + 1 : prev));
-    }, 3_800);
-    return () => window.clearInterval(id);
-  }, [submitting, submitSteps.length]);
 
   const flushDraft = useCallback(
     async (force = false) => {
@@ -1396,32 +1373,14 @@ export function AiAssessmentWorkspace({
           </AlertDialogHeader>
 
           {submitting && (
-            <div className="aw-ai-gen-stepper" role="status" aria-live="polite">
+            <div className="aw-ai-gen-stepper" role="status" aria-live="polite" aria-busy="true">
               <div className="aw-ai-gen-bar" aria-hidden="true">
-                <div
-                  className="aw-ai-gen-bar-fill"
-                  style={{ transform: `scaleX(${Math.min(95, (submitStepIndex + 1) * 32) / 100})` }}
-                />
+                <div className="aw-ai-gen-bar-fill aw-ai-gen-bar-indeterminate" />
               </div>
-              <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
-                {submitSteps.map((label, idx) => (
-                  <li
-                    key={label}
-                    className="aw-ai-gen-step"
-                    data-state={
-                      idx < submitStepIndex
-                        ? 'done'
-                        : idx === submitStepIndex
-                          ? 'active'
-                          : 'pending'
-                    }
-                  >
-                    <span>
-                      {idx + 1}. {label}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              <p className="m-0 text-xs text-[color:var(--aw-muted)]">
+                Đang gửi bài làm để máy chủ chấm {exam.total_questions} câu trắc nghiệm, đánh giá{' '}
+                {hasDualWriting ? '2 bài Viết' : 'bài Viết'} và tổng hợp kết quả CEFR…
+              </p>
             </div>
           )}
 

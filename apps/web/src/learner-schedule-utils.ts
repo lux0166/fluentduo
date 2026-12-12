@@ -9,6 +9,7 @@ import {
   VIETNAM_TIMEZONE,
   weekStart,
 } from './dates';
+import { getLatestSchedulingPolicy } from './platform-policy-store';
 
 export type TimetablePeriodId = 'early' | 'morning' | 'afternoon' | 'evening';
 
@@ -104,16 +105,35 @@ export interface CompletionEligibility {
   defaultAttendance: 'attended' | 'no_show';
   noShowAvailableAtMs: number;
   attendedAvailableAtMs: number;
+  noshowGraceMinutes: number;
+}
+
+export function resolveNoShowGraceMinutes(
+  lesson?: { actions?: { noshow_grace_minutes?: number | null | undefined } | null | undefined },
+  overrideMinutes?: number | null | undefined,
+): number {
+  const raw =
+    overrideMinutes ??
+    lesson?.actions?.noshow_grace_minutes ??
+    getLatestSchedulingPolicy()?.noshow_grace_minutes;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+    return Math.round(raw);
+  }
+  return Math.round(STUDENT_NO_SHOW_UNLOCK_MS / 60_000);
 }
 
 export function resolveCompletionEligibility(
-  lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at'>,
+  lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at'> & {
+    actions?: { noshow_grace_minutes?: number | null | undefined } | null | undefined;
+  },
   nowMs: number = Date.now(),
+  noshowGraceMinutesOverride?: number | null | undefined,
 ): CompletionEligibility {
+  const noshowGraceMinutes = resolveNoShowGraceMinutes(lesson, noshowGraceMinutesOverride);
   const startsMs = Date.parse(lesson.starts_at);
   const endsMs = Date.parse(lesson.ends_at);
   const noShowAvailableAtMs = Number.isFinite(startsMs)
-    ? startsMs + STUDENT_NO_SHOW_UNLOCK_MS
+    ? startsMs + noshowGraceMinutes * 60_000
     : Number.POSITIVE_INFINITY;
   const attendedAvailableAtMs = Number.isFinite(endsMs) ? endsMs : Number.POSITIVE_INFINITY;
   if (lesson.status !== 'scheduled') {
@@ -124,6 +144,7 @@ export function resolveCompletionEligibility(
       defaultAttendance: 'attended',
       noShowAvailableAtMs,
       attendedAvailableAtMs,
+      noshowGraceMinutes,
     };
   }
   const canMarkAttended = nowMs >= attendedAvailableAtMs;
@@ -135,6 +156,7 @@ export function resolveCompletionEligibility(
     defaultAttendance: canMarkAttended ? 'attended' : 'no_show',
     noShowAvailableAtMs,
     attendedAvailableAtMs,
+    noshowGraceMinutes,
   };
 }
 

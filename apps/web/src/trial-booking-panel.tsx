@@ -3,11 +3,9 @@ import { useNavigate } from 'react-router';
 import { IconArrowRight, IconRefresh } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
-import { loadScheduleLimits } from './availability-data';
+import { loadScheduleLimits, resolveSlotQueryRangeMs } from './availability-data';
 import {
-  DAY_MS,
   getUserTimezone,
-  MAX_BOOKING_DAYS,
   timeLabelInTimezone,
   timeRangeInTimezone,
   timezoneDisplayLabel,
@@ -277,7 +275,7 @@ export function InlineTrialBookingPanel({
       ]);
       return {
         teachers: teachers.filter((teacher) => teacher.id !== userId),
-        maxRangeMs: limits?.max_range_ms ?? MAX_BOOKING_DAYS * DAY_MS,
+        maxRangeMs: resolveSlotQueryRangeMs(limits),
       };
     },
     { retainOnReload: true },
@@ -288,9 +286,7 @@ export function InlineTrialBookingPanel({
     [teachersLoad.result],
   );
   const maxRangeMs =
-    teachersLoad.result.state === 'ready'
-      ? teachersLoad.result.data.maxRangeMs
-      : MAX_BOOKING_DAYS * DAY_MS;
+    teachersLoad.result.state === 'ready' ? teachersLoad.result.data.maxRangeMs : null;
 
   const rankedTeachers = useMemo(
     () => rankTeachersForPlacement(teachers, placement),
@@ -320,11 +316,11 @@ export function InlineTrialBookingPanel({
   const selectedTeacher = teachers.find((teacher) => teacher.id === selectedTeacherId) ?? null;
 
   const slotsLoad = useLoad(
-    selectedTeacherId && !allTeachersEmptyByMetadata
+    selectedTeacherId && maxRangeMs !== null && !allTeachersEmptyByMetadata
       ? `inline-trial-slots:${selectedTeacherId}:${durationMinutes}:${maxRangeMs}:${reloadNonce}`
       : 'inline-trial-slots:skip',
     (signal) => {
-      if (!selectedTeacherId || allTeachersEmptyByMetadata) {
+      if (!selectedTeacherId || maxRangeMs === null || allTeachersEmptyByMetadata) {
         return Promise.resolve<Slot[]>([]);
       }
       const now = new Date();

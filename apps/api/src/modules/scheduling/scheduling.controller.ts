@@ -39,7 +39,10 @@ import {
   ThrottleStore,
 } from '../../shared/authorization/throttle-store';
 import { Idempotent } from '../../shared/http/idempotent.decorator';
-import { PlatformSettingsService } from '../admin/platform-settings.service';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  PlatformSettingsService,
+} from '../admin/platform-settings.service';
 import { AvailabilityService } from './availability.service';
 import { BookingService } from './booking.service';
 import { LessonSeriesService } from './lesson-series.service';
@@ -109,11 +112,41 @@ export class SchedulingController {
   }
   @Get('scheduling/limits')
   @ApiOutput(
-    z.object({ min_availability_ms: z.number().int(), max_range_ms: z.number().int() }).strict(),
+    z
+      .object({
+        min_availability_ms: z.number().int(),
+        max_range_ms: z.number().int(),
+        min_advance_booking_hours: z.number().int().min(0),
+        max_booking_days: z.number().int().min(1),
+        refund_notice_hours: z.number().int().min(0),
+        reschedule_notice_hours: z.number().int().min(0),
+        max_student_reschedules: z.number().int().min(0),
+        noshow_grace_minutes: z.number().int().min(0),
+        allowed_meeting_hosts: z.array(z.string().min(1)),
+      })
+      .strict(),
   )
   async limits() {
-    const policy = resolveSchedulingPolicyMs(await this.platformSettings?.getSchedulingPolicy());
-    return { min_availability_ms: MIN_AVAILABILITY_MS, max_range_ms: policy.maxAdvanceMs };
+    const effective = (await this.platformSettings?.getEffective()) ?? DEFAULT_PLATFORM_SETTINGS;
+    const policy = resolveSchedulingPolicyMs({
+      minAdvanceBookingHours: effective.min_advance_booking_hours,
+      maxBookingDays: effective.max_booking_days,
+      refundNoticeHours: effective.refund_notice_hours,
+      rescheduleNoticeHours: effective.reschedule_notice_hours,
+      maxStudentReschedules: effective.max_student_reschedules,
+      noshowGraceMinutes: effective.noshow_grace_minutes,
+    });
+    return {
+      min_availability_ms: MIN_AVAILABILITY_MS,
+      max_range_ms: policy.maxAdvanceMs,
+      min_advance_booking_hours: effective.min_advance_booking_hours,
+      max_booking_days: effective.max_booking_days,
+      refund_notice_hours: effective.refund_notice_hours,
+      reschedule_notice_hours: effective.reschedule_notice_hours,
+      max_student_reschedules: effective.max_student_reschedules,
+      noshow_grace_minutes: effective.noshow_grace_minutes,
+      allowed_meeting_hosts: effective.allowed_meeting_hosts,
+    };
   }
   @Get('teacher-availabilities')
   @ApiQueryInput(availabilityQuery)

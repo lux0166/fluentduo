@@ -4,7 +4,7 @@ import { collectPages, readStudentProfile, request, useLoad } from './api';
 import type { Enrollment, Plan, Role } from './api';
 import { latestAssessment, loadAssessments } from './assessment-data';
 import { LearningLinks } from './learning-links';
-import { FALLBACK_RUBRICS, loadRubrics, resolveRubricMetadata } from './rubric-catalog';
+import { DEFAULT_NUMERIC_SCALE_RUBRIC, loadRubrics, resolveRubricMetadata } from './rubric-catalog';
 import type { CheckpointWithRubric, ProgressWithRubric, RubricMetadata } from './rubric-catalog';
 import { loadStageReport } from './stage-progress';
 import { Heading, keepFocusedControlVisible, LoadState } from './ui';
@@ -71,11 +71,12 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
           : Promise.resolve(null),
       ]);
       const publishedVersions = new Set(published.map((row) => row.rubric_version));
-      const availableRubrics: RubricMetadata[] = rubrics.length
-        ? rubrics.filter((item) => item.active || publishedVersions.has(item.version))
-        : Object.values(FALLBACK_RUBRICS).filter(
-            (item) => item.version !== 'historical-demo-v0' || publishedVersions.has(item.version),
-          );
+      const availableRubrics: RubricMetadata[] = rubrics.filter(
+        (item) => item.active || publishedVersions.has(item.version),
+      );
+      if (availableRubrics.length === 0 && progress.rubric) {
+        availableRubrics.push(progress.rubric);
+      }
       const planRubricVersion = latestPublished?.rubric_version ?? 'internal-v1';
       return {
         ...progress,
@@ -112,8 +113,8 @@ export function LearningProgress({ enrollment, role }: { enrollment: Enrollment;
           result.data.availableRubrics,
           result.data.rubric,
         )
-      : FALLBACK_RUBRICS['internal-v1'];
-  const effectiveRubric = rubricMeta ?? FALLBACK_RUBRICS['internal-v1'];
+      : DEFAULT_NUMERIC_SCALE_RUBRIC;
+  const effectiveRubric = rubricMeta ?? DEFAULT_NUMERIC_SCALE_RUBRIC;
   return (
     <>
       <div id="learning-progress-title" tabIndex={-1}>

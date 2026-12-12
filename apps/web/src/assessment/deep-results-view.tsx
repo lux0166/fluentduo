@@ -204,16 +204,10 @@ export function DeepResultsView({
   );
 
   const pending = session.speaking_status === 'queued' || session.speaking_status === 'grading';
-  const grade = session.speaking_result;
-  const speakingMode = view.speaking_mode;
+  const grade = session.speaking_result?.source === 'ai' ? session.speaking_result : null;
+  const speakingLiveEnabled = view.speaking_mode === 'live';
   const speakingBadgeState = grade ? 'done' : pending ? 'pending' : 'idle';
-  const speakingBadgeText = grade
-    ? grade.source === 'fixture'
-      ? 'Minh họa'
-      : 'Đã chấm'
-    : pending
-      ? 'Đang chấm…'
-      : 'Buổi 1–1';
+  const speakingBadgeText = grade ? 'Đã chấm' : pending ? 'Đang chấm…' : 'Buổi 1–1';
 
   const strengthSet = new Set(diagnostic.strengths);
   const gapSet = new Set(diagnostic.priority_gaps);
@@ -504,9 +498,7 @@ export function DeepResultsView({
                           className="text-xs font-semibold text-[color:var(--aw-muted)]"
                           role="status"
                         >
-                          {grade.source === 'fixture'
-                            ? 'Kết quả Nói minh họa.'
-                            : 'Đã có kết quả phần Nói.'}
+                          Đã có kết quả phần Nói.
                         </span>
                       ) : pending ? (
                         <span
@@ -563,23 +555,19 @@ export function DeepResultsView({
                       </div>
                     ))}
                   </dl>
-                ) : !pending && speakingMode !== 'unavailable' ? (
+                ) : !pending && speakingLiveEnabled ? (
                   !session.consent_matches_mode ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <span className="text-xs text-[color:var(--aw-muted)]">
-                        {speakingMode === 'fixture'
-                          ? 'Chế độ demo · chỉ minh họa hiển thị.'
-                          : 'Cần đồng ý gửi bản ghi AI để chấm Nói.'}
+                        Cần đồng ý gửi bản ghi AI để chấm Nói.
                       </span>
                       <button
                         type="button"
                         className="journey-button button-outline"
                         disabled={busy}
-                        onClick={() => onConsent(speakingMode)}
+                        onClick={() => onConsent('live')}
                       >
-                        {speakingMode === 'fixture'
-                          ? 'Đồng ý gửi bản ghi demo'
-                          : 'Đồng ý gửi bản ghi cho AI'}
+                        Đồng ý gửi bản ghi cho AI
                       </button>
                     </div>
                   ) : session.can_upload ? (

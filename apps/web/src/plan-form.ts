@@ -1,7 +1,11 @@
 import { ApiError } from './api';
 import type { Input, Plan } from './api';
 import type { Skill } from './assessment-data';
-import { FALLBACK_RUBRICS, scoreValidationMessage, validateScoreText } from './rubric-catalog';
+import {
+  DEFAULT_NUMERIC_SCALE_RUBRIC,
+  scoreValidationMessage,
+  validateScoreText,
+} from './rubric-catalog';
 import type {
   GoalRequirement,
   PlanWithRequirement,
@@ -13,7 +17,7 @@ export type TargetScoreRubric = Pick<
   RubricMetadata,
   'scale_min' | 'scale_max' | 'step' | 'unit_label'
 >;
-const DEFAULT_TARGET_RUBRIC = FALLBACK_RUBRICS['internal-v1'] as TargetScoreRubric;
+const DEFAULT_TARGET_RUBRIC: TargetScoreRubric = DEFAULT_NUMERIC_SCALE_RUBRIC;
 
 export function targetScoreValidationMessage(rubric: TargetScoreRubric = DEFAULT_TARGET_RUBRIC) {
   if (rubric.scale_min === 0 && rubric.scale_max === 100 && rubric.step === 0.01) {

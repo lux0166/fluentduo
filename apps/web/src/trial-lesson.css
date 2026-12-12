@@ -8,17 +8,6 @@
   gap: 0.875rem;
 }
 
-.fd-public .trial-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--lp-action);
-  font-size: 0.875rem;
-  font-weight: 760;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 .fd-public .trial-hero .public-title {
   font-size: clamp(2rem, 4.2vw, 3.25rem);
   max-inline-size: 20ch;

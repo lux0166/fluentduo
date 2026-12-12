@@ -774,6 +774,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicCatalogController_policy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/courses": {
         parameters: {
             query?: never;
@@ -8702,6 +8718,47 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    PublicCatalogController_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        min_advance_booking_hours: number;
+                        max_booking_days: number;
+                        refund_notice_hours: number;
+                        reschedule_notice_hours: number;
+                        max_student_reschedules: number;
+                        noshow_grace_minutes: number;
+                        allowed_meeting_hosts: string[];
+                        standard_lesson_duration_minutes: number;
+                        referral_reward_vnd: number;
+                        referral_min_order_vnd: number;
+                        referral_valid_days: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     PublicCatalogController_courses: {
         parameters: {
             query?: {
@@ -12216,6 +12273,11 @@ export interface operations {
                         applied_referral_code: string | null;
                         referral_count: number;
                         rewarded_count: number;
+                        reward_policy: {
+                            discount_vnd: number;
+                            min_order_vnd: number;
+                            valid_days: number;
+                        };
                         rewards: {
                             /** Format: uuid */
                             id: string;
@@ -12310,6 +12372,13 @@ export interface operations {
                     "application/json": {
                         min_availability_ms: number;
                         max_range_ms: number;
+                        min_advance_booking_hours: number;
+                        max_booking_days: number;
+                        refund_notice_hours: number;
+                        reschedule_notice_hours: number;
+                        max_student_reschedules: number;
+                        noshow_grace_minutes: number;
+                        allowed_meeting_hosts: string[];
                     };
                 };
             };
@@ -13554,6 +13623,8 @@ export interface operations {
                             reschedule_block: string | null;
                             reschedule_limit: number | null;
                             reschedule_notice_hours: number | null;
+                            refund_notice_hours?: number | null;
+                            noshow_grace_minutes?: number;
                             /** Format: uuid */
                             reschedule_teacher_id: string | null;
                             can_edit_meeting: boolean;

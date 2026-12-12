@@ -4093,6 +4093,18 @@ test('LearnerCompetencyView renders Radar, CEFR gauge, analytic rubric bars, IEL
     ],
   };
 
+  const ieltsRubric = {
+    version: 'ielts-academic-v1',
+    program: 'ielts_academic',
+    title: 'IELTS Academic',
+    scale_min: 0,
+    scale_max: 9,
+    step: 0.5,
+    unit_label: 'band',
+    aggregation_rule: 'mean_half_band',
+    review_status: 'approved',
+  };
+
   const ieltsAssessment = {
     id: '00000000-0000-4000-8000-000000000483',
     enrollment_id: enrollmentId,
@@ -4102,6 +4114,7 @@ test('LearnerCompetencyView renders Radar, CEFR gauge, analytic rubric bars, IEL
     status: 'published',
     supersedes_id: null,
     rubric_version: 'ielts-academic-v1',
+    rubric: ieltsRubric,
     overall_score: 7.0,
     cefr_level: 'C1',
     comment: 'Band IELTS ổn định ở mức 7.0.',
@@ -4119,6 +4132,8 @@ test('LearnerCompetencyView renders Radar, CEFR gauge, analytic rubric bars, IEL
     const path = url.pathname.replace(/^\/api\/v1/, '');
     if (path === '/auth/me') return route.fulfill({ json: users.student });
     if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'mock-csrf' } });
+    if (path === '/rubrics')
+      return route.fulfill({ json: { items: [{ ...ieltsRubric, active: true, criteria: [] }] } });
     if (path === '/notifications')
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
     if (path === '/enrollments')
@@ -4317,6 +4332,18 @@ test('LearnerProgressView renders 4 Efficacy KPIs, Dumbbell, ScoreTrend, EffortB
     ],
   };
 
+  const ieltsRubricMeta = {
+    version: 'ielts-academic-v1',
+    program: 'ielts_academic',
+    title: 'IELTS Academic',
+    scale_min: 0,
+    scale_max: 9,
+    step: 0.5,
+    unit_label: 'band',
+    aggregation_rule: 'mean_half_band',
+    review_status: 'approved',
+  };
+
   const i1 = {
     id: '00000000-0000-4000-8000-000000000494',
     enrollment_id: enrollmentId,
@@ -4326,6 +4353,7 @@ test('LearnerProgressView renders 4 Efficacy KPIs, Dumbbell, ScoreTrend, EffortB
     status: 'published',
     supersedes_id: null,
     rubric_version: 'ielts-academic-v1',
+    rubric: ieltsRubricMeta,
     overall_score: 6.0,
     cefr_level: 'B2',
     comment: 'Đầu vào IELTS.',
@@ -4347,6 +4375,7 @@ test('LearnerProgressView renders 4 Efficacy KPIs, Dumbbell, ScoreTrend, EffortB
     status: 'published',
     supersedes_id: null,
     rubric_version: 'ielts-academic-v1',
+    rubric: ieltsRubricMeta,
     overall_score: 7.0,
     cefr_level: 'C1',
     comment: 'Tái đánh giá IELTS.',
@@ -4364,6 +4393,10 @@ test('LearnerProgressView renders 4 Efficacy KPIs, Dumbbell, ScoreTrend, EffortB
     const path = url.pathname.replace(/^\/api\/v1/, '');
     if (path === '/auth/me') return route.fulfill({ json: users.student });
     if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'mock-csrf' } });
+    if (path === '/rubrics')
+      return route.fulfill({
+        json: { items: [{ ...ieltsRubricMeta, active: true, criteria: [] }] },
+      });
     if (path === '/notifications')
       return route.fulfill({ json: { items: [], next_cursor: null, unread_count: 0 } });
     if (path === '/enrollments')
@@ -4473,6 +4506,7 @@ test('LearnerProgressView renders 4 Efficacy KPIs, Dumbbell, ScoreTrend, EffortB
         return route.fulfill({
           json: {
             rubric_version: 'ielts-academic-v1',
+            rubric: ieltsRubricMeta,
             comparison_available: true,
             baseline: i1,
             latest: i2,

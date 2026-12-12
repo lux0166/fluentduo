@@ -12,7 +12,7 @@ import {
   timeLabel,
   timezoneDisplayLabel,
 } from './dates';
-import { resolveRubricMetadata } from './rubric-catalog';
+import { resolveRubricMetadata, useRubrics } from './rubric-catalog';
 import { Field, LoadState, Modal, Notice } from './ui';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -1325,6 +1325,8 @@ export function AiPlanSuggestionPanel({
   onDraftCreated,
 }: AiPlanSuggestionPanelProps) {
   const consent = useAiConsent(enrollmentId);
+  const rubricsLoad = useRubrics(true);
+  const rubrics = rubricsLoad.result.state === 'ready' ? rubricsLoad.result.data : undefined;
   const { result, reload } = useLoad(`ai:plan:${enrollmentId}:${planId ?? ''}`, (signal) =>
     request<AiJobListResponse>(
       `/ai-jobs?enrollment_id=${encodeURIComponent(enrollmentId)}&task_kind=plan_adaptation_suggestion&limit=5`,
@@ -1578,6 +1580,7 @@ export function AiPlanSuggestionPanel({
                         {(() => {
                           const itemRubric = resolveRubricMetadata(
                             activeJob?.input_payload.rubric_version ?? 'internal-v1',
+                            rubrics,
                           );
                           return (
                             <Field id={`ai-plan-item-score-${idx}`} label="Điểm mục tiêu">

@@ -13,7 +13,7 @@ import {
 import { timezoneDisplayLabel } from '../src/dates';
 import { SkillDumbbellChart } from '../src/learner-charts';
 import { LearnerProgressView } from '../src/learner-progress';
-import { FALLBACK_RUBRICS } from '../src/rubric-catalog';
+import { DEFAULT_NUMERIC_SCALE_RUBRIC } from '../src/rubric-catalog';
 import { AdminPermissionsProvider } from '../src/admin/admin-permissions';
 import { DashboardWorkQueue } from '../src/admin/dashboard-work-queue';
 import type { DashboardData } from '../src/admin/dashboard-utils';
@@ -380,8 +380,7 @@ test('R9-04 frontend: partial placement shows Chưa đo for unmeasured skills, s
     undefined,
   );
 
-  const internalRubric = FALLBACK_RUBRICS['internal-v1'];
-  assert.ok(internalRubric);
+  const internalRubric = DEFAULT_NUMERIC_SCALE_RUBRIC;
 
   // SkillDumbbellChart shows Chưa đo for unmeasured skills and 28/100 only for reading
   const dumbbellHtml = renderToStaticMarkup(

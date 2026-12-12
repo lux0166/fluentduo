@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
+import { usePlatformPolicy, type PlatformPolicy } from './platform-policy';
 import { PublicHeader } from './public-header';
 import { useLandingMotion } from './landing-motion';
 import { JourneyRoadmap } from './landing-journey-roadmap';
@@ -7,50 +8,61 @@ import { JourneyLesson } from './landing-journey-lesson';
 import { JourneyAssessmentLink, JourneyTrialLink } from './landing-journey-links';
 import './landing-journey.css';
 
-const faqs = [
-  {
-    id: 'danh-gia-dau-vao',
-    question: 'Đánh giá đầu vào gồm những gì?',
-    answer:
-      'Sau khi kích hoạt tài khoản, bạn làm bài đánh giá đầu vào trực tuyến (Nghe – Đọc 7 phần và phần Nói tùy chọn) để nhận lộ trình AI sơ bộ. Giáo viên sau đó xác nhận và tinh chỉnh kỹ năng trong buổi học thử 1–1 miễn phí.',
-  },
-  {
-    id: 'tai-khoan-sau-dang-ky',
-    question: 'Sau khi đăng ký, tôi cần làm gì?',
-    answer:
-      'FluentDuo gửi email xác minh sau khi bạn đăng ký. Mở liên kết để kích hoạt tài khoản, làm bài đánh giá đầu vào trực tuyến ngay trên web và nhận 1 buổi học thử 1–1 miễn phí (0 ₫).',
-  },
-  {
-    id: 'giao-vien',
-    question: 'Tôi học với giáo viên nào?',
-    answer:
-      'Giáo viên phụ trách theo dõi hồ sơ và lộ trình của bạn. Nếu hồ sơ yêu cầu đánh giá đầu vào, bạn đặt buổi đánh giá với giáo viên phụ trách. Với buổi học thông thường, bạn có thể chọn giáo viên đang nhận lịch và còn giờ trống.',
-  },
-  {
-    id: 'thoi-luong',
-    question: 'Mỗi buổi học kéo dài bao lâu?',
-    answer:
-      'Mỗi buổi học kéo dài 60 phút, theo hình thức trực tuyến 1–1. Lịch học được hiển thị theo giờ Việt Nam.',
-  },
-  {
-    id: 'dat-lich',
-    question: 'Tôi có thể đặt lịch trước bao lâu?',
-    answer:
-      'Bạn có thể đặt buổi học trước ít nhất 2 giờ và tối đa 30 ngày, với giáo viên có khung giờ còn trống. Hồ sơ cần đang học và còn ít nhất 1 buổi.',
-  },
-  {
-    id: 'goi-hoc',
-    question: 'Khi nào tôi cần thanh toán học phí?',
-    answer:
-      'Đăng ký tài khoản và 1 buổi học thử 1–1 miễn phí (0 ₫) chưa phát sinh học phí. Bạn chỉ thanh toán qua VietQR khi chọn gói học chính thức phù hợp; sau khi giao dịch được xác nhận, số buổi được cập nhật ngay để bạn đặt lịch.',
-  },
-  {
-    id: 'huy-buoi',
-    question: 'Hủy buổi học được tính như thế nào?',
-    answer:
-      'Hủy trước giờ bắt đầu từ 12 giờ trở lên: buổi đã giữ chỗ được trả về số buổi còn lại. Hủy khi còn dưới 12 giờ: buổi học được tính là đã sử dụng. Bạn sẽ thấy thông báo này trước khi xác nhận hủy.',
-  },
-] as const;
+function buildFaqs(policy: PlatformPolicy | undefined) {
+  const durationAnswer = policy
+    ? `Thời lượng buổi học chuẩn là ${policy.standard_lesson_duration_minutes} phút theo hình thức trực tuyến 1–1 (một số khóa học có thể cấu hình thời lượng riêng ngay trên thẻ khóa học). Lịch học hỗ trợ hiển thị theo múi giờ người học.`
+    : 'Mỗi buổi học diễn ra theo hình thức trực tuyến 1–1 với thời lượng hiển thị cụ thể theo từng khóa học. Lịch học hỗ trợ hiển thị theo múi giờ người học.';
+
+  const bookingAnswer = policy
+    ? `Bạn có thể đặt buổi học trước ít nhất ${policy.min_advance_booking_hours} giờ và tối đa ${policy.max_booking_days} ngày, với giáo viên có khung giờ còn trống. Hồ sơ cần đang học và còn ít nhất 1 buổi.`
+    : 'Bạn có thể đặt lịch trong khung thời gian cho phép hiện hành của hệ thống với giáo viên có khung giờ còn trống. Hồ sơ cần đang học và còn ít nhất 1 buổi.';
+
+  const cancellationAnswer = policy
+    ? `Hủy trước giờ bắt đầu từ ${policy.refund_notice_hours} giờ trở lên: buổi đã giữ chỗ được trả về số buổi còn lại. Hủy khi còn dưới ${policy.refund_notice_hours} giờ: buổi học được tính là đã sử dụng. Đổi giờ học áp dụng trước giờ bắt đầu ít nhất ${policy.reschedule_notice_hours} giờ (tối đa ${policy.max_student_reschedules} lần). Bạn luôn thấy cảnh báo rõ trước khi xác nhận.`
+    : 'Hủy đúng mốc thông báo trước giờ bắt đầu theo cấu hình vận hành hiện hành sẽ được hoàn trả nguyên vẹn vào số buổi còn lại; hủy muộn sau mốc thông báo sẽ được tính là đã sử dụng. Bạn luôn thấy cảnh báo rõ trước khi xác nhận.';
+
+  return [
+    {
+      id: 'danh-gia-dau-vao',
+      question: 'Đánh giá đầu vào gồm những gì?',
+      answer:
+        'Sau khi kích hoạt tài khoản, bạn có thể chọn bài Kiểm tra năng lực đầu vào (30 câu + 2 bài Viết), bài Nghe – Đọc 7 phần (40 câu) kèm phần Nói tùy chọn, hoặc bài kiểm tra nhanh để nhận lộ trình sơ bộ. Giáo viên sau đó xác nhận và tinh chỉnh kỹ năng trong buổi học thử 1–1 miễn phí.',
+    },
+    {
+      id: 'tai-khoan-sau-dang-ky',
+      question: 'Sau khi đăng ký, tôi cần làm gì?',
+      answer:
+        'FluentDuo gửi email xác minh sau khi bạn đăng ký. Mở liên kết để kích hoạt tài khoản, làm bài đánh giá đầu vào trực tuyến ngay trên web và nhận 1 buổi học thử 1–1 miễn phí (0 ₫).',
+    },
+    {
+      id: 'giao-vien',
+      question: 'Tôi học với giáo viên nào?',
+      answer:
+        'Giáo viên phụ trách theo dõi hồ sơ và lộ trình của bạn. Nếu hồ sơ yêu cầu đánh giá đầu vào, bạn đặt buổi đánh giá với giáo viên phụ trách. Với buổi học thông thường, bạn có thể chọn giáo viên đang nhận lịch và còn giờ trống.',
+    },
+    {
+      id: 'thoi-luong',
+      question: 'Mỗi buổi học kéo dài bao lâu?',
+      answer: durationAnswer,
+    },
+    {
+      id: 'dat-lich',
+      question: 'Tôi có thể đặt lịch trước bao lâu?',
+      answer: bookingAnswer,
+    },
+    {
+      id: 'goi-hoc',
+      question: 'Khi nào tôi cần thanh toán học phí?',
+      answer:
+        'Đăng ký tài khoản và 1 buổi học thử 1–1 miễn phí (0 ₫) chưa phát sinh học phí. Bạn chỉ thanh toán qua VietQR khi chọn gói học chính thức phù hợp; sau khi giao dịch được xác nhận, số buổi được cập nhật ngay để bạn đặt lịch.',
+    },
+    {
+      id: 'huy-buoi',
+      question: 'Hủy buổi học được tính như thế nào?',
+      answer: cancellationAnswer,
+    },
+  ] as const;
+}
 
 function JourneyTagline() {
   return (
@@ -65,7 +77,8 @@ function JourneyTagline() {
   );
 }
 
-function JourneyFaq() {
+function JourneyFaq({ policy }: { policy: PlatformPolicy | undefined }) {
+  const faqs = useMemo(() => buildFaqs(policy), [policy]);
   return (
     <section className="faq" id="cau-hoi" aria-labelledby="faq-title">
       <div className="shell faq-layout">
@@ -125,6 +138,9 @@ function JourneyFooter() {
 export function Landing() {
   const { hash } = useLocation();
   const root = useRef<HTMLDivElement>(null);
+  const policyLoad = usePlatformPolicy();
+  const policy = policyLoad.result.state === 'ready' ? policyLoad.result.data : undefined;
+
   useLayoutEffect(() => {
     // Direct fragment links can arrive before React has mounted the target section.
     document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -156,8 +172,8 @@ export function Landing() {
                 <JourneyTrialLink />
               </div>
               <p className="hero-fact">
-                Đăng ký chưa phát sinh học phí · Tặng 1 buổi học thử 1–1 miễn phí (0 ₫) hoặc thử mẫu
-                5 phút không cần tài khoản.
+                Đăng ký chưa phát sinh học phí · Tặng 1 buổi học thử 1–1 miễn phí (0 ₫) sau đánh giá
+                năng lực đầu vào.
               </p>
             </div>
             <figure className="hero-media">
@@ -170,26 +186,25 @@ export function Landing() {
                   src="/images/landing-journey/learner-notes.webp"
                   width={1040}
                   height={1120}
-                  alt="Người đeo tai nghe ghi chép trong sổ tay"
+                  alt="Người học đeo tai nghe ghi chép trong sổ tay"
                   fetchPriority="high"
                   decoding="async"
                 />
               </picture>
               <figcaption className="hero-feedback">
-                <p>Góp ý trong buổi học mẫu</p>
-                <p className="feedback-sentence" lang="en">
-                  I <del>design</del>{' '}
+                <p>Chu trình 1 kèm 1 trên FluentDuo</p>
+                <p className="feedback-sentence">
+                  Đánh giá đầu vào →{' '}
                   <ins>
-                    designed
+                    Lộ trình có giáo viên xác nhận
                     <span
                       className="correction-underline"
                       data-journey-cue="correction"
                       aria-hidden="true"
                     />
-                  </ins>{' '}
-                  the onboarding guide.
+                  </ins>
                 </p>
-                <p>Dùng thì quá khứ để kể việc đã làm.</p>
+                <p>Theo dõi tiến độ bằng điểm đánh giá, bài tập và nhận xét sau mỗi buổi.</p>
               </figcaption>
             </figure>
           </div>
@@ -208,9 +223,9 @@ export function Landing() {
             <div className="context-layout">
               <figure className="context-quote">
                 <blockquote>
-                  “Tôi sắp phỏng vấn. Ngày thường học được 20 phút, ngày bận chỉ có 5 phút.”
+                  Xác định đúng trình độ, mục tiêu và quỹ thời gian thực tế trước buổi học đầu tiên.
                 </blockquote>
-                <figcaption>Tình huống minh họa</figcaption>
+                <figcaption>Quy trình tiếp nhận đầu vào</figcaption>
               </figure>
               <svg
                 className="context-thread"
@@ -223,16 +238,16 @@ export function Landing() {
               </svg>
               <dl className="context-map">
                 <div>
-                  <dt>Mục tiêu</dt>
-                  <dd>Luyện phỏng vấn</dd>
+                  <dt>Đánh giá</dt>
+                  <dd>30 câu + 2 bài Viết hoặc Nghe – Đọc 7 phần</dd>
                 </div>
                 <div>
-                  <dt>Thời gian học</dt>
-                  <dd>20 phút, hoặc 5 phút ngày bận</dd>
+                  <dt>Lộ trình</dt>
+                  <dd>Đề xuất theo trình độ CEFR, giáo viên rà soát</dd>
                 </div>
                 <div>
-                  <dt>Ngày phỏng vấn</dt>
-                  <dd>Cần xác nhận</dd>
+                  <dt>Buổi đầu</dt>
+                  <dd>1 buổi học thử 1–1 miễn phí (0 ₫)</dd>
                 </div>
               </dl>
             </div>
@@ -256,12 +271,12 @@ export function Landing() {
                 Tiến bộ có thể nhìn thấy.
               </h2>
               <p>
-                Nhìn lại những gì bạn đã nói được, điều cần luyện thêm và cách bạn làm ở lần tiếp
-                theo.
+                Mọi mục tiêu đều gắn với bằng chứng thực tế từ buổi học, bài nộp được chấm và các kỳ
+                tái đánh giá năng lực.
               </p>
             </div>
             <figure className="progress-figure">
-              <figcaption>Ví dụ minh họa · Giới thiệu một dự án</figcaption>
+              <figcaption>Chu trình ghi nhận tiến bộ trên hồ sơ học</figcaption>
               <svg
                 className="progress-thread"
                 data-journey-cue="progress"
@@ -277,23 +292,23 @@ export function Landing() {
               </svg>
               <ol className="progress-list">
                 <li>
-                  <h3>Có gợi ý</h3>
-                  <p>Giới thiệu được dự án khi có mẫu câu trước mặt.</p>
+                  <h3>Mốc đầu vào</h3>
+                  <p>Lưu điểm chuẩn 4 kỹ năng theo thang tiêu chí để làm cơ sở so sánh.</p>
                 </li>
                 <li>
-                  <h3>Luyện lại</h3>
-                  <p>Thử dùng thì quá khứ để kể rõ phần việc đã làm.</p>
+                  <h3>Bằng chứng học tập</h3>
+                  <p>Ghi nhận tiến triển từ buổi học 1–1, bài tập được chấm và tự luyện.</p>
                 </li>
                 <li>
-                  <h3>Tự trình bày</h3>
-                  <p>Kể về vai trò của mình và trả lời một câu hỏi tiếp nối.</p>
+                  <h3>Tái đánh giá định kỳ</h3>
+                  <p>Đối chiếu kết quả mới với mốc ban đầu và điều chỉnh chặng học tiếp theo.</p>
                 </li>
               </ol>
             </figure>
           </div>
         </section>
 
-        <JourneyFaq />
+        <JourneyFaq policy={policy} />
 
         <section
           className="finale scene-dark"

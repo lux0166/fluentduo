@@ -4,6 +4,7 @@ import { safeHttpsUrl, useAction } from './api';
 import type { Input, Lesson, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, timeLabel } from './dates';
+import { getLatestSchedulingPolicy } from './platform-policy-store';
 import { LessonAttendanceLogCard } from './lesson-attendance-log';
 import { preserveLessonFlags } from './lesson-flags';
 import {
@@ -134,6 +135,8 @@ export function LessonDisputeActions({
 
   const canReportNoShow = Boolean(!lesson.dispute && lesson.actions?.can_report_teacher_no_show);
   const canOpenDispute = Boolean(!lesson.dispute && lesson.actions?.can_open_dispute);
+  const noshowGraceMinutes =
+    lesson.actions?.noshow_grace_minutes ?? getLatestSchedulingPolicy()?.noshow_grace_minutes;
 
   return (
     <>
@@ -190,9 +193,9 @@ export function LessonDisputeActions({
       {modalKind === 'teacher_no_show' && (
         <Modal title="Báo giáo viên vắng mặt" busy={action.busy} close={() => setModalKind(null)}>
           <p className="text-sm text-muted-foreground">
-            Nếu giáo viên không tham gia sau 15 phút kể từ giờ bắt đầu, báo cáo này sẽ mở một khiếu
-            nại tranh chấp để quản trị viên đối chiếu nhật ký phòng học và xử lý hoàn buổi khi xác
-            minh đúng.
+            {typeof noshowGraceMinutes === 'number'
+              ? `Nếu giáo viên không tham gia sau ${noshowGraceMinutes} phút kể từ giờ bắt đầu, báo cáo này sẽ mở một khiếu nại tranh chấp để quản trị viên đối chiếu nhật ký phòng học và xử lý hoàn buổi khi xác minh đúng.`
+              : 'Nếu giáo viên không tham gia sau thời gian chờ quy định kể từ giờ bắt đầu, báo cáo này sẽ mở một khiếu nại tranh chấp để quản trị viên đối chiếu nhật ký phòng học và xử lý hoàn buổi khi xác minh đúng.'}
           </p>
           <form
             className="grid gap-4"

@@ -961,23 +961,6 @@ export function LearnerBillingConsole({
                   )}
                   <VietQrCard
                     order={inlineOrder}
-                    onDemoSettled={(res) => {
-                      setPolledOrders((previous) => ({ ...previous, [res.order.id]: res.order }));
-                      setSelectedInlineId(res.order.id);
-                      if (res.scenario === 'approved') {
-                        setOrderNotice(
-                          `Thanh toán thẻ demo thành công cho lệnh ${res.order.order_code}, đã tự động cộng ${res.order.credit_units} buổi học.`,
-                        );
-                        ordersLoad.reload();
-                        onBillingChanged();
-                      } else {
-                        setOrderNotice(
-                          `Đã ghi nhận giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) để quản trị viên kiểm tra.`,
-                        );
-                        ordersLoad.reload();
-                      }
-                    }}
-                    onDemoRefresh={ordersLoad.reload}
                     {...(inlineOrder.can_cancel && {
                       onCancel: () => {
                         cancelOrderAction.clearError();
@@ -1734,7 +1717,23 @@ export function LearnerBillingConsole({
                     </div>
                     <p className="text-xs text-muted-foreground">
                       Chia sẻ mã giới thiệu của bạn. Khi bạn bè hoàn tất thanh toán đầu tiên, bạn
-                      nhận ngay voucher ưu đãi 100.000 VND.
+                      {referralData.reward_policy &&
+                      typeof referralData.reward_policy.discount_vnd === 'number' ? (
+                        <>
+                          {' '}
+                          nhận ngay voucher ưu đãi{' '}
+                          {formatVnd(referralData.reward_policy.discount_vnd)}
+                          {typeof referralData.reward_policy.min_order_vnd === 'number' &&
+                          referralData.reward_policy.min_order_vnd > 0
+                            ? ` (áp dụng cho đơn từ ${formatVnd(referralData.reward_policy.min_order_vnd)}, hiệu lực ${referralData.reward_policy.valid_days} ngày)`
+                            : typeof referralData.reward_policy.valid_days === 'number'
+                              ? ` (hiệu lực ${referralData.reward_policy.valid_days} ngày)`
+                              : ''}
+                          .
+                        </>
+                      ) : (
+                        ' nhận ngay voucher ưu đãi theo chính sách hiện hành.'
+                      )}
                     </p>
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2">
                       <span className="font-mono text-sm font-bold tracking-wider text-foreground">

@@ -1,157 +1,189 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-test('unauthenticated visitor completes interactive 4-skill trial lesson and carries goal into registration', async ({
+const TRIAL_COURSES = [
+  {
+    id: '11111111-1111-4111-8111-111111111101',
+    code: 'TRIAL-CAREER',
+    title: 'Tiếng Anh Công Việc & Phỏng Vấn 1-1',
+    description: 'Luyện báo cáo dự án, giao tiếp nơi làm việc và phỏng vấn 1 kèm 1.',
+    syllabus_json: [
+      {
+        title: 'Chặng 1 · Giới thiệu vai trò',
+        description: 'Tóm tắt kinh nghiệm rõ ràng.',
+        lessons_count: 4,
+      },
+      {
+        title: 'Chặng 2 · Phỏng vấn tình huống',
+        description: 'Trả lời theo cấu trúc STAR.',
+        lessons_count: 4,
+      },
+    ],
+    cefr_from: 'A2',
+    cefr_to: 'B2',
+    package_units: 1,
+    lesson_duration_minutes: 60,
+    credit_validity_days: 30,
+    price_vnd: 0,
+    onboarding_policy: 'diagnostic_required',
+    is_trial_eligible: true,
+    cover_image_url: null,
+    created_at: '2026-10-01T00:00:00Z',
+  },
+  {
+    id: '11111111-1111-4111-8111-111111111102',
+    code: 'IELTS-TRIAL',
+    title: 'Luyện Thi IELTS Học Thuật 1-1',
+    description: 'Chấm chữa 4 kỹ năng theo tiêu chí IELTS.',
+    syllabus_json: [
+      {
+        title: 'Chặng 1 · Reading & Listening',
+        description: 'Tăng tốc tìm dẫn chứng.',
+        lessons_count: 6,
+      },
+    ],
+    cefr_from: 'B1',
+    cefr_to: 'C1',
+    package_units: 12,
+    lesson_duration_minutes: 60,
+    credit_validity_days: 180,
+    price_vnd: 3_600_000,
+    onboarding_policy: 'diagnostic_required',
+    is_trial_eligible: true,
+    cover_image_url: null,
+    created_at: '2026-10-02T00:00:00Z',
+  },
+];
+
+const TRIAL_TEACHERS = [
+  {
+    id: '22222222-2222-4222-8222-222222222101',
+    display_name: 'Cô Minh Thư',
+    headline: 'Chuyên luyện phỏng vấn và tiếng Anh doanh nghiệp',
+    bio: '8 năm giảng dạy tiếng Anh 1 kèm 1.',
+    specialties: 'Business English, Interview',
+    experience_years: 8,
+    languages: ['vi', 'en'],
+    certifications: [],
+    intro_video_url: null,
+    avatar_url: null,
+    timezone: 'Asia/Ho_Chi_Minh',
+    avg_rating: 4.8,
+    review_count: 21,
+    created_at: '2026-10-01T00:00:00Z',
+  },
+];
+
+const PUBLIC_POLICY = {
+  min_advance_booking_hours: 3,
+  max_booking_days: 45,
+  refund_notice_hours: 24,
+  reschedule_notice_hours: 12,
+  max_student_reschedules: 2,
+  noshow_grace_minutes: 15,
+  allowed_meeting_hosts: ['meet.google.com', 'zoom.us'],
+  standard_lesson_duration_minutes: 60,
+  referral_reward_vnd: 100_000,
+  referral_min_order_vnd: 200_000,
+  referral_valid_days: 90,
+};
+
+async function stubTrialPublicApis(page: Page) {
+  await page.route('**/api/v1/public/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/public/courses') {
+      return route.fulfill({ json: { items: TRIAL_COURSES, next_cursor: null } });
+    }
+    if (path === '/api/v1/public/teachers') {
+      return route.fulfill({ json: { items: TRIAL_TEACHERS, next_cursor: null } });
+    }
+    if (path === '/api/v1/public/policy') {
+      return route.fulfill({ json: PUBLIC_POLICY });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+}
+
+test('unauthenticated visitor inspects live trial courses, filters by goal, and carries goal into registration', async ({
   page,
 }) => {
-  const apiRequests: string[] = [];
+  const protectedRequests: string[] = [];
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname.startsWith('/api/')) {
-      apiRequests.push(request.url());
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.startsWith('/api/') && !pathname.startsWith('/api/v1/public/')) {
+      protectedRequests.push(request.url());
     }
   });
 
+  await stubTrialPublicApis(page);
   await page.goto('/');
   await page.getByRole('link', { name: 'Học thử ngay' }).first().click();
   await expect(page).toHaveURL(/\/hoc-thu$/);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Trải nghiệm bài học mẫu cùng FluentDuo' }),
+    page.getByRole('heading', { level: 1, name: 'Bắt đầu với 1 buổi học thử 1–1 cùng giáo viên' }),
   ).toBeVisible();
 
-  // Pick career track
-  const careerCard = page
-    .locator('article.trial-track-card')
-    .filter({ hasText: 'Tiếng Anh công việc & phỏng vấn' });
-  await careerCard.getByRole('button', { name: 'Bắt đầu học thử' }).click();
-
-  // Step 1: Listening
+  // Dynamic policy from /api/v1/public/policy
   await expect(
-    page.getByRole('heading', { level: 2, name: /Bước 1 · Nghe hiểu tình huống/ }),
+    page.getByText(/tối thiểu 3 giờ, tối đa 45 ngày; hủy miễn phí trước 24 giờ/),
   ).toBeVisible();
-  await expect(page.locator('audio.trial-audio')).toHaveAttribute(
-    'src',
-    '/audio/quick-check-listening-v1.wav',
-  );
-  await page.getByRole('radio', { name: 'Đổi lịch buổi trao đổi của nhóm' }).check();
-  await page.getByRole('radio', { name: 'Thứ Sáu lúc 10 giờ sáng' }).check();
-  await page.getByRole('button', { name: 'Kiểm tra phần Nghe' }).click();
-  await expect(page.getByText('Đúng', { exact: true })).toHaveCount(2);
-  await page.getByRole('button', { name: 'Tiếp tục: Đọc & Sửa câu' }).click();
 
-  // Step 2: Reading & Grammar Correction
-  await expect(
-    page.getByRole('heading', { level: 2, name: /Bước 2 · Đọc & Sửa câu/ }),
-  ).toBeVisible();
-  await page.getByRole('radio', { name: 'Đổi "design" thành "designed"' }).check();
-  await page
-    .getByRole('radio', {
-      name: 'I finished the onboarding guide yesterday and shared it with the team.',
-    })
-    .check();
-  await page.getByRole('button', { name: 'Kiểm tra phần Đọc & Sửa câu' }).click();
-  await expect(page.getByText('Đúng', { exact: true })).toHaveCount(2);
-  await page.getByRole('button', { name: 'Tiếp tục: Viết câu' }).click();
+  // Live DB courses & real syllabus modules & real teachers
+  await expect(page.getByText('Tiếng Anh Công Việc & Phỏng Vấn 1-1')).toBeVisible();
+  await expect(page.getByText('Chặng 1 · Giới thiệu vai trò')).toBeVisible();
+  await expect(page.getByText('Cô Minh Thư')).toBeVisible();
 
-  // Step 3: Writing (pitfall first, then strong revision)
-  await expect(
-    page.getByRole('heading', { level: 2, name: /Bước 3 · Viết câu ngắn/ }),
-  ).toBeVisible();
-  const writingInput = page.getByLabel('Câu trả lời tiếng Anh của bạn');
-  await writingInput.fill('Yesterday I help the team finish the report.');
-  await page.getByRole('button', { name: 'Kiểm tra câu viết' }).click();
-  await expect(page.getByText('Gần đạt, thử chỉnh thêm')).toBeVisible();
+  // Filter by exam goal: non-exam career course must be hidden and no fabricated A2 label may appear
+  await page.getByLabel('Mục tiêu học').selectOption('exam');
+  await expect(page.getByText('Luyện Thi IELTS Học Thuật 1-1')).toBeVisible();
+  await expect(page.getByText('Tiếng Anh Công Việc & Phỏng Vấn 1-1')).toHaveCount(0);
+  await expect(page.getByText(/Khớp trình độ A2/)).toHaveCount(0);
 
-  await writingInput.fill('Yesterday I helped the team finish the onboarding report.');
-  await page.getByRole('button', { name: 'Kiểm tra lại' }).click();
-  await expect(page.getByText('Rõ ý & đúng trọng tâm')).toBeVisible();
-  await page.getByRole('button', { name: 'Tiếp tục: Thực hành Nói' }).click();
-
-  // Step 4: Speaking self-check
-  await expect(
-    page.getByRole('heading', { level: 2, name: /Bước 4 · Thực hành Nói theo khung 3 ý/ }),
-  ).toBeVisible();
-  await page.getByLabel('Mình đã nói thành tiếng trọn vẹn cả 3 ý ngắn').check();
-  await page.getByLabel('Mình đã dùng động từ ở thì quá khứ khi kể việc đã làm').check();
-  await page.getByRole('button', { name: 'Hoàn thành & Xem tổng kết' }).click();
-
-  // Post-test Registration Popup with Google 1-click signup + dismiss to preview personalized curriculum
-  const signupDialog = page.getByRole('dialog', {
-    name: /Mở khóa lộ trình học/,
-  });
-  await expect(signupDialog).toBeVisible();
-  await expect(
-    signupDialog.getByRole('link', { name: 'Đăng ký nhanh với Google' }),
-  ).toHaveAttribute(
-    'href',
-    '/api/v1/auth/oauth/google/start?intent=signup&redirect_to=%2Fstudent%2Fbat-dau',
-  );
-  await expect(signupDialog.getByRole('link', { name: 'Đăng ký bằng Email' })).toBeVisible();
-  await signupDialog.getByRole('button', { name: 'Xem nhanh kết quả & giáo trình trước' }).click();
-  await expect(signupDialog).toHaveCount(0);
-
-  // Summary + Honest label + Personalized 3-phase curriculum + Conversion CTA to /dang-ky?goal=career
-  await expect(
-    page.getByText(
-      'Kết quả học thử nhanh trên trình duyệt · Chưa phải đánh giá chính thức từ giáo viên',
-    ),
-  ).toBeVisible();
-  await expect(page.locator('.trial-summary-grid').getByText('2/2 câu đúng')).toHaveCount(2);
-  await expect(page.getByText('Đạt yêu cầu')).toBeVisible();
-  await expect(page.getByText('2/3 tiêu chí tự kiểm')).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Lộ trình .* → .*/ })).toBeVisible();
-  await expect(page.getByText(/Buổi 1 \(Học thử 1-1 miễn phí\)/)).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Giai đoạn 1 ·/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Giai đoạn 2 ·/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Giai đoạn 3 ·/ })).toBeVisible();
-  expect(apiRequests).toEqual([]);
-  expect(pageErrors).toEqual([]);
-
-  await page.getByRole('link', { name: 'Đăng ký để lưu lộ trình & đánh giá 1-1' }).click();
+  // Filter by career goal: IELTS course must be hidden and goal carries into /dang-ky?goal=career
+  await page.getByLabel('Mục tiêu học').selectOption('career');
+  await expect(page.getByText('Tiếng Anh Công Việc & Phỏng Vấn 1-1')).toBeVisible();
+  await expect(page.getByText('Luyện Thi IELTS Học Thuật 1-1')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Đăng ký nhận buổi học thử' }).click();
   await expect(page).toHaveURL(/\/dang-ky\?goal=career$/);
-  await expect(page.getByRole('link', { name: 'Đăng ký nhanh với Google' })).toHaveAttribute(
-    'href',
-    '/api/v1/auth/oauth/google/start?intent=signup&redirect_to=%2Fstudent%2Fbat-dau',
-  );
   await expect(page.getByTestId('registration-trial-goal')).toContainText(
     'Tiếng Anh cho công việc và phỏng vấn',
   );
+
+  expect(protectedRequests).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });
 
-test('trial lesson draft persists across reload and resets cleanly', async ({ page }) => {
-  await page.goto('/hoc-thu');
-  const commCard = page
-    .locator('article.trial-track-card')
-    .filter({ hasText: 'Giao tiếp hằng ngày' });
-  await commCard.getByRole('button', { name: 'Bắt đầu học thử' }).click();
-  await page.getByRole('radio', { name: 'Phòng họp đã được đặt cho việc khác' }).check();
-  await page.getByRole('radio', { name: 'Một bản cập nhật ngắn' }).check();
-  await page.getByRole('button', { name: 'Kiểm tra phần Nghe' }).click();
+test('degraded /public/policy and /public/courses render cleanly without crashes or hardcoded policy numbers', async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.route('**/api/v1/public/**', (route) =>
+    route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } }),
+  );
 
-  await page.reload();
-  await expect(
-    page.getByRole('heading', { level: 2, name: /Bước 1 · Nghe hiểu tình huống/ }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('radio', { name: 'Phòng họp đã được đặt cho việc khác' }),
-  ).toBeChecked();
-  await expect(page.getByRole('button', { name: 'Tiếp tục: Đọc & Sửa câu' })).toBeVisible();
+  await page.goto('/chinh-sach-hoan-huy');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Chính sách hoàn tiền');
+  await expect(page.getByText(/12 giờ|2 lần/)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Làm lại từ đầu' }).click();
-  await expect(
-    page.getByRole('heading', { level: 2, name: 'Chọn mục tiêu bạn muốn học thử' }),
-  ).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Thử tải lại danh sách khóa học' })).toBeVisible();
+  await page.getByText('Hủy buổi học được tính như thế nào?', { exact: true }).click();
+  await expect(page.locator('#cau-hoi').getByText(/12 giờ/)).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
 });
 
 test('/hoc-thu preserves public design system and fits desktop and mobile widths without overflow', async ({
   page,
 }) => {
+  await stubTrialPublicApis(page);
   await page.goto('/hoc-thu');
   const surface = page.locator('.fd-public');
   await expect(surface).toHaveCSS('background-color', 'rgb(250, 248, 245)');
   const titleHeading = page.getByRole('heading', {
     level: 1,
-    name: 'Trải nghiệm bài học mẫu cùng FluentDuo',
+    name: 'Bắt đầu với 1 buổi học thử 1–1 cùng giáo viên',
   });
   const masthead = page.getByRole('banner').getByRole('link', { name: /fluentduo/i });
 

@@ -41,7 +41,7 @@ import { useMotion } from './motion';
 import {
   attainmentRequirementLabel,
   computeAssessmentOverallSummaryClient,
-  FALLBACK_RUBRICS,
+  DEFAULT_NUMERIC_SCALE_RUBRIC,
   formatNumberVi,
   formatScoreWithUnit,
 } from './rubric-catalog';
@@ -65,7 +65,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Empty, LoadState, Modal, keepFocusedControlVisible } from './ui';
 
-const DEFAULT_PLAN_RUBRIC = FALLBACK_RUBRICS['internal-v1'] as RubricMetadata;
+const DEFAULT_PLAN_RUBRIC = DEFAULT_NUMERIC_SCALE_RUBRIC;
 
 function formatSkillLabel(skill: string): string {
   return (

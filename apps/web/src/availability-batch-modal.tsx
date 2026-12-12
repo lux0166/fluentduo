@@ -3,7 +3,11 @@ import { Link } from 'react-router';
 import { IconAlertTriangle, IconCalendarOff, IconCopy, IconRepeat } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
-import { localDateTimeToIsoInTimezone, type Availability } from './availability-data';
+import {
+  loadScheduleLimits,
+  localDateTimeToIsoInTimezone,
+  type Availability,
+} from './availability-data';
 import { errorCode, errorMessage } from './copy';
 import {
   DAY_MS,
@@ -51,11 +55,18 @@ export function buildRecurringAvailabilitySlots(params: {
   weeks: number;
   recurringBaseWeek: string;
   timezone?: string | undefined;
+  minDurationMinutes?: number | undefined;
 }): {
   slots?: Input<'/api/v1/teacher-availabilities/batch'>['slots'];
   error?: string;
 } {
   const { selectedDays, startTime, endTime, weeks, recurringBaseWeek } = params;
+  const minDurationMinutes =
+    typeof params.minDurationMinutes === 'number' &&
+    Number.isFinite(params.minDurationMinutes) &&
+    params.minDurationMinutes > 0
+      ? Math.round(params.minDurationMinutes)
+      : 25;
   const tz = params.timezone ?? getUserTimezone();
   if (selectedDays.length === 0) {
     return { error: 'Chọn ít nhất một thứ trong tuần.' };
@@ -65,8 +76,8 @@ export function buildRecurringAvailabilitySlots(params: {
   if (startMin === null || endMin === null) {
     return { error: 'Nhập giờ bắt đầu và kết thúc hợp lệ (HH:MM).' };
   }
-  if (endMin - startMin < 60) {
-    return { error: 'Mỗi khung giờ rảnh phải dài ít nhất 60 phút.' };
+  if (endMin - startMin < minDurationMinutes) {
+    return { error: `Mỗi khung giờ rảnh phải dài ít nhất ${minDurationMinutes} phút.` };
   }
   const sortedOffsets = [...selectedDays].sort((a, b) => a - b);
   const total = sortedOffsets.length * weeks;
@@ -165,6 +176,16 @@ export function AvailabilityBatchModal({
   const recurringBaseWeek = useMemo(() => weekStart(focusDay), [focusDay]);
   const viewerTimezone = getUserTimezone();
   const timezoneLabel = timezoneDisplayLabel(viewerTimezone);
+  const limitsLoad = useLoad('availability-batch:limits', (signal) =>
+    loadScheduleLimits(signal).catch(() => null),
+  );
+  const minDurationMinutes =
+    limitsLoad.result.state === 'ready' &&
+    limitsLoad.result.data &&
+    typeof limitsLoad.result.data.min_availability_ms === 'number' &&
+    limitsLoad.result.data.min_availability_ms > 0
+      ? Math.round(limitsLoad.result.data.min_availability_ms / 60_000)
+      : undefined;
 
   function buildRecurringSlots(): {
     slots?: Input<'/api/v1/teacher-availabilities/batch'>['slots'];
@@ -177,6 +198,7 @@ export function AvailabilityBatchModal({
       weeks,
       recurringBaseWeek,
       timezone: viewerTimezone,
+      minDurationMinutes,
     });
   }
 

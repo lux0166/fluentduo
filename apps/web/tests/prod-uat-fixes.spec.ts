@@ -1406,7 +1406,9 @@ test('Bug 10 adversarial classroom logout: drains in-flight chat/attendance requ
           .getByRole('link', { name: 'Khóa học', exact: true })
           .click();
         await expect(page).toHaveURL(/\/khoa-hoc/);
-        await expect(page.getByText('Giao tiếp 1-1 thực chiến')).toBeVisible();
+        await expect(
+          page.locator('#public-courses-main').getByText('Giao tiếp 1-1 thực chiến'),
+        ).toBeVisible();
         expect(publicCoursesCalls).toBeGreaterThanOrEqual(1);
       } finally {
         await context.close();

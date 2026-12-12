@@ -1077,17 +1077,19 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                             Luyện {skillNames[skill]}
                           </h2>
                         </div>
-                        <Badge
-                          variant={
-                            result.data.recs.execution_mode === 'live' ? 'success' : 'secondary'
-                          }
-                        >
-                          {result.data.recs.execution_mode === 'live'
-                            ? 'AI trực tiếp'
-                            : result.data.recs.execution_mode === 'fixture'
-                              ? 'AI mô phỏng'
+                        {(result.data.recs.execution_mode === 'live' ||
+                          !result.data.recs.ai_enabled ||
+                          result.data.recs.execution_mode === 'disabled') && (
+                          <Badge
+                            variant={
+                              result.data.recs.execution_mode === 'live' ? 'success' : 'secondary'
+                            }
+                          >
+                            {result.data.recs.execution_mode === 'live'
+                              ? 'AI trực tiếp'
                               : 'AI đang tắt'}
-                        </Badge>
+                          </Badge>
+                        )}
                       </div>
 
                       {createAction.error && <Notice error>{createAction.error}</Notice>}

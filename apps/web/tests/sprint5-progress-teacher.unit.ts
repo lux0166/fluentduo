@@ -24,7 +24,7 @@ import {
 import { ProgressTimelineChart } from '../src/progress-timeline-chart';
 import { LearnerProgressView } from '../src/learner-progress';
 import { TeacherStudentInsightsContent } from '../src/teacher-student-insights';
-import { FALLBACK_RUBRICS } from '../src/rubric-catalog';
+import { DEFAULT_NUMERIC_SCALE_RUBRIC } from '../src/rubric-catalog';
 import type { Enrollment } from '../src/api';
 import type { TeacherRosterItem } from '../src/teacher-workspace-context';
 import type { PceRoadmapResponse, PceStudentCompetencyReportResponse } from '../src/pce/pce-data';
@@ -202,8 +202,7 @@ test('ProgressTimelineChart renders SVG 4-skill timeline, cumulative hours/lesso
 });
 
 test('LearnerProgressView renders full charts and teacher links when role is teacher', () => {
-  const rubric = FALLBACK_RUBRICS['internal-v1'];
-  assert.ok(rubric);
+  const rubric = DEFAULT_NUMERIC_SCALE_RUBRIC;
   const html = renderToStaticMarkup(
     createElement(
       MemoryRouter,

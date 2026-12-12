@@ -32,6 +32,7 @@ import {
   resolveRubricMetadata,
   taskDisplayLabel,
 } from './rubric-catalog';
+import type { RubricMetadata } from './rubric-catalog';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -46,6 +47,7 @@ export function LearnerCompetencyView({
   current,
   activePlan,
   planRubricVersion,
+  rubrics,
   onSelectAssessment,
 }: {
   enrollment: Enrollment;
@@ -54,11 +56,12 @@ export function LearnerCompetencyView({
   current: Assessment;
   activePlan?: Plan | undefined;
   planRubricVersion?: string | undefined;
+  rubrics?: readonly RubricMetadata[];
   onSelectAssessment: (id: string) => void;
 }) {
   const [activeSkill, setActiveSkill] = useState<Skill | undefined>(undefined);
 
-  const rubric = resolveRubricMetadata(current.rubric_version, undefined, current.rubric);
+  const rubric = resolveRubricMetadata(current.rubric_version, rubrics, current.rubric);
   const replaced = assessments.some((row) => row.supersedes_id === current.id);
 
   const baseline = findBaselineAssessment(assessments, rubric.version);
@@ -177,7 +180,7 @@ export function LearnerCompetencyView({
               onChange={(event) => onSelectAssessment(event.target.value)}
             >
               {assessments.map((row) => {
-                const rowRubric = resolveRubricMetadata(row.rubric_version, undefined, row.rubric);
+                const rowRubric = resolveRubricMetadata(row.rubric_version, rubrics, row.rubric);
                 return (
                   <option key={row.id} value={row.id}>
                     {calendarDate(row.assessed_at)} {timeLabel(row.assessed_at)}

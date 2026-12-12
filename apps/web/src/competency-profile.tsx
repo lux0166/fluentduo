@@ -10,9 +10,11 @@ import {
   computeAssessmentOverallSummaryClient,
   formatCriterionScore,
   formatScaleSubtitle,
+  loadRubrics,
   resolveRubricMetadata,
   taskDisplayLabel,
 } from './rubric-catalog';
+import type { RubricMetadata } from './rubric-catalog';
 import { cn } from './lib/utils';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
@@ -48,12 +50,14 @@ export function AssessmentResult({
   assessment,
   replaced = false,
   embedded = false,
+  rubrics,
 }: {
   assessment: Assessment;
   replaced?: boolean;
   embedded?: boolean;
+  rubrics?: readonly RubricMetadata[];
 }) {
-  const rubric = resolveRubricMetadata(assessment.rubric_version, undefined, assessment.rubric);
+  const rubric = resolveRubricMetadata(assessment.rubric_version, rubrics, assessment.rubric);
   const criterionScores = assessment.criterion_scores ?? [];
   const criterionSkills = assessmentSkills.filter((skill) =>
     criterionScores.some((item) => item.skill === skill),
@@ -273,10 +277,12 @@ export function AssessmentPicker({
   rows,
   selected,
   choose,
+  rubrics,
 }: {
   rows: Assessment[];
   selected: string;
   choose: (id: string) => void;
+  rubrics?: readonly RubricMetadata[];
 }) {
   return (
     <Field id="assessment-choice" label="Lần đánh giá">
@@ -291,7 +297,7 @@ export function AssessmentPicker({
           </option>
         )}
         {rows.map((row) => {
-          const rubric = resolveRubricMetadata(row.rubric_version, undefined, row.rubric);
+          const rubric = resolveRubricMetadata(row.rubric_version, rubrics, row.rubric);
           return (
             <option key={row.id} value={row.id}>
               {calendarDate(row.assessed_at)} {timeLabel(row.assessed_at)}
@@ -327,7 +333,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
       ? reviewCardsState.result.data.items
       : [];
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
-    const [rows, profile, plans, pceRoadmap] = await Promise.all([
+    const [rows, profile, plans, pceRoadmap, rubrics] = await Promise.all([
       loadAssessments(enrollment.id, signal),
       readStudentProfile(enrollment.student_id, signal),
       collectPages<Plan>(
@@ -336,6 +342,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
         signal,
       ).catch(() => []),
       loadStudentPceRoadmap(signal, enrollment.id).catch(() => null),
+      loadRubrics(signal, true).catch(() => []),
     ]);
     const publishedRows = rows.filter((row) => row.status === 'published');
     const latestPublished = latestAssessment(publishedRows);
@@ -345,6 +352,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
       activePlan: plans[0],
       planRubricVersion: latestPublished?.rubric_version ?? 'internal-v1',
       pceRoadmap,
+      rubrics,
     };
   });
   const selected = params.get('danh-gia');
@@ -420,6 +428,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
             current={current}
             activePlan={result.data.activePlan}
             planRubricVersion={result.data.planRubricVersion}
+            rubrics={result.data.rubrics}
             onSelectAssessment={chooseAssessment}
           />
         </Suspense>
@@ -435,7 +444,12 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
                   {result.data.profile.display_name}
                 </p>
               </div>
-              <AssessmentPicker rows={result.data.rows} selected="" choose={chooseAssessment} />
+              <AssessmentPicker
+                rows={result.data.rows}
+                selected=""
+                choose={chooseAssessment}
+                rubrics={result.data.rubrics}
+              />
             </CardContent>
           </Card>
           <Empty>

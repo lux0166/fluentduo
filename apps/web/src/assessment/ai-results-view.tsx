@@ -156,7 +156,6 @@ export function AiResultsView({
   const [showDraft, setShowDraft] = useState(false);
 
   const shortCode = formatAiExamShortCode(evaluation.generation_id);
-  const isAiLive = evaluation.provenance === 'ai_live';
   const isFallbackGrading = evaluation.provenance === 'objective_only_fallback';
   const framework = roadmap?.framework ?? null;
   const isRoadmapFallback = framework?.provenance === 'deterministic_fallback';
@@ -239,16 +238,10 @@ export function AiResultsView({
   }, [allPassages, selectedPassageId]);
 
   const pending = session.speaking_status === 'queued' || session.speaking_status === 'grading';
-  const grade = session.speaking_result;
-  const speakingMode = view.speaking_mode;
+  const grade = session.speaking_result?.source === 'ai' ? session.speaking_result : null;
+  const speakingLiveEnabled = view.speaking_mode === 'live';
   const speakingBadgeState = grade ? 'done' : pending ? 'pending' : 'idle';
-  const speakingBadgeText = grade
-    ? grade.source === 'fixture'
-      ? 'Minh họa'
-      : 'Đã chấm'
-    : pending
-      ? 'Đang chấm…'
-      : 'Buổi 1–1';
+  const speakingBadgeText = grade ? 'Đã chấm' : pending ? 'Đang chấm…' : 'Buổi 1–1';
 
   const wrongCount = useMemo(
     () => exam.questions.filter((q) => q.review && !q.review.is_correct).length,
@@ -330,14 +323,10 @@ export function AiResultsView({
                 </p>
                 <span
                   className="aw-trf-provenance"
-                  data-state={isAiLive ? 'live' : isFallbackGrading ? 'fallback' : 'fixture'}
+                  data-state={isFallbackGrading ? 'fallback' : 'live'}
                   data-testid="ai-grading-provenance"
                 >
-                  {isAiLive
-                    ? 'Đã chấm xong'
-                    : isFallbackGrading
-                      ? 'Đã chấm trắc nghiệm · Chờ chấm bài Viết'
-                      : 'Chế độ kiểm thử'}
+                  {isFallbackGrading ? 'Đã chấm trắc nghiệm · Chờ chấm bài Viết' : 'Đã chấm xong'}
                 </span>
               </div>
             </div>
@@ -542,16 +531,16 @@ export function AiResultsView({
                       </h3>
                       <span className="text-xs text-[color:var(--aw-muted)]" role="status">
                         {grade
-                          ? grade.source === 'fixture'
-                            ? 'Kết quả Nói minh họa.'
-                            : 'Đã chấm phần Nói.'
+                          ? 'Đã chấm phần Nói.'
                           : pending
                             ? 'Đang xử lý bản ghi…'
                             : session.speaking_status === 'failed'
                               ? 'Chưa chấm được bản ghi.'
                               : session.speaking_status === 'insufficient'
                                 ? 'Bản ghi chưa đủ dữ liệu.'
-                                : 'Có thể làm ngay hoặc đánh giá trong buổi 1–1.'}
+                                : speakingLiveEnabled
+                                  ? 'Có thể làm ngay hoặc đánh giá trong buổi 1–1.'
+                                  : 'Phần Nói sẽ được đánh giá trực tiếp trong buổi 1–1.'}
                       </span>
                     </div>
                   </div>
@@ -576,23 +565,19 @@ export function AiResultsView({
                       </div>
                     ))}
                   </dl>
-                ) : !pending && speakingMode !== 'unavailable' ? (
+                ) : !pending && speakingLiveEnabled ? (
                   !session.consent_matches_mode ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-xs text-[color:var(--aw-muted)]">
-                        {speakingMode === 'fixture'
-                          ? 'Chế độ kiểm thử hiển thị.'
-                          : 'Cần xác nhận đồng ý gửi bản ghi âm để chấm Nói.'}
+                        Cần xác nhận đồng ý gửi bản ghi âm để chấm Nói.
                       </span>
                       <button
                         type="button"
                         className="journey-button button-outline"
                         disabled={busy}
-                        onClick={() => onConsent(speakingMode)}
+                        onClick={() => onConsent('live')}
                       >
-                        {speakingMode === 'fixture'
-                          ? 'Đồng ý gửi bản ghi mẫu'
-                          : 'Đồng ý gửi bản ghi'}
+                        Đồng ý gửi bản ghi
                       </button>
                     </div>
                   ) : session.can_upload ? (

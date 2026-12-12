@@ -15,7 +15,6 @@ import type { Enrollment, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { Empty, Field, LoadState, Modal, Notice } from './ui';
-import { DemoCardCheckoutPanel } from './billing-demo-checkout';
 import {
   bankNameFromBin,
   billingErrorMessage,
@@ -23,12 +22,7 @@ import {
   gatewayProviderLabel,
   generateQrMatrix,
 } from './billing-types';
-import type {
-  DemoCheckoutResponse,
-  GatewayProvider,
-  PaymentOrder,
-  PaymentOrderStatus,
-} from './billing-types';
+import type { GatewayProvider, PaymentOrder, PaymentOrderStatus } from './billing-types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -147,13 +141,9 @@ export function VietQrSvg({ payload, orderCode }: { payload: string; orderCode: 
 export function VietQrCard({
   order,
   onCancel,
-  onDemoSettled,
-  onDemoRefresh,
 }: {
   order: PaymentOrder;
   onCancel?: (() => void) | undefined;
-  onDemoSettled?: ((response: DemoCheckoutResponse) => void) | undefined;
-  onDemoRefresh?: (() => void) | undefined;
 }) {
   const pending = order.status === 'pending';
   const gatewayLabel = gatewayProviderLabel(order.gateway_provider);
@@ -283,16 +273,6 @@ export function VietQrCard({
             </span>
           </div>
         )}
-
-        {order.status === 'pending' &&
-          order.sandbox_checkout_available === true &&
-          onDemoSettled && (
-            <DemoCardCheckoutPanel
-              order={order}
-              onSettled={onDemoSettled}
-              onErrorRefresh={onDemoRefresh}
-            />
-          )}
 
         {order.status === 'pending' && onCancel && (
           <div className="border-t border-border pt-3">
@@ -592,23 +572,6 @@ export function PaymentOrdersPanel({
                 )}
                 <VietQrCard
                   order={activeOrder}
-                  onDemoSettled={(res) => {
-                    setPolledOrders((previous) => ({ ...previous, [res.order.id]: res.order }));
-                    setSelectedId(res.order.id);
-                    if (res.scenario === 'approved') {
-                      setNotice(
-                        `Thanh toán thẻ demo thành công cho lệnh ${res.order.order_code} — đã cộng ${res.order.credit_units} buổi học.`,
-                      );
-                      onOrderPaid?.();
-                    } else {
-                      setNotice(
-                        `Đã ghi nhận giao dịch demo lệch số tiền (${res.webhook_event.exception_code ?? 'AMOUNT_MISMATCH'}) để quản trị kiểm tra.`,
-                      );
-                    }
-                    onOrdersChanged?.();
-                    reload();
-                  }}
-                  onDemoRefresh={reload}
                   {...(activeOrder.can_cancel && {
                     onCancel: () => {
                       cancelAction.clearError();

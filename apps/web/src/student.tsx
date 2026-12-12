@@ -895,8 +895,9 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
               )}
               {lesson.status === 'scheduled' && (canReschedule || policy?.cancellation) && (
                 <p className="text-xs text-muted-foreground">
-                  Xin vắng (hủy) trước 12 giờ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để
-                  chuyển sang lịch mới ngay.
+                  {policy?.refund_notice_hours != null
+                    ? `Xin vắng (hủy) trước ${policy.refund_notice_hours} giờ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để chuyển sang lịch mới ngay.`
+                    : 'Xin vắng (hủy) đúng thời hạn thông báo sẽ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để chuyển sang lịch mới ngay.'}
                 </p>
               )}
               <LessonDisputeActions

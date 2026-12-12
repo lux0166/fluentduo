@@ -156,6 +156,10 @@ test('F14: teacher connects, syncs, and disconnects Google Calendar in staff pro
   const card = page.getByTestId('teacher-google-calendar-card');
   await expect(card).toBeVisible();
   await page.getByTestId('gcal-connect-button').click();
+  await expect(card.getByText('Hệ thống chưa cấu hình kết nối Google Calendar.')).toBeVisible();
+
+  connected = true;
+  await page.reload();
   await expect(card.getByText('lananh.gcal@gmail.com')).toBeVisible();
 
   await page.getByTestId('gcal-sync-button').click();

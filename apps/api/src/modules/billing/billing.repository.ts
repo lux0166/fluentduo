@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { SqlClient } from '../../shared/database/database';
 import type { Actor } from '../../shared/authorization/actor';
+import { AppConfig } from '../../shared/config/app-config';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { enrollmentFor } from '../academics/academics.public';
 import { appendAudit } from '../audit/audit.public';
 import { deliverNotificationAndEmail } from '../notifications/notifications.public';
 import { creditBalance } from './billing.public';
 import type { paymentAction, paymentInput } from './billing.dto';
-import { rewardReferrerOnFirstPaymentInTx } from './vouchers.service';
+import { resolveReferralRewardPolicy, rewardReferrerOnFirstPaymentInTx } from './vouchers.service';
 
 export interface Payment {
   id: string;
@@ -28,6 +29,8 @@ export const PAYMENT_COLUMNS =
   'id,enrollment_id,amount_vnd,credit_units,method,reference,status,confirmed_by,confirmed_at,version,created_at';
 @Injectable()
 export class BillingRepository {
+  constructor(@Optional() @Inject(AppConfig) private readonly config?: AppConfig) {}
+
   async create(tx: SqlClient, actor: Actor, input: z.infer<typeof paymentInput>): Promise<Payment> {
     const enrollment = await enrollmentFor(tx, actor, input.enrollment_id, 'billing', true);
     if (enrollment.status === 'closed') throw new AppError(409, 'INVALID_STATE');
@@ -129,6 +132,7 @@ export class BillingRepository {
           enrollmentId: payment.enrollment_id,
           paymentId: payment.id,
           now: new Date(confirmedAt),
+          policy: resolveReferralRewardPolicy(this.config),
         });
       }
       await deliverNotificationAndEmail(tx, {

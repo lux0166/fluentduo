@@ -91,51 +91,16 @@ export type CheckpointWithRubric = Omit<CheckpointItem, 'comparison'> & {
 
 const viNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
-export const FALLBACK_RUBRICS: Record<string, RubricMetadata> = {
-  'internal-v1': {
-    version: 'internal-v1',
-    program: 'legacy_internal',
-    title: 'Thang điểm nội bộ',
-    scale_min: 0,
-    scale_max: 100,
-    step: 0.01,
-    unit_label: 'điểm',
-    aggregation_rule: 'direct_skill',
-    review_status: 'legacy',
-  },
-  'historical-demo-v0': {
-    version: 'historical-demo-v0',
-    program: 'legacy_internal',
-    title: 'Historical demo rubric',
-    scale_min: 0,
-    scale_max: 100,
-    step: 0.01,
-    unit_label: 'điểm',
-    aggregation_rule: 'direct_skill',
-    review_status: 'legacy',
-  },
-  'general-comm-v1': {
-    version: 'general-comm-v1',
-    program: 'general_communication',
-    title: 'General Communication v1',
-    scale_min: 0,
-    scale_max: 100,
-    step: 1,
-    unit_label: 'điểm',
-    aggregation_rule: 'mean_integer',
-    review_status: 'pending_specialist_review',
-  },
-  'ielts-academic-v1': {
-    version: 'ielts-academic-v1',
-    program: 'ielts_academic',
-    title: 'IELTS Academic v1',
-    scale_min: 0,
-    scale_max: 9,
-    step: 0.5,
-    unit_label: 'band',
-    aggregation_rule: 'mean_half_band',
-    review_status: 'pending_specialist_review',
-  },
+export const DEFAULT_NUMERIC_SCALE_RUBRIC: RubricMetadata = {
+  version: 'internal-v1',
+  program: 'legacy_internal',
+  title: 'Thang điểm nội bộ',
+  scale_min: 0,
+  scale_max: 100,
+  step: 0.01,
+  unit_label: 'điểm',
+  aggregation_rule: 'direct_skill',
+  review_status: 'legacy',
 };
 
 export function resolveRubricMetadata(
@@ -146,19 +111,18 @@ export function resolveRubricMetadata(
   if (attached && attached.version === version) return attached;
   const match = catalog?.find((row) => row.version === version);
   if (match) return match;
-  return (
-    FALLBACK_RUBRICS[version] ?? {
-      version,
-      program: 'legacy_internal',
-      title: version,
-      scale_min: 0,
-      scale_max: 100,
-      step: 0.01,
-      unit_label: 'điểm',
-      aggregation_rule: 'direct_skill',
-      review_status: 'legacy',
-    }
-  );
+  if (version === DEFAULT_NUMERIC_SCALE_RUBRIC.version) return DEFAULT_NUMERIC_SCALE_RUBRIC;
+  return {
+    version,
+    program: 'legacy_internal',
+    title: version,
+    scale_min: 0,
+    scale_max: 100,
+    step: 0.01,
+    unit_label: 'điểm',
+    aggregation_rule: 'direct_skill',
+    review_status: 'legacy',
+  };
 }
 
 export async function loadRubrics(
@@ -166,10 +130,11 @@ export async function loadRubrics(
   includeInactive = false,
 ): Promise<RubricDefinition[]> {
   const path = includeInactive ? '/rubrics?include_inactive=true' : '/rubrics';
-  const payload = await request<{ items: RubricDefinition[] } | RubricDefinition[]>(path, {
+  const payload = await request<{ items?: RubricDefinition[] } | RubricDefinition[]>(path, {
     signal,
   });
-  return Array.isArray(payload) ? payload : payload.items;
+  if (Array.isArray(payload)) return payload;
+  return Array.isArray(payload?.items) ? payload.items : [];
 }
 
 export function useRubrics(includeInactive = false) {
@@ -338,6 +303,19 @@ export function formatCheckpointDelta(
 ): string {
   const unit = rubric.unit_label === 'band' ? 'band' : 'điểm';
   return (delta > 0 ? '+' : '') + viNumber.format(delta) + ' ' + unit;
+}
+
+export function formatEvidenceScore(
+  score: number,
+  source: { source_rubric_version?: string | null; source_unit_label?: string | null },
+  rubrics?: readonly RubricMetadata[],
+): string {
+  if (source.source_rubric_version && source.source_unit_label === 'band') {
+    const matched = rubrics?.find((row) => row.version === source.source_rubric_version);
+    if (matched) return formatScoreWithUnit(score, matched);
+    return 'Band ' + viNumber.format(score);
+  }
+  return score + '/100';
 }
 
 const TASK_LABELS: Record<string, string> = {

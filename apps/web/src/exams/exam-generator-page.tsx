@@ -6,10 +6,8 @@ import {
   IconCheck,
   IconChevronDown,
   IconChevronUp,
-  IconCircle,
   IconDatabase,
   IconFileDescription,
-  IconLoader2,
   IconMinus,
   IconPlayerPlay,
   IconPlus,
@@ -29,15 +27,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
 import {
+  ExamStudioProgressCard,
   resolveDefaultExamLevelId,
   STUDIO_DEFAULT_GOAL,
   STUDIO_DEFAULT_LEVEL,
   STUDIO_GOAL_PRESETS,
   STUDIO_LEVEL_OPTIONS,
-  STUDIO_PROGRESS_STAGES,
   STUDIO_SKILL_BAR_CLASSES,
 } from './exam-studio-shared';
 import { loadStudentPceRoadmap } from '../pce/pce-data';
@@ -61,7 +58,6 @@ const GOAL_PRESETS = STUDIO_GOAL_PRESETS;
 const DEFAULT_LEVEL = STUDIO_DEFAULT_LEVEL;
 const LEVEL_OPTIONS = STUDIO_LEVEL_OPTIONS;
 const SKILL_BAR_CLASSES = STUDIO_SKILL_BAR_CLASSES;
-const PROGRESS_STAGES = STUDIO_PROGRESS_STAGES;
 
 type WizardStep = 1 | 2 | 3;
 
@@ -113,9 +109,7 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
   const [autoStartExam, setAutoStartExam] = useState(false);
 
   const [step, setStep] = useState<WizardStep>(1);
-  const [progressPercent, setProgressPercent] = useState(0);
   const [generatedPaper, setGeneratedPaper] = useState<ExamPaperDetail | null>(null);
-  const progressTimerRef = useRef<number | null>(null);
 
   const goal = useMemo(() => GOAL_PRESETS.find((g) => g.id === goalId) ?? DEFAULT_GOAL, [goalId]);
   const level = useMemo(
@@ -153,14 +147,6 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
     return predictedBlueprint;
   }, [generatedPaper, predictedBlueprint, step]);
 
-  useEffect(() => {
-    return () => {
-      if (progressTimerRef.current !== null) {
-        window.clearInterval(progressTimerRef.current);
-      }
-    };
-  }, []);
-
   function toggleSkill(skill: ExamSkill) {
     setSelectedSkills((prev) => {
       if (prev.includes(skill)) {
@@ -190,28 +176,6 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
     setTopics((prev) => prev.filter((t) => t !== item));
   }
 
-  function startProgressTicker() {
-    if (progressTimerRef.current !== null) {
-      window.clearInterval(progressTimerRef.current);
-    }
-    setProgressPercent(18);
-    progressTimerRef.current = window.setInterval(() => {
-      setProgressPercent((prev) => {
-        if (prev >= 90) return prev;
-        const bump = prev < 45 ? 9 : prev < 72 ? 6 : 3;
-        return Math.min(90, prev + bump);
-      });
-    }, 650);
-  }
-
-  function stopProgressTicker(finalValue: number) {
-    if (progressTimerRef.current !== null) {
-      window.clearInterval(progressTimerRef.current);
-      progressTimerRef.current = null;
-    }
-    setProgressPercent(finalValue);
-  }
-
   async function launchAttempt(paperId: string, mode: 'exam' | 'practice') {
     const started = await action.send<{ attempt: { id: string } }>(
       `/exams/papers/${paperId}/attempts`,
@@ -237,7 +201,6 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
     }
     setStep(2);
     setGeneratedPaper(null);
-    startProgressTicker();
 
     void action.run(async () => {
       try {
@@ -257,14 +220,12 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
             ...(topicHint ? { topic_hint: topicHint } : {}),
           },
         });
-        stopProgressTicker(100);
         setGeneratedPaper(created);
         setStep(3);
         if (autoStartExam) {
           await launchAttempt(created.id, 'exam');
         }
       } catch (err) {
-        stopProgressTicker(0);
         setStep(1);
         throw err;
       }
@@ -280,16 +241,6 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
 
   const backHref = `/student/de-thi?ho-so=${encodeURIComponent(enrollment.id)}`;
   const kgFocusTopics = hubLoad.result.state === 'ready' ? hubLoad.result.data.kg_focus_topics : [];
-  const activeStageIdx =
-    progressPercent >= 96
-      ? 4
-      : progressPercent >= 80
-        ? 3
-        : progressPercent >= 50
-          ? 2
-          : progressPercent >= 25
-            ? 1
-            : 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -755,63 +706,16 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
           )}
 
           {step === 2 && (
-            <Card className="border-border bg-card shadow-xs">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-xl">Đang tạo đề thi...</CardTitle>
-                <CardDescription>
-                  Hệ thống đang phân tích yêu cầu và xây dựng bộ câu hỏi phù hợp.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex items-center gap-3">
-                  <Progress value={progressPercent} className="h-2.5 flex-1" />
-                  <span className="text-xs font-semibold text-foreground tabular-nums">
-                    {progressPercent}%
-                  </span>
-                </div>
-
-                <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-sm">
-                  {PROGRESS_STAGES.map((st, idx) => {
-                    const isDone = idx < activeStageIdx;
-                    const isCurrent = idx === activeStageIdx;
-                    const label =
-                      st.id === 'content' && generationMode === 'retrieval_only'
-                        ? 'Truy xuất bộ câu hỏi chuẩn hóa từ kho đề'
-                        : st.id === 'content' && generationMode === 'generate_only'
-                          ? 'AI đang biên soạn nội dung câu hỏi & rubric'
-                          : st.label;
-                    return (
-                      <li
-                        key={st.id}
-                        className={cn(
-                          'flex items-center gap-2.5',
-                          isDone || isCurrent ? 'text-foreground' : 'text-muted-foreground',
-                        )}
-                      >
-                        {isDone ? (
-                          <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                            <IconCheck size={12} stroke={2.5} aria-hidden="true" />
-                          </span>
-                        ) : isCurrent ? (
-                          <IconLoader2
-                            size={18}
-                            className="animate-spin text-primary"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <IconCircle
-                            size={18}
-                            className="text-muted-foreground/45"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className={cn(isCurrent && 'font-semibold')}>{label}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </CardContent>
-            </Card>
+            <ExamStudioProgressCard
+              title="Đang tạo đề thi…"
+              description={
+                generationMode === 'retrieval_only'
+                  ? 'Hệ thống đang truy xuất bộ câu hỏi chuẩn hóa từ kho đề theo cấu trúc đã chọn.'
+                  : generationMode === 'generate_only'
+                    ? 'Hệ thống đang gửi yêu cầu để AI biên soạn nội dung câu hỏi và rubric.'
+                    : 'Hệ thống đang truy xuất kho đề chuẩn hóa và bổ sung câu hỏi phù hợp theo mục tiêu.'
+              }
+            />
           )}
 
           {step === 3 && generatedPaper && (

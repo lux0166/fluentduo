@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { IconBook2, IconCheck, IconClock, IconGift, IconRoute } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
-import { loadScheduleLimits } from './availability-data';
+import { loadScheduleLimits, resolveSlotQueryRangeMs } from './availability-data';
 import { formatVnd } from './billing-types';
 import { onboardingPolicies } from './copy';
 import {
@@ -27,10 +27,8 @@ import {
   mapGoalToTrialTrack,
 } from './pce/pce-data';
 import {
-  DAY_MS,
   fullDay,
   getUserTimezone,
-  MAX_BOOKING_DAYS,
   timeLabelInTimezone,
   timeRange,
   timeRangeInTimezone,
@@ -39,8 +37,8 @@ import {
 } from './dates';
 import {
   isTrialTrackId,
+  TRIAL_TRACK_LABELS,
   TRIAL_TRACK_ORDER,
-  TRIAL_TRACKS,
   type TrialTrackId,
 } from './trial-lesson-data';
 import {
@@ -131,7 +129,7 @@ function EnrollCourseModal({
       ]);
       return {
         teachers: teachers.filter((teacher) => teacher.id !== userId),
-        maxRangeMs: limits?.max_range_ms ?? MAX_BOOKING_DAYS * DAY_MS,
+        maxRangeMs: resolveSlotQueryRangeMs(limits),
       };
     },
     { retainOnReload: true },
@@ -142,9 +140,7 @@ function EnrollCourseModal({
     [teachersLoad.result],
   );
   const maxRangeMs =
-    teachersLoad.result.state === 'ready'
-      ? teachersLoad.result.data.maxRangeMs
-      : MAX_BOOKING_DAYS * DAY_MS;
+    teachersLoad.result.state === 'ready' ? teachersLoad.result.data.maxRangeMs : null;
 
   const rankedTeachers = useMemo(
     () => rankTeachersForPlacement(teachers, placement),
@@ -171,9 +167,11 @@ function EnrollCourseModal({
   }, [rankedTeachers, teacherId, teachers, teachersLoad.result.state]);
 
   const slotsLoad = useLoad(
-    `student-catalog:slots:${teacherId}:${durationMinutes}:${maxRangeMs}`,
+    teacherId && maxRangeMs !== null
+      ? `student-catalog:slots:${teacherId}:${durationMinutes}:${maxRangeMs}`
+      : 'student-catalog:slots:skip',
     (signal) => {
-      if (!teacherId) return Promise.resolve<Slot[]>([]);
+      if (!teacherId || maxRangeMs === null) return Promise.resolve<Slot[]>([]);
       const now = new Date();
       const query = new URLSearchParams({
         teacher_id: teacherId,
@@ -890,7 +888,7 @@ export function StudentCatalogPage({
             >
               {TRIAL_TRACK_ORDER.map((trackId) => (
                 <option key={trackId} value={trackId}>
-                  {TRIAL_TRACKS[trackId].title}
+                  {TRIAL_TRACK_LABELS[trackId]}
                 </option>
               ))}
             </NativeSelect>

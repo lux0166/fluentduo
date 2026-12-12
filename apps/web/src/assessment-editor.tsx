@@ -8,7 +8,6 @@ import {
   aggregateCriterionScoresClient,
   computeAssessmentOverallSummaryClient,
   computeWeightedIeltsWritingBandClient,
-  FALLBACK_RUBRICS,
   formatNumberVi,
   formatScaleSubtitle,
   formatScoreWithUnit,
@@ -410,12 +409,7 @@ export function AssessmentEditor({
                     }));
                   }}
                 >
-                  {(activeRubrics.length
-                    ? activeRubrics
-                    : Object.values(FALLBACK_RUBRICS).filter(
-                        (r) => r.version !== 'historical-demo-v0',
-                      )
-                  ).map((item) => (
+                  {(activeRubrics.length ? activeRubrics : [rubricMeta]).map((item) => (
                     <option key={item.version} value={item.version}>
                       {formatScaleSubtitle(item)}
                     </option>

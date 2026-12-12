@@ -13,7 +13,7 @@ import type { StageItem, StageReport } from './stage-data';
 import { calendarDate, fullDay, timeLabel } from './dates';
 import {
   attainmentRequirementLabel,
-  FALLBACK_RUBRICS,
+  DEFAULT_NUMERIC_SCALE_RUBRIC,
   formatNumberVi,
   formatScoreWithUnit,
 } from './rubric-catalog';
@@ -29,7 +29,7 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from './componen
 import { Progress } from './components/ui/progress';
 import './rubrics.css';
 
-const DEFAULT_PLAN_RUBRIC = FALLBACK_RUBRICS['internal-v1'] as RubricMetadata;
+const DEFAULT_PLAN_RUBRIC = DEFAULT_NUMERIC_SCALE_RUBRIC;
 
 function formatPlanTargetScore(score: number, rubric?: RubricMetadata): string {
   if (rubric && score >= rubric.scale_min && score <= rubric.scale_max) {

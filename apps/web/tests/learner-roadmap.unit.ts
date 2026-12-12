@@ -12,8 +12,20 @@ import {
   resolveMilestoneState,
   skillScoreMap,
 } from '../src/learner-roadmap-utils';
-import { FALLBACK_RUBRICS } from '../src/rubric-catalog';
+import { DEFAULT_NUMERIC_SCALE_RUBRIC, type RubricMetadata } from '../src/rubric-catalog';
 import type { StageItem, StageReport } from '../src/stage-data';
+
+const IELTS_RUBRIC: RubricMetadata = {
+  version: 'ielts-academic-v1',
+  program: 'ielts_academic',
+  title: 'IELTS Academic v1',
+  scale_min: 0,
+  scale_max: 9,
+  step: 0.5,
+  unit_label: 'band',
+  aggregation_rule: 'mean_half_band',
+  review_status: 'approved',
+};
 
 function makePlanItem(overrides: Partial<Plan['items'][number]> = {}): Plan['items'][number] {
   return {
@@ -229,9 +241,8 @@ test('daysUntilTarget and formatRelativeTargetDate validate calendar dates and f
 });
 
 test('skillScoreMap guards rubric version mismatch and buildSkillTargetSummaries aggregates skills cleanly', () => {
-  const internalRubric = FALLBACK_RUBRICS['internal-v1'];
-  const ieltsRubric = FALLBACK_RUBRICS['ielts-academic-v1'];
-  if (!internalRubric || !ieltsRubric) throw new Error('Missing fallback rubrics');
+  const internalRubric = DEFAULT_NUMERIC_SCALE_RUBRIC;
+  const ieltsRubric = IELTS_RUBRIC;
   const assessment = makeAssessment({ rubric_version: 'internal-v1' });
 
   const matchedScores = skillScoreMap(assessment, internalRubric);

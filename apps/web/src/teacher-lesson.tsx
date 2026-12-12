@@ -475,8 +475,8 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                       </p>
                     ) : !eligibility.canMarkAttended ? (
                       <p className="muted">
-                        Đã đủ 15 phút chờ — có thể báo học viên vắng mặt ngay. Lựa chọn Đã học mở từ{' '}
-                        {timeLabel(lesson.ends_at)} ({tzLabel}).
+                        Đã đủ {eligibility.noshowGraceMinutes} phút chờ — có thể báo học viên vắng
+                        mặt ngay. Lựa chọn Đã học mở từ {timeLabel(lesson.ends_at)} ({tzLabel}).
                       </p>
                     ) : null}
                     <PreCompletionGoalPrompt lessonId={lesson.id} revision={lesson.version} />

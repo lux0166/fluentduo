@@ -308,6 +308,10 @@ export class TeacherCalendarService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
+    if (this.config.env.NODE_ENV === 'production') {
+      throw new AppError(503, 'GOOGLE_OAUTH_NOT_CONFIGURED');
+    }
+
     const sandboxUrl = `${redirectUri}?code=${encodeURIComponent(`sandbox_code_${actor.id.slice(0, 8)}`)}&state=${encodeURIComponent(state)}`;
     return {
       auth_url: sandboxUrl,

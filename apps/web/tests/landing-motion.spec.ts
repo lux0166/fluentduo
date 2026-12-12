@@ -64,7 +64,7 @@ test('keyboard switches lesson and disclosure states without transitional motion
   await live.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Sau buổi' })).toBeFocused();
-  await expect(page.getByRole('tabpanel')).toContainText('Sửa một câu và nói lại.');
+  await expect(page.getByRole('tabpanel')).toContainText('Lưu nhận xét, từ vựng và bài tập.');
 
   const disclosure = page.locator('.skills summary');
   await disclosure.focus();

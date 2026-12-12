@@ -11,8 +11,10 @@ import {
 import { toast } from 'sonner';
 import { ApiError, request, useLoad } from '../api';
 import type { Input, Output } from '../api';
+import { invalidateScheduleLimitsCache } from '../availability-data';
 import { errorCode, errorMessage } from '../copy';
 import { calendarDate, timeLabel } from '../dates';
+import { invalidatePlatformPolicyCache } from '../platform-policy';
 import { Heading, LoadState } from '../ui';
 import { AdminSystemSubnav } from './admin-subnav';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
@@ -63,30 +65,29 @@ function toMap(
 function readInt(
   map: Map<PlatformSettingKey, PlatformSettingItem>,
   key: PlatformSettingKey,
-  fallback: number,
 ): string {
   const val = map.get(key)?.value_json;
-  return typeof val === 'number' ? String(val) : String(fallback);
+  return typeof val === 'number' ? String(val) : '';
 }
 
 function itemsToForm(items: readonly PlatformSettingItem[]): FormState {
   const map = toMap(items);
   const hostsRaw = map.get('allowed_meeting_hosts')?.value_json;
-  const hosts = Array.isArray(hostsRaw) ? hostsRaw.join('\n') : 'meet.google.com\nzoom.us';
+  const hosts = Array.isArray(hostsRaw) ? hostsRaw.join('\n') : '';
   const vietqrRaw = map.get('vietqr_bank_config')?.value_json;
   const vietqr: VietQrConfigValue =
     vietqrRaw && typeof vietqrRaw === 'object' && !Array.isArray(vietqrRaw)
       ? (vietqrRaw as VietQrConfigValue)
       : {};
   return {
-    min_advance_booking_hours: readInt(map, 'min_advance_booking_hours', 2),
-    max_booking_days: readInt(map, 'max_booking_days', 30),
-    refund_notice_hours: readInt(map, 'refund_notice_hours', 12),
-    reschedule_notice_hours: readInt(map, 'reschedule_notice_hours', 12),
-    max_student_reschedules: readInt(map, 'max_student_reschedules', 2),
-    noshow_grace_minutes: readInt(map, 'noshow_grace_minutes', 15),
-    overdue_reminder_hours: readInt(map, 'overdue_reminder_hours', 2),
-    overdue_escalation_hours: readInt(map, 'overdue_escalation_hours', 24),
+    min_advance_booking_hours: readInt(map, 'min_advance_booking_hours'),
+    max_booking_days: readInt(map, 'max_booking_days'),
+    refund_notice_hours: readInt(map, 'refund_notice_hours'),
+    reschedule_notice_hours: readInt(map, 'reschedule_notice_hours'),
+    max_student_reschedules: readInt(map, 'max_student_reschedules'),
+    noshow_grace_minutes: readInt(map, 'noshow_grace_minutes'),
+    overdue_reminder_hours: readInt(map, 'overdue_reminder_hours'),
+    overdue_escalation_hours: readInt(map, 'overdue_escalation_hours'),
     allowed_meeting_hosts: hosts,
     bank_bin: vietqr.bank_bin ?? '',
     bank_account: vietqr.bank_account ?? '',
@@ -301,6 +302,8 @@ export function AdminPlatformSettingsPage() {
       });
       setOverrideData(updated);
       setForm(itemsToForm(updated.items));
+      invalidatePlatformPolicyCache();
+      invalidateScheduleLimitsCache();
       toast.success('Đã cập nhật cấu hình vận hành và áp dụng ngay.');
     } catch (caught) {
       if (

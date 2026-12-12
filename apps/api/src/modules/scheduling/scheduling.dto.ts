@@ -73,6 +73,8 @@ export const lessonDetailOutput = lessonOutput
         reschedule_block: z.string().nullable(),
         reschedule_limit: z.number().int().nullable(),
         reschedule_notice_hours: z.number().nullable(),
+        refund_notice_hours: z.number().nullable().optional(),
+        noshow_grace_minutes: z.number().int().min(0).optional(),
         reschedule_teacher_id: id.nullable(),
         can_edit_meeting: z.boolean(),
         can_report_teacher_no_show: z.boolean().optional(),

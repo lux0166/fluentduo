@@ -1,22 +1,59 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { IconArrowLeft, IconArrowRight } from '@tabler/icons-react';
+import { usePlatformPolicy, type PlatformPolicy } from './platform-policy';
 import { PublicCatalogFooter } from './public-catalog';
 import { PublicPage } from './public-page';
 import './public-catalog.css';
 
 export type LegalKind = 'terms' | 'privacy' | 'refund';
 
-const LEGAL_CONTENT: Record<
-  LegalKind,
-  {
-    title: string;
-    pageTitle: string;
-    updatedAt: string;
-    lead: string;
-    sections: Array<{ heading: string; paragraphs: string[]; bullets?: string[] }>;
-  }
-> = {
+interface LegalDocument {
+  title: string;
+  pageTitle: string;
+  updatedAt: string;
+  lead: string;
+  sections: Array<{ heading: string; paragraphs: string[]; bullets?: string[] }>;
+}
+
+function buildRefundLegalDocument(policy: PlatformPolicy | undefined): LegalDocument {
+  const cancellationBullets = policy
+    ? [
+        `Hủy trước giờ bắt đầu từ ${policy.refund_notice_hours} giờ trở lên: buổi học đã giữ chỗ được hoàn trả nguyên vẹn vào số buổi còn lại.`,
+        `Hủy khi còn dưới ${policy.refund_notice_hours} giờ: buổi học được tính là đã sử dụng (hệ thống hiển thị cảnh báo rõ trước khi bạn xác nhận).`,
+        `Đổi giờ học: có thể thực hiện trước giờ bắt đầu ít nhất ${policy.reschedule_notice_hours} giờ, tối đa ${policy.max_student_reschedules} lần cho mỗi chuỗi buổi học.`,
+        'Trường hợp giáo viên vắng mặt (teacher_no_show) hoặc lỗi kỹ thuật được xác nhận: học viên được hoàn lại 1 buổi vào quỹ tín chỉ.',
+      ]
+    : [
+        'Hủy đúng thời hạn thông báo trước giờ bắt đầu theo cấu hình vận hành hiện hành: buổi học đã giữ chỗ được hoàn trả nguyên vẹn vào số buổi còn lại.',
+        'Hủy muộn sau mốc thông báo: buổi học được tính là đã sử dụng (hệ thống luôn hiển thị cảnh báo rõ trước khi bạn xác nhận).',
+        'Trường hợp giáo viên vắng mặt (teacher_no_show) hoặc lỗi kỹ thuật được xác nhận: học viên được hoàn lại 1 buổi vào quỹ tín chỉ.',
+      ];
+
+  return {
+    title: 'Chính sách hoàn tiền và hủy buổi',
+    pageTitle: 'Chính sách hoàn tiền và hủy buổi · FluentDuo',
+    updatedAt: 'Cập nhật lần cuối: 12/2026',
+    lead: 'Quy định minh bạch về thời hạn hủy buổi học, hoàn trả số buổi khả dụng và hoàn tiền theo từng lô giao dịch.',
+    sections: [
+      {
+        heading: '1. Hủy hoặc đổi giờ buổi học 1 kèm 1',
+        paragraphs: [
+          'Hệ thống áp dụng mốc thông báo trước giờ bắt đầu để đảm bảo quyền lợi cho cả học viên và lịch trống của giáo viên:',
+        ],
+        bullets: cancellationBullets,
+      },
+      {
+        heading: '2. Hoàn tiền gói buổi chưa sử dụng',
+        paragraphs: [
+          'Học viên có thể gửi yêu cầu hoàn tiền cho các buổi khả dụng chưa sử dụng kèm thông tin tài khoản ngân hàng nhận hoàn tiền. Yêu cầu được đối soát theo từng lô thanh toán thực tế (FIFO) trước khi chi trả.',
+        ],
+      },
+    ],
+  };
+}
+
+const STATIC_LEGAL_CONTENT: Record<Exclude<LegalKind, 'refund'>, LegalDocument> = {
   terms: {
     title: 'Điều khoản sử dụng',
     pageTitle: 'Điều khoản sử dụng · FluentDuo',
@@ -73,35 +110,12 @@ const LEGAL_CONTENT: Record<
       },
     ],
   },
-  refund: {
-    title: 'Chính sách hoàn tiền và hủy buổi',
-    pageTitle: 'Chính sách hoàn tiền và hủy buổi · FluentDuo',
-    updatedAt: 'Cập nhật lần cuối: 12/2026',
-    lead: 'Quy định minh bạch về thời hạn hủy buổi học, hoàn trả số buổi khả dụng và hoàn tiền theo từng lô giao dịch.',
-    sections: [
-      {
-        heading: '1. Hủy hoặc đổi giờ buổi học 1 kèm 1',
-        paragraphs: [
-          'Hệ thống áp dụng mốc thông báo trước giờ bắt đầu để đảm bảo quyền lợi cho cả học viên và lịch trống của giáo viên:',
-        ],
-        bullets: [
-          'Hủy trước giờ bắt đầu từ 12 giờ trở lên: buổi học đã giữ chỗ được hoàn trả nguyên vẹn vào số buổi còn lại.',
-          'Hủy khi còn dưới 12 giờ: buổi học được tính là đã sử dụng (hệ thống hiển thị cảnh báo rõ trước khi bạn xác nhận).',
-          'Trường hợp giáo viên vắng mặt (teacher_no_show) hoặc lỗi kỹ thuật được xác nhận: học viên được hoàn lại 1 buổi vào quỹ tín chỉ.',
-        ],
-      },
-      {
-        heading: '2. Hoàn tiền gói buổi chưa sử dụng',
-        paragraphs: [
-          'Học viên có thể gửi yêu cầu hoàn tiền cho các buổi khả dụng chưa sử dụng kèm thông tin tài khoản ngân hàng nhận hoàn tiền. Yêu cầu được đối soát theo từng lô thanh toán thực tế (FIFO) trước khi chi trả.',
-        ],
-      },
-    ],
-  },
 };
 
 export function PublicLegalPage({ kind }: { kind: LegalKind }) {
-  const doc = LEGAL_CONTENT[kind];
+  const policyLoad = usePlatformPolicy();
+  const policy = policyLoad.result.state === 'ready' ? policyLoad.result.data : undefined;
+  const doc = kind === 'refund' ? buildRefundLegalDocument(policy) : STATIC_LEGAL_CONTENT[kind];
 
   useEffect(() => {
     document.title = doc.pageTitle;

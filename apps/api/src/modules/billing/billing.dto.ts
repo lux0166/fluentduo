@@ -640,12 +640,21 @@ export const referralRewardOutput = z
   })
   .strict();
 
+export const referralRewardPolicyOutput = z
+  .object({
+    discount_vnd: money,
+    min_order_vnd: money,
+    valid_days: z.number().int().positive(),
+  })
+  .strict();
+
 export const referralSummaryOutput = z
   .object({
     code: z.string(),
     applied_referral_code: z.string().nullable(),
     referral_count: count,
     rewarded_count: count,
+    reward_policy: referralRewardPolicyOutput,
     rewards: z.array(referralRewardOutput),
   })
   .strict();

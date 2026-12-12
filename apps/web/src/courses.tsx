@@ -1073,7 +1073,10 @@ export function Courses() {
                         {course.title}
                       </span>
                       <span className="font-mono text-xs text-muted-foreground">
-                        {course.code} · {course.lesson_duration_minutes ?? 60} phút/buổi
+                        {course.code}
+                        {course.lesson_duration_minutes != null
+                          ? ` · ${course.lesson_duration_minutes} phút/buổi`
+                          : ''}
                         {course.cefr_from || course.cefr_to
                           ? ` · ${course.cefr_from ?? 'Pre-A1'}–${course.cefr_to ?? 'C2'}`
                           : ''}

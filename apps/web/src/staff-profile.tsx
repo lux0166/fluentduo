@@ -14,6 +14,7 @@ import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './components/ui/card';
 import { NotificationPreferencesCard } from './notification-preferences-card';
+import { formatAllowedMeetingHosts, usePlatformPolicy } from './platform-policy';
 import { SessionDevicesCard } from './session-devices-card';
 import { normalizeTeacherCertifications } from './teacher-certifications';
 import { TeacherGoogleCalendarCard } from './teacher-google-calendar-card';
@@ -306,6 +307,14 @@ function DefaultMeetingForm({
   const [fieldError, setFieldError] = useState('');
   const [notice, setNotice] = useState('');
   const action = useAction();
+  const policyLoad = usePlatformPolicy();
+  const allowedHosts =
+    policyLoad.result.state === 'ready' &&
+    Array.isArray(policyLoad.result.data.allowed_meeting_hosts)
+      ? policyLoad.result.data.allowed_meeting_hosts
+      : [];
+  const hostsLabel = formatAllowedMeetingHosts(allowedHosts);
+  const firstHost = allowedHosts[0];
 
   async function submitPatch(nextUrl: string | null, successMessage: string) {
     onClearConflict();
@@ -366,7 +375,9 @@ function DefaultMeetingForm({
         }
         if (!safe || !safe.host || hasPort) {
           setFieldError(
-            'Dán liên kết HTTPS hợp lệ từ meet.google.com hoặc zoom.us (không kèm cổng hoặc mật khẩu).',
+            hostsLabel
+              ? `Dán liên kết HTTPS hợp lệ từ ${hostsLabel} (không kèm cổng hoặc mật khẩu).`
+              : 'Dán liên kết phòng học HTTPS hợp lệ theo danh sách tên miền được phép (không kèm cổng hoặc mật khẩu).',
           );
           document.getElementById('default-meeting-url')?.focus();
           return;
@@ -378,13 +389,17 @@ function DefaultMeetingForm({
       <Field
         id="default-meeting-url"
         label="Liên kết phòng học mặc định"
-        help="Chỉ hỗ trợ HTTPS trên meet.google.com hoặc zoom.us (ví dụ: https://meet.google.com/abc-defg-hij)."
+        help={
+          hostsLabel
+            ? `Chỉ hỗ trợ liên kết HTTPS thuộc tên miền được phép: ${hostsLabel}.`
+            : 'Chỉ hỗ trợ liên kết phòng học HTTPS thuộc danh sách tên miền được cấu hình.'
+        }
         error={fieldError}
       >
         <input
           id="default-meeting-url"
           type="url"
-          placeholder="https://meet.google.com/..."
+          placeholder={firstHost ? `https://${firstHost}/...` : 'https://...'}
           maxLength={2048}
           value={urlInput}
           disabled={action.busy}
