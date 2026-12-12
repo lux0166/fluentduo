@@ -11,7 +11,10 @@ import {
 import { CreditExpiryWorkerService } from '../../apps/api/src/modules/billing/credit-expiry-worker.service';
 import { TicketsService } from '../../apps/api/src/modules/messaging/tickets.service';
 import type { TicketsRepository } from '../../apps/api/src/modules/messaging/tickets.repository';
-import { renderOutboxEmailContent } from '../../apps/api/src/modules/notifications/notification-email';
+import {
+  renderOutboxEmailContent,
+  sendOutboxEmail,
+} from '../../apps/api/src/modules/notifications/notification-email';
 import {
   inferNotificationDeepLink,
   sendLowFitAlerts,
@@ -1129,4 +1132,69 @@ test('Review Fix E: requireFirstPurchaseTeacher fails CLOSED when is_listed_publ
     }),
     (err: unknown) => err instanceof AppError && err.code === 'TEACHER_UNAVAILABLE',
   );
+});
+
+test('Outbox email: omits duplicate title paragraph when payload.title matches subject and keeps distinct subtitles', () => {
+  const same = renderOutboxEmailContent(
+    'lesson.booked',
+    'Buổi học mới đã được đặt',
+    {
+      title: 'Buổi học mới đã được đặt',
+      body: 'Bạn có một buổi học mới lúc 09:00 12/12/2026 (GMT+7).',
+      action_url: '/teacher/buoi-hoc/abc',
+    },
+    'https://www.fluentduo.tech',
+  );
+  const headingMatches = same.html.match(/Buổi học mới đã được đặt/g) ?? [];
+  assert.equal(headingMatches.length, 1, 'Expected subject/title rendered once, not duplicated');
+  assert.ok(same.html.includes('Xem chi tiết</a>'));
+  assert.ok(same.html.includes('href="https://www.fluentduo.tech/teacher/buoi-hoc/abc"'));
+
+  const distinct = renderOutboxEmailContent(
+    'lesson.booked',
+    '[FluentDuo] Lịch học mới',
+    {
+      title: 'Buổi học 1-1 lúc 09:00',
+      body: 'Chi tiết lịch học.',
+      action_url: '/student/lich-hoc/abc',
+    },
+    'https://www.fluentduo.tech',
+  );
+  assert.ok(distinct.html.includes('[FluentDuo] Lịch học mới'));
+  assert.ok(distinct.html.includes('Buổi học 1-1 lúc 09:00'));
+});
+
+test('Outbox email: sendOutboxEmail skips undeliverable .invalid addresses on Resend without calling fetch', async () => {
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = (async () => {
+    fetchCalls++;
+    return new Response(JSON.stringify({ id: 're_unexpected' }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const env = {
+      APP_ORIGIN: 'https://www.fluentduo.tech',
+      SIGNUP_EMAIL_TRANSPORT: 'resend',
+      SIGNUP_EMAIL_FROM: 'welcome@mail.fluentduo.tech',
+      SIGNUP_EMAIL_API_KEY: 're_test_key',
+    } as AppConfig['env'];
+
+    const res = await sendOutboxEmail(env, {
+      outboxId: randomUUID(),
+      dedupeKey: 'test:invalid-domain',
+      to: 'giaovien.mau2@fluentduo.invalid',
+      templateKey: 'lesson.booked',
+      subject: 'Buổi học mới đã được đặt',
+      payload: {
+        title: 'Buổi học mới đã được đặt',
+        body: 'Nội dung test.',
+        action_url: '/teacher/buoi-hoc/123',
+      },
+    });
+    assert.equal(res.providerMessageId, 'skipped:undeliverable');
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
