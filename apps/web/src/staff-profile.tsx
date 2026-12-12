@@ -338,7 +338,7 @@ function DefaultMeetingForm({
         const code = errorCode(error);
         if (code === 'VERSION_CONFLICT') {
           const conflictMsg =
-            'Thông tin vừa thay đổi ở nơi khác — đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
+            'Thông tin vừa thay đổi ở nơi khác. Hệ thống đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
           onConflict(conflictMsg);
           return conflictMsg;
         }
@@ -490,7 +490,7 @@ function PayoutAccountForm({
             const code = errorCode(error);
             if (code === 'VERSION_CONFLICT') {
               const conflictMsg =
-                'Thông tin vừa thay đổi ở nơi khác — đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
+                'Thông tin vừa thay đổi ở nơi khác. Hệ thống đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
               onConflict(conflictMsg);
               return conflictMsg;
             }
@@ -666,7 +666,7 @@ function PublicTeacherProfileForm({
       (error) => {
         if (errorCode(error) === 'VERSION_CONFLICT') {
           const msg =
-            'Thông tin vừa thay đổi ở nơi khác — đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
+            'Thông tin vừa thay đổi ở nơi khác. Hệ thống đã tải phiên bản mới nhất, hãy kiểm tra và lưu lại.';
           onConflict(msg);
           return msg;
         }
@@ -682,7 +682,7 @@ function PublicTeacherProfileForm({
       )}
       {typeof initial.avg_rating === 'number' && (
         <p className="text-sm text-muted-foreground">
-          Đánh giá trung bình: <strong>{initial.avg_rating.toFixed(1)} ★</strong> (
+          Đánh giá trung bình: <strong>{initial.avg_rating.toFixed(1)}/5</strong> (
           {initial.review_count ?? 0} lượt đánh giá)
         </p>
       )}

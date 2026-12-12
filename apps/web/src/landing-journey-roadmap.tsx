@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { request, useLoad } from './api';
 import type { Output } from './api';
@@ -124,7 +124,7 @@ export function JourneyRoadmap() {
         {coursesLoad.result.state === 'loading' ? (
           <div className="roadmap-workbench" role="status" aria-live="polite">
             <div className="roadmap-result">
-              <p className="microcopy">Đang tải danh sách khóa học từ hệ thống…</p>
+              <p className="microcopy">Đang tải danh sách khóa học…</p>
             </div>
           </div>
         ) : coursesLoad.result.state === 'error' ? (
@@ -234,13 +234,10 @@ export function JourneyRoadmap() {
                       : 'Đánh giá đầu vào'}
                   </span>
                 </div>
-                <div className="map-route map-route-active">
-                  <h3 id="active-route-label">
-                    {active.title} <span>· Đang xem</span>
-                  </h3>
-                  <ol aria-labelledby="active-route-label" id="roadmap-stages">
-                    {(active.syllabus_json && active.syllabus_json.length > 0
-                      ? active.syllabus_json
+                {(() => {
+                  const activeStages =
+                    active.syllabus_json && active.syllabus_json.length > 0
+                      ? active.syllabus_json.slice(0, 4)
                       : [
                           {
                             title: active.title,
@@ -248,35 +245,58 @@ export function JourneyRoadmap() {
                               active.description ??
                               `${active.package_units} buổi học trực tuyến 1–1 cùng giáo viên.`,
                           },
-                        ]
-                    ).map((stage, idx) => (
-                      <li key={`${active.id}:stage:${idx}`}>
-                        <strong>{stage.title}</strong>
-                        <span>
-                          {stage.description ??
-                            (typeof stage.lessons_count === 'number' && stage.lessons_count > 0
-                              ? `${stage.lessons_count} buổi học 1–1`
-                              : `${active.package_units} buổi học 1–1`)}
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-                {reference && (
-                  <div className="map-route map-route-reference">
-                    <h3 id="reference-route-label">
-                      {reference.title} <span>· Để so sánh</span>
-                    </h3>
-                    <ol aria-labelledby="reference-route-label" id="reference-stages">
-                      {(reference.syllabus_json && reference.syllabus_json.length > 0
-                        ? reference.syllabus_json
-                        : [{ title: reference.title }]
-                      ).map((stage, idx) => (
-                        <li key={`${reference.id}:ref:${idx}`}>{stage.title}</li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
+                        ];
+                  const activeCols = Math.max(1, Math.min(activeStages.length, 4));
+                  const referenceStages = reference
+                    ? reference.syllabus_json && reference.syllabus_json.length > 0
+                      ? reference.syllabus_json.slice(0, 4)
+                      : [{ title: reference.title }]
+                    : [];
+                  const referenceCols = Math.max(1, Math.min(referenceStages.length, 4));
+                  return (
+                    <>
+                      <div className="map-route map-route-active">
+                        <h3 id="active-route-label">
+                          {active.title} <span>· Đang xem</span>
+                        </h3>
+                        <ol
+                          aria-labelledby="active-route-label"
+                          id="roadmap-stages"
+                          style={{ '--stage-cols': String(activeCols) } as CSSProperties}
+                        >
+                          {activeStages.map((stage, idx) => (
+                            <li key={`${active.id}:stage:${idx}`}>
+                              <strong>{stage.title}</strong>
+                              <span>
+                                {stage.description ??
+                                  (typeof stage.lessons_count === 'number' &&
+                                  stage.lessons_count > 0
+                                    ? `${stage.lessons_count} buổi học 1–1`
+                                    : `${active.package_units} buổi học 1–1`)}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                      {reference && (
+                        <div className="map-route map-route-reference">
+                          <h3 id="reference-route-label">
+                            {reference.title} <span>· Để so sánh</span>
+                          </h3>
+                          <ol
+                            aria-labelledby="reference-route-label"
+                            id="reference-stages"
+                            style={{ '--stage-cols': String(referenceCols) } as CSSProperties}
+                          >
+                            {referenceStages.map((stage, idx) => (
+                              <li key={`${reference.id}:ref:${idx}`}>{stage.title}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
               <div className="roadmap-practice">
                 <div>

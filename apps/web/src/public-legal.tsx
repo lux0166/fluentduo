@@ -22,12 +22,12 @@ function buildRefundLegalDocument(policy: PlatformPolicy | undefined): LegalDocu
         `Hủy trước giờ bắt đầu từ ${policy.refund_notice_hours} giờ trở lên: buổi học đã giữ chỗ được hoàn trả nguyên vẹn vào số buổi còn lại.`,
         `Hủy khi còn dưới ${policy.refund_notice_hours} giờ: buổi học được tính là đã sử dụng (hệ thống hiển thị cảnh báo rõ trước khi bạn xác nhận).`,
         `Đổi giờ học: có thể thực hiện trước giờ bắt đầu ít nhất ${policy.reschedule_notice_hours} giờ, tối đa ${policy.max_student_reschedules} lần cho mỗi chuỗi buổi học.`,
-        'Trường hợp giáo viên vắng mặt (teacher_no_show) hoặc lỗi kỹ thuật được xác nhận: học viên được hoàn lại 1 buổi vào quỹ tín chỉ.',
+        'Trường hợp giáo viên vắng mặt hoặc lỗi kỹ thuật được xác nhận: học viên được hoàn lại 1 buổi vào quỹ tín chỉ.',
       ]
     : [
         'Hủy đúng thời hạn thông báo trước giờ bắt đầu theo cấu hình vận hành hiện hành: buổi học đã giữ chỗ được hoàn trả nguyên vẹn vào số buổi còn lại.',
         'Hủy muộn sau mốc thông báo: buổi học được tính là đã sử dụng (hệ thống luôn hiển thị cảnh báo rõ trước khi bạn xác nhận).',
-        'Trường hợp giáo viên vắng mặt (teacher_no_show) hoặc lỗi kỹ thuật được xác nhận: học viên được hoàn lại 1 buổi vào quỹ tín chỉ.',
+        'Trường hợp giáo viên vắng mặt hoặc lỗi kỹ thuật được xác nhận: học viên được hoàn lại 1 buổi vào quỹ tín chỉ.',
       ];
 
   return {
@@ -134,9 +134,9 @@ export function PublicLegalPage({ kind }: { kind: LegalKind }) {
           <IconArrowLeft size={16} aria-hidden="true" />
           Về trang giới thiệu
         </Link>
-        <p className="catalog-kicker">{doc.updatedAt}</p>
         <h1 className="public-title">{doc.title}</h1>
         <p className="catalog-lead">{doc.lead}</p>
+        <p className="text-xs text-[var(--lp-text-muted)]">{doc.updatedAt}</p>
       </div>
 
       {doc.sections.map((section) => (

@@ -97,13 +97,17 @@ export function JourneyLesson() {
           <div className="mt-8 grid gap-4 border-t border-[var(--editorial-rule)] pt-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-lg font-semibold text-[var(--lp-text)]">
-                Giáo viên đang mở lịch trên hệ thống
+                Giáo viên đang mở lịch
               </h3>
               <Link className="journey-text-link" to="/giao-vien">
                 Xem tất cả giáo viên <span aria-hidden="true">→</span>
               </Link>
             </div>
-            <div className="grid gap-4 md:grid-cols-3">
+            <div
+              className={
+                teachers.length <= 2 ? 'grid gap-4 md:grid-cols-2' : 'grid gap-4 md:grid-cols-3'
+              }
+            >
               {teachers.map((teacher) => (
                 <article
                   key={teacher.id}

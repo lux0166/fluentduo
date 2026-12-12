@@ -334,7 +334,7 @@ export function AdminVietQrCard({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                        <span className="text-xs font-medium text-muted-foreground">
                           VietQR Napas247
                         </span>
                         <h3 className="font-mono text-sm font-semibold">

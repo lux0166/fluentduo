@@ -39,6 +39,7 @@ let limitsCacheGeneration = 0;
 export function invalidateScheduleLimitsCache() {
   limitsCacheGeneration += 1;
   cachedLimits = undefined;
+  setLatestSchedulingPolicy(undefined);
   if (limitsInFlight) {
     limitsInFlight.controller.abort();
     limitsInFlight = undefined;
@@ -47,7 +48,10 @@ export function invalidateScheduleLimitsCache() {
 
 registerSessionCacheClearer(invalidateScheduleLimitsCache);
 
-export async function loadScheduleLimits(signal: AbortSignal): Promise<ScheduleLimits> {
+async function loadScheduleLimitsAttempt(
+  signal: AbortSignal,
+  allowRetry: boolean,
+): Promise<ScheduleLimits> {
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (cachedLimits && cachedLimits.expiresAt > Date.now()) {
     return cachedLimits.value;
@@ -123,10 +127,18 @@ export async function loadScheduleLimits(signal: AbortSignal): Promise<ScheduleL
         if (settled) return;
         settled = true;
         signal.removeEventListener('abort', onAbort);
+        if (allowRetry && !signal.aborted && limitsCacheGeneration !== activeEntry.generation) {
+          loadScheduleLimitsAttempt(signal, false).then(resolve, reject);
+          return;
+        }
         reject(error);
       },
     );
   });
+}
+
+export function loadScheduleLimits(signal: AbortSignal): Promise<ScheduleLimits> {
+  return loadScheduleLimitsAttempt(signal, true);
 }
 export const availabilityFields = {
   starts_at: 'Chọn ngày và giờ bắt đầu hợp lệ.',

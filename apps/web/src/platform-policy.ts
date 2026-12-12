@@ -67,7 +67,10 @@ export function isPlatformPolicy(value: unknown): value is PlatformPolicy {
   );
 }
 
-export async function loadPlatformPolicy(signal: AbortSignal): Promise<PlatformPolicy> {
+async function loadPlatformPolicyAttempt(
+  signal: AbortSignal,
+  allowRetry: boolean,
+): Promise<PlatformPolicy> {
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (cachedPolicy && cachedPolicy.expiresAt > Date.now()) {
     return cachedPolicy.value;
@@ -125,10 +128,18 @@ export async function loadPlatformPolicy(signal: AbortSignal): Promise<PlatformP
         if (settled) return;
         settled = true;
         signal.removeEventListener('abort', onAbort);
+        if (allowRetry && !signal.aborted && policyCacheGeneration !== activeEntry.generation) {
+          loadPlatformPolicyAttempt(signal, false).then(resolve, reject);
+          return;
+        }
         reject(error);
       },
     );
   });
+}
+
+export function loadPlatformPolicy(signal: AbortSignal): Promise<PlatformPolicy> {
+  return loadPlatformPolicyAttempt(signal, true);
 }
 
 export function usePlatformPolicy() {

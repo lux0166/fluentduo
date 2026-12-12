@@ -136,7 +136,6 @@ export function PublicCoursesPage() {
             <IconArrowLeft size={16} aria-hidden="true" />
             Về trang giới thiệu
           </Link>
-          <p className="catalog-kicker">Danh mục khóa học</p>
           <h1 className="public-title">Khóa học tiếng Anh 1 kèm 1</h1>
           <p className="catalog-lead">
             Chọn lộ trình theo trình độ CEFR, thời lượng buổi học và mục tiêu thực tế của bạn. Đăng
@@ -318,7 +317,6 @@ export function PublicTeachersPage() {
             <IconArrowLeft size={16} aria-hidden="true" />
             Về trang giới thiệu
           </Link>
-          <p className="catalog-kicker">Giảng viên 1 kèm 1</p>
           <h1 className="public-title">Đội ngũ giáo viên FluentDuo</h1>
           <p className="catalog-lead">
             Xem chuyên môn, kinh nghiệm giảng dạy, chứng chỉ và đánh giá thực tế từ học viên trước

@@ -267,7 +267,7 @@ export function TrialLessonPage() {
                       <p className="text-xs font-medium text-foreground">{matchReason}</p>
                     )}
                     {syllabus.length > 0 && (
-                      <ol className="m-0 grid gap-1 border-t border-border pt-2 pl-4 text-xs text-muted-foreground">
+                      <ol className="m-0 grid list-none gap-1 border-t border-border pt-2 pl-0 text-xs text-muted-foreground">
                         {syllabus.slice(0, 3).map((mod, idx) => (
                           <li key={`${course.id}:mod:${idx}`}>
                             <strong className="font-medium text-foreground">{mod.title}</strong>
@@ -311,7 +311,7 @@ export function TrialLessonPage() {
         ) : teachers.length === 0 ? (
           <Empty>Hiện chưa có hồ sơ giáo viên công khai.</Empty>
         ) : (
-          <div className="trial-track-grid">
+          <div className={teachers.length <= 2 ? 'grid gap-4 md:grid-cols-2' : 'trial-track-grid'}>
             {teachers.map((teacher) => (
               <article key={teacher.id} className="trial-track-card">
                 <div className="grid gap-2">

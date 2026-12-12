@@ -4,7 +4,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { ApiError } from '../src/api';
 import { buildRecurringAvailabilitySlots } from '../src/availability-batch-modal';
-import { resolveSlotQueryRangeMs } from '../src/availability-data';
+import {
+  invalidateScheduleLimitsCache,
+  loadScheduleLimits,
+  resolveSlotQueryRangeMs,
+} from '../src/availability-data';
 import { errorMessage, formatDynamicPolicyError } from '../src/copy';
 import { resolveCompletionEligibility } from '../src/learner-schedule-utils';
 import {
@@ -410,4 +414,134 @@ test('buildRecurringAvailabilitySlots respects dynamic minDurationMinutes instea
     minDurationMinutes: 60,
   });
   assert.match(customMin.error ?? '', /60 phút/);
+});
+
+test('loadPlatformPolicy retries transparently when cache is invalidated mid-flight for an active caller', async () => {
+  invalidatePlatformPolicyCache();
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    const callNumber = calls;
+    if (callNumber === 1) {
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+          once: true,
+        });
+      });
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          min_advance_booking_hours: 4,
+          max_booking_days: 60,
+          refund_notice_hours: 24,
+          reschedule_notice_hours: 18,
+          max_student_reschedules: 3,
+          noshow_grace_minutes: 20,
+          allowed_meeting_hosts: ['meet.google.com'],
+          standard_lesson_duration_minutes: 50,
+          referral_reward_vnd: 150_000,
+          referral_min_order_vnd: 300_000,
+          referral_valid_days: 45,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+  }) as typeof fetch;
+
+  try {
+    const caller = new AbortController();
+    const pending = loadPlatformPolicy(caller.signal);
+    assert.equal(calls, 1);
+
+    // Mid-flight invalidation (e.g. login clearSessionToken or admin saving settings)
+    invalidatePlatformPolicyCache();
+
+    const resolved = await pending;
+    assert.equal(calls, 2);
+    assert.equal(resolved.refund_notice_hours, 24);
+    assert.equal(getLatestSchedulingPolicy()?.refund_notice_hours, 24);
+  } finally {
+    globalThis.fetch = originalFetch;
+    invalidatePlatformPolicyCache();
+  }
+});
+
+test('loadScheduleLimits retries transparently on mid-flight invalidation and clears latest scheduling policy', async () => {
+  invalidateScheduleLimitsCache();
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    const callNumber = calls;
+    if (callNumber === 1) {
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+          once: true,
+        });
+      });
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          min_availability_ms: 1_800_000,
+          max_range_ms: 45 * 86_400_000,
+          min_advance_booking_hours: 3,
+          max_booking_days: 45,
+          refund_notice_hours: 18,
+          reschedule_notice_hours: 16,
+          max_student_reschedules: 4,
+          noshow_grace_minutes: 10,
+          allowed_meeting_hosts: ['zoom.us'],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+  }) as typeof fetch;
+
+  try {
+    const caller = new AbortController();
+    const pending = loadScheduleLimits(caller.signal);
+    assert.equal(calls, 1);
+
+    invalidateScheduleLimitsCache();
+
+    const resolved = await pending;
+    assert.equal(calls, 2);
+    assert.equal(resolved.max_booking_days, 45);
+    assert.equal(getLatestSchedulingPolicy()?.max_booking_days, 45);
+
+    invalidateScheduleLimitsCache();
+    assert.equal(getLatestSchedulingPolicy(), undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+    invalidateScheduleLimitsCache();
+  }
+});
+
+test('public legal and landing pages contain zero leaked code enums or unslop copy tells', () => {
+  const srcDir = path.join(import.meta.dirname, '..', 'src');
+  const publicLegal = readFileSync(path.join(srcDir, 'public-legal.tsx'), 'utf8');
+  assert.doesNotMatch(publicLegal, /\(teacher_no_show\)/);
+  assert.doesNotMatch(publicLegal, /catalog-kicker/);
+
+  const publicCatalog = readFileSync(path.join(srcDir, 'public-catalog.tsx'), 'utf8');
+  assert.doesNotMatch(publicCatalog, /catalog-kicker/);
+
+  const landingLesson = readFileSync(path.join(srcDir, 'landing-journey-lesson.tsx'), 'utf8');
+  assert.doesNotMatch(landingLesson, /trên hệ thống/);
+
+  const landingRoadmap = readFileSync(path.join(srcDir, 'landing-journey-roadmap.tsx'), 'utf8');
+  assert.doesNotMatch(landingRoadmap, /từ hệ thống/);
 });
