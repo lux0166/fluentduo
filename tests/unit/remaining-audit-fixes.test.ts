@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { UserRepository } from '../../apps/api/src/modules/identity/infrastructure/user.repository';
 import { EnrollmentChangesService } from '../../apps/api/src/modules/academics/enrollment-changes.service';
 import type { AcademicsRepository } from '../../apps/api/src/modules/academics/academics.repository';
 import {
@@ -1208,4 +1209,18 @@ test('Outbox email: sendOutboxEmail skips undeliverable .invalid addresses on Re
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('Deadlock prevention: UserRepository.lock acquires FOR NO KEY UPDATE so FK FOR KEY SHARE checks cannot AB-BA deadlock', async () => {
+  let capturedSql = '';
+  const tx: SqlClient = {
+    query: async <T extends object>(sql: string) => {
+      capturedSql = sql;
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+  const repo = new UserRepository({} as Database);
+  await repo.lock(tx, randomUUID());
+  assert.match(capturedSql, /\bFOR NO KEY UPDATE OF u\b/);
+  assert.doesNotMatch(capturedSql, /\bFOR UPDATE\b/);
 });

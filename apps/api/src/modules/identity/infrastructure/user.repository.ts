@@ -87,9 +87,12 @@ export class UserRepository {
     ).rows[0];
   }
   async lock(tx: SqlClient, id: string): Promise<CredentialUser | undefined> {
+    // Use FOR NO KEY UPDATE instead of FOR UPDATE so concurrent foreign-key checks
+    // (FOR KEY SHARE from learning_packages, notifications, sessions, etc.) do not
+    // AB-BA deadlock with UserService transactions that later lock enrollments/lessons.
     return (
       await tx.query<CredentialUser>(
-        `SELECT ${SAFE_COLUMNS},u.password_hash,${ROLES_COLUMN},${PERMISSIONS_COLUMN},${ADMIN_ROLES_COLUMN} FROM users u WHERE u.id=$1 FOR UPDATE OF u`,
+        `SELECT ${SAFE_COLUMNS},u.password_hash,${ROLES_COLUMN},${PERMISSIONS_COLUMN},${ADMIN_ROLES_COLUMN} FROM users u WHERE u.id=$1 FOR NO KEY UPDATE OF u`,
         [id],
       )
     ).rows[0];
