@@ -587,11 +587,12 @@ const envSchema = z
       const stunUrls = data.CLASSROOM_STUN_URLS.split(',')
         .map((value) => value.trim())
         .filter(Boolean);
-      if (stunUrls.length === 0 || stunUrls.some((url) => !/^stuns?:[^\s]+$/i.test(url))) {
+      if (stunUrls.length === 0 || stunUrls.some((url) => !/^stuns?:(?!\/\/)[^\s]+$/i.test(url))) {
         ctx.addIssue({
           code: 'custom',
           path: ['CLASSROOM_STUN_URLS'],
-          message: 'CLASSROOM_STUN_URLS must contain comma-separated stun: or stuns: URLs',
+          message:
+            'CLASSROOM_STUN_URLS must contain comma-separated stun:host[:port] or stuns:host[:port] URLs without //',
         });
       }
     }
@@ -599,11 +600,12 @@ const envSchema = z
       const turnUrls = data.CLASSROOM_TURN_URLS.split(',')
         .map((value) => value.trim())
         .filter(Boolean);
-      if (turnUrls.length === 0 || turnUrls.some((url) => !/^turns?:[^\s]+$/i.test(url))) {
+      if (turnUrls.length === 0 || turnUrls.some((url) => !/^turns?:(?!\/\/)[^\s]+$/i.test(url))) {
         ctx.addIssue({
           code: 'custom',
           path: ['CLASSROOM_TURN_URLS'],
-          message: 'CLASSROOM_TURN_URLS must contain comma-separated turn: or turns: URLs',
+          message:
+            'CLASSROOM_TURN_URLS must contain comma-separated turn:host[:port] or turns:host[:port] URLs without //',
         });
       }
       const hasStaticTurnCreds = Boolean(

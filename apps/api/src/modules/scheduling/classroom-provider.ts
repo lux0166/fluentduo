@@ -548,6 +548,7 @@ export class ClassroomProvider {
     const peerConnected = input.peerConnected ?? false;
 
     if (provider === 'webrtc_p2p') {
+      const turnExpSec = Math.min(nowSec + 14_400, Math.max(expSec, windowCloseSec + 60));
       return {
         mode: 'webrtc_p2p',
         provider: 'webrtc_p2p',
@@ -556,7 +557,7 @@ export class ClassroomProvider {
         participant_role: input.role,
         ice_servers: resolveWebRtcIceServers(this.config.env, {
           userId: input.userId,
-          expSec,
+          expSec: turnExpSec,
         }),
         peer_connected: peerConnected,
         room_url: null,

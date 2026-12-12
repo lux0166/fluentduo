@@ -193,6 +193,7 @@ export class ClassroomWebRtcController {
   private readonly callbacks: ClassroomWebRtcCallbacks;
 
   private pc: RTCPeerConnection | null = null;
+  private sendersByKind: Partial<Record<'audio' | 'video', RTCRtpSender>> = {};
   private localStream: MediaStream | null = null;
   private screenStream: MediaStream | null = null;
   private previousCameraTrack: MediaStreamTrack | null = null;
@@ -200,6 +201,7 @@ export class ClassroomWebRtcController {
   private pendingIce: RTCIceCandidateInit[] = [];
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private makingOffer = false;
+  private pendingOffer: { iceRestart: boolean } | null = null;
   private ignoreOffer = false;
   private destroyed = false;
   private hasJoined = false;
@@ -261,10 +263,23 @@ export class ClassroomWebRtcController {
     return pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
   }
 
+  private findSender(kind: 'audio' | 'video'): RTCRtpSender | undefined {
+    const cached = this.sendersByKind[kind];
+    if (cached) return cached;
+    if (!this.pc) return undefined;
+    const fromSenders = this.pc.getSenders().find((s) => s.track?.kind === kind);
+    if (fromSenders) {
+      this.sendersByKind[kind] = fromSenders;
+      return fromSenders;
+    }
+    return undefined;
+  }
+
   private ensurePeerConnection(): RTCPeerConnection {
     if (this.pc) return this.pc;
     const pc = this.peerFactory({ iceServers: this.iceServers });
     this.pc = pc;
+    this.sendersByKind = {};
 
     pc.onicecandidate = (event) => {
       if (!event.candidate || this.destroyed) return;
@@ -282,13 +297,30 @@ export class ClassroomWebRtcController {
     pc.ontrack = (event) => {
       if (this.destroyed) return;
       const incoming = event.streams[0];
+      const tracks: MediaStreamTrack[] = [];
+      const seen = new Set<MediaStreamTrack>();
+      const pushTrack = (track: MediaStreamTrack | undefined) => {
+        if (!track || seen.has(track)) return;
+        seen.add(track);
+        tracks.push(track);
+      };
       if (incoming) {
-        this.remoteStream = incoming;
-      } else if (event.track) {
-        if (!this.remoteStream && typeof MediaStream !== 'undefined') {
-          this.remoteStream = new MediaStream();
+        if (typeof incoming.getTracks === 'function') {
+          incoming.getTracks().forEach(pushTrack);
         }
-        this.remoteStream?.addTrack(event.track);
+        pushTrack(event.track);
+        this.remoteStream =
+          typeof MediaStream !== 'undefined' && tracks.length > 0
+            ? new MediaStream(tracks)
+            : incoming;
+      } else if (event.track) {
+        if (this.remoteStream && typeof this.remoteStream.getTracks === 'function') {
+          this.remoteStream.getTracks().forEach(pushTrack);
+        }
+        pushTrack(event.track);
+        if (typeof MediaStream !== 'undefined') {
+          this.remoteStream = new MediaStream(tracks);
+        }
       }
       this.callbacks.onRemoteStream?.(this.remoteStream);
     };
@@ -325,7 +357,10 @@ export class ClassroomWebRtcController {
 
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) {
-        pc.addTrack(track, this.localStream);
+        const sender = pc.addTrack(track, this.localStream);
+        if (track.kind === 'audio' || track.kind === 'video') {
+          this.sendersByKind[track.kind] = sender;
+        }
       }
     }
 
@@ -400,20 +435,35 @@ export class ClassroomWebRtcController {
       screen: Boolean(this.screenStream),
     };
 
-    if (!this.pc || !stream) return;
-    const senders = this.pc.getSenders();
-    for (const track of stream.getTracks()) {
-      const existing = senders.find((s) => s.track?.kind === track.kind);
-      if (existing) {
-        if (track.kind === 'video' && this.screenStream) {
-          continue;
+    if (!this.pc) return;
+    let addedNewSender = false;
+    const desiredTracks: Record<'audio' | 'video', MediaStreamTrack | null> = {
+      audio: audioTracks.find((t) => t.readyState === 'live') ?? null,
+      video: videoTracks.find((t) => t.readyState === 'live') ?? null,
+    };
+
+    for (const kind of ['audio', 'video'] as const) {
+      if (kind === 'video' && this.screenStream) {
+        continue;
+      }
+      const track = desiredTracks[kind];
+      const existing = this.findSender(kind);
+      if (track) {
+        if (existing) {
+          if (existing.track !== track) {
+            void existing.replaceTrack(track).catch(() => undefined);
+          }
+        } else if (stream) {
+          const sender = this.pc.addTrack(track, stream);
+          this.sendersByKind[kind] = sender;
+          addedNewSender = true;
         }
-        void existing.replaceTrack(track).catch(() => undefined);
-      } else {
-        this.pc.addTrack(track, stream);
+      } else if (existing && existing.track !== null) {
+        void existing.replaceTrack(null).catch(() => undefined);
       }
     }
-    if (this.peerConnected) {
+
+    if (this.peerConnected && addedNewSender) {
       void this.requestRenegotiation();
     }
     void this.broadcastMediaState();
@@ -429,10 +479,23 @@ export class ClassroomWebRtcController {
     await this.sendSignal('media_state', { ...this.localMedia }).catch(() => undefined);
   }
 
+  private async flushPendingOffer(): Promise<void> {
+    if (this.destroyed || !this.pendingOffer || this.makingOffer) return;
+    if (!this.pc || this.pc.signalingState !== 'stable') return;
+    const next = this.pendingOffer;
+    this.pendingOffer = null;
+    await this.initiateOffer(next.iceRestart);
+  }
+
   private async initiateOffer(iceRestart: boolean): Promise<void> {
     if (this.destroyed) return;
     const pc = this.ensurePeerConnection();
-    if (this.makingOffer) return;
+    if (this.makingOffer || pc.signalingState !== 'stable') {
+      this.pendingOffer = {
+        iceRestart: Boolean(this.pendingOffer?.iceRestart || iceRestart),
+      };
+      return;
+    }
     this.makingOffer = true;
     try {
       if (iceRestart) {
@@ -448,6 +511,9 @@ export class ClassroomWebRtcController {
       });
     } finally {
       this.makingOffer = false;
+      if (this.pendingOffer && !this.destroyed && this.pc?.signalingState === 'stable') {
+        void this.flushPendingOffer().catch(() => undefined);
+      }
     }
   }
 
@@ -568,6 +634,7 @@ export class ClassroomWebRtcController {
       if (!this.destroyed && this.isTransportConnected(pc)) {
         this.emitStatus('connected');
       }
+      await this.flushPendingOffer();
       return;
     }
 
@@ -580,6 +647,7 @@ export class ClassroomWebRtcController {
       if (!this.destroyed && this.isTransportConnected(pc)) {
         this.emitStatus('connected');
       }
+      await this.flushPendingOffer();
       return;
     }
 
@@ -619,13 +687,13 @@ export class ClassroomWebRtcController {
 
     this.screenStream = displayStream;
     const pc = this.ensurePeerConnection();
-    const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
+    const videoSender = this.findSender('video');
     if (videoSender) {
       this.previousCameraTrack = videoSender.track ?? null;
       await videoSender.replaceTrack(screenTrack);
     } else {
       this.previousCameraTrack = null;
-      pc.addTrack(screenTrack, displayStream);
+      this.sendersByKind.video = pc.addTrack(screenTrack, displayStream);
       if (this.peerConnected) {
         await this.requestRenegotiation();
       }
@@ -660,7 +728,7 @@ export class ClassroomWebRtcController {
       (this.previousCameraTrack?.readyState === 'live' ? this.previousCameraTrack : null);
     this.previousCameraTrack = null;
     if (this.pc) {
-      const videoSender = this.pc.getSenders().find((s) => s.track?.kind === 'video');
+      const videoSender = this.findSender('video');
       if (videoSender) {
         await videoSender.replaceTrack(cameraTrack).catch(() => undefined);
       }
@@ -704,6 +772,8 @@ export class ClassroomWebRtcController {
         this.pc.close();
         this.pc = null;
       }
+      this.sendersByKind = {};
+      this.pendingOffer = null;
       this.remoteStream = null;
       this.pendingIce = [];
       this.emitStatus('disconnected');

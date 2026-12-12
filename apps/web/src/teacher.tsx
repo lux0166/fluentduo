@@ -181,8 +181,8 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
 }
 
 function RedirectToTeacherSchedule() {
-  const { search } = useLocation();
-  return <Navigate to={{ pathname: '/teacher', search }} replace />;
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: '/teacher', search, hash }} replace />;
 }
 
 export function TeacherArea({ user }: { user: User }) {

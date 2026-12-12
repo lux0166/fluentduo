@@ -7,6 +7,8 @@ import {
   derivePlacementBaselineScores,
   ProgressService,
 } from '../../apps/api/src/modules/learning/application/progress.service';
+import { isUnconsumedFreeTrialEnrollment } from '../../apps/api/src/modules/learning/application/teacher-dashboard.service';
+import { extractMeasuredFrameworkSkillScores } from '../../apps/api/src/modules/ai/infrastructure/knowledge-graph.repository';
 import {
   ClassroomProvider,
   DEFAULT_WEBRTC_ICE_SERVERS,
@@ -153,6 +155,13 @@ test('R9-04: derivePlacementBaselineScores only emits genuinely measured skills 
     partialLegacyAi.map((s) => s.skill),
     ['reading'],
   );
+
+  // 6. Empty listeningResult JSONB object {} must NOT fabricate listening=0
+  const emptyListening = derivePlacementBaselineScores({
+    rubric: INTERNAL_RUBRIC,
+    listeningResult: {},
+  });
+  assert.equal(emptyListening, null, 'Empty listeningResult {} must not fabricate listening: 0');
 });
 
 test('R9-04: ProgressService.get returns null for unmeasured skills and does not auto-seed fake 4-skill placement_auto row', async () => {
@@ -312,11 +321,92 @@ test('R9-10: Admin dashboard and enrollments low_credits SQL exclude unconsumed 
     /consumed_delta/,
     'AcademicsRepository low_credits filter must match DashboardService free-trial guard',
   );
+
+  // Teacher roster must also exclude unconsumed 0-VND free trials from low_credits risk flag
+  const teacherDashboardSrc = readFileSync(
+    path.join(
+      __dirname,
+      '../../apps/api/src/modules/learning/application/teacher-dashboard.service.ts',
+    ),
+    'utf8',
+  );
+  assert.match(
+    teacherDashboardSrc,
+    /consumed_delta/,
+    'TeacherDashboardService credit_stats CTE must aggregate consumed_delta for free-trial guard',
+  );
+  assert.match(
+    teacherDashboardSrc,
+    /agreed_price_vnd/,
+    'TeacherDashboardService roster must check agreed_price_vnd before flagging unconsumed free trials as low_credits',
+  );
+
+  // Behavioral check: isUnconsumedFreeTrialEnrollment excludes 0-VND 1-session unconsumed trials only
+  assert.equal(
+    isUnconsumedFreeTrialEnrollment({
+      agreed_price_vnd: 0,
+      package_units: 1,
+      consumed_lesson_units: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    isUnconsumedFreeTrialEnrollment({
+      agreed_price_vnd: 0,
+      package_units: 1,
+      consumed_lesson_units: 1,
+    }),
+    false,
+  );
+  assert.equal(
+    isUnconsumedFreeTrialEnrollment({
+      agreed_price_vnd: 1_200_000,
+      package_units: 1,
+      consumed_lesson_units: 0,
+    }),
+    false,
+  );
+  assert.equal(
+    isUnconsumedFreeTrialEnrollment({
+      agreed_price_vnd: 0,
+      package_units: 4,
+      consumed_lesson_units: 0,
+    }),
+    false,
+  );
+
+  // KnowledgeGraphRepository must respect estimated_skills on curriculum_frameworks.learner_profile_json
+  assert.deepEqual(
+    extractMeasuredFrameworkSkillScores({
+      skill_scores: { listening: 40, reading: 20, speaking: 30, writing: 30 },
+      estimated_skills: ['speaking', 'writing'],
+    }),
+    { listening: 40, reading: 20 },
+  );
+  assert.equal(
+    extractMeasuredFrameworkSkillScores({
+      skill_scores: { listening: 28, speaking: 28, reading: 28, writing: 28 },
+      estimated_skills: ['listening', 'speaking', 'reading', 'writing'],
+    }),
+    null,
+  );
+  const kgRepoSrc = readFileSync(
+    path.join(
+      __dirname,
+      '../../apps/api/src/modules/ai/infrastructure/knowledge-graph.repository.ts',
+    ),
+    'utf8',
+  );
+  assert.match(
+    kgRepoSrc,
+    /estimated_skills/,
+    'KnowledgeGraphRepository must ignore estimated_skills when seeding skill_scores from learner_profile_json',
+  );
 });
 
-test('WebRTC TURN config: ClassroomProvider supports default STUN, static TURN, dynamic coturn HMAC TURN, and rejects partial TURN config', async () => {
+test('WebRTC TURN config: ClassroomProvider supports default STUN, static TURN, dynamic coturn HMAC TURN, rejects malformed double-slash/partial TURN config, and covers full lesson window', async () => {
   const now = new Date('2026-12-12T08:00:00.000Z');
-  const closeAt = new Date('2026-12-12T09:00:00.000Z');
+  const closeAt = new Date('2026-12-12T09:45:00.000Z'); // 105m window (15m pre-open + 60m class + 30m post-close)
   const baseInput = {
     lessonId: '11111111-1111-4111-8111-111111111111',
     roomName: 'fd-lesson-11111111-1111-4111-8111-111111111111',
@@ -354,7 +444,7 @@ test('WebRTC TURN config: ClassroomProvider supports default STUN, static TURN, 
     credential: 'fd-turn-credential-value',
   });
 
-  // 3. Dynamic time-limited coturn HMAC-SHA1 credentials
+  // 3. Dynamic time-limited coturn HMAC-SHA1 credentials remain valid through windowCloseAt (105m > default 60m token TTL)
   const sharedSecret = 'coturn-shared-hmac-secret-at-least-16-chars';
   const hmacCfg = new AppConfig({
     ...BASE_PROD_ENV,
@@ -367,6 +457,12 @@ test('WebRTC TURN config: ClassroomProvider supports default STUN, static TURN, 
   const turnServer = hmacTok.ice_servers[1];
   assert.ok(turnServer?.username && turnServer.credential);
   assert.ok(turnServer.username.endsWith(`:${baseInput.userId}`));
+  const turnExpSec = Number(turnServer.username.split(':')[0]);
+  const closeAtSec = Math.floor(closeAt.getTime() / 1000);
+  assert.ok(
+    turnExpSec >= closeAtSec,
+    `Expected TURN credential expiry (${turnExpSec}) to cover lesson window close (${closeAtSec})`,
+  );
   const expectedCred = createHmac('sha1', sharedSecret)
     .update(turnServer.username, 'utf8')
     .digest('base64');
@@ -380,5 +476,24 @@ test('WebRTC TURN config: ClassroomProvider supports default STUN, static TURN, 
         CLASSROOM_TURN_URLS: 'turn:turn.fluentduo.tech:3478',
       }),
     /CLASSROOM_TURN_/,
+  );
+
+  // 5. Invalid RFC 7064/7065 double-slash URIs (turn:// or stun://) must fail fast at boot
+  assert.throws(
+    () =>
+      new AppConfig({
+        ...BASE_PROD_ENV,
+        CLASSROOM_TURN_URLS: 'turn://turn.fluentduo.tech:3478',
+        CLASSROOM_TURN_SECRET: sharedSecret,
+      }),
+    /CLASSROOM_TURN_URLS/,
+  );
+  assert.throws(
+    () =>
+      new AppConfig({
+        ...BASE_PROD_ENV,
+        CLASSROOM_STUN_URLS: 'stun://stun.l.google.com:19302',
+      }),
+    /CLASSROOM_STUN_URLS/,
   );
 });

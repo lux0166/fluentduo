@@ -680,6 +680,14 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
     [localStream],
   );
 
+  const attachRemoteVideo = useCallback(
+    (el: HTMLVideoElement | null) => {
+      remoteVideoRef.current = el;
+      attachMediaStreamToVideoElement(el, remoteStream);
+    },
+    [remoteStream],
+  );
+
   useEffect(() => {
     attachMediaStreamToVideoElement(localVideoRef.current, localStream);
   }, [localStream, camEnabled]);
@@ -942,6 +950,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
       localStreamRef.current = nextStream;
       setCamEnabled(false);
       setLocalStream(nextStream);
+      controllerRef.current?.attachLocalStream(nextStream);
       await controllerRef.current?.syncMediaState({ video: false });
       return;
     }
@@ -1265,7 +1274,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                     <div className="relative flex aspect-video max-h-[340px] w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-border bg-slate-950 text-slate-100 xl:max-h-[420px]">
                       {remoteStream ? (
                         <video
-                          ref={remoteVideoRef}
+                          ref={attachRemoteVideo}
                           autoPlay
                           playsInline
                           className="h-full w-full object-cover"

@@ -363,6 +363,7 @@ test('R9-10: free trial enrollments are excluded from low_credits until their tr
     student = await ctx.actor('student'),
     teacher = await ctx.actor('teacher');
   const client = await ctx.client(admin);
+  const teacherClient = await ctx.client(teacher);
   const baseline = objectBody((await client.request('GET', path)).body);
   const baselineLowCount = Number(objectBody(baseline.low_credits).count);
 
@@ -420,6 +421,18 @@ test('R9-10: free trial enrollments are excluded from low_credits until their tr
     ).body,
   );
   assert.equal((listBefore.items as unknown[]).length, 0);
+  const rosterBefore = objectBody(
+    (await teacherClient.request('GET', '/api/v1/teacher/roster')).body,
+  );
+  const rosterItemBefore = (
+    rosterBefore.items as Array<{ enrollment_id: string; risk_flags: string[] }>
+  ).find((row) => row.enrollment_id === trialEnrollment);
+  assert.ok(rosterItemBefore, 'Expected trial enrollment in teacher roster');
+  assert.equal(
+    rosterItemBefore.risk_flags.includes('low_credits'),
+    false,
+    'Unconsumed free trial must not be flagged low_credits on teacher roster',
+  );
 
   // Complete & consume the trial lesson -> available=0, reserved=0, consumed=1
   await ctx.fixtures.query(
@@ -443,4 +456,16 @@ test('R9-10: free trial enrollments are excluded from low_credits until their tr
     ).body,
   );
   assert.equal((listAfter.items as unknown[]).length, 1);
+  const rosterAfter = objectBody(
+    (await teacherClient.request('GET', '/api/v1/teacher/roster')).body,
+  );
+  const rosterItemAfter = (
+    rosterAfter.items as Array<{ enrollment_id: string; risk_flags: string[] }>
+  ).find((row) => row.enrollment_id === trialEnrollment);
+  assert.ok(rosterItemAfter, 'Expected completed trial enrollment in teacher roster');
+  assert.equal(
+    rosterItemAfter.risk_flags.includes('low_credits'),
+    true,
+    'Completed free trial with 0 credits must be flagged low_credits on teacher roster',
+  );
 });

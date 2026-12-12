@@ -189,7 +189,7 @@ export function timezoneDisplayLabel(tz: string, at: Date = new Date()): string 
     timeZoneName: 'shortOffset',
   });
   const offset = fmt.formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT+7';
-  if (safeTz === VIETNAM_TIMEZONE) {
+  if (safeTz === VIETNAM_TIMEZONE || safeTz === 'Asia/Saigon') {
     return `Giờ Việt Nam (${offset})`;
   }
   return `${safeTz} (${offset})`;

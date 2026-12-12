@@ -204,10 +204,14 @@ function extractPlacementSkillPercents(input: {
   }
 
   if (input.listeningResult && typeof input.listeningResult === 'object') {
-    const gist = numOrNull(input.listeningResult['gist']) ?? 0;
-    const details = numOrNull(input.listeningResult['details']) ?? 0;
-    const pct = Math.max(0, Math.min(100, ((gist + details) / 4) * 100));
-    percents.listening = percents.listening ?? pct;
+    const rawGist = numOrNull(input.listeningResult['gist']);
+    const rawDetails = numOrNull(input.listeningResult['details']);
+    if (rawGist !== null || rawDetails !== null) {
+      const gist = rawGist ?? 0;
+      const details = rawDetails ?? 0;
+      const pct = Math.max(0, Math.min(100, ((gist + details) / 4) * 100));
+      percents.listening = percents.listening ?? pct;
+    }
   }
 
   if (input.pceLearnerProfile && typeof input.pceLearnerProfile === 'object') {

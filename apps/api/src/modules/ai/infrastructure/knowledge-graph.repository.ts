@@ -16,6 +16,33 @@ import { resolveAnalyticRubricVersion } from '../domain/practice-policy';
 
 const SKILL_SET = new Set<string>(SKILLS);
 
+/**
+ * Extracts only genuinely measured skill scores from a curriculum framework's learner_profile_json,
+ * skipping any skill listed in `estimated_skills`.
+ */
+export function extractMeasuredFrameworkSkillScores(
+  fwProfile: Record<string, unknown> | null | undefined,
+): Partial<Record<Skill, number>> | null {
+  if (!fwProfile || typeof fwProfile !== 'object') return null;
+  const estimatedRaw = fwProfile['estimated_skills'];
+  const estimatedSet = new Set<string>(
+    Array.isArray(estimatedRaw)
+      ? estimatedRaw.filter((entry): entry is string => typeof entry === 'string')
+      : [],
+  );
+  const rawScores = fwProfile['skill_scores'];
+  if (!rawScores || typeof rawScores !== 'object' || Array.isArray(rawScores)) return null;
+  const parsedScores: Partial<Record<Skill, number>> = {};
+  for (const skill of SKILLS) {
+    if (estimatedSet.has(skill)) continue;
+    const val = (rawScores as Record<string, unknown>)[skill];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      parsedScores[skill] = val;
+    }
+  }
+  return Object.keys(parsedScores).length > 0 ? parsedScores : null;
+}
+
 function scalePercentToRubric(
   percent: number,
   rubric: Pick<RubricMetadata, 'scale_min' | 'scale_max'>,
@@ -341,18 +368,9 @@ export class KnowledgeGraphRepository {
       let seededNodes: KgSeedNode[] = [];
 
       if (fwProfile && typeof fwProfile === 'object') {
-        const rawScores = fwProfile['skill_scores'];
-        if (rawScores && typeof rawScores === 'object' && !Array.isArray(rawScores)) {
-          const parsedScores: Partial<Record<Skill, number>> = {};
-          for (const skill of SKILLS) {
-            const val = (rawScores as Record<string, unknown>)[skill];
-            if (typeof val === 'number' && Number.isFinite(val)) {
-              parsedScores[skill] = val;
-            }
-          }
-          if (Object.keys(parsedScores).length > 0) {
-            seededSkillScores = parsedScores;
-          }
+        const parsedScores = extractMeasuredFrameworkSkillScores(fwProfile);
+        if (parsedScores) {
+          seededSkillScores = parsedScores;
         }
         const rawNodes = fwProfile['kg_seed_nodes'];
         if (Array.isArray(rawNodes)) {

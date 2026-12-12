@@ -54,12 +54,14 @@ interface RosterQueryRow {
   course_id: string;
   course_title: string;
   package_units: number;
+  agreed_price_vnd: number;
   onboarding_policy: OnboardingPolicy;
   onboarding_status: OnboardingStatus;
   status: 'active' | 'paused' | 'closed';
   version: number;
   available_lesson_units: number;
   booked_lesson_units: number;
+  consumed_lesson_units: number;
   completed_lessons_count: number;
   total_study_hours: number;
   last_completed_lesson_at: string | null;
@@ -79,6 +81,15 @@ function normalizeRosterCefr(raw: string | null | undefined): CefrLevel | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   return VALID_CEFR_SET.has(trimmed) ? (trimmed as CefrLevel) : null;
+}
+
+/** Excludes brand-new 0-VND 1-session free trials from low_credits alerts until the trial session is consumed. */
+export function isUnconsumedFreeTrialEnrollment(row: {
+  agreed_price_vnd: number;
+  package_units: number;
+  consumed_lesson_units: number;
+}): boolean {
+  return row.agreed_price_vnd === 0 && row.package_units <= 1 && row.consumed_lesson_units < 1;
 }
 
 @Injectable()
@@ -430,6 +441,7 @@ export class TeacherDashboardService {
             SELECT e.id AS enrollment_id, e.student_id, u.display_name AS student_name,
                    e.mentor_id, e.course_id, e.course_title_snapshot AS course_title,
                    e.package_units_snapshot AS package_units,
+                   e.agreed_price_vnd,
                    e.onboarding_policy_snapshot AS onboarding_policy,
                    (${ONBOARDING_STATUS_SQL}) AS onboarding_status,
                    e.status, e.version, ${TS('e.created_at', 'created_at')}
@@ -456,7 +468,8 @@ export class TeacherDashboardService {
           credit_stats AS MATERIALIZED (
             SELECT cl.enrollment_id,
                    COALESCE(SUM(cl.available_delta),0)::int AS available_lesson_units,
-                   COALESCE(SUM(CASE WHEN cl.lesson_id IS NOT NULL THEN cl.reserved_delta ELSE 0 END),0)::int AS booked_lesson_units
+                   COALESCE(SUM(CASE WHEN cl.lesson_id IS NOT NULL THEN cl.reserved_delta ELSE 0 END),0)::int AS booked_lesson_units,
+                   COALESCE(SUM(cl.consumed_delta),0)::int AS consumed_lesson_units
             FROM credit_ledger_details cl
             JOIN mentored m ON m.enrollment_id=cl.enrollment_id
             GROUP BY cl.enrollment_id
@@ -578,10 +591,11 @@ export class TeacherDashboardService {
             LEFT JOIN first_conversation_assessments fca ON fca.student_id=m.student_id
           )
           SELECT m.enrollment_id, m.student_id, m.student_name, m.mentor_id, m.course_id,
-                 m.course_title, m.package_units, m.onboarding_policy, m.onboarding_status,
+                 m.course_title, m.package_units, m.agreed_price_vnd, m.onboarding_policy, m.onboarding_status,
                  m.status, m.version, m.created_at,
                  COALESCE(cs.available_lesson_units,0)::int AS available_lesson_units,
                  COALESCE(cs.booked_lesson_units,0)::int AS booked_lesson_units,
+                 COALESCE(cs.consumed_lesson_units,0)::int AS consumed_lesson_units,
                  COALESCE(ls.completed_lessons_count,0)::int AS completed_lessons_count,
                  COALESCE(ls.total_study_hours,0)::float8 AS total_study_hours,
                  ls.last_completed_lesson_at,
@@ -616,7 +630,10 @@ export class TeacherDashboardService {
 
         const riskFlags: RosterRiskFlag[] = [];
         if (row.status === 'active') {
-          if (row.available_lesson_units + row.booked_lesson_units <= 2) {
+          if (
+            row.available_lesson_units + row.booked_lesson_units <= 2 &&
+            !isUnconsumedFreeTrialEnrollment(row)
+          ) {
             riskFlags.push('low_credits');
           }
           if (row.next_scheduled_lesson_at === null && nowMs - referenceMs > 7 * DAY_MS) {

@@ -46,10 +46,19 @@ test('R9-01: attachMediaStreamToVideoElement binds srcObject reliably and classr
   attachMediaStreamToVideoElement(fakeVideo, fakeStream);
   assert.equal(playCalls, 1);
 
-  // Verify classroom-room binds localVideoRef with camEnabled or callback ref and clones MediaStream
+  // Verify classroom-room binds both local & remote videos via callback refs, clones MediaStream, and clears camera track on off
   const roomSrc = readWebSrc('classroom-room.tsx');
   assert.match(roomSrc, /new MediaStream\(/);
   assert.match(roomSrc, /attachMediaStreamToVideoElement/);
+  assert.match(roomSrc, /attachRemoteVideo/);
+  const camOffStart = roomSrc.indexOf('if (camEnabled && currentStream)');
+  assert.ok(camOffStart > 0);
+  const camOffBlock = roomSrc.slice(camOffStart, camOffStart + 700);
+  assert.match(
+    camOffBlock,
+    /attachLocalStream\(nextStream\)/,
+    'Turning camera off must notify ClassroomWebRtcController to clear the video sender track',
+  );
 });
 
 test('R9-02: ClassroomWebRtcController stays connected during mid-call camera renegotiation and restores connected after answer', async () => {
@@ -194,13 +203,160 @@ test('R9-02: ClassroomWebRtcController stays connected during mid-call camera re
   assert.equal(teacherStatuses.at(-1), 'connected');
   assert.equal(studentStatuses.at(-1), 'connected');
 
+  // Camera off -> replaceTrack(null), camera on again -> reuses existing video sender (no duplicate video transceivers)
+  const senderCountBeforeOff = tPc.senders.length;
+  teacherCtrl.attachLocalStream(null);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(
+    tPc.senders.find((s) => s === tPc.senders[senderCountBeforeOff - 1])?.track,
+    null,
+    'Turning camera off must replaceTrack(null) on existing video sender',
+  );
+  const camTrack2 = { kind: 'video', enabled: true, readyState: 'live' } as MediaStreamTrack;
+  const camStream2 = {
+    getAudioTracks: () => [],
+    getVideoTracks: () => [camTrack2],
+    getTracks: () => [camTrack2],
+  } as unknown as MediaStream;
+  teacherCtrl.attachLocalStream(camStream2);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(
+    tPc.senders.length,
+    senderCountBeforeOff,
+    'Re-enabling camera must reuse the existing video sender instead of adding duplicate video senders',
+  );
+  assert.equal(
+    tPc.senders[senderCountBeforeOff - 1]?.track,
+    camTrack2 as unknown as { kind: string },
+  );
+
+  // Overlapping renegotiation: while teacher is in have-local-offer, incoming student renegotiate must queue & run after answer settles
+  let teacherOffersSent = 0;
+  let queuedOfferReceivedByStudent = 0;
+  const queuedPending: Array<() => Promise<void>> = [];
+  let qTeacherPc: ConnectedFakePeer | null = null;
+  let qStudentPc: ConnectedFakePeer | null = null;
+  const qTeacher = new ClassroomWebRtcController({
+    lessonId: 'lesson-r9-queue',
+    role: 'teacher',
+    iceServers: [],
+    initialPeerConnected: true,
+    sendSignal: async (kind, payload) => {
+      if (kind === 'offer') teacherOffersSent += 1;
+      queuedPending.push(() => qStudent.handleSignalEvent({ kind, payload }));
+    },
+    sendPresence: async () => undefined,
+    peerFactory: (() => {
+      qTeacherPc = new ConnectedFakePeer();
+      return qTeacherPc as unknown as RTCPeerConnection;
+    }) as WebRtcPeerFactory,
+    heartbeatIntervalMs: 60_000,
+  });
+  const qStudent = new ClassroomWebRtcController({
+    lessonId: 'lesson-r9-queue',
+    role: 'student',
+    iceServers: [],
+    initialPeerConnected: true,
+    sendSignal: async (kind, payload) => {
+      queuedPending.push(() => qTeacher.handleSignalEvent({ kind, payload }));
+    },
+    sendPresence: async () => undefined,
+    peerFactory: (() => {
+      qStudentPc = new ConnectedFakePeer();
+      return qStudentPc as unknown as RTCPeerConnection;
+    }) as WebRtcPeerFactory,
+    heartbeatIntervalMs: 60_000,
+  });
+  await qStudent.connect();
+  await qTeacher.connect();
+  assert.ok(qTeacherPc && qStudentPc);
+  assert.equal((qTeacherPc as ConnectedFakePeer).signalingState, 'have-local-offer');
+  assert.equal(teacherOffersSent, 1);
+
+  // Student requests renegotiate BEFORE first answer is delivered to teacher
+  await qTeacher.handleSignalEvent({ kind: 'renegotiate', payload: { reason: 'track_updated' } });
+  assert.equal(
+    teacherOffersSent,
+    1,
+    'Teacher must NOT send a colliding second offer while still in have-local-offer',
+  );
+
+  // Now deliver first offer -> answer; teacher must automatically flush the queued renegotiation offer
+  while (queuedPending.length > 0) {
+    const fn = queuedPending.shift();
+    if (fn) await fn();
+    if (qStudentPc && (qStudentPc as ConnectedFakePeer).remoteDescription) {
+      queuedOfferReceivedByStudent = teacherOffersSent;
+    }
+  }
+  assert.equal(
+    teacherOffersSent,
+    2,
+    'Queued renegotiation must automatically execute once signalingState returns to stable',
+  );
+  assert.equal(queuedOfferReceivedByStudent, 2);
+  assert.equal((qTeacherPc as ConnectedFakePeer).signalingState, 'stable');
+
+  // Track-only ontrack (event.streams = []) must emit a fresh MediaStream reference when video track arrives after audio
+  const remoteStreams: Array<MediaStream | null> = [];
+  const origMediaStream = globalThis.MediaStream;
+  class FakeMediaStream {
+    private tracks: MediaStreamTrack[];
+    constructor(tracks: MediaStreamTrack[] = []) {
+      this.tracks = [...tracks];
+    }
+    getTracks() {
+      return [...this.tracks];
+    }
+    addTrack(t: MediaStreamTrack) {
+      this.tracks.push(t);
+    }
+  }
+  (globalThis as unknown as { MediaStream: typeof FakeMediaStream }).MediaStream = FakeMediaStream;
+  try {
+    let rxPc: ConnectedFakePeer | null = null;
+    const rxCtrl = new ClassroomWebRtcController({
+      lessonId: 'lesson-r9-rx',
+      role: 'student',
+      iceServers: [],
+      sendSignal: async () => undefined,
+      sendPresence: async () => undefined,
+      onRemoteStream: (s) => remoteStreams.push(s),
+      peerFactory: (() => {
+        rxPc = new ConnectedFakePeer();
+        return rxPc as unknown as RTCPeerConnection;
+      }) as WebRtcPeerFactory,
+      heartbeatIntervalMs: 60_000,
+    });
+    await rxCtrl.connect();
+    assert.ok(rxPc);
+    const audioTrack = { kind: 'audio', id: 'a1' } as unknown as MediaStreamTrack;
+    const videoTrack = { kind: 'video', id: 'v1' } as unknown as MediaStreamTrack;
+    (rxPc as ConnectedFakePeer).ontrack?.({ streams: [], track: audioTrack });
+    (rxPc as ConnectedFakePeer).ontrack?.({ streams: [], track: videoTrack });
+    assert.equal(remoteStreams.length, 2);
+    assert.notEqual(
+      remoteStreams[0],
+      remoteStreams[1],
+      'Track-only ontrack must emit a new MediaStream reference so React updates <video> srcObject',
+    );
+    assert.equal(remoteStreams[1]?.getTracks().length, 2);
+    await rxCtrl.disconnect({ skipPresence: true });
+  } finally {
+    (globalThis as unknown as { MediaStream: typeof MediaStream | undefined }).MediaStream =
+      origMediaStream;
+  }
+
+  await qTeacher.disconnect({ skipPresence: true });
+  await qStudent.disconnect({ skipPresence: true });
   await teacherCtrl.disconnect({ skipPresence: true });
   await studentCtrl.disconnect({ skipPresence: true });
 });
 
-test('R9-03/R9-08: timezoneDisplayLabel localizes Asia/Ho_Chi_Minh to Giờ Việt Nam (GMT+7) while keeping non-VN timezones intact', () => {
+test('R9-03/R9-08: timezoneDisplayLabel localizes Asia/Ho_Chi_Minh and Asia/Saigon to Giờ Việt Nam (GMT+7) while keeping non-VN timezones intact', () => {
   const at = new Date('2026-12-12T08:00:00Z');
   assert.equal(timezoneDisplayLabel('Asia/Ho_Chi_Minh', at), 'Giờ Việt Nam (GMT+7)');
+  assert.equal(timezoneDisplayLabel('Asia/Saigon', at), 'Giờ Việt Nam (GMT+7)');
   assert.equal(timezoneDisplayLabel('Invalid/Zone', at), 'Giờ Việt Nam (GMT+7)');
   assert.equal(timezoneDisplayLabel('Asia/Tokyo', at), 'Asia/Tokyo (GMT+9)');
 });
@@ -312,9 +468,10 @@ test('R9-05: /student/lo-trinh avoids internal PCE jargon and mobile tracker tab
   assert.doesNotMatch(timelineSrc, /đánh giá chặng PCE/);
 });
 
-test('R9-06: /teacher/lich-day route redirects cleanly to /teacher instead of rendering 404', () => {
+test('R9-06: /teacher/lich-day route redirects cleanly to /teacher preserving search and hash instead of rendering 404', () => {
   const teacherSrc = readWebSrc('teacher.tsx');
   assert.match(teacherSrc, /path="lich-day"/);
+  assert.match(teacherSrc, /search,\s*hash/);
 });
 
 test('R9-07: formatRosterRemainingUnits splits available and booked units clearly while keeping exact label when booked=0', () => {
