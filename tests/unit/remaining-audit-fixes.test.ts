@@ -959,10 +959,16 @@ test('Review Fix C: PceRepository.upsertStage3PreLessonPackage & PceAsyncTrigger
   const repo = new PceRepository();
   const lessonId = randomUUID();
   const mutations: string[] = [];
+  const lockOrder: string[] = [];
 
   const cancelledSql: SqlClient = {
     query: async <T extends object>(sql: string) => {
+      if (sql.includes('SELECT id FROM enrollments WHERE id = $1 FOR KEY SHARE')) {
+        lockOrder.push('enrollments');
+        return { rows: [{ id: 'enr' }] as unknown as T[], rowCount: 1 };
+      }
       if (sql.includes('SELECT status FROM lessons WHERE id = $1')) {
+        lockOrder.push('lessons');
         return { rows: [{ status: 'cancelled' }] as unknown as T[], rowCount: 1 };
       }
       mutations.push(sql);
@@ -1007,6 +1013,11 @@ test('Review Fix C: PceRepository.upsertStage3PreLessonPackage & PceAsyncTrigger
       },
     }),
     (err: unknown) => err instanceof AppError && err.code === 'INVALID_STATE',
+  );
+  assert.deepEqual(
+    lockOrder,
+    ['enrollments', 'lessons'],
+    'Must lock enrollments before lessons to prevent AB-BA deadlocks with lesson settlement',
   );
   assert.equal(mutations.length, 0, 'Must not mutate curriculum_lessons or learning_packages');
 

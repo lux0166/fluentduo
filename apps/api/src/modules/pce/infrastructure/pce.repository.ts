@@ -1856,6 +1856,10 @@ export class PceRepository {
     sql: SqlClient,
     input: Stage3PersistInput,
   ): Promise<{ packageId: string; curriculumLessonId: string | null; version: number }> {
+    // Follow the global lock hierarchy (enrollments -> lessons) so concurrent
+    // cancel/reschedule/settlement transactions cannot AB-BA deadlock with the
+    // learning_packages.enrollment_id FK check.
+    await sql.query('SELECT id FROM enrollments WHERE id = $1 FOR KEY SHARE', [input.enrollmentId]);
     const lessonStatusRow = (
       await sql.query<{ status: string }>('SELECT status FROM lessons WHERE id = $1 FOR SHARE', [
         input.bookedLessonId,
