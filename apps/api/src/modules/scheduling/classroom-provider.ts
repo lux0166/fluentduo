@@ -19,6 +19,58 @@ export const DEFAULT_WEBRTC_ICE_SERVERS: ClassroomIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
 
+function splitIceUrlList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Resolves STUN + optional TURN ICE servers for native WebRTC P2P classrooms.
+ * Supports both static TURN credentials and RFC-5766 / coturn time-limited HMAC-SHA1 secrets.
+ */
+export function resolveWebRtcIceServers(
+  env: Pick<
+    AppConfig['env'],
+    | 'CLASSROOM_STUN_URLS'
+    | 'CLASSROOM_TURN_URLS'
+    | 'CLASSROOM_TURN_USERNAME'
+    | 'CLASSROOM_TURN_CREDENTIAL'
+    | 'CLASSROOM_TURN_SECRET'
+  >,
+  context: { userId: string; expSec: number },
+): ClassroomIceServer[] {
+  const customStunUrls = splitIceUrlList(env.CLASSROOM_STUN_URLS);
+  const servers: ClassroomIceServer[] =
+    customStunUrls.length > 0
+      ? [{ urls: customStunUrls }]
+      : DEFAULT_WEBRTC_ICE_SERVERS.map((server) => ({
+          ...server,
+          urls: Array.isArray(server.urls) ? [...server.urls] : server.urls,
+        }));
+
+  const turnUrls = splitIceUrlList(env.CLASSROOM_TURN_URLS);
+  if (turnUrls.length > 0) {
+    if (env.CLASSROOM_TURN_SECRET) {
+      const username = `${context.expSec}:${context.userId}`;
+      const credential = createHmac('sha1', env.CLASSROOM_TURN_SECRET)
+        .update(username, 'utf8')
+        .digest('base64');
+      servers.push({ urls: turnUrls, username, credential });
+    } else if (env.CLASSROOM_TURN_USERNAME && env.CLASSROOM_TURN_CREDENTIAL) {
+      servers.push({
+        urls: turnUrls,
+        username: env.CLASSROOM_TURN_USERNAME,
+        credential: env.CLASSROOM_TURN_CREDENTIAL,
+      });
+    }
+  }
+
+  return servers;
+}
+
 export const CLASSROOM_OPEN_BEFORE_MS = 15 * 60 * 1000;
 export const CLASSROOM_CLOSE_AFTER_MS = 30 * 60 * 1000;
 
@@ -502,10 +554,10 @@ export class ClassroomProvider {
         session_id: sessionId,
         room_id: input.roomName,
         participant_role: input.role,
-        ice_servers: DEFAULT_WEBRTC_ICE_SERVERS.map((server) => ({
-          ...server,
-          urls: Array.isArray(server.urls) ? [...server.urls] : server.urls,
-        })),
+        ice_servers: resolveWebRtcIceServers(this.config.env, {
+          userId: input.userId,
+          expSec,
+        }),
         peer_connected: peerConnected,
         room_url: null,
         token: null,

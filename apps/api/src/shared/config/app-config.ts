@@ -376,6 +376,27 @@ const envSchema = z
     CLASSROOM_PROVIDER: z.enum(['webrtc_p2p', 'livekit', 'daily']).default('webrtc_p2p'),
     CLASSROOM_EXECUTION_MODE: z.enum(['fixture', 'live', 'webrtc_p2p']).default('webrtc_p2p'),
     CLASSROOM_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(7200).default(3600),
+    CLASSROOM_STUN_URLS: emptyToUndefined(z.string().trim().min(5).max(2048).optional()),
+    CLASSROOM_TURN_URLS: emptyToUndefined(z.string().trim().min(5).max(2048).optional()),
+    CLASSROOM_TURN_USERNAME: emptyToUndefined(z.string().trim().min(1).max(256).optional()),
+    CLASSROOM_TURN_CREDENTIAL: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(512)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example TURN credential')
+        .optional(),
+    ),
+    CLASSROOM_TURN_SECRET: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .min(16)
+        .max(512)
+        .refine((value) => !value.startsWith('REPLACE_'), 'Replace example TURN secret')
+        .optional(),
+    ),
     CLASSROOM_WEBHOOK_SECRET: emptyToUndefined(
       z
         .string()
@@ -562,6 +583,41 @@ const envSchema = z
       });
     }
     validateR2StorageEnv(data, ctx);
+    if (data.CLASSROOM_STUN_URLS) {
+      const stunUrls = data.CLASSROOM_STUN_URLS.split(',')
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (stunUrls.length === 0 || stunUrls.some((url) => !/^stuns?:[^\s]+$/i.test(url))) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CLASSROOM_STUN_URLS'],
+          message: 'CLASSROOM_STUN_URLS must contain comma-separated stun: or stuns: URLs',
+        });
+      }
+    }
+    if (data.CLASSROOM_TURN_URLS) {
+      const turnUrls = data.CLASSROOM_TURN_URLS.split(',')
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (turnUrls.length === 0 || turnUrls.some((url) => !/^turns?:[^\s]+$/i.test(url))) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CLASSROOM_TURN_URLS'],
+          message: 'CLASSROOM_TURN_URLS must contain comma-separated turn: or turns: URLs',
+        });
+      }
+      const hasStaticTurnCreds = Boolean(
+        data.CLASSROOM_TURN_USERNAME && data.CLASSROOM_TURN_CREDENTIAL,
+      );
+      if (!data.CLASSROOM_TURN_SECRET && !hasStaticTurnCreds) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CLASSROOM_TURN_CREDENTIAL'],
+          message:
+            'CLASSROOM_TURN_URLS requires either CLASSROOM_TURN_SECRET or both CLASSROOM_TURN_USERNAME and CLASSROOM_TURN_CREDENTIAL',
+        });
+      }
+    }
     if (data.NODE_ENV === 'production' && data.CLASSROOM_EXECUTION_MODE === 'fixture') {
       ctx.addIssue({
         code: 'custom',

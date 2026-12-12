@@ -913,9 +913,12 @@ function AdminLessonDetail({ id, actor }: { id: string; actor: User }) {
               )
             )}
 
-            {canManageScheduling &&
-            ((schedule && (schedule.can_reschedule || schedule.cancellation)) ||
-              canCompleteLesson) ? (
+            {!canManageScheduling ? (
+              <p className="text-sm text-muted-foreground">
+                Tài khoản hiện tại chỉ có quyền xem lịch học.
+              </p>
+            ) : (schedule && (schedule.can_reschedule || schedule.cancellation)) ||
+              canCompleteLesson ? (
               <div className="flex flex-wrap items-center gap-2">
                 {canCompleteLesson && (
                   <Button

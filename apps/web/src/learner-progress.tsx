@@ -50,12 +50,16 @@ function ProgressMeasurementCard({
   value,
   enrollmentId,
   assessmentBasePath,
+  hasOfficialRecord,
+  fallbackHref,
   highlight,
 }: {
   label: string;
   value: MeasurementSummary;
   enrollmentId: string;
   assessmentBasePath: string;
+  hasOfficialRecord: boolean;
+  fallbackHref: string;
   highlight?: boolean | undefined;
 }) {
   return (
@@ -74,14 +78,22 @@ function ProgressMeasurementCard({
         </p>
       </div>
 
-      {value && (
-        <Link
-          className="inline-flex min-h-11 shrink-0 items-center rounded-xl px-2.5 text-xs font-semibold text-primary underline-offset-4 hover:underline"
-          to={`${assessmentBasePath}?ho-so=${encodeURIComponent(enrollmentId)}&danh-gia=${encodeURIComponent(value.id)}`}
-        >
-          Xem kết quả đánh giá
-        </Link>
-      )}
+      {value &&
+        (hasOfficialRecord ? (
+          <Link
+            className="inline-flex min-h-11 shrink-0 items-center rounded-xl px-2.5 text-xs font-semibold text-primary underline-offset-4 hover:underline"
+            to={`${assessmentBasePath}?ho-so=${encodeURIComponent(enrollmentId)}&danh-gia=${encodeURIComponent(value.id)}`}
+          >
+            Xem kết quả đánh giá
+          </Link>
+        ) : (
+          <Link
+            className="inline-flex min-h-11 shrink-0 items-center rounded-xl px-2.5 text-xs font-semibold text-primary underline-offset-4 hover:underline"
+            to={fallbackHref}
+          >
+            Xem hồ sơ đầu vào
+          </Link>
+        ))}
     </section>
   );
 }
@@ -133,11 +145,34 @@ export function LearnerProgressView({
   const trendPoints = buildTrendSeries(assessments, rubric);
   const targetMap = extractPlanTargetMap(activePlan, planRubricVersion, progress.rubric_version);
 
+  const officialAssessmentIds = new Set(assessments.map((row) => row.id));
+  const measuredLatestScores = (progress.skills ?? [])
+    .map((row) => row.latest)
+    .filter((score): score is number => typeof score === 'number' && Number.isFinite(score));
+  const partialMeasuredAvg =
+    measuredLatestScores.length > 0
+      ? Math.round(
+          (measuredLatestScores.reduce((sum, score) => sum + score, 0) /
+            measuredLatestScores.length) *
+            100,
+        ) / 100
+      : null;
+
   const deltaLabel = progress.comparison_available
     ? formatDeltaWithUnit(metrics.overallDelta, rubric)
     : metrics.overallLatest !== null
       ? formatScoreWithUnit(metrics.overallLatest, rubric)
-      : 'Chưa có dữ liệu';
+      : partialMeasuredAvg !== null
+        ? formatScoreWithUnit(partialMeasuredAvg, rubric)
+        : 'Chưa có dữ liệu';
+  const growthSubtitle =
+    metrics.overallBaseline !== null &&
+    metrics.overallLatest !== null &&
+    progress.comparison_available
+      ? `${formatNumberVi(metrics.overallBaseline)} → ${formatScoreWithUnit(metrics.overallLatest, rubric)}`
+      : measuredLatestScores.length > 0 && measuredLatestScores.length < 4
+        ? `Đánh giá đầu vào (${measuredLatestScores.length}/4 kỹ năng)`
+        : 'Đánh giá đầu vào';
 
   const attendanceParts: string[] = [];
   if (metrics.attendanceRate !== null) {
@@ -254,11 +289,7 @@ export function LearnerProgressView({
                       {deltaLabel}
                     </strong>
                     <span className="text-xs text-muted-foreground tabular-nums">
-                      {metrics.overallBaseline !== null &&
-                      metrics.overallLatest !== null &&
-                      progress.comparison_available
-                        ? `${formatNumberVi(metrics.overallBaseline)} → ${formatScoreWithUnit(metrics.overallLatest, rubric)}`
-                        : 'Đánh giá đầu vào'}
+                      {growthSubtitle}
                     </span>
                   </div>
                 </div>
@@ -365,12 +396,20 @@ export function LearnerProgressView({
                   value={progress.baseline}
                   enrollmentId={enrollment.id}
                   assessmentBasePath={assessmentBasePath}
+                  hasOfficialRecord={Boolean(
+                    progress.baseline && officialAssessmentIds.has(progress.baseline.id),
+                  )}
+                  fallbackHref={roadmapHref}
                 />
                 <ProgressMeasurementCard
                   label="Gần nhất"
                   value={progress.latest}
                   enrollmentId={enrollment.id}
                   assessmentBasePath={assessmentBasePath}
+                  hasOfficialRecord={Boolean(
+                    progress.latest && officialAssessmentIds.has(progress.latest.id),
+                  )}
+                  fallbackHref={roadmapHref}
                   highlight={Boolean(
                     progress.latest && progress.latest.id !== progress.baseline.id,
                   )}

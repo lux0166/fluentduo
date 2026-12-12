@@ -315,3 +315,23 @@ export function resolveProgressRoadmapKpi(
     subtitle: 'Chờ giáo viên thiết lập lộ trình',
   };
 }
+
+/**
+ * Selects the weakest genuinely measured skill for dashboard highlight.
+ * Never selects an unmeasured skill (`latest == null`), even when AI recommendations suggest one.
+ */
+export function selectPriorityMeasuredSkill(
+  skills: ReadonlyArray<{ skill: Skill; latest: number | null }> | undefined,
+  weakestSkillCode?: Skill | undefined,
+): Skill | undefined {
+  if (!skills || skills.length === 0) return undefined;
+  const measured = skills.filter(
+    (row): row is { skill: Skill; latest: number } =>
+      typeof row.latest === 'number' && Number.isFinite(row.latest),
+  );
+  if (measured.length === 0) return undefined;
+  if (weakestSkillCode && measured.some((row) => row.skill === weakestSkillCode)) {
+    return weakestSkillCode;
+  }
+  return [...measured].sort((a, b) => a.latest - b.latest)[0]?.skill;
+}

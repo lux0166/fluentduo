@@ -65,7 +65,7 @@ export class DashboardService {
           FROM refund_requests r JOIN enrollments e ON e.id=r.enrollment_id JOIN users s ON s.id=e.student_id
           WHERE r.status IN ('pending','approved','reconciliation_required')
         ), credit_totals AS (
-          SELECT ce.enrollment_id,SUM(ce.available_delta)::bigint AS available,SUM(ce.reserved_delta)::bigint AS reserved
+          SELECT ce.enrollment_id,SUM(ce.available_delta)::bigint AS available,SUM(ce.reserved_delta)::bigint AS reserved,SUM(ce.consumed_delta)::bigint AS consumed
           FROM credit_entries ce JOIN enrollments e ON e.id=ce.enrollment_id
           WHERE e.status='active'
           GROUP BY ce.enrollment_id
@@ -73,7 +73,9 @@ export class DashboardService {
           SELECT e.id AS enrollment_id,s.display_name AS student_name,e.course_title_snapshot AS course_title,
             COALESCE(c.available,0) AS available,COALESCE(c.reserved,0) AS reserved
           FROM enrollments e JOIN users s ON s.id=e.student_id LEFT JOIN credit_totals c ON c.enrollment_id=e.id
-          WHERE e.status='active' AND COALESCE(c.available,0)<=2
+          WHERE e.status='active'
+            AND COALESCE(c.available,0)<=2
+            AND NOT (e.agreed_price_vnd = 0 AND e.package_units_snapshot <= 1 AND COALESCE(c.consumed,0) < 1)
         ), days AS (
           SELECT to_char((gs AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,'YYYY-MM-DD') AS day
           FROM generate_series($1::timestamptz, $2::timestamptz - interval '1 day', interval '1 day') AS gs

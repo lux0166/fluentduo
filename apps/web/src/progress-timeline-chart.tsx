@@ -230,7 +230,7 @@ export function ProgressTimelineChart({
       {series.points.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
           Chưa có mốc điểm nào theo thời gian. Biểu đồ sẽ tự cập nhật sau đánh giá đầu vào, đánh giá
-          định kỳ của giáo viên, bài kiểm tra hoặc đánh giá chặng PCE.
+          định kỳ của giáo viên, bài kiểm tra hoặc đánh giá chặng học.
         </div>
       ) : (
         <figure className="m-0 flex flex-col gap-3">
@@ -406,7 +406,7 @@ export function ProgressTimelineChart({
               Tiến bộ tổng hợp theo thời gian
             </h2>
             <p className="text-xs text-muted-foreground">
-              Kết nối đánh giá đầu vào, đánh giá định kỳ của giáo viên, đánh giá chặng PCE và bài
+              Kết nối đánh giá đầu vào, đánh giá định kỳ của giáo viên, đánh giá chặng học và bài
               kiểm tra cùng tổng giờ học tích lũy toàn khóa.
             </p>
           </div>

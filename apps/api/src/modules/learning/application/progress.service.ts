@@ -94,62 +94,99 @@ function extractPlacementSkillPercents(input: {
 
   if (input.aiEvaluation && typeof input.aiEvaluation === 'object') {
     const ev = input.aiEvaluation;
-    const overallFallback =
-      numOrNull(ev['overall_score']) ?? CEFR_MIDPOINT_PCT[String(ev['overall_cefr'] ?? '')] ?? null;
+    // Explicit per-skill scores or CEFR levels (never backfilled from overall_score/overall_cefr)
     const l =
       numOrNull(ev['listening_score']) ??
       CEFR_MIDPOINT_PCT[String(ev['listening_cefr'] ?? '')] ??
-      overallFallback;
+      null;
     const r =
-      numOrNull(ev['reading_score']) ??
-      CEFR_MIDPOINT_PCT[String(ev['reading_cefr'] ?? '')] ??
-      overallFallback;
+      numOrNull(ev['reading_score']) ?? CEFR_MIDPOINT_PCT[String(ev['reading_cefr'] ?? '')] ?? null;
     const w =
-      numOrNull(ev['writing_score']) ??
-      CEFR_MIDPOINT_PCT[String(ev['writing_cefr'] ?? '')] ??
-      overallFallback;
+      numOrNull(ev['writing_score']) ?? CEFR_MIDPOINT_PCT[String(ev['writing_cefr'] ?? '')] ?? null;
     const s =
       numOrNull(ev['speaking_score']) ??
       CEFR_MIDPOINT_PCT[String(ev['speaking_cefr'] ?? '')] ??
-      overallFallback;
+      null;
     if (l !== null) percents.listening = l;
     if (s !== null) percents.speaking = s;
     if (r !== null) percents.reading = r;
     if (w !== null) percents.writing = w;
+
+    // Native ai-placement-v1/v2 evaluation payload (`skill_scores` + `writing`)
+    const rawSkillScores =
+      ev['skill_scores'] &&
+      typeof ev['skill_scores'] === 'object' &&
+      !Array.isArray(ev['skill_scores'])
+        ? (ev['skill_scores'] as Record<string, unknown>)
+        : null;
+    if (rawSkillScores && percents.reading === undefined) {
+      const grammarVocab = numOrNull(rawSkillScores['grammar_vocab']);
+      const cloze = numOrNull(rawSkillScores['cloze']);
+      const readingSingle = numOrNull(rawSkillScores['reading_single']);
+      const readingDouble = numOrNull(rawSkillScores['reading_double']);
+      const readingLegacy = numOrNull(rawSkillScores['reading']);
+      if (
+        grammarVocab !== null &&
+        cloze !== null &&
+        readingSingle !== null &&
+        readingDouble !== null
+      ) {
+        percents.reading = Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              grammarVocab * 0.2 + cloze * 0.2 + readingSingle * 0.35 + readingDouble * 0.25,
+            ),
+          ),
+        );
+      } else if (grammarVocab !== null && readingLegacy !== null) {
+        percents.reading = Math.max(
+          0,
+          Math.min(100, Math.round(readingLegacy * 0.6 + grammarVocab * 0.4)),
+        );
+      }
+    }
+
+    const rawWriting =
+      ev['writing'] && typeof ev['writing'] === 'object' && !Array.isArray(ev['writing'])
+        ? (ev['writing'] as Record<string, unknown>)
+        : null;
+    if (percents.writing === undefined && rawWriting && rawWriting['status'] === 'scored') {
+      const writingScore = numOrNull(rawWriting['score']);
+      if (writingScore !== null) {
+        percents.writing = Math.max(0, Math.min(100, writingScore));
+      }
+    }
   }
 
-  if (
-    Object.keys(percents).length === 0 &&
-    input.diagnosticResult &&
-    typeof input.diagnosticResult === 'object'
-  ) {
+  if (input.diagnosticResult && typeof input.diagnosticResult === 'object') {
     const diag = input.diagnosticResult;
-    const overall =
-      numOrNull(diag['overall_percent']) ??
-      CEFR_MIDPOINT_PCT[String(diag['cefr_level'] ?? '')] ??
-      null;
     const skillBreakdown =
       diag['skill_breakdown'] && typeof diag['skill_breakdown'] === 'object'
         ? (diag['skill_breakdown'] as Record<string, unknown>)
         : null;
+    const listeningTotal = numOrNull(diag['listening_total']);
+    const listeningCorrect = numOrNull(diag['listening_correct']);
+    const readingTotal = numOrNull(diag['reading_total']);
+    const readingCorrect = numOrNull(diag['reading_correct']);
+
     const l =
-      numOrNull(diag['listening_percent']) ??
-      numOrNull(
-        (skillBreakdown?.['listening'] as Record<string, unknown> | undefined)?.['percent'],
-      ) ??
-      overall;
+      listeningTotal !== null && listeningTotal > 0 && listeningCorrect !== null
+        ? Math.max(0, Math.min(100, Math.round((listeningCorrect / listeningTotal) * 100)))
+        : (numOrNull(diag['listening_percent']) ??
+          numOrNull(
+            (skillBreakdown?.['listening'] as Record<string, unknown> | undefined)?.['percent'],
+          ));
     const r =
-      numOrNull(diag['reading_percent']) ??
-      numOrNull(
-        (skillBreakdown?.['reading'] as Record<string, unknown> | undefined)?.['percent'],
-      ) ??
-      overall;
-    if (l !== null) percents.listening = l;
-    if (r !== null) percents.reading = r;
-    if (overall !== null) {
-      percents.speaking = percents.speaking ?? overall;
-      percents.writing = percents.writing ?? overall;
-    }
+      readingTotal !== null && readingTotal > 0 && readingCorrect !== null
+        ? Math.max(0, Math.min(100, Math.round((readingCorrect / readingTotal) * 100)))
+        : (numOrNull(diag['reading_percent']) ??
+          numOrNull(
+            (skillBreakdown?.['reading'] as Record<string, unknown> | undefined)?.['percent'],
+          ));
+    if (l !== null && percents.listening === undefined) percents.listening = l;
+    if (r !== null && percents.reading === undefined) percents.reading = r;
   }
 
   if (input.speakingResult && typeof input.speakingResult === 'object') {
@@ -171,16 +208,19 @@ function extractPlacementSkillPercents(input: {
     const details = numOrNull(input.listeningResult['details']) ?? 0;
     const pct = Math.max(0, Math.min(100, ((gist + details) / 4) * 100));
     percents.listening = percents.listening ?? pct;
-    percents.reading = percents.reading ?? pct;
-    percents.speaking = percents.speaking ?? pct;
-    percents.writing = percents.writing ?? pct;
   }
 
   if (input.pceLearnerProfile && typeof input.pceLearnerProfile === 'object') {
+    const estimatedRaw = input.pceLearnerProfile['estimated_skills'];
+    const estimatedSet = new Set<string>(
+      Array.isArray(estimatedRaw)
+        ? estimatedRaw.filter((entry): entry is string => typeof entry === 'string')
+        : [],
+    );
     const rawScores = input.pceLearnerProfile['skill_scores'];
     if (rawScores && typeof rawScores === 'object' && !Array.isArray(rawScores)) {
       for (const skill of SKILLS) {
-        if (percents[skill] !== undefined) continue;
+        if (percents[skill] !== undefined || estimatedSet.has(skill)) continue;
         const val = numOrNull((rawScores as Record<string, unknown>)[skill]);
         if (val !== null) percents[skill] = val;
       }
@@ -192,17 +232,12 @@ function extractPlacementSkillPercents(input: {
   );
   if (knownVals.length === 0) return null;
 
-  const mean = Math.round((knownVals.reduce((a, b) => a + b, 0) / knownVals.length) * 100) / 100;
-  return {
-    listening: percents.listening ?? mean,
-    speaking: percents.speaking ?? mean,
-    reading: percents.reading ?? mean,
-    writing: percents.writing ?? mean,
-  };
+  return percents;
 }
 
 /**
- * Pure helper mapping completed Placement / PCE entry evidence into 4-skill rubric baseline scores.
+ * Pure helper mapping completed Placement / PCE entry evidence into measured rubric baseline scores.
+ * Unmeasured skills are omitted rather than fabricated.
  */
 export function derivePlacementBaselineScores(input: {
   rubric: Pick<RubricMetadata, 'version' | 'scale_min' | 'scale_max' | 'step'>;
@@ -214,11 +249,17 @@ export function derivePlacementBaselineScores(input: {
 }): SkillScore[] | null {
   const percents = extractPlacementSkillPercents(input);
   if (!percents) return null;
-  return SKILLS.map((skill) => ({
-    skill,
-    score: scalePercentToRubricStep(percents[skill] ?? 50, input.rubric),
-    rationale: 'Tự động khởi tạo từ kết quả đánh giá đầu vào (Placement).',
-  }));
+  const scores: SkillScore[] = [];
+  for (const skill of SKILLS) {
+    const pct = percents[skill];
+    if (typeof pct !== 'number' || !Number.isFinite(pct)) continue;
+    scores.push({
+      skill,
+      score: scalePercentToRubricStep(pct, input.rubric),
+      rationale: 'Tự động khởi tạo từ kết quả đánh giá đầu vào (Placement).',
+    });
+  }
+  return scores.length > 0 ? scores : null;
 }
 
 export interface MilestoneReassessmentStatus {
@@ -492,7 +533,9 @@ export class ProgressService {
             : null;
         const cefr =
           parseCefr(evidence.placement?.ai_evaluation?.['overall_cefr']) ??
+          parseCefr(evidence.placement?.ai_evaluation?.['indicative_band']) ??
           parseCefr(evidence.placement?.diagnostic_result?.['cefr_level']) ??
+          parseCefr(evidence.placement?.diagnostic_result?.['indicative_band']) ??
           parseCefr(evidence.pceEntryCefr) ??
           cefrFromPercent(overall);
         const recordedAt = evidence.placement?.recorded_at ?? new Date().toISOString();

@@ -48,6 +48,26 @@ export function canRetryOutboxItem(status: OutboxStatus): boolean {
   return status === 'failed' || status === 'dead_letter';
 }
 
+export function resolveOutboxStatusDisplay(
+  item: Pick<OutboxItem, 'status' | 'provider_message_id'>,
+): {
+  label: string;
+  variant: 'warning' | 'info' | 'success' | 'danger' | 'secondary';
+  title?: string;
+} {
+  if (item.status === 'sent' && item.provider_message_id?.startsWith('skipped:')) {
+    return {
+      label: item.provider_message_id === 'skipped:undeliverable' ? 'Bỏ qua (miền test)' : 'Bỏ qua',
+      variant: 'secondary',
+      title: item.provider_message_id,
+    };
+  }
+  return {
+    label: OUTBOX_STATUS_LABELS[item.status],
+    variant: OUTBOX_STATUS_VARIANT[item.status],
+  };
+}
+
 export function AdminEmailOutboxPage() {
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [notice, setNotice] = useState('');
@@ -177,6 +197,7 @@ export function AdminEmailOutboxPage() {
                 <TableBody>
                   {items.map((item) => {
                     const retryable = canRetryOutboxItem(item.status);
+                    const statusDisplay = resolveOutboxStatusDisplay(item);
                     return (
                       <TableRow key={item.id}>
                         <TableCell
@@ -195,8 +216,8 @@ export function AdminEmailOutboxPage() {
                           {item.subject}
                         </TableCell>
                         <TableCell className="whitespace-nowrap">
-                          <Badge variant={OUTBOX_STATUS_VARIANT[item.status]}>
-                            {OUTBOX_STATUS_LABELS[item.status]}
+                          <Badge variant={statusDisplay.variant} title={statusDisplay.title}>
+                            {statusDisplay.label}
                           </Badge>
                         </TableCell>
                         <TableCell className="whitespace-nowrap tabular-nums text-xs">

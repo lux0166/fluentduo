@@ -26,6 +26,19 @@ export function isWebRtcSupported(): boolean {
   return typeof globalThis !== 'undefined' && typeof globalThis.RTCPeerConnection !== 'undefined';
 }
 
+export function attachMediaStreamToVideoElement(
+  el: HTMLVideoElement | null,
+  stream: MediaStream | null,
+): void {
+  if (!el) return;
+  if (el.srcObject !== stream) {
+    el.srcObject = stream;
+  }
+  if (stream && el.paused && typeof el.play === 'function') {
+    void Promise.resolve(el.play()).catch(() => undefined);
+  }
+}
+
 export function shouldInitiateOffer(role: ClassroomParticipantRole): boolean {
   return role === 'teacher';
 }
@@ -235,6 +248,19 @@ export class ClassroomWebRtcController {
     this.callbacks.onStatusChange?.(status);
   }
 
+  private isTransportConnected(pc: RTCPeerConnection | null = this.pc): boolean {
+    if (!pc) return false;
+    if (pc.connectionState === 'connected') return true;
+    if (
+      pc.connectionState === 'failed' ||
+      pc.connectionState === 'disconnected' ||
+      pc.connectionState === 'closed'
+    ) {
+      return false;
+    }
+    return pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+  }
+
   private ensurePeerConnection(): RTCPeerConnection {
     if (this.pc) return this.pc;
     const pc = this.peerFactory({ iceServers: this.iceServers });
@@ -409,7 +435,11 @@ export class ClassroomWebRtcController {
     if (this.makingOffer) return;
     this.makingOffer = true;
     try {
-      this.emitStatus(iceRestart ? 'reconnecting' : 'connecting');
+      if (iceRestart) {
+        this.emitStatus('reconnecting');
+      } else if (!this.isTransportConnected(pc)) {
+        this.emitStatus('connecting');
+      }
       const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
       if (this.destroyed) return;
       await pc.setLocalDescription(offer);
@@ -462,7 +492,7 @@ export class ClassroomWebRtcController {
       this.callbacks.onPeerConnectedChange?.(true);
       if (shouldInitiateOffer(this.role)) {
         await this.initiateOffer(false);
-      } else {
+      } else if (!this.isTransportConnected(this.pc)) {
         this.emitStatus('connecting');
       }
       await this.broadcastMediaState();
@@ -524,7 +554,9 @@ export class ClassroomWebRtcController {
       this.ignoreOffer = !polite && offerCollision;
       if (this.ignoreOffer) return;
 
-      this.emitStatus('connecting');
+      if (!this.isTransportConnected(pc)) {
+        this.emitStatus('connecting');
+      }
       await pc.setRemoteDescription(sdp);
       await this.flushPendingIce();
       const answer = await pc.createAnswer();
@@ -533,6 +565,9 @@ export class ClassroomWebRtcController {
       await this.sendSignal('answer', {
         sdp: { type: answer.type, sdp: answer.sdp ?? '' },
       });
+      if (!this.destroyed && this.isTransportConnected(pc)) {
+        this.emitStatus('connected');
+      }
       return;
     }
 
@@ -542,6 +577,9 @@ export class ClassroomWebRtcController {
       if (pc.signalingState !== 'have-local-offer') return;
       await pc.setRemoteDescription(sdp);
       await this.flushPendingIce();
+      if (!this.destroyed && this.isTransportConnected(pc)) {
+        this.emitStatus('connected');
+      }
       return;
     }
 

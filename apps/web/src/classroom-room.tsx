@@ -35,6 +35,7 @@ import {
 } from './classroom-booking-api';
 import { ClassroomScratchpad } from './classroom-scratchpad';
 import {
+  attachMediaStreamToVideoElement,
   ClassroomWebRtcController,
   formatLessonTimer,
   isWebRtcSupported,
@@ -671,14 +672,20 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
     ? resolveClassroomConnectionMode(readyToken, isWebRtcSupported())
     : null;
 
-  useEffect(() => {
-    const el = localVideoRef.current;
-    if (el) el.srcObject = localStream;
-  }, [localStream]);
+  const attachLocalVideo = useCallback(
+    (el: HTMLVideoElement | null) => {
+      localVideoRef.current = el;
+      attachMediaStreamToVideoElement(el, localStream);
+    },
+    [localStream],
+  );
 
   useEffect(() => {
-    const el = remoteVideoRef.current;
-    if (el) el.srcObject = remoteStream;
+    attachMediaStreamToVideoElement(localVideoRef.current, localStream);
+  }, [localStream, camEnabled]);
+
+  useEffect(() => {
+    attachMediaStreamToVideoElement(remoteVideoRef.current, remoteStream);
   }, [remoteStream]);
 
   // Connect real WebRTC P2P + presence heartbeat when token is ready
@@ -899,16 +906,15 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         newTracks.forEach((track) => track.stop());
         return;
       }
-      const targetStream = currentStream ?? new MediaStream();
-      targetStream.getAudioTracks().forEach((track) => targetStream.removeTrack(track));
+      const existingNonAudio = currentStream ? currentStream.getVideoTracks() : [];
       newTracks.forEach((track) => {
         track.enabled = true;
-        targetStream.addTrack(track);
       });
-      localStreamRef.current = targetStream;
-      setLocalStream(targetStream);
+      const nextStream = new MediaStream([...existingNonAudio, ...newTracks]);
+      localStreamRef.current = nextStream;
+      setLocalStream(nextStream);
       setMicEnabled(true);
-      controllerRef.current?.attachLocalStream(targetStream);
+      controllerRef.current?.attachLocalStream(nextStream);
       await controllerRef.current?.syncMediaState({ audio: true });
     } catch {
       if (mountedRef.current) {
@@ -929,8 +935,13 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         track.stop();
         currentStream.removeTrack(track);
       });
+      const remainingTracks = currentStream
+        .getTracks()
+        .filter((track) => track.readyState === 'live');
+      const nextStream = remainingTracks.length > 0 ? new MediaStream(remainingTracks) : null;
+      localStreamRef.current = nextStream;
       setCamEnabled(false);
-      setLocalStream(currentStream.getTracks().length > 0 ? currentStream : null);
+      setLocalStream(nextStream);
       await controllerRef.current?.syncMediaState({ video: false });
       return;
     }
@@ -950,19 +961,23 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         videoStream.getTracks().forEach((track) => track.stop());
         return;
       }
-      const targetStream = currentStream ?? new MediaStream();
+      const existingAudioTracks = currentStream
+        ? currentStream.getAudioTracks().filter((track) => track.readyState === 'live')
+        : [];
+      const nextTracks: MediaStreamTrack[] = [...existingAudioTracks];
       videoStream.getTracks().forEach((track) => {
-        if (track.kind === 'audio' && targetStream.getAudioTracks().length > 0) {
+        if (track.kind === 'audio' && existingAudioTracks.length > 0) {
           track.stop();
           return;
         }
         if (track.kind === 'audio') track.enabled = micEnabled;
-        targetStream.addTrack(track);
+        nextTracks.push(track);
       });
-      localStreamRef.current = targetStream;
-      setLocalStream(targetStream);
+      const nextStream = new MediaStream(nextTracks);
+      localStreamRef.current = nextStream;
+      setLocalStream(nextStream);
       setCamEnabled(true);
-      controllerRef.current?.attachLocalStream(targetStream);
+      controllerRef.current?.attachLocalStream(nextStream);
       await controllerRef.current?.syncMediaState({ video: true });
     } catch {
       if (mountedRef.current) {
@@ -1300,7 +1315,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                       {camEnabled && localStream && (
                         <div className="absolute right-3 bottom-3 w-36 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-lg sm:w-44">
                           <video
-                            ref={localVideoRef}
+                            ref={attachLocalVideo}
                             autoPlay
                             muted
                             playsInline

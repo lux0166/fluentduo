@@ -3,7 +3,12 @@ import { Link } from 'react-router';
 import { IconArrowRight, IconSearch } from '@tabler/icons-react';
 import type { Enrollment, User } from './api';
 import { formatRosterProgressMeta } from './progress-timeline-api';
-import { avatarTone, resolveStudentName, studentInitials } from './teacher-schedule-data';
+import {
+  avatarTone,
+  formatRosterRemainingUnits,
+  resolveStudentName,
+  studentInitials,
+} from './teacher-schedule-data';
 import { useTeacherWorkspace } from './teacher-shell';
 import type { TeacherRosterItem } from './teacher-shell';
 import { Empty, Field, Heading, LoadState } from './ui';
@@ -301,7 +306,10 @@ export function TeacherRoster({ user }: { user: User }) {
                   item.onboarding_status === 'awaiting_diagnostic' ||
                   item.onboarding_status === 'awaiting_plan';
                 const dotLevel = riskDotLevel(item);
-                const remainingUnits = item.available_lesson_units + item.booked_lesson_units;
+                const remainingUnitsLabel = formatRosterRemainingUnits(
+                  item.available_lesson_units,
+                  item.booked_lesson_units,
+                );
                 const progressMeta = formatRosterProgressMeta(item);
                 return (
                   <article className="list-row teacher-roster-row" key={item.enrollment_id}>
@@ -365,7 +373,7 @@ export function TeacherRoster({ user }: { user: User }) {
                               'pill ' + (item.risk_flags.includes('low_credits') ? 'pending' : '')
                             }
                           >
-                            Còn {remainingUnits} buổi
+                            {remainingUnitsLabel}
                           </span>
                         )}
                         {item.risk_flags.includes('unbooked_over_7d') && (

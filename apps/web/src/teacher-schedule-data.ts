@@ -862,3 +862,10 @@ export function groupCoursesFromEnrollments(
 export function weekDays(start: string): string[] {
   return Array.from({ length: 7 }, (_, index) => shiftDay(start, index));
 }
+
+/** Format remaining lesson credits consistently with student billing (splitting available vs reserved). */
+export function formatRosterRemainingUnits(availableUnits: number, bookedUnits: number): string {
+  const available = Math.max(0, Math.trunc(availableUnits));
+  const booked = Math.max(0, Math.trunc(bookedUnits));
+  return booked > 0 ? `Còn ${available} buổi (${booked} giữ lịch)` : `Còn ${available} buổi`;
+}

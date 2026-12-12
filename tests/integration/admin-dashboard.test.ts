@@ -356,3 +356,91 @@ test('dashboard queues retain exact counts beyond previews and exclude inactive 
     Number(objectBody(baseline.admissions).needs_information) + 1,
   );
 });
+
+test('R9-10: free trial enrollments are excluded from low_credits until their trial session is consumed', async () => {
+  ctx.clock.instant = new Date('2026-10-25T10:00:00Z');
+  const admin = await ctx.actor('admin'),
+    student = await ctx.actor('student'),
+    teacher = await ctx.actor('teacher');
+  const client = await ctx.client(admin);
+  const baseline = objectBody((await client.request('GET', path)).body);
+  const baselineLowCount = Number(objectBody(baseline.low_credits).count);
+
+  const trialCourse = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO courses(id,code,title,package_units,price_vnd,is_trial_eligible,active)
+     VALUES($1,$2,'Buổi học thử Tiếng Anh 1–1 miễn phí',1,0,TRUE,TRUE)`,
+    [trialCourse, `TRIAL-${trialCourse.slice(0, 8)}`],
+  );
+  const trialEnrollment = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO enrollments(id,student_id,mentor_id,course_id,course_title_snapshot,package_units_snapshot,agreed_price_vnd,status)
+     VALUES($1,$2,$3,$4,'Buổi học thử Tiếng Anh 1–1 miễn phí',1,0,'active')`,
+    [trialEnrollment, student.id, teacher.id, trialCourse],
+  );
+  const grantPayment = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO payment_records(id,enrollment_id,amount_vnd,credit_units,method,reference,status,confirmed_by,confirmed_at)
+     VALUES($1::uuid,$2,0,1,'complimentary',$1::text,'confirmed',$3,'2026-10-25T08:00:00Z')`,
+    [grantPayment, trialEnrollment, admin.id],
+  );
+  await ctx.fixtures.query(
+    'INSERT INTO credit_movements(id,payment_id,actor_id) VALUES($1,$2,$3)',
+    [randomUUID(), grantPayment, admin.id],
+  );
+
+  // Book the single trial lesson -> available=0, reserved=1, consumed=0
+  const availability = randomUUID();
+  const trialLesson = randomUUID();
+  await ctx.fixtures.query(
+    `INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at)
+     VALUES($1,$2,'2026-10-26T07:00:00Z','2026-10-26T08:00:00Z')`,
+    [availability, teacher.id],
+  );
+  await ctx.fixtures.query(
+    `INSERT INTO lessons(id,enrollment_id,availability_id,starts_at,status)
+     VALUES($1,$2,$3,'2026-10-26T07:00:00Z','scheduled')`,
+    [trialLesson, trialEnrollment, availability],
+  );
+  await ctx.fixtures.query('INSERT INTO credit_movements(id,lesson_id,actor_id) VALUES($1,$2,$3)', [
+    randomUUID(),
+    trialLesson,
+    student.id,
+  ]);
+
+  // Must NOT appear in dashboard low_credits or /enrollments?low_credits=true before trial is consumed
+  const beforeConsume = objectBody((await client.request('GET', path)).body);
+  assert.equal(Number(objectBody(beforeConsume.low_credits).count), baselineLowCount);
+  const listBefore = objectBody(
+    (
+      await client.request(
+        'GET',
+        `/api/v1/enrollments?student_id=${student.id}&low_credits=true&limit=20`,
+      )
+    ).body,
+  );
+  assert.equal((listBefore.items as unknown[]).length, 0);
+
+  // Complete & consume the trial lesson -> available=0, reserved=0, consumed=1
+  await ctx.fixtures.query(
+    `UPDATE lessons SET status='completed', ended_at='2026-10-26T08:00:00Z' WHERE id=$1`,
+    [trialLesson],
+  );
+  await ctx.fixtures.query(
+    `INSERT INTO credit_movements(id,lesson_id,settlement_kind,actor_id) VALUES($1,$2,'consume',$3)`,
+    [randomUUID(), trialLesson, teacher.id],
+  );
+
+  // NOW the completed trial student DOES appear in low_credits for renewal follow-up
+  const afterConsume = objectBody((await client.request('GET', path)).body);
+  assert.equal(Number(objectBody(afterConsume.low_credits).count), baselineLowCount + 1);
+  const listAfter = objectBody(
+    (
+      await client.request(
+        'GET',
+        `/api/v1/enrollments?student_id=${student.id}&low_credits=true&limit=20`,
+      )
+    ).body,
+  );
+  assert.equal((listAfter.items as unknown[]).length, 1);
+});

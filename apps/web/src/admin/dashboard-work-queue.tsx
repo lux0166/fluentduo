@@ -25,6 +25,7 @@ type UnifiedQueueRow = {
   detail: string;
   statusLabel: string;
   actionLabel: string;
+  actionSrSuffix?: string;
   actionTo: string;
 };
 
@@ -76,7 +77,8 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
           subject: payment.student_name,
           detail: formatVnd(payment.amount_vnd),
           statusLabel: 'Chờ xác nhận',
-          actionLabel: `Xem thanh toán của ${payment.student_name}`,
+          actionLabel: 'Xem thanh toán',
+          actionSrSuffix: ` của ${payment.student_name}`,
           actionTo: `/admin/thanh-toan?ho-so=${payment.enrollment_id}`,
         });
       }
@@ -90,7 +92,8 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
           subject: refund.student_name,
           detail: formatVnd(refund.amount_vnd),
           statusLabel: REFUND_STATUS_LABEL[refund.status],
-          actionLabel: `Mở hoàn tiền của ${refund.student_name}`,
+          actionLabel: 'Mở hoàn tiền',
+          actionSrSuffix: ` của ${refund.student_name}`,
           actionTo: `/admin/thanh-toan?ho-so=${refund.enrollment_id}#hoan-tien`,
         });
       }
@@ -104,7 +107,8 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
           subject: credit.student_name,
           detail: `${credit.course_title} · còn ${credit.available} buổi (${credit.reserved} giữ chỗ)`,
           statusLabel: 'Cần gia hạn',
-          actionLabel: `Xem hồ sơ của ${credit.student_name}`,
+          actionLabel: 'Xem hồ sơ',
+          actionSrSuffix: ` của ${credit.student_name}`,
           actionTo: `/admin/ho-so?ho-so=${credit.enrollment_id}`,
         });
       }
@@ -259,34 +263,35 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="px-4 py-3">Nhóm</TableHead>
-                <TableHead className="px-4 py-3">Học viên</TableHead>
-                <TableHead className="px-4 py-3">Chi tiết</TableHead>
-                <TableHead className="px-4 py-3">Trạng thái</TableHead>
-                <TableHead className="px-4 py-3 text-right">Thao tác</TableHead>
+                <TableHead className="px-3 py-2.5">Nhóm</TableHead>
+                <TableHead className="px-3 py-2.5">Học viên</TableHead>
+                <TableHead className="px-3 py-2.5">Chi tiết</TableHead>
+                <TableHead className="px-3 py-2.5">Trạng thái</TableHead>
+                <TableHead className="px-3 py-2.5 text-right">Thao tác</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {visibleRows.map((row) => (
                 <TableRow key={row.key}>
-                  <TableCell className="px-4 py-3 whitespace-nowrap">
+                  <TableCell className="px-3 py-2.5 whitespace-nowrap">
                     <Badge variant={row.badgeVariant}>{row.kindLabel}</Badge>
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-sm font-medium whitespace-nowrap">
+                  <TableCell className="max-w-[160px] px-3 py-2.5 text-sm font-medium leading-snug whitespace-normal">
                     {row.subject}
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-sm text-muted-foreground tabular-nums">
+                  <TableCell className="min-w-[180px] px-3 py-2.5 text-sm leading-snug text-muted-foreground whitespace-normal tabular-nums">
                     {row.detail}
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-sm text-muted-foreground whitespace-nowrap">
+                  <TableCell className="px-3 py-2.5 text-sm text-muted-foreground whitespace-nowrap">
                     {row.statusLabel}
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-right whitespace-nowrap">
+                  <TableCell className="px-3 py-2.5 text-right whitespace-nowrap">
                     <Link
                       to={row.actionTo}
                       className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
                     >
                       {row.actionLabel}
+                      {row.actionSrSuffix && <span className="sr-only">{row.actionSrSuffix}</span>}
                     </Link>
                   </TableCell>
                 </TableRow>

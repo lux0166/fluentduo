@@ -455,7 +455,17 @@ export class AcademicsRepository {
            AND ($5::uuid IS NULL OR e.student_id=$5) AND ($6::text IS NULL OR e.status=$6)
            AND ($7::timestamptz IS NULL OR (e.created_at,e.id)<($7::timestamptz,$8::uuid))
            AND ($10::text IS NULL OR strpos(lower(u.display_name),lower($10))>0 OR strpos(e.id::text,lower($10))>0 OR e.course_title_snapshot ILIKE $12 ESCAPE '\\')
-           AND (NOT $11::boolean OR COALESCE((SELECT SUM(ce.available_delta)::int FROM credit_entries ce WHERE ce.enrollment_id=e.id),0) <= 2)
+           AND (
+             NOT $11::boolean
+             OR (
+               COALESCE((SELECT SUM(ce.available_delta)::int FROM credit_entries ce WHERE ce.enrollment_id=e.id),0) <= 2
+               AND NOT (
+                 e.agreed_price_vnd = 0
+                 AND e.package_units_snapshot <= 1
+                 AND COALESCE((SELECT SUM(ce.consumed_delta)::int FROM credit_entries ce WHERE ce.enrollment_id=e.id),0) < 1
+               )
+             )
+           )
          ORDER BY e.created_at DESC,e.id DESC LIMIT $9`,
         [
           isAdminWithAnyPermission(

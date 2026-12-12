@@ -1,5 +1,5 @@
 import { useState, lazy, Suspense } from 'react';
-import { Link, Route, Routes, useSearchParams } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import { collectPages, readStudentProfile, useLoad } from './api';
 import type { Assignment, Enrollment, User } from './api';
@@ -180,6 +180,11 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
   );
 }
 
+function RedirectToTeacherSchedule() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: '/teacher', search }} replace />;
+}
+
 export function TeacherArea({ user }: { user: User }) {
   const [params] = useSearchParams();
   return (
@@ -211,6 +216,7 @@ export function TeacherArea({ user }: { user: User }) {
         }
       />
       <Route index element={<TeachingSchedule user={user} />} />
+      <Route path="lich-day" element={<RedirectToTeacherSchedule />} />
       <Route path="hom-nay" element={<TeacherToday user={user} />} />
       <Route path="bai-tap" element={<TeacherAssignments user={user} />} />
       <Route path="de-thi" element={<TeacherExamsWorkspace user={user} />} />

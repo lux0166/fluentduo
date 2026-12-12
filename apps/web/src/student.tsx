@@ -1232,7 +1232,7 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
           className="mb-4"
         >
           <TabsList className="mb-3">
-            <TabsTrigger value="pce">Lộ trình học PCE</TabsTrigger>
+            <TabsTrigger value="pce">Lộ trình cá nhân</TabsTrigger>
             <TabsTrigger value="course">Mục tiêu & minh chứng khóa học</TabsTrigger>
           </TabsList>
           <TabsContent value="pce" className="flex flex-col gap-4">

@@ -515,49 +515,60 @@ export function SkillDumbbellChart({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5 text-xs tabular-nums">
-                    <span className="sr-only">Lần đầu</span>
-                    <span className="text-muted-foreground">
-                      {row?.baseline == null
-                        ? 'Chưa có điểm'
-                        : formatScoreWithUnit(row.baseline, rubric)}
-                    </span>
-                    <span aria-hidden="true" className="text-muted-foreground">
-                      →
-                    </span>
-                    <span className="sr-only">Gần nhất</span>
-                    <strong className="font-bold text-foreground">
-                      {row?.latest == null
-                        ? 'Chưa có điểm'
-                        : formatScoreWithUnit(row.latest, rubric)}
-                    </strong>
-                  </div>
+                  {row?.baseline == null && row?.latest == null ? (
+                    <>
+                      <span className="text-xs font-medium text-muted-foreground">Chưa đo</span>
+                      <Badge variant="secondary" className="text-[11px]">
+                        GV xác nhận buổi 1
+                      </Badge>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1.5 text-xs tabular-nums">
+                        <span className="sr-only">Lần đầu</span>
+                        <span className="text-muted-foreground">
+                          {row?.baseline == null
+                            ? 'Chưa đo'
+                            : formatScoreWithUnit(row.baseline, rubric)}
+                        </span>
+                        <span aria-hidden="true" className="text-muted-foreground">
+                          →
+                        </span>
+                        <span className="sr-only">Gần nhất</span>
+                        <strong className="font-bold text-foreground">
+                          {row?.latest == null
+                            ? 'Chưa đo'
+                            : formatScoreWithUnit(row.latest, rubric)}
+                        </strong>
+                      </div>
 
-                  <Badge
-                    variant={
-                      deltaValue === null || deltaValue === undefined
-                        ? 'secondary'
-                        : deltaValue > 0
-                          ? 'success'
-                          : deltaValue < 0
-                            ? 'destructive'
-                            : 'secondary'
-                    }
-                    className="learning-delta text-[11px]"
-                    icon={
-                      deltaValue !== null && deltaValue !== undefined ? (
-                        deltaValue > 0 ? (
-                          <IconArrowUpRight size={13} stroke={2} aria-hidden="true" />
-                        ) : deltaValue < 0 ? (
-                          <IconArrowDownRight size={13} stroke={2} aria-hidden="true" />
-                        ) : (
-                          <IconMinus size={13} stroke={2} aria-hidden="true" />
-                        )
-                      ) : undefined
-                    }
-                  >
-                    {formatDeltaWithUnit(deltaValue, rubric)}
-                  </Badge>
+                      <Badge
+                        variant={
+                          deltaValue === null || deltaValue === undefined
+                            ? 'secondary'
+                            : deltaValue > 0
+                              ? 'success'
+                              : deltaValue < 0
+                                ? 'destructive'
+                                : 'secondary'
+                        }
+                        className="learning-delta text-[11px]"
+                        icon={
+                          deltaValue !== null && deltaValue !== undefined ? (
+                            deltaValue > 0 ? (
+                              <IconArrowUpRight size={13} stroke={2} aria-hidden="true" />
+                            ) : deltaValue < 0 ? (
+                              <IconArrowDownRight size={13} stroke={2} aria-hidden="true" />
+                            ) : (
+                              <IconMinus size={13} stroke={2} aria-hidden="true" />
+                            )
+                          ) : undefined
+                        }
+                      >
+                        {formatDeltaWithUnit(deltaValue, rubric)}
+                      </Badge>
+                    </>
+                  )}
                 </div>
               </div>
 
