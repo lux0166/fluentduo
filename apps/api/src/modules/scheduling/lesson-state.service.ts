@@ -111,6 +111,12 @@ export class LessonStateService {
         const credits = await settleCredit(tx, actor, row.enrollment_id, row.id, kind, now);
         await cancelLessonReminders(tx, row.id);
         await tx.query(
+          `UPDATE curriculum_lessons
+           SET booked_lesson_id = NULL, updated_at = $2
+           WHERE booked_lesson_id = $1 AND status <> 'delivered'`,
+          [row.id, now],
+        );
+        await tx.query(
           `UPDATE lesson_substitute_requests
            SET status = 'cancelled', version = version + 1
            WHERE lesson_id = $1 AND status IN ('open', 'accepted_by_teacher')`,
@@ -460,6 +466,9 @@ export class LessonStateService {
             dedupeKey: `lesson:${row.id}:meeting:${updated.version}:${row.student_id}`,
             title: 'Đã cập nhật liên kết buổi học',
             body: 'Giáo viên đã cập nhật liên kết phòng học trực tuyến cho buổi học sắp tới.',
+            actionUrl: `/student/lich-hoc/${row.id}`,
+            entityType: 'lesson',
+            entityId: row.id,
             now,
           });
         }

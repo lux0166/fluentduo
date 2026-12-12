@@ -12,7 +12,7 @@ export type DashboardLessonItem = {
   teacher_name: string;
   starts_at: string;
   ends_at: string;
-  status: 'scheduled' | 'completed' | 'no_show';
+  status: 'scheduled' | 'completed' | 'no_show' | 'teacher_no_show';
 };
 
 export type DashboardSeriesPoint = {

@@ -235,9 +235,14 @@ test('EnrollmentRequestsService.submit with initial_slot books atomically and se
       if (sql.includes('SELECT lesson_duration_minutes FROM courses')) {
         return { rows: [{ lesson_duration_minutes: 60 }], rowCount: 1 };
       }
-      if (sql.includes('SELECT p.default_meeting_url FROM users u')) {
+      if (sql.includes('SELECT p.default_meeting_url') && sql.includes('FROM users u')) {
         return {
-          rows: [{ default_meeting_url: 'https://meet.google.com/abc-defg-hij' }],
+          rows: [
+            {
+              default_meeting_url: 'https://meet.google.com/abc-defg-hij',
+              is_listed_publicly: true,
+            },
+          ],
           rowCount: 1,
         };
       }

@@ -47,28 +47,46 @@ export function renderOutboxEmailContent(
   templateKey: string,
   subject: string,
   payload: Record<string, unknown>,
+  appOrigin?: string,
 ): { text: string; html: string } {
   const customText = typeof payload.text === 'string' && payload.text.trim() ? payload.text : null;
   const title =
     typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : subject;
   const body = typeof payload.body === 'string' && payload.body.trim() ? payload.body.trim() : '';
-  const actionUrl =
+  const rawActionUrl =
     typeof payload.action_url === 'string' && payload.action_url.trim()
       ? payload.action_url.trim()
       : null;
+  const trimmedOrigin =
+    typeof appOrigin === 'string' && /^https?:\/\//i.test(appOrigin.trim())
+      ? appOrigin.trim().replace(/\/+$/, '')
+      : null;
+  const actionUrl =
+    rawActionUrl && rawActionUrl.startsWith('/') && !rawActionUrl.startsWith('//') && trimmedOrigin
+      ? `${trimmedOrigin}${rawActionUrl}`
+      : rawActionUrl;
+  const isClickableHref = Boolean(actionUrl && /^https?:\/\//i.test(actionUrl));
 
   const lines = customText
     ? [customText]
     : [title, body, ...(actionUrl ? [`Xem chi tiết: ${actionUrl}`] : [])].filter(Boolean);
   const text = lines.join('\n\n');
 
-  const htmlParagraphs = lines
-    .map((line) => `<p style="margin:0 0 12px;line-height:1.6;">${escapeHtml(line)}</p>`)
-    .join('');
+  const htmlParagraphs = customText
+    ? [`<p style="margin:0 0 12px;line-height:1.6;">${escapeHtml(customText)}</p>`]
+    : [
+        title ? `<p style="margin:0 0 12px;line-height:1.6;">${escapeHtml(title)}</p>` : '',
+        body ? `<p style="margin:0 0 12px;line-height:1.6;">${escapeHtml(body)}</p>` : '',
+        actionUrl
+          ? isClickableHref
+            ? `<p style="margin:0 0 12px;line-height:1.6;">Xem chi tiết: <a href="${escapeHtml(actionUrl)}" style="color:#0f766e;text-decoration:underline;">${escapeHtml(actionUrl)}</a></p>`
+            : `<p style="margin:0 0 12px;line-height:1.6;">${escapeHtml(`Xem chi tiết: ${actionUrl}`)}</p>`
+          : '',
+      ].filter(Boolean);
   const html = [
     `<div data-template="${escapeHtml(templateKey)}" style="font-family:Arial,sans-serif;color:#111827;max-width:600px;margin:0 auto;padding:24px;">`,
     `<h2 style="margin:0 0 16px;font-size:18px;color:#0f172a;">${escapeHtml(subject)}</h2>`,
-    htmlParagraphs,
+    htmlParagraphs.join(''),
     '<hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;" />',
     '<p style="margin:0;font-size:12px;color:#6b7280;">Email được gửi tự động từ hệ thống FluentDuo.</p>',
     '</div>',
@@ -139,7 +157,12 @@ export async function sendOutboxEmail(
   if (env.SIGNUP_EMAIL_TRANSPORT === 'disabled') {
     throw new OutboxDeliveryError('EMAIL_TRANSPORT_DISABLED');
   }
-  const rendered = renderOutboxEmailContent(message.templateKey, message.subject, message.payload);
+  const rendered = renderOutboxEmailContent(
+    message.templateKey,
+    message.subject,
+    message.payload,
+    env.APP_ORIGIN,
+  );
   if (env.SIGNUP_EMAIL_TRANSPORT === 'local' && env.SIGNUP_EMAIL_LOCAL_DIR) {
     try {
       await writeLocalEmailFile(env.SIGNUP_EMAIL_LOCAL_DIR, `outbox-${message.outboxId}.json`, {

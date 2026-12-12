@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { IconPlayerPause, IconPlayerPlay, IconUserCheck } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
 import type { Enrollment, Output } from './api';
-import { calendarDate, timeLabel } from './dates';
+import { calendarDate, dateKeyInTimezone, timeLabel, VIETNAM_TIMEZONE } from './dates';
 import { loadTeachers } from './enrollments';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
@@ -77,7 +77,7 @@ function EnrollmentChangeModal({
   const hasPendingSameKind = history.some(
     (item) => item.kind === kind && item.status === 'pending',
   );
-  const todayDate = new Date().toISOString().slice(0, 10);
+  const todayDate = dateKeyInTimezone(new Date(), VIETNAM_TIMEZONE);
 
   return (
     <Modal title={KIND_LABELS[kind]} busy={action.busy} close={onClose}>

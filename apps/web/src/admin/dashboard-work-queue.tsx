@@ -38,6 +38,7 @@ const LESSON_STATUS_LABEL = {
   scheduled: 'Đã xếp lịch',
   completed: 'Hoàn thành',
   no_show: 'Vắng mặt',
+  teacher_no_show: 'Giáo viên vắng',
 } as const;
 
 /** Unified actionable work queue table across pending payments, refunds, lessons, and low credits. */
@@ -58,7 +59,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
           badgeVariant: 'danger',
           subject: lesson.student_name,
           detail: `${lesson.teacher_name} · ${shortDay(lesson.starts_at)} ${timeRange(lesson.starts_at, lesson.ends_at)}`,
-          statusLabel: LESSON_STATUS_LABEL[lesson.status],
+          statusLabel: LESSON_STATUS_LABEL[lesson.status] ?? lesson.status,
           actionLabel: 'Xem buổi học',
           actionTo: `/admin/buoi-hoc/${lesson.id}`,
         });
@@ -119,7 +120,7 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
           badgeVariant: 'secondary',
           subject: lesson.student_name,
           detail: `${lesson.teacher_name} · ${timeRange(lesson.starts_at, lesson.ends_at)}`,
-          statusLabel: LESSON_STATUS_LABEL[lesson.status],
+          statusLabel: LESSON_STATUS_LABEL[lesson.status] ?? lesson.status,
           actionLabel: 'Xem buổi học',
           actionTo: `/admin/buoi-hoc/${lesson.id}`,
         });
@@ -155,14 +156,43 @@ export function DashboardWorkQueue({ data }: { data: DashboardData }) {
     [effectiveFilter, rows],
   );
 
+  const admissionsPendingCount = visibility.admissions
+    ? data.admissions.pending + data.admissions.needs_information
+    : 0;
+  const overdueCount = visibility.scheduling ? data.overdue_lessons.count : 0;
+  const todayLessonsCount = visibility.scheduling ? data.lessons_today.count : 0;
+
   if (!visibility.billing && !visibility.scheduling) {
     return null;
   }
 
   return (
     <Card className="gap-4 p-5">
-      <CardHeader className="flex flex-col gap-3 p-0 sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle className="text-base font-semibold">Việc cần xử lý &amp; lịch hôm nay</CardTitle>
+      <CardHeader className="flex flex-col gap-3 p-0 sm:flex-row sm:items-start sm:justify-between">
+        <div className="grid gap-1">
+          <CardTitle className="text-base font-semibold">
+            Việc cần xử lý &amp; lịch hôm nay
+          </CardTitle>
+          {(visibility.scheduling || admissionsPendingCount > 0) && (
+            <p className="text-xs text-muted-foreground">
+              {visibility.scheduling &&
+                `Gồm ${overdueCount} buổi quá hạn và ${todayLessonsCount} buổi lịch hôm nay`}
+              {visibility.scheduling && admissionsPendingCount > 0 ? ' · ' : ''}
+              {admissionsPendingCount > 0 && (
+                <>
+                  <span className="tabular-nums">{admissionsPendingCount}</span> hồ sơ đăng ký xử lý
+                  riêng tại{' '}
+                  <Link
+                    to="/admin/dang-ky"
+                    className="font-medium text-accent-brand hover:underline"
+                  >
+                    Hồ sơ đăng ký
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
+        </div>
         <Tabs
           value={effectiveFilter}
           onValueChange={(next) => setFilter(next as QueueKind)}

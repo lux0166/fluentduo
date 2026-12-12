@@ -34,6 +34,8 @@ import {
   timeLabelInTimezone,
   timeRange,
   timeRangeInTimezone,
+  timezoneDisplayLabel,
+  VIETNAM_TIMEZONE,
 } from './dates';
 import {
   isTrialTrackId,
@@ -96,7 +98,11 @@ function EnrollCourseModal({
   initialTeacherId?: string | undefined;
   initialRequestKind?: 'trial' | 'standard' | 'upgrade' | undefined;
   onClose: () => void;
-  onEnrolled: (saved: EnrollmentRequest, course: CatalogCourse) => void;
+  onEnrolled: (
+    saved: EnrollmentRequest,
+    course: CatalogCourse,
+    bookedMeta?: { startsAt?: string; teacherName?: string },
+  ) => void;
 }) {
   const canTrialThisCourse = course.is_trial_eligible && !trialUsed;
   const trialUnits = complimentaryTrialUnits(course);
@@ -258,27 +264,42 @@ function EnrollCourseModal({
               if (!selectedTeacher || !slots.length) return;
               if (requestKind === 'trial' && !selectedSlot) return;
               void action.run(async () => {
-                const saved = await action.send<EnrollmentRequest>(
-                  '/student/enrollment-request',
-                  {
-                    method: 'POST',
-                    body: {
-                      course_id: course.id,
-                      mentor_id: selectedTeacher.id,
-                      request_kind: requestKind,
-                      ...(requestKind === 'trial' && selectedSlot
-                        ? {
-                            initial_slot: {
-                              availability_id: selectedSlot.availability_id,
-                              starts_at: selectedSlot.starts_at,
-                            },
-                          }
-                        : {}),
+                try {
+                  const saved = await action.send<EnrollmentRequest>(
+                    '/student/enrollment-request',
+                    {
+                      method: 'POST',
+                      body: {
+                        course_id: course.id,
+                        mentor_id: selectedTeacher.id,
+                        request_kind: requestKind,
+                        ...(requestKind === 'trial' && selectedSlot
+                          ? {
+                              initial_slot: {
+                                availability_id: selectedSlot.availability_id,
+                                starts_at: selectedSlot.starts_at,
+                              },
+                            }
+                          : {}),
+                      },
                     },
-                  },
-                  true,
-                );
-                onEnrolled(saved, course);
+                    true,
+                  );
+                  onEnrolled(
+                    saved,
+                    course,
+                    requestKind === 'trial'
+                      ? {
+                          ...(selectedSlot ? { startsAt: selectedSlot.starts_at } : {}),
+                          teacherName: selectedTeacher.display_name,
+                        }
+                      : undefined,
+                  );
+                } catch (error) {
+                  slotsLoad.reload();
+                  teachersLoad.reload();
+                  throw error;
+                }
               });
             }}
           >
@@ -362,9 +383,16 @@ function EnrollCourseModal({
 
             {selectedTeacher && (
               <div className="grid gap-2.5 rounded-lg border border-border p-3.5">
-                <h3 className="text-sm font-semibold text-foreground">
-                  {requestKind === 'trial' ? 'Chọn khung giờ học thử' : 'Giờ rảnh sắp tới'}
-                </h3>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {requestKind === 'trial' ? 'Chọn khung giờ học thử' : 'Giờ rảnh sắp tới'}
+                  </h3>
+                  <span className="text-xs text-muted-foreground">
+                    {viewerTimezone === VIETNAM_TIMEZONE
+                      ? 'Giờ Việt Nam (GMT+7)'
+                      : timezoneDisplayLabel(viewerTimezone)}
+                  </span>
+                </div>
                 {slotsLoad.result.state === 'loading' && <LoadState />}
                 {slotsLoad.result.state === 'error' && (
                   <LoadState message={slotsLoad.result.message} retry={slotsLoad.reload} />
@@ -391,7 +419,7 @@ function EnrollCourseModal({
                                   action.clearError();
                                 }}
                                 className={cn(
-                                  'inline-flex min-h-10 cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                                  'inline-flex min-h-11 cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors',
                                   isSelected
                                     ? 'border-primary bg-primary text-primary-foreground'
                                     : 'border-border bg-card text-foreground hover:bg-muted/60',
@@ -422,7 +450,7 @@ function EnrollCourseModal({
                                     action.clearError();
                                   }}
                                   className={cn(
-                                    'inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                                    'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
                                     isSelected
                                       ? 'border-primary bg-learner-accent-soft font-semibold text-[color:var(--learner-accent-ink)]'
                                       : 'border-border bg-card text-foreground hover:bg-muted/60',
@@ -601,7 +629,11 @@ export function StudentCatalogPage({
   const freeTrialCourses = sortedItems.filter((course) => course.price_vnd === 0);
   const paidCourses = sortedItems.filter((course) => course.price_vnd > 0);
 
-  function handleEnrolled(saved: EnrollmentRequest, course: CatalogCourse) {
+  function handleEnrolled(
+    saved: EnrollmentRequest,
+    course: CatalogCourse,
+    bookedMeta?: { startsAt?: string; teacherName?: string },
+  ) {
     invalidateFirstConversationCache();
     invalidateStudentPceRoadmapCache();
     if (saved.enrollment_id) {
@@ -611,7 +643,13 @@ export function StudentCatalogPage({
         if (saved.booked_lesson_id) {
           void navigate('/student', {
             replace: true,
-            state: { trialBooked: { lessonId: saved.booked_lesson_id } },
+            state: {
+              trialBooked: {
+                lessonId: saved.booked_lesson_id,
+                ...(bookedMeta?.startsAt ? { startsAt: bookedMeta.startsAt } : {}),
+                ...(bookedMeta?.teacherName ? { teacherName: bookedMeta.teacherName } : {}),
+              },
+            },
           });
         } else {
           void navigate(

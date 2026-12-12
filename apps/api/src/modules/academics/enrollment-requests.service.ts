@@ -322,6 +322,7 @@ export class EnrollmentRequestsService {
       selection.mentor_id,
       false,
       this.config.env.MEETING_LINK_PROVIDER !== 'manual',
+      { requirePublicOrExistingMentorForStudentId: studentId },
     );
     const policyConfig = await this.platformSettings?.getSchedulingPolicy();
     await requireFirstPurchaseSlots(
@@ -332,6 +333,7 @@ export class EnrollmentRequestsService {
       this.clock.now(),
       course.lesson_duration_minutes,
       policyConfig,
+      true,
     );
     return course;
   }

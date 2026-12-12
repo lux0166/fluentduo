@@ -532,7 +532,7 @@ test('hasUsedTrial distinguishes paid 2-unit courses from complimentary trials, 
 
   // Prepare mentor + availability
   await ctx.fixtures.query(
-    `UPDATE teacher_profiles SET default_meeting_url = 'https://meet.google.com/plan1-check' WHERE user_id = $1`,
+    `UPDATE teacher_profiles SET default_meeting_url = 'https://meet.google.com/plan1-check', is_listed_publicly = TRUE WHERE user_id = $1`,
     [teacherActor.id],
   );
   const start = new Date(ctx.clock.now().getTime() + 24 * 60 * 60 * 1000);
@@ -672,7 +672,7 @@ test('manual admin payment confirmation triggers atomic trial-to-paid PCE transf
   const studentClient = await ctx.client(studentActor);
 
   await ctx.fixtures.query(
-    `UPDATE teacher_profiles SET default_meeting_url = 'https://meet.google.com/manual-confirm-pce' WHERE user_id = $1`,
+    `UPDATE teacher_profiles SET default_meeting_url = 'https://meet.google.com/manual-confirm-pce', is_listed_publicly = TRUE WHERE user_id = $1`,
     [teacherActor.id],
   );
   const start = new Date(ctx.clock.now().getTime() + 24 * 60 * 60 * 1000);

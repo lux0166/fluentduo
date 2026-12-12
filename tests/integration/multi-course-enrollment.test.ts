@@ -38,7 +38,7 @@ test('student catalog lists active courses with trial status and allows multi-co
   }
 
   await ctx.fixtures.query(
-    'UPDATE teacher_profiles SET default_meeting_url=$1 WHERE user_id IN ($2,$3)',
+    'UPDATE teacher_profiles SET default_meeting_url=$1, is_listed_publicly=TRUE WHERE user_id IN ($2,$3)',
     ['https://meet.google.com/f08-test-room', teacher1.id, teacher2.id],
   );
 

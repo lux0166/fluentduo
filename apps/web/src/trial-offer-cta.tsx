@@ -606,7 +606,9 @@ export function StudentJourneyCards({
         }
       : undefined;
   const totalCredits = totals ? totals.available + totals.reserved + totals.consumed : 0;
-  const isTrialEnrollment = Boolean(trialCourse && totalCredits > 0 && totalCredits <= trialUnits);
+  const isTrialEnrollment = Boolean(
+    trialCourse && totalCredits > 0 && (trialCourse.price_vnd === 0 || totalCredits <= trialUnits),
+  );
   const trialExhausted = resolveTrialExhausted({
     isTrialEnrollment,
     totals,

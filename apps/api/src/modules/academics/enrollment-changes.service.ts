@@ -236,6 +236,9 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
           body: `Thời gian bảo lưu khóa ${locked.course_title_snapshot} đã kết thúc. Khóa học của bạn đã sẵn sàng để đặt lịch học trở lại.`,
           templateKey: 'enrollment_change.approved',
           category: 'learning',
+          actionUrl: `/student/lich-hoc?ho-so=${locked.id}`,
+          entityType: 'enrollment',
+          entityId: locked.id,
           payload: { enrollment_id: locked.id, kind: 'resume', auto_resumed: true },
           now,
         });
@@ -246,6 +249,9 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
           body: `Khóa học ${locked.course_title_snapshot} do bạn phụ trách đã tự động kích hoạt lại sau thời gian bảo lưu.`,
           templateKey: 'enrollment_change.approved',
           category: 'learning',
+          actionUrl: `/teacher/hoc-vien?ho-so=${locked.id}`,
+          entityType: 'enrollment',
+          entityId: locked.id,
           payload: { enrollment_id: locked.id, kind: 'resume', auto_resumed: true },
           now,
         });
@@ -307,7 +313,17 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
           if (requestedMentorId === enrollment.mentor_id) {
             throw new AppError(409, 'INVALID_STATE');
           }
-          if (!(await this.academics.isActiveTeacher(tx, requestedMentorId))) {
+          const publicApprovedTeacher = await tx.query(
+            `SELECT u.id FROM users u
+             JOIN teacher_profiles p ON p.user_id = u.id
+             JOIN user_roles r ON r.user_id = u.id AND r.role = 'teacher'
+             WHERE u.id = $1
+               AND u.status = 'active'
+               AND p.profile_review_status = 'approved'
+               AND p.is_listed_publicly = TRUE`,
+            [requestedMentorId],
+          );
+          if (!publicApprovedTeacher.rowCount) {
             throw new AppError(409, 'TEACHER_UNAVAILABLE');
           }
         } else if (input.kind === 'pause') {
@@ -359,6 +375,9 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
           body: `${actor.display_name} đã gửi yêu cầu ${KIND_LABELS[input.kind]} cho khóa ${enrollment.course_title_snapshot}.`,
           now,
           permissions: ['academics.manage'],
+          actionUrl: '/admin/yeu-cau-ghi-danh?tab=changes',
+          entityType: 'enrollment',
+          entityId: enrollmentId,
         });
 
         await appendAudit(
@@ -575,6 +594,9 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
               body: `Học viên khóa ${enrollment.course_title_snapshot} đã được chuyển sang giáo viên phụ trách mới. Vui lòng ghi chú bàn giao nếu cần.`,
               templateKey: 'enrollment_change.approved',
               category: 'learning',
+              actionUrl: '/teacher/hoc-vien',
+              entityType: 'enrollment',
+              entityId: enrollment.id,
               payload: {
                 change_request_id: reqRow.id,
                 enrollment_id: enrollment.id,
@@ -590,6 +612,9 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
               body: `Bạn vừa được phân công phụ trách khóa ${enrollment.course_title_snapshot}. Hãy kiểm tra ghi chú bàn giao và lịch học.`,
               templateKey: 'enrollment_change.approved',
               category: 'learning',
+              actionUrl: `/teacher/hoc-vien?ho-so=${enrollment.id}`,
+              entityType: 'enrollment',
+              entityId: enrollment.id,
               payload: {
                 change_request_id: reqRow.id,
                 enrollment_id: enrollment.id,
@@ -659,6 +684,12 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
                 await settleCredit(tx, actor, enrollment.id, lesson.id, 'release', now);
                 await cancelLessonReminders(tx, lesson.id);
                 await tx.query(
+                  `UPDATE curriculum_lessons
+                   SET booked_lesson_id = NULL, updated_at = $2
+                   WHERE booked_lesson_id = $1 AND status <> 'delivered'`,
+                  [lesson.id, now],
+                );
+                await tx.query(
                   `UPDATE lesson_substitute_requests
                    SET status = 'cancelled', version = version + 1
                    WHERE lesson_id = $1 AND status IN ('open', 'accepted_by_teacher')`,
@@ -672,6 +703,9 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
                   body: `Một buổi học trong khóa ${enrollment.course_title_snapshot} đã bị hủy vì học viên được duyệt bảo lưu khóa học.`,
                   templateKey: 'lesson.cancelled',
                   category: 'booking',
+                  actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
+                  entityType: 'lesson',
+                  entityId: lesson.id,
                   payload: { starts_at: lesson.starts_at, enrollment_id: enrollment.id },
                   now,
                 });
@@ -722,6 +756,9 @@ export class EnrollmentChangesService implements OnModuleInit, OnModuleDestroy {
               ? 'enrollment_change.approved'
               : 'enrollment_change.rejected',
           category: 'learning',
+          actionUrl: `/student/lich-hoc?ho-so=${enrollment.id}`,
+          entityType: 'enrollment',
+          entityId: enrollment.id,
           payload: {
             change_request_id: reqRow.id,
             enrollment_id: enrollment.id,

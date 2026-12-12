@@ -112,8 +112,18 @@ function labelForNotificationPath(path: string, entityType?: string | null): str
   if (path.includes('/lop-hoc/')) return 'Vào phòng học';
   if (path.includes('/tin-nhan') || entityType === 'chat_thread') return 'Xem tin nhắn';
   if (path.includes('/bai-tap')) return 'Xem bài tập';
-  if (path.includes('/ho-tro') || entityType === 'support_ticket') return 'Xem yêu cầu hỗ trợ';
-  if (path.includes('/tranh-chap') || entityType === 'dispute') return 'Xem tranh chấp';
+  if (path.includes('/de-thi') || entityType === 'exam_attempt') return 'Xem đề thi';
+  if (path.includes('/ho-tro') || entityType === 'ticket' || entityType === 'support_ticket') {
+    return 'Xem yêu cầu hỗ trợ';
+  }
+  if (path.includes('/khieu-nai') || path.includes('/tranh-chap') || entityType === 'dispute') {
+    return 'Xem khiếu nại';
+  }
+  if (path.includes('/day-thay')) return 'Xem dạy thay';
+  if (path.includes('/dang-ky')) return 'Xem hồ sơ đăng ký';
+  if (path.includes('/thanh-toan')) return 'Xem thanh toán';
+  if (path.includes('/yeu-cau-ghi-danh')) return 'Xem yêu cầu học vụ';
+  if (path.includes('/thong-bao') || entityType === 'broadcast') return 'Xem thông báo';
   if (path.includes('/lich-hoc/') || path.includes('/buoi-hoc/') || entityType === 'lesson') {
     return 'Xem buổi học';
   }
@@ -142,7 +152,12 @@ export function resolveNotificationDeepLink(
       !raw.startsWith('/admin/') &&
       raw !== '/admin'
     ) {
-      if (raw.startsWith('/tin-nhan') || raw.startsWith('/lop-hoc') || raw.startsWith('/ho-tro')) {
+      if (
+        raw.startsWith('/tin-nhan') ||
+        raw.startsWith('/lop-hoc') ||
+        raw.startsWith('/ho-tro') ||
+        raw.startsWith('/thong-bao')
+      ) {
         normalized = `/${role}${raw}`;
       } else if (raw.startsWith('/bai-tap')) {
         if (role === 'admin') {

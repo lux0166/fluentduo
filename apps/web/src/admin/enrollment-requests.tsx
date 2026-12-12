@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { collectPages, request, useAction, useLoad } from '../api';
 import type { Input, Output } from '../api';
 import { calendarDate, fullDay, timeLabel } from '../dates';
@@ -308,9 +308,18 @@ function fraction(part: number, total: number) {
 }
 
 export function EnrollmentRequestsAdmin() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'changes' ? 'changes' : 'enrollments';
   const [notice, setNotice] = useState('');
-  const [activeTab, setActiveTab] = useState<'enrollments' | 'changes'>('enrollments');
+  const [activeTab, setActiveTab] = useState<'enrollments' | 'changes'>(initialTab);
   const [changeFilter, setChangeFilter] = useState<'pending' | 'all'>('pending');
+
+  useEffect(() => {
+    const paramTab = searchParams.get('tab');
+    if (paramTab === 'changes' || paramTab === 'enrollments') {
+      setActiveTab(paramTab);
+    }
+  }, [searchParams]);
 
   const rows = useLoad(queue, (signal) => collectPages<Request>(queue, {}, signal));
   const metrics = useLoad(queue + ':metrics', (signal) =>
@@ -350,7 +359,22 @@ export function EnrollmentRequestsAdmin() {
 
       <Tabs
         value={activeTab}
-        onValueChange={(value) => setActiveTab(value as 'enrollments' | 'changes')}
+        onValueChange={(value) => {
+          const next = value === 'changes' ? 'changes' : 'enrollments';
+          setActiveTab(next);
+          setSearchParams(
+            (prev) => {
+              const updated = new URLSearchParams(prev);
+              if (next === 'changes') {
+                updated.set('tab', 'changes');
+              } else {
+                updated.delete('tab');
+              }
+              return updated;
+            },
+            { replace: true },
+          );
+        }}
       >
         <TabsList aria-label="Loại yêu cầu học vụ">
           <TabsTrigger value="enrollments">Lịch sử ghi danh tự phục vụ</TabsTrigger>

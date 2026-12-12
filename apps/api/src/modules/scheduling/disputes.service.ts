@@ -246,6 +246,9 @@ export class DisputesService {
             body: `Báo cáo giáo viên vắng cho buổi học lúc ${studentTime} đã được ghi nhận ở trạng thái chờ xác minh. Quản trị viên sẽ kiểm tra và phản hồi sớm nhất.`,
             templateKey: 'lesson.dispute_opened',
             category: 'booking',
+            actionUrl: `/student/lich-hoc/${row.id}`,
+            entityType: 'dispute',
+            entityId: disputeId,
             payload: { starts_at: row.starts_at, dispute_id: disputeId },
             now,
           });
@@ -258,6 +261,9 @@ export class DisputesService {
             body: `Học viên đã gửi báo cáo giáo viên vắng mặt cho buổi học lúc ${teacherTime}. Quản trị viên sẽ xem xét và xác minh.`,
             templateKey: 'lesson.dispute_opened',
             category: 'booking',
+            actionUrl: `/teacher/buoi-hoc/${row.id}`,
+            entityType: 'dispute',
+            entityId: disputeId,
             payload: { starts_at: row.starts_at, dispute_id: disputeId },
             now,
           });
@@ -269,6 +275,9 @@ export class DisputesService {
             body: `Học viên đã báo giáo viên vắng cho buổi học lúc ${formattedTime}. Khiếu nại đang ở trạng thái mở và chờ quản trị viên xác minh.`,
             now,
             permissions: ['scheduling.view', 'scheduling.manage'],
+            actionUrl: '/admin/lich-hoc/khieu-nai',
+            entityType: 'dispute',
+            entityId: disputeId,
           });
 
           await appendAudit(tx, actor, 'lesson.teacher_no_show_reported', 'lesson', row.id, {
@@ -311,6 +320,9 @@ export class DisputesService {
           body: `Buổi học lúc ${studentTime} đã được chuyển sang trạng thái Giáo viên vắng và hoàn lại 1 buổi học vào tài khoản của bạn.`,
           templateKey: 'lesson.teacher_no_show',
           category: 'booking',
+          actionUrl: `/student/lich-hoc/${row.id}`,
+          entityType: 'dispute',
+          entityId: disputeId,
           payload: { starts_at: row.starts_at, dispute_id: disputeId },
           now,
         });
@@ -323,6 +335,9 @@ export class DisputesService {
           body: `Buổi học lúc ${teacherTime} vừa được ghi nhận giáo viên vắng mặt.`,
           templateKey: 'lesson.teacher_no_show',
           category: 'booking',
+          actionUrl: `/teacher/buoi-hoc/${row.id}`,
+          entityType: 'dispute',
+          entityId: disputeId,
           payload: { starts_at: row.starts_at, dispute_id: disputeId },
           now,
         });
@@ -416,6 +431,9 @@ export class DisputesService {
           body: `Học viên vừa gửi khiếu nại cho buổi học lúc ${teacherTime}. Trung tâm sẽ xem xét và phản hồi.`,
           templateKey: 'lesson.dispute_opened',
           category: 'booking',
+          actionUrl: `/teacher/buoi-hoc/${row.id}`,
+          entityType: 'dispute',
+          entityId: disputeId,
           payload: {
             dispute_id: disputeId,
             reason_code: input.reason_code,
@@ -431,6 +449,9 @@ export class DisputesService {
           body: `Học viên vừa gửi khiếu nại buổi học lúc ${formattedTime}. Hãy kiểm tra trong hàng đợi xử lý khiếu nại.`,
           now,
           permissions: ['scheduling.view', 'scheduling.manage'],
+          actionUrl: '/admin/lich-hoc/khieu-nai',
+          entityType: 'dispute',
+          entityId: disputeId,
         });
 
         await appendAudit(tx, actor, 'lesson_dispute.created', 'lesson_dispute', disputeId, {
@@ -634,6 +655,9 @@ export class DisputesService {
           body: `${studentOutcomeMessage} Ghi chú: ${note}`,
           templateKey: 'lesson.dispute_resolved',
           category: 'booking',
+          actionUrl: `/student/lich-hoc/${lesson.id}`,
+          entityType: 'dispute',
+          entityId: dispute.id,
           payload: {
             dispute_id: dispute.id,
             outcome: input.outcome,
@@ -657,6 +681,9 @@ export class DisputesService {
           body: `Khiếu nại của buổi học lúc ${teacherTime} đã được quản trị viên xử lý (${teacherOutcomeLabel}). Ghi chú: ${note}`,
           templateKey: 'lesson.dispute_resolved',
           category: 'booking',
+          actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
+          entityType: 'dispute',
+          entityId: dispute.id,
           payload: {
             dispute_id: dispute.id,
             outcome: input.outcome,

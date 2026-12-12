@@ -237,6 +237,10 @@ export class RefundsService {
             title: 'Yêu cầu hoàn buổi mới',
             body: 'Học viên vừa gửi yêu cầu hoàn buổi học. Hãy kiểm tra và xử lý trong mục Hoàn tiền.',
             now,
+            permissions: ['billing.refunds.approve', 'billing.manage', 'billing.view'],
+            actionUrl: `/admin/thanh-toan?ho-so=${enrollment.id}#hoan-tien`,
+            entityType: 'enrollment',
+            entityId: enrollment.id,
           });
         }
         const balance = await detailedCreditBalance(tx, enrollment.id);

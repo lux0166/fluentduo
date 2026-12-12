@@ -514,7 +514,10 @@ export function resolveAdminBreadcrumb(pathname: string, search = ''): AdminBrea
     return { groupLabel: 'Học vụ', pageLabel: 'Bài tập', groupHref: '/admin/lo-trinh' };
   }
   if (normalized === '/admin/thang-danh-gia') {
-    return { groupLabel: 'Học vụ', pageLabel: 'Thang đánh giá', groupHref: '/admin/lo-trinh' };
+    return { groupLabel: 'Học vụ', pageLabel: 'Thang đánh giá', groupHref: '/admin/khoa-hoc' };
+  }
+  if (normalized === '/admin/yeu-cau-ghi-danh') {
+    return { groupLabel: 'Học vụ', pageLabel: 'Ghi danh & Thay đổi', groupHref: '/admin/ho-so' };
   }
   if (normalized.startsWith('/admin/buoi-hoc/')) {
     return { groupLabel: 'Vận hành', pageLabel: 'Chi tiết buổi học', groupHref: '/admin/lich-hoc' };

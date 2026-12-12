@@ -7,8 +7,8 @@ export const MAX_BOOKING_DAYS = 30;
 export const LATE_NOTICE_MS = 12 * HOUR_MS;
 export const MAX_STUDENT_RESCHEDULES = 2;
 export const SERIES_MIN_WEEKS = 2;
-export const SERIES_MAX_WEEKS = 4;
-export const SERIES_WEEK_OPTIONS = [2, 3, 4] as const;
+export const SERIES_MAX_WEEKS = 12;
+export const SERIES_WEEK_OPTIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export const COMMON_TIMEZONES = [
   'Asia/Ho_Chi_Minh',

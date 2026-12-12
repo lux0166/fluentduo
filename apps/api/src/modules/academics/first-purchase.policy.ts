@@ -42,10 +42,11 @@ export async function requireFirstPurchaseTeacher(
   teacherId: string,
   lock = false,
   autoProvisionMeeting = false,
+  options?: { requirePublicOrExistingMentorForStudentId?: string | undefined },
 ) {
   const teacher = (
-    await sql.query<{ default_meeting_url: string | null }>(
-      `SELECT p.default_meeting_url FROM users u JOIN teacher_profiles p ON p.user_id=u.id WHERE u.id=$1
+    await sql.query<{ default_meeting_url: string | null; is_listed_publicly?: boolean }>(
+      `SELECT p.default_meeting_url, p.is_listed_publicly FROM users u JOIN teacher_profiles p ON p.user_id=u.id WHERE u.id=$1
      AND u.status='active' AND p.profile_review_status='approved' AND EXISTS (SELECT 1 FROM user_roles WHERE user_id=u.id AND role='teacher')
      ${lock ? 'FOR SHARE OF p' : ''}`,
       [teacherId],
@@ -54,6 +55,18 @@ export async function requireFirstPurchaseTeacher(
   if (!teacher) throw new AppError(409, 'TEACHER_UNAVAILABLE');
   if (!teacher.default_meeting_url && !autoProvisionMeeting) {
     throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
+  }
+  const studentId = options?.requirePublicOrExistingMentorForStudentId;
+  if (studentId && teacher.is_listed_publicly === false) {
+    const existingMentor = await sql.query(
+      `SELECT 1 FROM enrollments
+       WHERE student_id = $1 AND mentor_id = $2 AND status IN ('active', 'paused')
+       LIMIT 1`,
+      [studentId, teacherId],
+    );
+    if (!existingMentor.rowCount) {
+      throw new AppError(409, 'TEACHER_UNAVAILABLE');
+    }
   }
 }
 
@@ -65,6 +78,7 @@ export async function requireFirstPurchaseSlots(
   now: Date,
   durationMinutes = 60,
   policyConfig?: SchedulingPolicyConfig,
+  requireApprovedPublicOrMentor = false,
 ) {
   const { earliest, latest } = bookingWindow(now, policyConfig);
   const slots = await availability.slots(
@@ -77,6 +91,7 @@ export async function requireFirstPurchaseSlots(
     latest,
     null,
     durationMinutes,
+    requireApprovedPublicOrMentor,
   );
   if (!slots.length) throw new AppError(409, 'ENROLLMENT_NO_TEACHER_SLOTS');
 }

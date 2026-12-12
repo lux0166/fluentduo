@@ -230,6 +230,9 @@ export class OverdueLessonEscalationService implements OnModuleInit, OnModuleDes
           body: `Buổi học lúc ${lessonTime} của giáo viên ${row.teacher_name} và học viên ${row.student_name} đã quá giờ kết thúc hơn ${escalationHours} giờ nhưng chưa được hoàn tất.`,
           now,
           permissions: ['scheduling.view', 'scheduling.manage'],
+          actionUrl: `/admin/buoi-hoc/${row.id}`,
+          entityType: 'lesson',
+          entityId: row.id,
         });
         await appendAudit(tx, null, 'lesson.overdue_escalated', 'lesson', row.id, {
           status: 'scheduled',

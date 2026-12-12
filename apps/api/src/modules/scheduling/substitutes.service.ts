@@ -214,6 +214,9 @@ export class SubstitutesService {
           body: `Giáo viên ${created.requested_by_teacher_name} vừa gửi yêu cầu dạy thay cho buổi học lúc ${formatVietnamLessonTime(lesson.starts_at)}.`,
           now,
           permissions: ['scheduling.view', 'scheduling.manage'],
+          actionUrl: '/admin/lich-hoc/day-thay',
+          entityType: 'lesson',
+          entityId: lesson.id,
         });
 
         return { status: 201, body: created };
@@ -363,6 +366,9 @@ export class SubstitutesService {
           body: `Giáo viên ${updated.candidate_teacher_name ?? 'đồng nghiệp'} đã nhận dạy thay buổi học lúc ${reqTeacherTime}. Đang chờ quản trị viên phê duyệt.`,
           templateKey: 'substitute.claimed',
           category: 'booking',
+          actionUrl: `/teacher/buoi-hoc/${req.lesson_id}`,
+          entityType: 'lesson',
+          entityId: req.lesson_id,
           payload: { substitute_request_id: req.id },
           now,
         });
@@ -374,6 +380,9 @@ export class SubstitutesService {
           body: `Giáo viên ${updated.candidate_teacher_name ?? 'ứng viên'} đã nhận dạy thay cho ${updated.requested_by_teacher_name} lúc ${formatVietnamLessonTime(lessonRow.starts_at)}.`,
           now,
           permissions: ['scheduling.view', 'scheduling.manage'],
+          actionUrl: '/admin/lich-hoc/day-thay',
+          entityType: 'lesson',
+          entityId: req.lesson_id,
         });
 
         return { status: 200, body: updated };
@@ -557,8 +566,13 @@ export class SubstitutesService {
            WHERE lesson_id = $1
              AND user_id = $2
              AND status = 'pending'
-             AND dedupe_key LIKE $3`,
-          [lesson.id, req.requested_by_teacher_id, `lesson:${lesson.id}:reminder:%`],
+             AND (dedupe_key LIKE $3 OR dedupe_key LIKE $4)`,
+          [
+            lesson.id,
+            req.requested_by_teacher_id,
+            `lesson:${lesson.id}:reminder:%`,
+            `lesson:${lesson.id}:preclass_15m:%`,
+          ],
         );
 
         const updatedLesson = await this.lessons.find(tx, lesson.id);
@@ -593,6 +607,9 @@ export class SubstitutesService {
           body: `Buổi học lúc ${studentTime} sẽ do giáo viên ${updated.candidate_teacher_name ?? 'dạy thay'} phụ trách thay cho ${updated.requested_by_teacher_name}.`,
           templateKey: 'substitute.approved',
           category: 'booking',
+          actionUrl: `/student/lich-hoc/${lesson.id}`,
+          entityType: 'lesson',
+          entityId: lesson.id,
           payload: { substitute_request_id: req.id, candidate_teacher_id: candidateId },
           now,
         });
@@ -605,6 +622,9 @@ export class SubstitutesService {
           body: `Yêu cầu dạy thay buổi học lúc ${oldTeacherTime} đã được duyệt và bàn giao cho ${updated.candidate_teacher_name ?? 'giáo viên dạy thay'}.`,
           templateKey: 'substitute.approved',
           category: 'booking',
+          actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
+          entityType: 'lesson',
+          entityId: lesson.id,
           payload: { substitute_request_id: req.id, candidate_teacher_id: candidateId },
           now,
         });
@@ -617,6 +637,9 @@ export class SubstitutesService {
           body: `Quản trị viên đã duyệt phân công bạn dạy thay buổi học lúc ${newTeacherTime} cùng học viên ${updated.student_display_name}.`,
           templateKey: 'substitute.approved',
           category: 'booking',
+          actionUrl: `/teacher/buoi-hoc/${lesson.id}`,
+          entityType: 'lesson',
+          entityId: lesson.id,
           payload: { substitute_request_id: req.id, candidate_teacher_id: candidateId },
           now,
         });
@@ -713,6 +736,9 @@ export class SubstitutesService {
           body: `Yêu cầu dạy thay buổi học lúc ${reqTeacherTime} chưa được chấp thuận${input.review_note ? `: ${input.review_note}` : '.'}`,
           templateKey: 'substitute.rejected',
           category: 'booking',
+          actionUrl: `/teacher/buoi-hoc/${req.lesson_id}`,
+          entityType: 'lesson',
+          entityId: req.lesson_id,
           payload: { substitute_request_id: req.id },
           now,
         });

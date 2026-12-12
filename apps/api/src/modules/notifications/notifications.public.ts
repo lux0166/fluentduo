@@ -443,6 +443,10 @@ export async function sendLowFitAlerts(
     title: 'Cảnh báo mức độ phù hợp nội dung thấp',
     body: `Một buổi học vừa nhận đánh giá mức độ phù hợp nội dung ${contentFit}/5. Vui lòng kiểm tra chất lượng buổi học.`,
     now,
+    permissions: ['quality.view', 'scheduling.view', 'scheduling.manage'],
+    actionUrl: `/admin/buoi-hoc/${lesson.id}`,
+    entityType: 'lesson',
+    entityId: lesson.id,
   });
 }
 
@@ -470,6 +474,10 @@ export async function sendLowQualityAlerts(
     title,
     body: `Một buổi học vừa nhận đánh giá ${details.join(' và ')}. Vui lòng kiểm tra chất lượng buổi học.`,
     now,
+    permissions: ['quality.view', 'scheduling.view', 'scheduling.manage'],
+    actionUrl: `/admin/buoi-hoc/${lesson.id}`,
+    entityType: 'lesson',
+    entityId: lesson.id,
   });
 }
 export async function cancelLessonReminders(

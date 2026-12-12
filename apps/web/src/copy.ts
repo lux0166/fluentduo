@@ -42,7 +42,7 @@ const errors: Record<string, string> = {
     'Phòng học chỉ mở từ 15 phút trước giờ bắt đầu đến 30 phút sau giờ kết thúc buổi học.',
   DISPUTE_ALREADY_EXISTS: 'Buổi học này đã có khiếu nại trước đó.',
   DISPUTE_ALREADY_RESOLVED: 'Khiếu nại này đã được xử lý trước đó.',
-  INVALID_SERIES_CADENCE: 'Lịch lặp hàng tuần yêu cầu từ 2 đến 4 tuần liên tiếp cùng khung giờ.',
+  INVALID_SERIES_CADENCE: 'Lịch lặp hàng tuần yêu cầu từ 2 đến 12 tuần liên tiếp cùng khung giờ.',
   INVALID_AUDIT_WINDOW: 'Khoảng ngày kiểm toán không hợp lệ hoặc vượt giới hạn.',
   REVISION_REQUIRES_REVIEW: 'Chấm bài trước khi gửi yêu cầu sửa bài.',
   REVISION_ALREADY_OPEN: 'Bài nộp đã có yêu cầu sửa. Tải lại để xem hướng dẫn và hạn sửa.',
@@ -258,6 +258,41 @@ const errors: Record<string, string> = {
   CONTAINS_LESSONS: 'Khung giờ này đã có buổi học nên không thể xóa hoặc thu hẹp.',
   BATCH_LIMIT_EXCEEDED: 'Số lượng khung giờ vượt quá giới hạn tối đa 60 khung mỗi lần tạo.',
   INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ hoặc vượt quá giới hạn cho phép.',
+  TOO_EARLY: 'Chưa đến thời điểm thực hiện thao tác này. Vui lòng thử lại sau.',
+  INVALID_ATTACHMENT: 'Tệp đính kèm không hợp lệ hoặc vượt quá giới hạn cho phép.',
+  TOO_MANY_SSE_CONNECTIONS:
+    'Bạn đang mở quá nhiều tab kết nối trực tiếp. Hãy đóng bớt tab cũ rồi tải lại.',
+  CLASSROOM_NOT_CONFIGURED:
+    'Phòng học trực tuyến chưa được cấu hình. Hãy liên hệ giáo viên hoặc quản trị để được hỗ trợ.',
+  SELF_MENTORING_NOT_ALLOWED: 'Học viên và giáo viên phụ trách phải là hai tài khoản khác nhau.',
+  ACTIVE_LESSONS: 'Cần xử lý các buổi học đang mở trước khi thực hiện thao tác này.',
+  FEEDBACK_ALREADY_SUBMITTED: 'Bạn đã gửi đánh giá cho buổi học này rồi.',
+  FEEDBACK_WINDOW_CLOSED: 'Đã quá thời hạn gửi đánh giá cho buổi học này.',
+  LESSON_NOT_COMPLETED: 'Buổi học chưa hoàn thành nên chưa thể thực hiện thao tác này.',
+  VOUCHER_CODE_EXISTS: 'Mã ưu đãi này đã tồn tại. Vui lòng chọn mã khác.',
+  VOUCHER_NOT_FOUND: 'Mã ưu đãi không tồn tại hoặc đã hết hiệu lực.',
+  REFERRAL_CODE_NOT_FOUND: 'Mã giới thiệu không tồn tại. Hãy kiểm tra lại.',
+  REFERRAL_ALREADY_APPLIED: 'Tài khoản của bạn đã áp dụng mã giới thiệu trước đó.',
+  REFERRAL_FIRST_PAYMENT_ALREADY_COMPLETED:
+    'Mã giới thiệu chỉ áp dụng trước khi hoàn tất thanh toán gói học đầu tiên.',
+  SELF_REFERRAL_NOT_ALLOWED: 'Bạn không thể tự sử dụng mã giới thiệu của chính mình.',
+  CONVERSATION_TURN_LIMIT:
+    'Phiên hội thoại đã đạt giới hạn số lượt. Hãy hoàn tất hoặc bắt đầu phiên mới.',
+  ADAPTIVE_MIN_ANSWERS_REQUIRED:
+    'Cần hoàn thành đủ số câu hỏi tối thiểu trước khi kết thúc bài đánh giá.',
+  ADAPTIVE_ITEM_UNAVAILABLE: 'Không còn câu hỏi phù hợp trong ngân hàng đề ở mức hiện tại.',
+  EMPTY_EXAM_PAPER: 'Đề thi chưa có câu hỏi nào nên chưa thể mở làm bài.',
+  NO_WRONG_QUESTIONS: 'Bạn không có câu sai nào để tạo bài ôn tập lại.',
+  AI_AUDIO_UNAVAILABLE: 'Tính năng âm thanh AI hiện đang tạm gián đoạn. Vui lòng thử lại sau.',
+  CREDIT_TRANSFER_STUDENT_MISMATCH:
+    'Chỉ có thể chuyển buổi học giữa hai hồ sơ thuộc cùng một học viên.',
+  ASSESSMENT_REQUIRED: 'Cần hoàn thành đánh giá đầu vào trước khi thực hiện bước tiếp theo.',
+  ALL_STAGES_COMPLETED: 'Hồ sơ này đã hoàn tất tất cả các chặng trong lộ trình.',
+  GOOGLE_OAUTH_NOT_CONFIGURED: 'Hệ thống chưa cấu hình kết nối Google Calendar.',
+  GOOGLE_OAUTH_EXCHANGE_FAILED:
+    'Không thể xác thực kết nối Google. Vui lòng thử liên kết lại tài khoản.',
+  GOOGLE_REFRESH_TOKEN_MISSING:
+    'Phiên kết nối Google Calendar đã hết quyền làm mới. Hãy ngắt và kết nối lại.',
   SNIPPET_LIMIT_REACHED:
     'Bạn đã đạt giới hạn tối đa 50 mẫu nhận xét đã lưu. Hãy chỉnh sửa hoặc xóa bớt mẫu cũ.',
   R2_STORAGE_DISABLED: 'Kho lưu trữ tệp đính kèm hiện đang tắt trong cấu hình máy chủ.',

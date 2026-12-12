@@ -405,6 +405,7 @@ export class AcademicsService {
             body: `${updated.display_name} vừa cập nhật hồ sơ công khai và đang chờ phê duyệt.`,
             now,
             permissions: ['academics.manage'],
+            actionUrl: '/admin/tai-khoan',
           });
         }
         return updated;

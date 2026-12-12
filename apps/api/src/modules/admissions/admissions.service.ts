@@ -235,6 +235,8 @@ export class AdmissionsService {
               input.kind === 'tutor' ? 'Hồ sơ đăng ký giáo viên mới' : 'Hồ sơ đăng ký học viên mới',
             body: 'Có hồ sơ đăng ký mới vừa được gửi. Hãy kiểm tra và xử lý trong mục Hồ sơ đăng ký.',
             now,
+            permissions: ['admissions.view', 'admissions.manage'],
+            actionUrl: '/admin/dang-ky',
           });
         return row;
       });
@@ -714,6 +716,8 @@ export class AdmissionsService {
             : 'Hồ sơ học viên đã được bổ sung',
         body: 'Ứng viên vừa bổ sung thông tin hồ sơ và gửi lại để xem xét.',
         now,
+        permissions: ['admissions.view', 'admissions.manage'],
+        actionUrl: '/admin/dang-ky',
       });
       await appendAudit(tx, null, 'admission_resubmitted', 'admission', row.id, {
         status: updated.status,

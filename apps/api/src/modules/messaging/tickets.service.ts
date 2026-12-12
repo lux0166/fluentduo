@@ -28,7 +28,16 @@ import {
   TicketsRepository,
   type SupportTicketDetailRow,
   type SupportTicketPriority,
+  type SupportTicketStatus,
 } from './tickets.repository';
+
+const TICKET_STATUS_LABELS: Record<SupportTicketStatus, string> = {
+  open: 'Mới tiếp nhận',
+  in_progress: 'Đang xử lý',
+  waiting_user: 'Chờ phản hồi',
+  resolved: 'Đã giải quyết',
+  closed: 'Đã đóng',
+};
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -115,6 +124,9 @@ export class TicketsService {
             dedupeKey: `support_ticket:${ticketId}:created:${adminId}`,
             title: `Yêu cầu hỗ trợ mới (${ticketCode})`,
             body: `${actor.display_name}: ${input.subject}`,
+            actionUrl: '/admin/ho-tro',
+            entityType: 'ticket',
+            entityId: ticketId,
             now,
           });
         }
@@ -237,6 +249,9 @@ export class TicketsService {
             now,
             templateKey: 'support_ticket.reply',
             category: 'learning',
+            actionUrl: `/${ticket.requester_role}/ho-tro`,
+            entityType: 'ticket',
+            entityId: ticket.id,
             payload: {
               ticket_id: ticket.id,
               ticket_code: ticket.ticket_code,
@@ -255,6 +270,9 @@ export class TicketsService {
               dedupeKey: `support_ticket:${ticket.id}:user_reply:${inserted.id}:${adminId}`,
               title: `Cập nhật từ người dùng (${ticket.ticket_code})`,
               body: `${actor.display_name} đã phản hồi trong "${ticket.subject}".`,
+              actionUrl: '/admin/ho-tro',
+              entityType: 'ticket',
+              entityId: ticket.id,
               now,
             });
           }
@@ -330,12 +348,16 @@ export class TicketsService {
       });
 
       if (updated.status !== existing.status && updated.requester_id !== actor.id) {
+        const statusLabel = TICKET_STATUS_LABELS[updated.status] ?? updated.status;
         await deliverNotification(tx, {
           userId: updated.requester_id,
           lessonId: updated.lesson_id,
           dedupeKey: `support_ticket:${ticketId}:status:v${updated.version}:${updated.requester_id}`,
           title: `Cập nhật trạng thái hỗ trợ (${updated.ticket_code})`,
-          body: `Yêu cầu "${updated.subject}" đã chuyển sang trạng thái ${updated.status}.`,
+          body: `Yêu cầu "${updated.subject}" đã chuyển sang trạng thái ${statusLabel}.`,
+          actionUrl: `/${updated.requester_role}/ho-tro`,
+          entityType: 'ticket',
+          entityId: ticketId,
           now,
         });
       }

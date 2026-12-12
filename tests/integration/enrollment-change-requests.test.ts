@@ -15,6 +15,11 @@ test('enrollment change requests handle mentor change (with chat sync), pause (b
   const mentorA = await ctx.actor('teacher');
   const mentorB = await ctx.actor('teacher');
 
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly = TRUE WHERE user_id = ANY($1::uuid[])',
+    [[mentorA.id, mentorB.id]],
+  );
+
   const admin = await ctx.client(adminActor);
   const student = await ctx.client(studentActor);
   const otherStudent = await ctx.client(otherStudentActor);

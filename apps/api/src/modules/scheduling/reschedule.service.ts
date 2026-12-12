@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithPermission } from '../../shared/authorization/actor';
@@ -24,6 +24,7 @@ import {
 } from '../notifications/notifications.public';
 import { AvailabilityRepository } from './availability.repository';
 import type { Availability } from './availability.repository';
+import { PCE_STAGE3_TRIGGER, type Stage3PreLessonTrigger } from './booking.service';
 import { LessonRepository } from './lesson.repository';
 import { MeetingLinkService } from './meeting-link.service';
 import type { LessonMeetingContext } from './meeting-link.service';
@@ -38,6 +39,8 @@ import { canManageLesson, lessonFor } from './scheduling.public';
 
 @Injectable()
 export class RescheduleService {
+  private readonly logger = new Logger(RescheduleService.name);
+
   constructor(
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(Clock) private readonly clock: Clock,
@@ -49,8 +52,22 @@ export class RescheduleService {
     @Optional()
     @Inject(PlatformSettingsService)
     private readonly platformSettings?: PlatformSettingsService,
+    @Optional()
+    @Inject(PCE_STAGE3_TRIGGER)
+    private readonly stage3Trigger?: Stage3PreLessonTrigger,
   ) {
     void this._config;
+  }
+
+  private async enqueueStage3PreLesson(bookedLessonId: string): Promise<void> {
+    if (!this.stage3Trigger) return;
+    try {
+      await this.stage3Trigger.triggerStage3PreLesson(bookedLessonId);
+    } catch (error) {
+      this.logger.warn(
+        `Unable to trigger PCE Stage 3 pre-lesson after reschedule for ${bookedLessonId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   async reschedule(actor: Actor, id: string, input: z.infer<typeof rescheduleInput>, key: unknown) {
@@ -65,10 +82,12 @@ export class RescheduleService {
       oldProviderEventId: string | null;
       oldTeacherId: string | null;
       context: LessonMeetingContext | null;
+      stage3LessonId: string | null;
     } = {
       oldProviderEventId: null,
       oldTeacherId: null,
       context: null,
+      stage3LessonId: null,
     };
     const scope = `POST /lessons/${id}/reschedules`;
     const result = await this.idem.execute(
@@ -234,6 +253,26 @@ export class RescheduleService {
         );
 
         await tx.query(
+          `UPDATE curriculum_lessons
+           SET booked_lesson_id = $2, updated_at = $3
+           WHERE booked_lesson_id = $1 AND status <> 'delivered'`,
+          [oldLesson.id, created.id, now],
+        );
+
+        const relinkedStage3 = await tx.query<{ id: string }>(
+          `UPDATE learning_packages
+           SET booked_lesson_id = $2, updated_at = $3
+           WHERE booked_lesson_id = $1
+             AND stage = 'stage_3_pre_lesson'
+             AND review_status <> 'rejected'
+           RETURNING id`,
+          [oldLesson.id, created.id, now],
+        );
+        if (!relinkedStage3.rowCount) {
+          postCommit.stage3LessonId = created.id;
+        }
+
+        await tx.query(
           `INSERT INTO lesson_reschedules(lesson_id,previous_lesson_id,chain_depth,reason,actor_id,created_at)
            VALUES($1,$2,$3,$4,$5,$6)`,
           [created.id, oldLesson.id, oldLesson.reschedule_count + 1, input.reason, actor.id, now],
@@ -358,6 +397,9 @@ export class RescheduleService {
         });
         finalResult = { status: result.status, body: updatedBody };
       }
+    }
+    if (postCommit.stage3LessonId) {
+      await this.enqueueStage3PreLesson(postCommit.stage3LessonId);
     }
     return finalResult;
   }
