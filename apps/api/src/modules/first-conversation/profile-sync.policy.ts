@@ -176,10 +176,9 @@ export function deriveStudentProfileSyncFromOnboarding(
 }
 
 /**
- * Backfills student_profiles from onboarding / PCE without clobbering manual user edits.
- * While `version = 1` (never manually edited via PATCH /students/:id), progressive onboarding
- * steps (Q1 -> Q5) and Stage 1 PCE generation may refine all 4 onboarding-derived fields.
- * Once `version > 1`, only empty/null target_description, cefr_target, or preferred_skills are filled.
+ * Backfills student_profiles from onboarding / PCE without clobbering existing profile values.
+ * Never overwrites an already-set non-null `cefr_target` or `weekly_study_goal_days` merely
+ * because `version = 1`; only fills those fields when `NULL` (or on initial row insert).
  */
 export async function syncStudentProfileFromOnboarding(
   sql: Pick<SqlClient, 'query'>,
@@ -194,8 +193,10 @@ export async function syncStudentProfileFromOnboarding(
   if (!hasAnyValue || typeof sql?.query !== 'function') return;
 
   await sql.query(
-    'INSERT INTO student_profiles(user_id) VALUES($1) ON CONFLICT (user_id) DO NOTHING',
-    [studentId],
+    `INSERT INTO student_profiles(user_id, weekly_study_goal_days)
+     VALUES($1, COALESCE($2::int, 4))
+     ON CONFLICT (user_id) DO NOTHING`,
+    [studentId, sync.weeklyStudyGoalDays],
   );
   await sql.query(
     `UPDATE student_profiles
@@ -204,11 +205,11 @@ export async function syncStudentProfileFromOnboarding(
            ELSE target_description
          END,
          cefr_target = CASE
-           WHEN (version = 1 OR cefr_target IS NULL) AND $3::text IS NOT NULL THEN $3
+           WHEN cefr_target IS NULL AND $3::text IS NOT NULL THEN $3
            ELSE cefr_target
          END,
          weekly_study_goal_days = CASE
-           WHEN version = 1 AND $4::int IS NOT NULL THEN $4
+           WHEN weekly_study_goal_days IS NULL AND $4::int IS NOT NULL THEN $4
            ELSE weekly_study_goal_days
          END,
          preferred_skills = CASE

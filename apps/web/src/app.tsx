@@ -1018,9 +1018,21 @@ export function App() {
       <ChunkErrorBoundary standalone="public">
         <Suspense fallback={routeFallback}>
           {assessmentPage ? (
-            <QuickCheckPage key={user.id} userId={user.id} />
+            <QuickCheckPage
+              key={user.id}
+              userId={user.id}
+              userDisplayName={user.display_name}
+              userEmail={user.email}
+              onLogout={logout}
+            />
           ) : (
-            <FirstConversationPage key={user.id} userId={user.id} />
+            <FirstConversationPage
+              key={user.id}
+              userId={user.id}
+              userDisplayName={user.display_name}
+              userEmail={user.email}
+              onLogout={logout}
+            />
           )}
         </Suspense>
       </ChunkErrorBoundary>

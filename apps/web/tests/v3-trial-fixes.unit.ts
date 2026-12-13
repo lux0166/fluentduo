@@ -301,9 +301,47 @@ test('V3-06: mergeStudentProfileWithRoadmap fills unset profile fields from PCE 
   };
   const merged = mergeStudentProfileWithRoadmap(blankProfile, roadmap);
   assert.equal(merged.cefr_target, 'B2');
-  assert.equal(merged.weekly_study_goal_days, 5);
+  // UAT-14: existing non-null weekly_study_goal_days (4) MUST NOT be overwritten merely because version = 1
+  assert.equal(merged.weekly_study_goal_days, 4);
   assert.deepEqual(merged.preferred_skills, ['speaking', 'listening']);
   assert.equal(merged.target_description, 'Tiếng Anh công việc B1 → B2');
+
+  // UAT-14: existing non-null cefr_target ('B2') and weekly_study_goal_days (4) on version = 1 are never overwritten by roadmap ('B1', 3)
+  const baseFramework = roadmap.framework;
+  assert.ok(baseFramework);
+  const roadmapLower = {
+    ...roadmap,
+    framework: {
+      ...baseFramework,
+      target_cefr: 'B1',
+      learner_profile: {
+        goal_synthesis: { focus_skills: ['speaking'], primary_goal: 'work', weekly_days: 3 },
+      },
+      roadmap: {
+        ...baseFramework.roadmap,
+        target_cefr: 'B1',
+        weekly_cadence: { sessions_per_week: 3, minutes_per_session: 30 },
+      },
+    },
+  } as unknown as PceRoadmapResponse;
+  const presetVersion1Profile = {
+    ...blankProfile,
+    cefr_target: 'B2' as const,
+    weekly_study_goal_days: 4,
+    version: 1,
+  };
+  const preservedVersion1 = mergeStudentProfileWithRoadmap(presetVersion1Profile, roadmapLower);
+  assert.equal(preservedVersion1.cefr_target, 'B2');
+  assert.equal(preservedVersion1.weekly_study_goal_days, 4);
+
+  // Only fill weekly_study_goal_days when unset/null
+  const unsetGoalDaysProfile = {
+    ...blankProfile,
+    weekly_study_goal_days: null as unknown as number,
+    version: 1,
+  };
+  const filledFromNull = mergeStudentProfileWithRoadmap(unsetGoalDaysProfile, roadmap);
+  assert.equal(filledFromNull.weekly_study_goal_days, 5);
 
   // Manual user edit (version > 1) must preserve weekly_study_goal_days and edited fields
   const editedProfile = {

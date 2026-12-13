@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { AppConfig } from '../../shared/config/app-config';
 import { AppError } from '../../shared/errors/app-error';
@@ -44,6 +44,56 @@ const CHUNK_PRAGMATICS_WRITING_MAX_TOKENS = 5120;
 const AI_EXAM_GRADING_V1_MAX_TOKENS = 4096;
 const AI_EXAM_GRADING_V2_MAX_TOKENS = 5120;
 const CHUNK_LOCAL_RETRY_TEMPERATURE = 0.65;
+/**
+ * Keep total server-side AI exam generation + retries cleanly below the web client's
+ * 120s AI_PLACEMENT_TIMEOUT_MS so Chromium never aborts an in-flight request.
+ */
+export const AI_PLACEMENT_GENERATION_BUDGET_MS = 90_000;
+export const AI_PLACEMENT_GENERATOR_OPTIONS = Symbol('AI_PLACEMENT_GENERATOR_OPTIONS');
+
+export interface AiPlacementGeneratorOptions {
+  totalBudgetMs?: number | undefined;
+}
+
+function withDeadlineTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+  if (timeoutMs <= 0) {
+    work.catch(() => undefined);
+    return Promise.reject(
+      new AiProviderException(
+        'AI_PROVIDER_TIMEOUT',
+        'AI placement generation exceeded time budget',
+      ),
+    );
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(
+        new AiProviderException(
+          'AI_PROVIDER_TIMEOUT',
+          'AI placement generation exceeded time budget',
+        ),
+      );
+    }, timeoutMs);
+    timer.unref();
+    work.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 const ANTI_SLOP_SYSTEM_RULES = [
   'VIETNAMESE PROSE & ANTI-SLOP RULES:',
@@ -841,6 +891,9 @@ export class AiPlacementGeneratorService {
   constructor(
     @Inject(AiProviderRegistry) private readonly providers: AiProviderRegistry,
     @Inject(AppConfig) private readonly config: AppConfig,
+    @Optional()
+    @Inject(AI_PLACEMENT_GENERATOR_OPTIONS)
+    private readonly options?: AiPlacementGeneratorOptions,
   ) {}
 
   async isLiveAiAvailable(): Promise<boolean> {
@@ -908,6 +961,14 @@ export class AiPlacementGeneratorService {
       });
     }
 
+    const totalBudgetMs = Math.max(
+      50,
+      this.options?.totalBudgetMs ?? AI_PLACEMENT_GENERATION_BUDGET_MS,
+    );
+    const deadlineMs = Date.now() + totalBudgetMs;
+    const minLocalRetryBudgetMs = Math.min(20_000, Math.floor(totalBudgetMs * 0.45));
+    const minFullRetryBudgetMs = Math.min(35_000, Math.floor(totalBudgetMs * 0.55));
+
     const attempts: Array<{
       seed: AiThemeSeed;
       temperature: number;
@@ -919,14 +980,23 @@ export class AiPlacementGeneratorService {
     for (let attemptIdx = 0; attemptIdx < 2; attemptIdx += 1) {
       const current = attempts[attemptIdx];
       if (!current) break;
+      const remainingBeforeAttempt = deadlineMs - Date.now();
+      if (attemptIdx > 0 && remainingBeforeAttempt < minFullRetryBudgetMs) {
+        this.logger.warn(
+          `Skipping AI placement v2 full retry (remaining budget ${Math.max(0, remainingBeforeAttempt)}ms < ${minFullRetryBudgetMs}ms)`,
+        );
+        break;
+      }
       try {
         const snapshot = await this.invokeLiveExamGenerationV2({
           generationId,
           generatedAt,
           themeSeed: current.seed,
           answers: params.answers,
-          recentStems: [...current.extraAvoidStems, ...params.recentStems].slice(0, 24),
+          recentStems: [...current.extraAvoidStems, ...params.recentStems].slice(0, 16),
           temperature: current.temperature,
+          deadlineMs,
+          minLocalRetryBudgetMs,
         });
         const uniqueness = checkAiExamUniqueness(snapshot, params.recentStems);
         if (uniqueness.unique) {
@@ -936,15 +1006,17 @@ export class AiPlacementGeneratorService {
         this.logger.warn(
           `AI placement v2 generation attempt ${attemptIdx + 1} overlapped prior learner stems (maxSim=${uniqueness.maxSimilarity}); retrying with fresh theme`,
         );
-        const retrySeed = pickFreshThemeSeed(params.answers, [
-          ...params.recentThemeKeys,
-          current.seed.key,
-        ]);
-        attempts.push({
-          seed: retrySeed,
-          temperature: 0.9,
-          extraAvoidStems: uniqueness.overlappingStems,
-        });
+        if (attemptIdx === 0 && deadlineMs - Date.now() >= minFullRetryBudgetMs) {
+          const retrySeed = pickFreshThemeSeed(params.answers, [
+            ...params.recentThemeKeys,
+            current.seed.key,
+          ]);
+          attempts.push({
+            seed: retrySeed,
+            temperature: 0.9,
+            extraAvoidStems: uniqueness.overlappingStems,
+          });
+        }
       } catch (error) {
         if (error instanceof AiProviderException) {
           if (error.code === 'AI_PROVIDER_TIMEOUT') {
@@ -960,7 +1032,7 @@ export class AiPlacementGeneratorService {
         this.logger.warn(
           `AI placement v2 generation attempt ${attemptIdx + 1} failed: ${lastReason}`,
         );
-        if (attemptIdx === 0) {
+        if (attemptIdx === 0 && deadlineMs - Date.now() >= minFullRetryBudgetMs) {
           const retrySeed = pickFreshThemeSeed(params.answers, [
             ...params.recentThemeKeys,
             current.seed.key,
@@ -981,10 +1053,12 @@ export class AiPlacementGeneratorService {
   private async runChunkWithLocalRetry<T>(
     chunkName: string,
     initialTemperature: number,
+    deadlineMs: number,
+    minLocalRetryBudgetMs: number,
     invoke: (temperature: number) => Promise<{ data: T; provider: string; model: string }>,
   ): Promise<{ data: T; provider: string; model: string }> {
     try {
-      return await invoke(initialTemperature);
+      return await withDeadlineTimeout(invoke(initialTemperature), deadlineMs - Date.now());
     } catch (error) {
       if (
         error instanceof AiProviderException &&
@@ -992,10 +1066,20 @@ export class AiPlacementGeneratorService {
       ) {
         throw error;
       }
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs < minLocalRetryBudgetMs) {
+        this.logger.warn(
+          `AI placement v2 ${chunkName} failed on first try (${error instanceof Error ? error.message : 'unknown'}); skipping local retry (remaining ${Math.max(0, remainingMs)}ms < ${minLocalRetryBudgetMs}ms)`,
+        );
+        throw error;
+      }
       this.logger.warn(
         `AI placement v2 ${chunkName} failed on first try (${error instanceof Error ? error.message : 'unknown'}); retrying chunk locally at temp=${CHUNK_LOCAL_RETRY_TEMPERATURE}`,
       );
-      return await invoke(CHUNK_LOCAL_RETRY_TEMPERATURE);
+      return await withDeadlineTimeout(
+        invoke(CHUNK_LOCAL_RETRY_TEMPERATURE),
+        deadlineMs - Date.now(),
+      );
     }
   }
 
@@ -1006,6 +1090,8 @@ export class AiPlacementGeneratorService {
     answers?: ConversationAnswers | undefined;
     recentStems: readonly string[];
     temperature: number;
+    deadlineMs: number;
+    minLocalRetryBudgetMs: number;
   }): Promise<AiExamSnapshotV2> {
     const onboarding = summarizeOnboardingContext(params.answers);
     const sharedUserBase = {
@@ -1020,17 +1106,32 @@ export class AiPlacementGeneratorService {
       avoid_recent_stems: params.recentStems.map((s) => s.slice(0, 140)),
     };
 
-    const [chunk1, chunk2, chunk3] = await Promise.all([
-      this.runChunkWithLocalRetry('chunk_use_of_english', params.temperature, (temp) =>
-        this.generateUseOfEnglishChunk(sharedUserBase, temp),
-      ),
-      this.runChunkWithLocalRetry('chunk_reading', params.temperature, (temp) =>
-        this.generateReadingChunk(sharedUserBase, temp),
-      ),
-      this.runChunkWithLocalRetry('chunk_pragmatics_writing', params.temperature, (temp) =>
-        this.generatePragmaticsWritingChunk(sharedUserBase, temp),
-      ),
-    ]);
+    const [chunk1, chunk2, chunk3] = await withDeadlineTimeout(
+      Promise.all([
+        this.runChunkWithLocalRetry(
+          'chunk_use_of_english',
+          params.temperature,
+          params.deadlineMs,
+          params.minLocalRetryBudgetMs,
+          (temp) => this.generateUseOfEnglishChunk(sharedUserBase, temp),
+        ),
+        this.runChunkWithLocalRetry(
+          'chunk_reading',
+          params.temperature,
+          params.deadlineMs,
+          params.minLocalRetryBudgetMs,
+          (temp) => this.generateReadingChunk(sharedUserBase, temp),
+        ),
+        this.runChunkWithLocalRetry(
+          'chunk_pragmatics_writing',
+          params.temperature,
+          params.deadlineMs,
+          params.minLocalRetryBudgetMs,
+          (temp) => this.generatePragmaticsWritingChunk(sharedUserBase, temp),
+        ),
+      ]),
+      params.deadlineMs - Date.now(),
+    );
 
     const assembled: RawGeneratedAiExamV2 = {
       theme_label: chunk1.data.theme_label,
@@ -1090,7 +1191,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_USE_OF_ENGLISH_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 1,
+      maxRetries: 0,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),
@@ -1175,7 +1276,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_READING_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 1,
+      maxRetries: 0,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),
@@ -1253,7 +1354,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_PRAGMATICS_WRITING_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 1,
+      maxRetries: 0,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),

@@ -1025,3 +1025,319 @@ test('PCE analyzeLearnerGaps maps all 5 ai-placement-v2 sections with 20/20/35/2
   assert.ok(gapProfile.kg_seed_nodes.some((n) => n.node_key === 'seed:ai:reading_single'));
   assert.ok(gapProfile.kg_seed_nodes.some((n) => n.node_key === 'seed:ai:reading_double'));
 });
+
+test('UAT-12: checkAiExamUniqueness ignores generic reading/pragmatics boilerplate templates when passage and options differ', () => {
+  const seed1 = pickFreshThemeSeed({ goal: 'work' }, [], () => 0);
+  const exam1 = buildFixtureAiExam({
+    generationId: randomUUID(),
+    generatedAt: '2026-12-13T01:00:00.000Z',
+    themeSeed: seed1,
+    answers: { goal: 'work' },
+  });
+
+  const boilerplatePrompts = [
+    'What is the primary function of this notice?',
+    'What is the main purpose of this email?',
+    'In paragraph 1, the word "streamline" is closest in meaning to',
+    'Choose the most natural and appropriate reply.',
+  ] as const;
+
+  const exam1WithTemplates: AiExamSnapshotV2 = {
+    ...exam1,
+    questions: exam1.questions.map((q) => {
+      if (q.id === 'q15') return { ...q, prompt: boilerplatePrompts[0] };
+      if (q.id === 'q19') return { ...q, prompt: boilerplatePrompts[1] };
+      if (q.id === 'q20') return { ...q, prompt: boilerplatePrompts[2] };
+      if (q.id === 'q27') return { ...q, prompt: boilerplatePrompts[3] };
+      return q;
+    }),
+  };
+
+  const seed2 = pickFreshThemeSeed({ goal: 'study' }, [seed1.key], () => 1);
+  const baseExam2 = buildFixtureAiExam({
+    generationId: randomUUID(),
+    generatedAt: '2026-12-13T01:05:00.000Z',
+    themeSeed: seed2,
+    answers: { goal: 'study' },
+  });
+
+  const distinctPassages: AiExamSnapshotV2['passages'] = [
+    {
+      id: 'p_cloze_1',
+      kind: 'cloze',
+      label: 'Thông báo thư viện',
+      heading: 'Botanical Herbarium Digitization Notice',
+      body: 'Archivists at the botanical herbarium launched a scanning initiative [1] preserve alpine moss specimens collected over ninety years. Volunteers handling pressed folios wear cotton gloves [2] prevent moisture transfer. Once cataloging finishes next Friday, students can browse scans online [3] submitting a paper slip.',
+      translation_vi:
+        'Chuyên viên lưu trữ triển khai số hóa mẫu rêu cổ và mở tra cứu trực tuyến cho sinh viên.',
+    },
+    {
+      id: 'p_cloze_2',
+      kind: 'cloze',
+      label: 'Thư mời hòa nhạc',
+      heading: 'Chamber Recital Acoustic Upgrade',
+      body: 'Acoustic engineers installed cedar baffles above the recital stage [1] violin harmonics remain clear across every balcony row. Performers noticed warmer resonance during Tuesday rehearsals [2] fewer echoes near the marble foyer. Tickets for the autumn quartet series are available online [3] seats sell out quickly.',
+      translation_vi:
+        'Kỹ sư âm thanh lắp tấm gỗ tuyết tùng trên sân khấu hòa nhạc giúp giảm vọng âm.',
+    },
+    {
+      id: 'p_single_1',
+      kind: 'single',
+      label: 'Bài đọc đơn 1',
+      heading: 'Glacier Observatory Telemetry Notice',
+      body: 'Scientists stationed at the highland glacier observatory replaced aging weather vanes with solar telemetry beacons measuring snowfall density every fifteen minutes. Previously, winter storms severed copper cables and left hydrologists guessing spring meltwater volumes for downstream orchards. With encrypted satellite relays transmitting barometric trends to valley reservoirs, planners calibrate irrigation canals ahead of peak thaw.',
+      translation_vi:
+        'Các nhà khoa học thay thiết bị đo tuyết bằng cảm biến năng lượng mặt trời hỗ trợ điều tiết thủy lợi.',
+    },
+    {
+      id: 'p_single_2',
+      kind: 'single',
+      label: 'Bài đọc đơn 2',
+      heading: 'Maritime Lighthouse Restoration Email',
+      body: 'Coastal historians secured a municipal preservation grant to restore the nineteenth-century granite lighthouse overlooking Lantern Cove. Rather than closing the headland trail during masonry repairs, park rangers rerouted hikers along the western cypress bluff where plaques explain historic Fresnel lenses. Local pottery studios expect weekend attendance to rise once the restored lantern gallery opens.',
+      translation_vi:
+        'Các nhà sử học ven biển nhận tài trợ tu bổ ngọn hải đăng đá hoa cương thế kỷ 19.',
+    },
+    {
+      id: 'p_double_a',
+      kind: 'double_a',
+      group_key: 'double_1',
+      label: 'Tài liệu A · Lịch hội thảo',
+      heading: 'Ceramics Biennial Workshop Schedule',
+      body: 'Ceramicists attending the clay biennial may register for kiln-glazing demonstrations in Pavilion North at 10:00 A.M. on Saturday. Participation is capped at twenty artisans per furnace bay, and aprons plus stoneware clay are supplied upon arrival.',
+      translation_vi:
+        'Nghệ nhân có thể đăng ký trình diễn tráng men lúc 10 giờ sáng thứ Bảy tại khu Bắc.',
+    },
+    {
+      id: 'p_double_b',
+      kind: 'double_b',
+      group_key: 'double_1',
+      label: 'Tài liệu B · Email điều chỉnh',
+      heading: 'Re: Kiln Demonstration Relocation',
+      body: 'Due to unexpected ventilation inspection in Pavilion North, Saturday glazing demonstrations move to Courtyard Studio C at 10:30 A.M. All twenty confirmed seats remain valid and herbal tea is served outside.',
+      translation_vi:
+        'Do kiểm tra thông gió ở khu Bắc, buổi trình diễn tráng men chuyển sang Xưởng Sân C lúc 10:30.',
+    },
+  ];
+
+  const vocab = [
+    'glacier',
+    'herbarium',
+    'cedar',
+    'fresnel',
+    'ceramics',
+    'stoneware',
+    'cypress',
+    'orchards',
+    'barometric',
+    'harmonics',
+    'quarry',
+    'lantern',
+    'baffles',
+    'kiln',
+    'foyer',
+    'alpine',
+    'reservoirs',
+    'telemetry',
+    'foliage',
+    'quartz',
+    'artisan',
+    'glazing',
+    'balcony',
+    'monsoon',
+    'canopy',
+    'tundra',
+    'estuary',
+    'meadow',
+    'harbor',
+    'compass',
+  ] as const;
+
+  const distinctQuestions = baseExam2.questions.map((q, idx) => {
+    const a = vocab[idx] ?? `alpha${idx}`;
+    const b = vocab[(idx + 7) % vocab.length] ?? `beta${idx}`;
+    const c = vocab[(idx + 13) % vocab.length] ?? `gamma${idx}`;
+    const freshOptions = {
+      a: `Calibrating ${a} gauges for ${b} surveys`,
+      b: `Relocating ${b} crates near ${c} docks`,
+      c: `Inspecting ${c} masonry above ${a} terraces`,
+      d: `Cataloging ${a} folios inside ${c} vaults`,
+    };
+    if (q.section === 'cloze') {
+      return {
+        ...q,
+        prompt: `Choose the best option for blank [${(idx % 3) + 1}].`,
+        options: {
+          a: `${a}One`,
+          b: `${b}Two`,
+          c: `${c}Three`,
+          d: `${a}Four`,
+        },
+      };
+    }
+    if (q.id === 'q15') return { ...q, prompt: boilerplatePrompts[0], options: freshOptions };
+    if (q.id === 'q19') return { ...q, prompt: boilerplatePrompts[1], options: freshOptions };
+    if (q.id === 'q20') return { ...q, prompt: boilerplatePrompts[2], options: freshOptions };
+    if (q.id === 'q27') {
+      return {
+        ...q,
+        context_line: 'Curator Hana: "Could we move the botanical slide talk to courtyard room C?"',
+        prompt: boilerplatePrompts[3],
+        options: freshOptions,
+      };
+    }
+    return {
+      ...q,
+      ...(q.context_line !== undefined
+        ? { context_line: `Ranger ${a}: "Did you log the ${b} ${c} checklist?"` }
+        : {}),
+      prompt: `At ${a} ridge, observers verified ${b} readings beside ${c} stations ______?`,
+      options: freshOptions,
+    };
+  });
+
+  const single1 = distinctPassages[2];
+  const wt1 = baseExam2.writing_tasks[0];
+  const wt2 = baseExam2.writing_tasks[1];
+  assert.ok(single1 && wt1 && wt2);
+  const exam2WithSameTemplates: AiExamSnapshotV2 = {
+    ...baseExam2,
+    passages: distinctPassages,
+    reading_passage: {
+      label: single1.label,
+      heading: single1.heading,
+      body: single1.body,
+      translation_vi: single1.translation_vi,
+    },
+    questions: distinctQuestions,
+    writing_tasks: [
+      {
+        ...wt1,
+        prompt_en:
+          'Write a 60-110 word email to ceramics biennial attendees announcing the kiln demonstration shift to Courtyard Studio C at 10:30 A.M.',
+      },
+      {
+        ...wt2,
+        prompt_en:
+          'Write a 110-200 word paragraph arguing whether municipal preservation funds should prioritize coastal lighthouses or botanical archives.',
+      },
+    ],
+    writing_task: {
+      ...wt1,
+      prompt_en:
+        'Write a 60-110 word email to ceramics biennial attendees announcing the kiln demonstration shift to Courtyard Studio C at 10:30 A.M.',
+    },
+  };
+
+  // Must pass against full extracted prior stems AND against bare boilerplate prompt strings
+  const checkAgainstExtracted = checkAiExamUniqueness(
+    exam2WithSameTemplates,
+    extractSnapshotStems(exam1WithTemplates),
+  );
+  assert.equal(
+    checkAgainstExtracted.unique,
+    true,
+    `Standard reading/pragmatics templates on fresh passages must NOT reject exam; overlaps=${checkAgainstExtracted.overlappingStems.join(' | ')}`,
+  );
+
+  const checkAgainstBareBoilerplate = checkAiExamUniqueness(exam2WithSameTemplates, [
+    ...boilerplatePrompts,
+  ]);
+  assert.equal(
+    checkAgainstBareBoilerplate.unique,
+    true,
+    `Bare boilerplate stems must NOT reject fresh exam; overlaps=${checkAgainstBareBoilerplate.overlappingStems.join(' | ')}`,
+  );
+
+  // Copying only 2/24 non-cloze questions (<25%) while passages & writing are fresh must NOT reject
+  const minorOverlapExam: AiExamSnapshotV2 = {
+    ...exam2WithSameTemplates,
+    questions: exam2WithSameTemplates.questions.map((q) => {
+      if (q.id === 'q1') return exam1WithTemplates.questions[0] ?? q;
+      if (q.id === 'q2') return exam1WithTemplates.questions[1] ?? q;
+      return q;
+    }),
+  };
+  const minorCheck = checkAiExamUniqueness(
+    minorOverlapExam,
+    extractSnapshotStems(exam1WithTemplates),
+  );
+  assert.equal(
+    minorCheck.unique,
+    true,
+    `Expected <25% question overlap (2/24) to be accepted, got overlaps=${minorCheck.overlappingStems.join(' | ')}`,
+  );
+
+  // Copying >=25% of non-cloze questions (7/24) MUST be rejected
+  const majorOverlapIds = new Set(['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7']);
+  const majorOverlapExam: AiExamSnapshotV2 = {
+    ...exam2WithSameTemplates,
+    questions: exam2WithSameTemplates.questions.map((q, idx) =>
+      majorOverlapIds.has(q.id) ? (exam1WithTemplates.questions[idx] ?? q) : q,
+    ),
+  };
+  const majorCheck = checkAiExamUniqueness(
+    majorOverlapExam,
+    extractSnapshotStems(exam1WithTemplates),
+  );
+  assert.equal(majorCheck.unique, false, 'Expected >=25% duplicated questions to be rejected');
+});
+
+test('UAT-12: AiPlacementGeneratorService bounds total generation + retry time cleanly below client timeout', async () => {
+  const seed = pickFreshThemeSeed({ goal: 'work' }, [], () => 0);
+  const fixture = buildFixtureAiExam({
+    generationId: randomUUID(),
+    generatedAt: '2026-12-13T01:00:00.000Z',
+    themeSeed: seed,
+    answers: { goal: 'work' },
+  });
+
+  let callCount = 0;
+  const slowProviders = {
+    async refreshConfig() {
+      return {
+        ai_enabled: true,
+        execution_mode: 'live',
+        provider: 'openai_compatible',
+        api_key: 'live-key',
+      };
+    },
+    async generateStructuredJson() {
+      callCount += 1;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      throw new AiProviderException('AI_INVALID_OUTPUT', 'Simulated slow malformed chunk');
+    },
+  } as unknown as AiProviderRegistry;
+
+  const mockConfig = { env: { NODE_ENV: 'test' } } as unknown as AppConfig;
+  const service = new AiPlacementGeneratorService(slowProviders, mockConfig, {
+    totalBudgetMs: 90,
+  });
+
+  const startedAt = Date.now();
+  await assert.rejects(
+    () =>
+      service.generateUniqueExam({
+        studentId: randomUUID(),
+        answers: { goal: 'work' },
+        recentThemeKeys: [],
+        recentStems: extractSnapshotStems(fixture),
+      }),
+    (err: unknown) =>
+      err instanceof Error &&
+      ('code' in err
+        ? (err as { code: string }).code === 'AI_TIMEOUT' ||
+          (err as { code: string }).code === 'AI_ASSESSMENT_UNAVAILABLE'
+        : true),
+  );
+  const elapsedMs = Date.now() - startedAt;
+  assert.ok(
+    elapsedMs < 220,
+    `Expected generation to fail fast inside totalBudgetMs instead of stacking retries (elapsed=${elapsedMs}ms, calls=${callCount})`,
+  );
+  // With 3 parallel chunks taking 60ms each inside a 90ms budget, it must NOT spawn a full 2nd 3-chunk attempt (callCount <= 3)
+  assert.ok(
+    callCount <= 3,
+    `Expected retries to be skipped once budget exhausted (calls=${callCount})`,
+  );
+});

@@ -80,13 +80,19 @@ export function mergeStudentProfileWithRoadmap(
       ? profile.preferred_skills
       : fallbackSkills;
 
+  const hasExistingWeeklyGoalDays =
+    typeof profile.weekly_study_goal_days === 'number' &&
+    Number.isInteger(profile.weekly_study_goal_days) &&
+    profile.weekly_study_goal_days >= 1 &&
+    profile.weekly_study_goal_days <= 7;
   const roadmapDays =
     gapProfile?.goal_synthesis?.weekly_days ?? plan?.weekly_cadence?.sessions_per_week;
-  const weeklyGoalDays =
-    typeof roadmapDays === 'number' &&
-    Number.isInteger(roadmapDays) &&
-    roadmapDays >= 1 &&
-    roadmapDays <= 7
+  const weeklyGoalDays = hasExistingWeeklyGoalDays
+    ? profile.weekly_study_goal_days
+    : typeof roadmapDays === 'number' &&
+        Number.isInteger(roadmapDays) &&
+        roadmapDays >= 1 &&
+        roadmapDays <= 7
       ? roadmapDays
       : profile.weekly_study_goal_days;
 

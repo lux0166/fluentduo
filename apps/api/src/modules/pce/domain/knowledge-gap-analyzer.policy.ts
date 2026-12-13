@@ -212,6 +212,104 @@ function computeSpeakingScoreFromQuickCheck(
 }
 
 const UNMEASURED_FOCUS_BASELINE = 50;
+const MIN_STRENGTH_SCORE = 60;
+const VI_SUMMARY_CONNECTORS = new Set([
+  'và',
+  'là',
+  'của',
+  'cho',
+  'với',
+  'trong',
+  'các',
+  'một',
+  'để',
+  'từ',
+  'về',
+  'ở',
+  'khi',
+  'theo',
+  'trên',
+]);
+
+function extractVietnameseContentTokens(phrase: string): Set<string> {
+  const tokens = phrase
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !VI_SUMMARY_CONNECTORS.has(t));
+  return new Set(tokens);
+}
+
+function tokenOverlapRatio(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const tok of a) {
+    if (b.has(tok)) shared += 1;
+  }
+  return shared / Math.min(a.size, b.size);
+}
+
+function normalizeVietnamesePhrase(phrase: string): string {
+  return phrase
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function deduplicateVietnameseSummary(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const sentences = trimmed
+    .split(/(?<=[.!?])\s+/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length <= 1) return trimmed;
+
+  const kept: Array<{ raw: string; norm: string; tokens: Set<string> }> = [];
+  for (const sentence of sentences) {
+    const norm = normalizeVietnamesePhrase(sentence);
+    if (!norm) continue;
+    const tokens = extractVietnameseContentTokens(sentence);
+    const isDuplicate = kept.some((prev) => {
+      if (prev.norm === norm || prev.norm.includes(norm) || norm.includes(prev.norm)) {
+        return true;
+      }
+      return (
+        tokens.size >= 4 && prev.tokens.size >= 4 && tokenOverlapRatio(tokens, prev.tokens) >= 0.6
+      );
+    });
+    if (!isDuplicate) {
+      kept.push({ raw: sentence, norm, tokens });
+    }
+  }
+  return kept.map((entry) => entry.raw).join(' ');
+}
+
+function selectDistinctGapLabels(gaps: readonly LearnerPriorityGap[], limit: number): string[] {
+  const kept: Array<{ raw: string; norm: string; tokens: Set<string> }> = [];
+  for (const gap of gaps) {
+    if (kept.length >= limit) break;
+    const raw = gap.label.trim();
+    const norm = normalizeVietnamesePhrase(raw);
+    if (!raw || !norm) continue;
+    const tokens = extractVietnameseContentTokens(raw);
+    const isDuplicate = kept.some(
+      (prev) =>
+        prev.norm === norm ||
+        prev.norm.includes(norm) ||
+        norm.includes(prev.norm) ||
+        (tokens.size >= 3 &&
+          prev.tokens.size >= 3 &&
+          tokenOverlapRatio(tokens, prev.tokens) >= 0.65),
+    );
+    if (!isDuplicate) {
+      kept.push({ raw, norm, tokens });
+    }
+  }
+  return kept.map((entry) => entry.raw);
+}
 
 function deriveFocusSkills(
   interview: LearnerEvidenceInput['interview'],
@@ -269,20 +367,22 @@ function buildGoalSynthesis(
 ): LearnerGoalSynthesis {
   const cap = interview?.capacity;
   const knownDays =
-    cap && cap.mode === 'known' && typeof cap.days === 'number' && cap.days > 0 ? cap.days : 3;
+    cap && cap.mode === 'known' && typeof cap.days === 'number' && cap.days > 0
+      ? Math.max(1, Math.min(7, Math.round(cap.days)))
+      : 3;
   const knownMinutes =
-    cap && cap.mode === 'known' && typeof cap.minutes === 'number' && cap.minutes >= 15
-      ? cap.minutes
+    cap && cap.mode === 'known' && typeof cap.minutes === 'number' && cap.minutes >= 5
+      ? Math.max(5, Math.min(180, Math.round(cap.minutes)))
       : 45;
-  const weeklyMinutes = Math.max(30, Math.min(1680, knownDays * knownMinutes));
+  const weeklyMinutes = Math.max(5, Math.min(1680, knownDays * knownMinutes));
   const scenarioText = interview?.scenario?.trim() || null;
 
   return {
     primary_goal: interview?.goal ?? 'general_english',
     focus_skills: deriveFocusSkills(interview, skillScores),
     weekly_minutes: weeklyMinutes,
-    weekly_days: Math.max(1, Math.min(7, knownDays)),
-    session_minutes: Math.max(15, Math.min(180, knownMinutes)),
+    weekly_days: knownDays,
+    session_minutes: knownMinutes,
     barrier: interview?.barrier ?? null,
     deadline: interview?.deadline ?? null,
     scenario_summary: scenarioText ? scenarioText.slice(0, 300) : null,
@@ -574,7 +674,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     const measuredQuickScores: number[] = [];
     if (listeningRes) {
       measuredSkills.add('listening');
-      const listeningScore = clampScore(25 + ((listeningRes.gist + listeningRes.details) / 4) * 63);
+      const listeningScore = clampScore(((listeningRes.gist + listeningRes.details) / 4) * 100);
       skillScores.listening = listeningScore;
       measuredQuickScores.push(listeningScore);
     }
@@ -604,7 +704,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
           source: 'quick_check',
         });
       } else {
-        strengths.push('Nghe nắm ý chính hội thoại (Quick Check)');
+        strengths.push('Nghe nắm ý chính hội thoại (Kiểm tra nhanh)');
       }
       if (listeningRes.details < 2) {
         gaps.push({
@@ -617,7 +717,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
           source: 'quick_check',
         });
       } else {
-        strengths.push('Nghe bắt thông tin chi tiết (Quick Check)');
+        strengths.push('Nghe bắt thông tin chi tiết (Kiểm tra nhanh)');
       }
     }
 
@@ -1007,7 +1107,10 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
   const goalSynthesis = buildGoalSynthesis(interview, skillScores);
 
   if (strengths.length === 0) {
-    const measuredList = SKILLS.filter((skill) => skillScores[skill] !== null);
+    const measuredList = SKILLS.filter((skill) => {
+      const score = skillScores[skill];
+      return score !== null && score >= MIN_STRENGTH_SCORE;
+    });
     const strongestSkill = [...measuredList].sort(
       (a, b) => (skillScores[b] ?? 0) - (skillScores[a] ?? 0) || a.localeCompare(b),
     )[0];
@@ -1019,20 +1122,21 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
   }
 
   const modeLabel =
-    input.assessment_mode === 'full'
-      ? 'Đánh giá đầu vào Nghe – Đọc (7 phần)'
-      : input.assessment_mode === 'quick'
-        ? 'Kiểm tra nhanh đầu vào'
-        : 'Hồ sơ kê khai đầu vào';
-  const topGapLabels = sortedGaps
-    .slice(0, 2)
-    .map((g) => g.label)
-    .join('; ');
+    input.assessment_mode === 'ai_unique'
+      ? 'Kiểm tra năng lực đầu vào'
+      : input.assessment_mode === 'full'
+        ? 'Đánh giá đầu vào Nghe – Đọc (7 phần)'
+        : input.assessment_mode === 'quick'
+          ? 'Kiểm tra nhanh đầu vào'
+          : 'Hồ sơ kê khai đầu vào';
+  const topGapLabels = selectDistinctGapLabels(sortedGaps, 2).join('; ');
   const formatSummaryScore = (score: number | null) => (score === null ? 'chưa đo' : String(score));
-  const evidenceSummary =
-    `${modeLabel} · Trình độ đầu vào ${entryCefr} → mục tiêu ${targetCefr}. ` +
-    `Điểm chuẩn hóa (Nghe ${formatSummaryScore(skillScores.listening)}, Nói ${formatSummaryScore(skillScores.speaking)}, Đọc ${formatSummaryScore(skillScores.reading)}, Viết ${formatSummaryScore(skillScores.writing)}). ` +
-    `Trọng tâm ưu tiên: ${topGapLabels}.`;
+  const rawEvidenceSummary = [
+    `${modeLabel} · Trình độ đầu vào ${entryCefr} → mục tiêu ${targetCefr}.`,
+    `Điểm chuẩn hóa (Nghe ${formatSummaryScore(skillScores.listening)}, Nói ${formatSummaryScore(skillScores.speaking)}, Đọc ${formatSummaryScore(skillScores.reading)}, Viết ${formatSummaryScore(skillScores.writing)}).`,
+    ...(topGapLabels ? [`Trọng tâm ưu tiên: ${topGapLabels}.`] : []),
+  ].join(' ');
+  const evidenceSummary = deduplicateVietnameseSummary(rawEvidenceSummary);
 
   const estimatedSkills = SKILLS.filter((skill) => !measuredSkills.has(skill));
 

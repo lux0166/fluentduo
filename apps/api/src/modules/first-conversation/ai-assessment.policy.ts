@@ -466,6 +466,69 @@ export function pickFreshThemeSeed(
   };
 }
 
+const BOILERPLATE_EXAM_TOKENS = new Set([
+  'primary',
+  'main',
+  'function',
+  'purpose',
+  'notice',
+  'email',
+  'memo',
+  'article',
+  'document',
+  'documents',
+  'paragraph',
+  'author',
+  'writer',
+  'speaker',
+  'reader',
+  'audience',
+  'intended',
+  'closest',
+  'meaning',
+  'implies',
+  'implied',
+  'infer',
+  'inferred',
+  'inference',
+  'suggests',
+  'suggested',
+  'mentioned',
+  'stated',
+  'true',
+  'false',
+  'natural',
+  'appropriate',
+  'reply',
+  'polite',
+  'tone',
+  'attitude',
+  'refer',
+  'refers',
+  'referred',
+  'pronoun',
+  'context',
+  'likely',
+  'probably',
+  'statement',
+  'detail',
+  'details',
+  'information',
+  'correctly',
+  'accurately',
+  'describes',
+  'indicates',
+]);
+
+const EXAM_DUPLICATION_RATIO_THRESHOLD = 0.25;
+const CROSS_QUESTION_CONTEXT_SIM_THRESHOLD = 0.5;
+const CROSS_QUESTION_SUBSTANTIVE_STEM_SIM_THRESHOLD = 0.65;
+const INTERNAL_QUESTION_CONTEXT_SIM_THRESHOLD = 0.8;
+const PASSAGE_SIM_THRESHOLD = 0.45;
+const PASSAGE_VERBATIM_SIM_THRESHOLD = 0.75;
+const WRITING_SIM_THRESHOLD = 0.58;
+const WRITING_VERBATIM_SIM_THRESHOLD = 0.78;
+
 export function normalizeTokensForUniqueness(text: string): Set<string> {
   const cleaned = text
     .toLowerCase()
@@ -476,6 +539,17 @@ export function normalizeTokensForUniqueness(text: string): Set<string> {
     .map((t) => t.trim())
     .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
   return new Set(tokens);
+}
+
+function normalizeSubstantiveTokensForUniqueness(text: string): Set<string> {
+  const base = normalizeTokensForUniqueness(text);
+  const substantive = new Set<string>();
+  for (const token of base) {
+    if (!BOILERPLATE_EXAM_TOKENS.has(token) && !/^\d+$/.test(token)) {
+      substantive.add(token);
+    }
+  }
+  return substantive;
 }
 
 export function jaccardSimilarity(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
@@ -498,6 +572,54 @@ function stemTextForQuestion(q: AiExamSnapshot['questions'][number]): string {
   return q.context_line ? `${q.context_line} ${q.prompt}` : q.prompt;
 }
 
+function buildPassageHeadingMap(snapshot: AiExamSnapshot): Map<string, string> {
+  const map = new Map<string, string>();
+  if (snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID) {
+    for (const p of snapshot.passages) {
+      map.set(p.id, p.heading);
+    }
+  } else {
+    map.set('reading', snapshot.reading_passage.heading);
+  }
+  return map;
+}
+
+function isGenericBoilerplateQuestion(q: AiExamSnapshot['questions'][number]): boolean {
+  return normalizeSubstantiveTokensForUniqueness(stemTextForQuestion(q)).size < 4;
+}
+
+function internalSignatureForQuestion(q: AiExamSnapshot['questions'][number]): string {
+  if (isGenericBoilerplateQuestion(q)) {
+    const parts: string[] = [];
+    if (q.passage_id) parts.push(q.passage_id);
+    if (q.context_line) parts.push(q.context_line);
+    parts.push(q.prompt);
+    parts.push(...Object.values(q.options));
+    return parts.join(' ');
+  }
+  return q.passage_id ? `${q.passage_id} ${stemTextForQuestion(q)}` : stemTextForQuestion(q);
+}
+
+function contextualTextForQuestion(
+  q: AiExamSnapshot['questions'][number],
+  passageHeadings: ReadonlyMap<string, string>,
+): string {
+  const parts: string[] = [];
+  if (q.passage_id) {
+    const passageContext = passageHeadings.get(q.passage_id);
+    if (passageContext) parts.push(passageContext);
+  } else if (q.section === 'reading') {
+    const readingContext = passageHeadings.get('reading');
+    if (readingContext) parts.push(readingContext);
+  }
+  if (q.context_line) parts.push(q.context_line);
+  parts.push(q.prompt);
+  if (isGenericBoilerplateQuestion(q)) {
+    parts.push(...Object.values(q.options));
+  }
+  return parts.join(' ');
+}
+
 function clozeSignatureTokens(q: AiExamSnapshot['questions'][number]): Set<string> {
   const raw = `${q.passage_id ?? ''} ${q.prompt} ${Object.values(q.options).join(' ')}`
     .toLowerCase()
@@ -511,20 +633,21 @@ function clozeSignatureTokens(q: AiExamSnapshot['questions'][number]): Set<strin
 }
 
 export function extractSnapshotStems(snapshot: AiExamSnapshot): string[] {
+  const passageHeadings = buildPassageHeadingMap(snapshot);
   const questionStems = snapshot.questions
     .filter((q) => q.section !== 'cloze')
-    .map(stemTextForQuestion);
+    .map((q) => contextualTextForQuestion(q, passageHeadings));
   if (snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID) {
     return [
-      ...questionStems,
       ...snapshot.passages.map((p) => `${p.heading} ${p.body.slice(0, 260)}`),
       ...snapshot.writing_tasks.map((wt) => wt.prompt_en),
+      ...questionStems,
     ];
   }
   return [
-    ...questionStems,
     `${snapshot.reading_passage.heading} ${snapshot.reading_passage.body.slice(0, 260)}`,
     snapshot.writing_task.prompt_en,
+    ...questionStems,
   ];
 }
 
@@ -534,22 +657,34 @@ export function checkAiExamUniqueness(
 ): UniquenessCheckResult {
   const overlappingStems: string[] = [];
   let maxSimilarity = 0;
+  const passageHeadings = buildPassageHeadingMap(candidate);
 
-  // 1. Check internal uniqueness across generated MCQ items
+  // 1. Check internal uniqueness across generated MCQ items using full contextual substance
+  //    (passage context + dialogue context + prompt + options) so standard English question
+  //    templates on distinct passages do not false-positive against each other.
   const nonClozeQuestions = candidate.questions.filter((q) => q.section !== 'cloze');
-  const nonClozeTokenSets = nonClozeQuestions.map((q) =>
-    normalizeTokensForUniqueness(stemTextForQuestion(q)),
+  const nonClozeInternalTokenSets = nonClozeQuestions.map((q) =>
+    normalizeTokensForUniqueness(internalSignatureForQuestion(q)),
   );
-  for (let i = 0; i < nonClozeTokenSets.length; i += 1) {
-    const tokensI = nonClozeTokenSets[i];
-    if (!tokensI || tokensI.size < 3) continue;
-    for (let j = i + 1; j < nonClozeTokenSets.length; j += 1) {
-      const tokensJ = nonClozeTokenSets[j];
+  const nonClozeContextTokenSets = nonClozeQuestions.map((q) =>
+    normalizeTokensForUniqueness(contextualTextForQuestion(q, passageHeadings)),
+  );
+  const nonClozeSubstantiveStemSets = nonClozeQuestions.map((q) =>
+    normalizeSubstantiveTokensForUniqueness(stemTextForQuestion(q)),
+  );
+
+  let internalDuplicateCount = 0;
+  for (let i = 0; i < nonClozeInternalTokenSets.length; i += 1) {
+    const tokensI = nonClozeInternalTokenSets[i];
+    if (!tokensI || tokensI.size < 4) continue;
+    for (let j = i + 1; j < nonClozeInternalTokenSets.length; j += 1) {
+      const tokensJ = nonClozeInternalTokenSets[j];
       const questionJ = nonClozeQuestions[j];
-      if (!tokensJ || !questionJ || tokensJ.size < 3) continue;
+      if (!tokensJ || !questionJ || tokensJ.size < 4) continue;
       const sim = jaccardSimilarity(tokensI, tokensJ);
       if (sim > maxSimilarity) maxSimilarity = sim;
-      if (sim >= 0.65) {
+      if (sim >= INTERNAL_QUESTION_CONTEXT_SIM_THRESHOLD) {
+        internalDuplicateCount += 1;
         overlappingStems.push(questionJ.prompt);
       }
     }
@@ -564,12 +699,14 @@ export function checkAiExamUniqueness(
       .sort()
       .join('|'),
   );
+  let clozeDuplicateCount = 0;
   for (let i = 0; i < clozeQuestions.length; i += 1) {
     for (let j = i + 1; j < clozeQuestions.length; j += 1) {
       const qJ = clozeQuestions[j];
       if (!qJ) continue;
       if (clozeOptionSignatures[i] === clozeOptionSignatures[j]) {
         maxSimilarity = Math.max(maxSimilarity, 1);
+        clozeDuplicateCount += 1;
         overlappingStems.push(qJ.prompt);
       } else {
         const qI = clozeQuestions[i];
@@ -577,6 +714,7 @@ export function checkAiExamUniqueness(
           const sim = jaccardSimilarity(clozeSignatureTokens(qI), clozeSignatureTokens(qJ));
           if (sim >= 0.85) {
             maxSimilarity = Math.max(maxSimilarity, sim);
+            clozeDuplicateCount += 1;
             overlappingStems.push(qJ.prompt);
           }
         }
@@ -584,19 +722,37 @@ export function checkAiExamUniqueness(
     }
   }
 
-  // 2. Check cross-learner uniqueness against recent DB exam stems
-  const recentTokenSets = recentStems
-    .map((s) => ({ raw: s, tokens: normalizeTokensForUniqueness(s) }))
-    .filter((entry) => entry.tokens.size >= 3);
+  // 2. Check cross-learner uniqueness against recent DB exam stems.
+  //    Filter out short generic exam boilerplate templates (e.g. "What is the primary function
+  //    of this notice?", "Choose the most natural and appropriate reply.") and reject only on
+  //    meaningful exam-level duplication (>= 25% genuinely duplicate items), never 1/30.
+  const recentEntries = recentStems
+    .map((s) => ({
+      raw: s,
+      tokens: normalizeTokensForUniqueness(s),
+      substantive: normalizeSubstantiveTokensForUniqueness(s),
+    }))
+    .filter((entry) => entry.substantive.size >= 4);
 
+  let crossDuplicateQuestions = 0;
   for (let i = 0; i < nonClozeQuestions.length; i += 1) {
-    const qTokens = nonClozeTokenSets[i];
+    const qContextTokens = nonClozeContextTokenSets[i];
+    const qSubstantiveStem = nonClozeSubstantiveStemSets[i];
     const questionI = nonClozeQuestions[i];
-    if (!qTokens || !questionI || qTokens.size < 3) continue;
-    for (const prev of recentTokenSets) {
-      const sim = jaccardSimilarity(qTokens, prev.tokens);
+    if (!qContextTokens || !qSubstantiveStem || !questionI || qContextTokens.size < 4) continue;
+    for (const prev of recentEntries) {
+      const ctxSim = jaccardSimilarity(qContextTokens, prev.tokens);
+      const stemSim =
+        qSubstantiveStem.size >= 6 && prev.substantive.size >= 6
+          ? jaccardSimilarity(qSubstantiveStem, prev.substantive)
+          : 0;
+      const sim = Math.max(ctxSim, stemSim);
       if (sim > maxSimilarity) maxSimilarity = sim;
-      if (sim >= 0.45) {
+      if (
+        ctxSim >= CROSS_QUESTION_CONTEXT_SIM_THRESHOLD ||
+        stemSim >= CROSS_QUESTION_SUBSTANTIVE_STEM_SIM_THRESHOLD
+      ) {
+        crossDuplicateQuestions += 1;
         overlappingStems.push(questionI.prompt);
         break;
       }
@@ -608,15 +764,20 @@ export function checkAiExamUniqueness(
       ? candidate.passages
       : [candidate.reading_passage];
 
+  let duplicatePassages = 0;
+  let hasVerbatimPassage = false;
   for (const passage of passageEntries) {
     const passageTokens = normalizeTokensForUniqueness(
       `${passage.heading} ${passage.body.slice(0, 260)}`,
     );
-    if (passageTokens.size < 3) continue;
-    for (const prev of recentTokenSets) {
+    if (passageTokens.size < 6) continue;
+    for (const prev of recentEntries) {
+      if (prev.tokens.size < 8) continue;
       const sim = jaccardSimilarity(passageTokens, prev.tokens);
       if (sim > maxSimilarity) maxSimilarity = sim;
-      if (sim >= 0.38) {
+      if (sim >= PASSAGE_SIM_THRESHOLD) {
+        duplicatePassages += 1;
+        if (sim >= PASSAGE_VERBATIM_SIM_THRESHOLD) hasVerbatimPassage = true;
         overlappingStems.push(passage.heading);
         break;
       }
@@ -628,22 +789,43 @@ export function checkAiExamUniqueness(
       ? candidate.writing_tasks.map((wt) => wt.prompt_en)
       : [candidate.writing_task.prompt_en];
 
+  let duplicateWritings = 0;
+  let hasVerbatimWriting = false;
   for (const promptEn of writingPrompts) {
     const writingTokens = normalizeTokensForUniqueness(promptEn);
-    if (writingTokens.size < 3) continue;
-    for (const prev of recentTokenSets) {
+    const writingSubstantive = normalizeSubstantiveTokensForUniqueness(promptEn);
+    if (writingTokens.size < 5 || writingSubstantive.size < 4) continue;
+    for (const prev of recentEntries) {
       const sim = jaccardSimilarity(writingTokens, prev.tokens);
       if (sim > maxSimilarity) maxSimilarity = sim;
-      if (sim >= 0.48) {
+      if (sim >= WRITING_SIM_THRESHOLD) {
+        duplicateWritings += 1;
+        if (sim >= WRITING_VERBATIM_SIM_THRESHOLD) hasVerbatimWriting = true;
         overlappingStems.push(promptEn);
         break;
       }
     }
   }
 
-  const dedupedOverlaps = Array.from(new Set(overlappingStems)).slice(0, 6);
+  const questionDuplicateRatio =
+    nonClozeQuestions.length > 0 ? crossDuplicateQuestions / nonClozeQuestions.length : 0;
+  const minPassageDuplicatesToReject = Math.max(
+    1,
+    Math.ceil(passageEntries.length * EXAM_DUPLICATION_RATIO_THRESHOLD),
+  );
+  const minWritingDuplicatesToReject = Math.max(1, Math.ceil(writingPrompts.length * 0.5));
+  const internalExceeded =
+    clozeDuplicateCount > 0 ||
+    internalDuplicateCount >=
+      Math.max(2, Math.ceil(nonClozeQuestions.length * EXAM_DUPLICATION_RATIO_THRESHOLD));
+  const questionsExceeded = questionDuplicateRatio >= EXAM_DUPLICATION_RATIO_THRESHOLD;
+  const passagesExceeded = hasVerbatimPassage || duplicatePassages >= minPassageDuplicatesToReject;
+  const writingExceeded = hasVerbatimWriting || duplicateWritings >= minWritingDuplicatesToReject;
+  const unique = !internalExceeded && !questionsExceeded && !passagesExceeded && !writingExceeded;
+
+  const dedupedOverlaps = unique ? [] : Array.from(new Set(overlappingStems)).slice(0, 6);
   return {
-    unique: dedupedOverlaps.length === 0,
+    unique,
     maxSimilarity: Number(maxSimilarity.toFixed(3)),
     overlappingStems: dedupedOverlaps,
   };

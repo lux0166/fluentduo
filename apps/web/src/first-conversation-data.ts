@@ -67,6 +67,18 @@ export function isAssessmentSatisfied(
   );
 }
 
+export type PortraitAssessmentViewState = 'completed' | 'select_mode' | 'disabled';
+
+export function resolvePortraitAssessmentViewState(
+  session: Pick<
+    StudentGateInput,
+    'assessment_enabled' | 'assessment_revision' | 'assessment_mode' | 'assessment_satisfied'
+  >,
+): PortraitAssessmentViewState {
+  if (!session.assessment_enabled) return 'disabled';
+  return isAssessmentSatisfied(session) ? 'completed' : 'select_mode';
+}
+
 export function resolveStudentGateDestination(session: StudentGateInput): string | null {
   const needsAssessment = session.assessment_enabled && !isAssessmentSatisfied(session);
   if (needsAssessment) {
@@ -78,6 +90,205 @@ export function resolveStudentGateDestination(session: StudentGateInput): string
     return firstConversationPath;
   }
   return null;
+}
+
+export type QuickCheckPhase = 'gateway' | 'ai_active' | 'active' | 'listening' | 'results';
+export type QuickCheckSaveSyncState = 'idle' | 'saving' | 'saved' | 'error';
+
+export interface QuickCheckStatusPillInput {
+  phase: QuickCheckPhase;
+  hasSession: boolean;
+  busy: boolean;
+  generatingAi: boolean;
+  saveState: QuickCheckSaveSyncState;
+  dirty: boolean;
+}
+
+export interface QuickCheckStatusPill {
+  state: QuickCheckSaveSyncState;
+  text: string;
+}
+
+export function resolveQuickCheckStatusPill(
+  input: QuickCheckStatusPillInput,
+): QuickCheckStatusPill {
+  if (!input.hasSession || input.phase === 'gateway') {
+    if (input.generatingAi) {
+      return { state: 'saving', text: 'Đang chuẩn bị đề…' };
+    }
+    if (input.busy) {
+      return { state: 'saving', text: 'Đang mở bài…' };
+    }
+    return { state: 'idle', text: 'Sẵn sàng' };
+  }
+  if (input.phase === 'results') {
+    if (input.busy || input.saveState === 'saving') {
+      return { state: 'saving', text: 'Đang lưu…' };
+    }
+    return { state: 'saved', text: 'Đã nộp bài' };
+  }
+  if (input.busy || input.saveState === 'saving') {
+    return { state: 'saving', text: 'Đang lưu…' };
+  }
+  if (input.saveState === 'error') {
+    return { state: 'error', text: 'Chưa lưu được. Bài làm của bạn vẫn còn ở đây.' };
+  }
+  if (!input.dirty && input.saveState === 'saved') {
+    return { state: 'saved', text: 'Đã lưu tiến độ' };
+  }
+  if (input.dirty) {
+    return { state: 'idle', text: 'Chưa lưu thay đổi' };
+  }
+  return { state: 'idle', text: 'Sẵn sàng' };
+}
+
+export type ListeningDraftAnswers = NonNullable<QuickCheckView['session']>['listening_answers'];
+
+export interface ListeningAutoSaveQueueOptions {
+  initialVersion: number;
+  debounceMs?: number;
+  save: (version: number, answers: ListeningDraftAnswers) => Promise<void>;
+  refetchOnConflict?: () => Promise<{ version: number; answers: ListeningDraftAnswers }>;
+  onMerged?: (merged: ListeningDraftAnswers) => void;
+  onStateChange?: (state: QuickCheckSaveSyncState, dirty: boolean, error?: unknown) => void;
+}
+
+export interface ListeningAutoSaveQueue {
+  enqueue: (answers: ListeningDraftAnswers) => void;
+  flushNow: (forceAnswers?: ListeningDraftAnswers) => Promise<void>;
+  cancelPending: () => void;
+  getVersion: () => number;
+  setVersion: (version: number) => void;
+  isDirty: () => boolean;
+  isFlushing: () => boolean;
+}
+
+function isVersionConflictLike(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { status?: unknown; code?: unknown };
+  return candidate.status === 409 && candidate.code === 'VERSION_CONFLICT';
+}
+
+export function createListeningAutoSaveQueue(
+  options: ListeningAutoSaveQueueOptions,
+): ListeningAutoSaveQueue {
+  const debounceMs = options.debounceMs ?? 400;
+  let version = options.initialVersion;
+  let pendingAnswers: ListeningDraftAnswers | null = null;
+  let latestEnqueuedSeq = 0;
+  let lastSavedSeq = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight: Promise<void> | null = null;
+
+  function isDirty(): boolean {
+    return latestEnqueuedSeq > lastSavedSeq || pendingAnswers !== null;
+  }
+
+  function clearTimer() {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  }
+
+  async function runLoop(): Promise<void> {
+    while (pendingAnswers !== null) {
+      const answersToSave = { ...pendingAnswers };
+      const seqAtStart = latestEnqueuedSeq;
+      pendingAnswers = null;
+      options.onStateChange?.('saving', true);
+
+      try {
+        await options.save(version, answersToSave);
+        version += 1;
+        lastSavedSeq = Math.max(lastSavedSeq, seqAtStart);
+        if (pendingAnswers === null && latestEnqueuedSeq === lastSavedSeq) {
+          options.onStateChange?.('saved', false);
+        }
+      } catch (error) {
+        if (isVersionConflictLike(error) && options.refetchOnConflict) {
+          try {
+            const remote = await options.refetchOnConflict();
+            version = remote.version;
+            const merged: ListeningDraftAnswers = {
+              ...remote.answers,
+              ...answersToSave,
+              ...(pendingAnswers ?? {}),
+            };
+            options.onMerged?.(merged);
+            pendingAnswers = merged;
+            continue;
+          } catch (refetchError) {
+            pendingAnswers = { ...answersToSave, ...(pendingAnswers ?? {}) };
+            options.onStateChange?.('error', true, refetchError);
+            return;
+          }
+        }
+        pendingAnswers = { ...answersToSave, ...(pendingAnswers ?? {}) };
+        options.onStateChange?.('error', true, error);
+        return;
+      }
+    }
+  }
+
+  function startFlush(): Promise<void> {
+    if (inFlight) return inFlight;
+    const promise = runLoop().finally(() => {
+      if (inFlight === promise) {
+        inFlight = null;
+      }
+    });
+    inFlight = promise;
+    return promise;
+  }
+
+  return {
+    enqueue(answers) {
+      pendingAnswers = { ...answers };
+      latestEnqueuedSeq += 1;
+      options.onStateChange?.('saving', true);
+      clearTimer();
+      timer = setTimeout(() => {
+        timer = undefined;
+        void startFlush();
+      }, debounceMs);
+    },
+    async flushNow(forceAnswers) {
+      clearTimer();
+      if (forceAnswers !== undefined) {
+        pendingAnswers = { ...forceAnswers };
+        latestEnqueuedSeq += 1;
+      }
+      if (pendingAnswers === null && !inFlight) return;
+      await startFlush();
+      // If another edit arrived just as runLoop finished, drain it too.
+      if (pendingAnswers !== null) {
+        await startFlush();
+      }
+    },
+    cancelPending() {
+      clearTimer();
+    },
+    getVersion() {
+      return version;
+    },
+    setVersion(nextVersion) {
+      version = nextVersion;
+    },
+    isDirty,
+    isFlushing() {
+      return inFlight !== null;
+    },
+  };
+}
+
+export function formatOnboardingAccountLabel(
+  displayName?: string | null,
+  email?: string | null,
+): string {
+  const name = displayName?.trim();
+  if (name) return name;
+  return email?.trim() ?? '';
 }
 
 const FIRST_CONVERSATION_CACHE_TTL_MS = 2_000;

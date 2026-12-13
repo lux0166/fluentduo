@@ -12,7 +12,7 @@ import {
   IconMicrophone,
   IconRefresh,
 } from '@tabler/icons-react';
-import { AI_REQUEST_TIMEOUT_MS, ApiError, useAction, useLoad } from './api';
+import { AI_REQUEST_TIMEOUT_MS, ApiError, request, useAction, useLoad } from './api';
 import { AiAssessmentWorkspace } from './assessment/ai-assessment-workspace';
 import { AiResultsView } from './assessment/ai-results-view';
 import { DeepAssessmentWorkspace } from './assessment/deep-assessment-workspace';
@@ -28,12 +28,16 @@ import { WaveformAudioPlayer } from './components/waveform-audio-player';
 import { errorMessage } from './copy';
 import { applyLearnerThemeToDocument, useLearnerTheme } from './learner-theme';
 import {
+  createListeningAutoSaveQueue,
   firstConversationApi,
   firstConversationAssessmentApi,
   firstConversationPath,
+  formatOnboardingAccountLabel,
   invalidateFirstConversationCache,
   loadQuickCheck,
+  resolveQuickCheckStatusPill,
   useAssessmentPolling,
+  type ListeningAutoSaveQueue,
   type QuickCheckUpdate,
   type QuickCheckView,
 } from './first-conversation-data';
@@ -77,32 +81,112 @@ const skillTips = {
   intelligibility: 'Nói theo cụm ngắn và ngắt nghỉ giữa các ý.',
 };
 
+function randomListeningKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+async function patchListeningDraft(version: number, answers: Answers): Promise<void> {
+  await request<void>(firstConversationAssessmentApi, {
+    method: 'PATCH',
+    body: { action: 'save_listening', version, answers },
+    key: randomListeningKey(),
+  });
+}
+
 function Listening({
   listening,
   session,
   busy,
   exitSaveRef,
-  onSave,
+  onSaveStateChange,
   onSubmit,
 }: {
   listening: LegacyListeningView;
   session: Session;
   busy: boolean;
   exitSaveRef: MutableRefObject<(() => void) | null>;
-  onSave: (answers: Answers) => void;
-  onSubmit: (answers: Extract<QuickCheckUpdate, { action: 'submit_listening' }>['answers']) => void;
+  onSaveStateChange: (state: SaveSyncState, dirty: boolean) => void;
+  onSubmit: (
+    answers: Extract<QuickCheckUpdate, { action: 'submit_listening' }>['answers'],
+    version: number,
+  ) => void;
 }) {
   const [answers, setAnswers] = useState(session.listening_answers);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
+  const onSaveStateRef = useRef(onSaveStateChange);
+  onSaveStateRef.current = onSaveStateChange;
+
+  const queueRef = useRef<ListeningAutoSaveQueue | null>(null);
+  if (queueRef.current === null) {
+    queueRef.current = createListeningAutoSaveQueue({
+      initialVersion: session.version,
+      debounceMs: 400,
+      save: patchListeningDraft,
+      refetchOnConflict: async () => {
+        const fresh = await loadQuickCheck(new AbortController().signal);
+        return {
+          version: fresh.session?.version ?? session.version,
+          answers: fresh.session?.listening_answers ?? {},
+        };
+      },
+      onMerged: (merged) => {
+        answersRef.current = merged;
+        setAnswers(merged);
+      },
+      onStateChange: (state, dirty) => {
+        onSaveStateRef.current(state, dirty);
+      },
+    });
+  }
+
   useEffect(() => {
-    exitSaveRef.current = () => onSave(answersRef.current);
+    const queue = queueRef.current;
+    if (queue && !queue.isFlushing() && session.version > queue.getVersion()) {
+      queue.setVersion(session.version);
+    }
+  }, [session.version]);
+
+  useEffect(() => {
+    exitSaveRef.current = () => {
+      void queueRef.current?.flushNow(answersRef.current);
+    };
     return () => {
       exitSaveRef.current = null;
     };
-  }, [exitSaveRef, onSave]);
+  }, [exitSaveRef]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && queueRef.current?.isDirty()) {
+        void queueRef.current.flushNow();
+      }
+    };
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (queueRef.current?.isDirty()) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      queueRef.current?.cancelPending();
+    };
+  }, []);
+
+  function handleSelectAnswer(questionId: keyof Answers, option: 'a' | 'b' | 'c') {
+    const nextAnswers: Answers = { ...answersRef.current, [questionId]: option };
+    answersRef.current = nextAnswers;
+    setAnswers(nextAnswers);
+    queueRef.current?.enqueue(nextAnswers);
+  }
 
   const questions = listening.questions;
   const total = questions.length;
@@ -120,8 +204,12 @@ function Listening({
         className="aw-card flex flex-col gap-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (purpose && category && time && preparation)
-            onSubmit({ purpose, category, time, preparation });
+          if (!purpose || !category || !time || !preparation) return;
+          void (async () => {
+            await queueRef.current?.flushNow();
+            const latestVersion = queueRef.current?.getVersion() ?? session.version;
+            onSubmit({ purpose, category, time, preparation }, latestVersion);
+          })();
         }}
       >
         <div className="flex flex-col gap-1.5">
@@ -152,7 +240,7 @@ function Listening({
                   name={currentQuestion.id}
                   value={option}
                   checked={answers[currentQuestion.id] === option}
-                  onChange={() => setAnswers({ ...answers, [currentQuestion.id]: option })}
+                  onChange={() => handleSelectAnswer(currentQuestion.id, option)}
                 />
                 <span>
                   <strong className="mr-1.5 font-semibold">{optionLetters[option]}.</strong>
@@ -656,8 +744,29 @@ function Results({
 
 const AI_PLACEMENT_TIMEOUT_MS = 120_000;
 
-export function QuickCheckPage({ userId }: { userId: string }) {
+export function QuickCheckPage({
+  userId,
+  userDisplayName,
+  userEmail,
+  onLogout,
+}: {
+  userId: string;
+  userDisplayName?: string | undefined;
+  userEmail?: string | undefined;
+  onLogout?: (() => Promise<void> | void) | undefined;
+}) {
   const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const accountLabel = formatOnboardingAccountLabel(userDisplayName, userEmail);
+  async function handleLogout() {
+    if (!onLogout || loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setLoggingOut(false);
+    }
+  }
   const { theme: learnerTheme } = useLearnerTheme();
   useEffect(() => {
     if (learnerTheme !== 'dark') return;
@@ -684,6 +793,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
   const deepSaveRef = useRef<(() => void) | null>(null);
   const aiSaveRef = useRef<(() => void) | null>(null);
   const [saveState, setSaveState] = useState<SaveSyncState>('idle');
+  const [dirty, setDirty] = useState(false);
   const [resultsTab, setResultsTab] = useState<'overview' | 'review'>('overview');
   const [generatingAi, setGeneratingAi] = useState(false);
   const [retryingGrading, setRetryingGrading] = useState(false);
@@ -768,6 +878,16 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             <Link className="journey-text-link" to={firstConversationPath}>
               Về cuộc trò chuyện
             </Link>
+            {onLogout && (
+              <button
+                type="button"
+                className="link-button"
+                disabled={loggingOut}
+                onClick={() => void handleLogout()}
+              >
+                {loggingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+              </button>
+            )}
           </>
         }
       >
@@ -897,7 +1017,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
 
   function run(work: () => Promise<void>) {
     void action.run(work, (error) => {
-      if (phase !== 'results') setSaveState('error');
+      if (Boolean(session) && phase !== 'results') setSaveState('error');
       if (error instanceof ApiError && error.code === 'QUICK_CHECK_CONSENT_MODE_CHANGED') {
         reload();
         return 'Chế độ chấm Nói vừa thay đổi. Hãy đọc thông tin mới trước khi đồng ý.';
@@ -926,22 +1046,26 @@ export function QuickCheckPage({ userId }: { userId: string }) {
         ? 'Chưa đánh giá'
         : 'Chưa bắt đầu';
 
-  const statusPillState =
-    action.busy || saveState === 'saving'
-      ? 'saving'
-      : saveState === 'error'
-        ? 'error'
-        : saveState === 'saved' || Boolean(session)
-          ? 'saved'
-          : 'idle';
-  const statusPillText =
-    action.busy || saveState === 'saving'
-      ? 'Đang lưu…'
-      : saveState === 'error'
-        ? 'Chưa lưu được. Bài làm của bạn vẫn còn ở đây.'
-        : saveState === 'saved' || Boolean(session)
-          ? 'Đã lưu tiến độ'
-          : 'Sẵn sàng';
+  function handleWorkspaceSaveState(next: SaveSyncState) {
+    setSaveState(next);
+    setDirty(next === 'saving' || next === 'error');
+  }
+
+  function handleListeningSaveState(next: SaveSyncState, nextDirty: boolean) {
+    setSaveState(next);
+    setDirty(nextDirty);
+  }
+
+  const statusPill = resolveQuickCheckStatusPill({
+    phase,
+    hasSession: Boolean(session),
+    busy: action.busy,
+    generatingAi,
+    saveState,
+    dirty,
+  });
+  const statusPillState = statusPill.state;
+  const statusPillText = statusPill.text;
 
   const shellMode = isAiUnique ? 'ai_unique' : isDeep ? 'deep' : 'legacy_quick';
 
@@ -982,7 +1106,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {phase === 'ai_active' ? (
               <button
                 type="button"
@@ -1005,7 +1129,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
               <button
                 type="button"
                 className="link-button"
-                disabled={action.busy}
+                disabled={action.busy || saveState === 'saving'}
                 onClick={() => exitSaveRef.current?.()}
               >
                 Lưu tiến độ
@@ -1020,6 +1144,29 @@ export function QuickCheckPage({ userId }: { userId: string }) {
               <Link className="link-button" to={firstConversationPath}>
                 ← Về phỏng vấn
               </Link>
+            )}
+            {onLogout && (
+              <>
+                <span className="aw-header-divider" aria-hidden="true" />
+                <div className="flex items-center gap-2" data-testid="onboarding-account-controls">
+                  {accountLabel && (
+                    <span
+                      className="hidden max-w-[160px] truncate text-xs font-medium text-[color:var(--aw-muted)] sm:inline"
+                      title={userEmail || accountLabel}
+                    >
+                      {accountLabel}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="link-button whitespace-nowrap text-xs font-semibold"
+                    disabled={loggingOut}
+                    onClick={() => void handleLogout()}
+                  >
+                    {loggingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+                  </button>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -1142,7 +1289,8 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                     setGeneratingAi(true);
                     try {
                       await update({ action: 'start', mode: 'ai_unique' });
-                      setSaveState('saved');
+                      setSaveState('idle');
+                      setDirty(false);
                       reload();
                     } finally {
                       setGeneratingAi(false);
@@ -1168,7 +1316,8 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                   onClick={() =>
                     run(async () => {
                       await update({ action: 'start', mode: 'deep' });
-                      setSaveState('saved');
+                      setSaveState('idle');
+                      setDirty(false);
                       reload();
                     })
                   }
@@ -1307,7 +1456,8 @@ export function QuickCheckPage({ userId }: { userId: string }) {
                 onClick={() =>
                   run(async () => {
                     await update({ action: 'start', mode: 'quick' });
-                    setSaveState('saved');
+                    setSaveState('idle');
+                    setDirty(false);
                     reload();
                   })
                 }
@@ -1324,7 +1474,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             exam={view.ai_exam}
             session={session}
             saveNowRef={aiSaveRef}
-            onSaveStateChange={setSaveState}
+            onSaveStateChange={handleWorkspaceSaveState}
             onSubmitted={() => {
               invalidateFirstConversationCache();
               invalidateStudentPceRoadmapCache();
@@ -1399,7 +1549,7 @@ export function QuickCheckPage({ userId }: { userId: string }) {
             exam={view.deep_exam}
             session={session}
             saveNowRef={deepSaveRef}
-            onSaveStateChange={setSaveState}
+            onSaveStateChange={handleWorkspaceSaveState}
             onSubmitted={() => {
               invalidateFirstConversationCache();
               invalidateStudentPceRoadmapCache();
@@ -1454,23 +1604,22 @@ export function QuickCheckPage({ userId }: { userId: string }) {
 
         {!isDeep && !isAiUnique && session && !session.listening_result && view.listening && (
           <Listening
-            key={session.version}
+            key={view.blueprint}
             listening={view.listening}
             session={session}
             busy={action.busy}
             exitSaveRef={exitSaveRef}
-            onSave={(answers) =>
+            onSaveStateChange={handleListeningSaveState}
+            onSubmit={(answers, latestVersion) =>
               run(async () => {
-                await update({ action: 'save_listening', version: session.version, answers });
-                setSaveState('saved');
-                reload();
-              })
-            }
-            onSubmit={(answers) =>
-              run(async () => {
-                await update({ action: 'submit_listening', version: session.version, answers });
+                await update({
+                  action: 'submit_listening',
+                  version: latestVersion,
+                  answers,
+                });
                 invalidateFirstConversationCache();
                 invalidateStudentPceRoadmapCache();
+                setDirty(false);
                 setSaveState('saved');
                 reload();
               })

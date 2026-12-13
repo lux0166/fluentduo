@@ -48,7 +48,7 @@ test('V3-06: deriveStudentProfileSyncFromOnboarding returns empty sync when no o
   assert.deepEqual(sync.preferredSkills, []);
 });
 
-test('V3-06: syncStudentProfileFromOnboarding guards manual edits (version = 1) and skips empty payloads', async () => {
+test('V3-06 & UAT-14: syncStudentProfileFromOnboarding only fills NULL cefr_target / weekly_study_goal_days and never overwrites non-null values on version = 1', async () => {
   const queries: Array<{ text: string; params: readonly unknown[] }> = [];
   const fakeSql = {
     async query(text: string, params: readonly unknown[] = []) {
@@ -76,8 +76,10 @@ test('V3-06: syncStudentProfileFromOnboarding guards manual edits (version = 1) 
   assert.ok(insertQuery && updateQuery);
   assert.match(insertQuery.text, /INSERT INTO student_profiles/i);
   assert.match(updateQuery.text, /\(version = 1 OR BTRIM\(target_description\) = ''\)/i);
-  assert.match(updateQuery.text, /\(version = 1 OR cefr_target IS NULL\)/i);
-  assert.match(updateQuery.text, /WHEN version = 1 AND \$4::int IS NOT NULL/i);
+  assert.doesNotMatch(updateQuery.text, /version = 1 OR cefr_target IS NULL/i);
+  assert.match(updateQuery.text, /WHEN cefr_target IS NULL AND \$3::text IS NOT NULL/i);
+  assert.doesNotMatch(updateQuery.text, /WHEN version = 1 AND \$4::int IS NOT NULL/i);
+  assert.match(updateQuery.text, /WHEN weekly_study_goal_days IS NULL AND \$4::int IS NOT NULL/i);
   assert.match(updateQuery.text, /\(version = 1 OR CARDINALITY\(preferred_skills\) = 0\)/i);
   assert.deepEqual(updateQuery.params, [
     'student-1',

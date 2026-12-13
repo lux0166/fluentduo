@@ -11,7 +11,10 @@ import {
   rankContentCandidates,
 } from '../../apps/api/src/modules/pce/application/learning-material-retriever.service';
 import { calibrateTargetDifficulty } from '../../apps/api/src/modules/pce/domain/difficulty-calibration.policy';
-import { analyzeLearnerGaps } from '../../apps/api/src/modules/pce/domain/knowledge-gap-analyzer.policy';
+import {
+  analyzeLearnerGaps,
+  deduplicateVietnameseSummary,
+} from '../../apps/api/src/modules/pce/domain/knowledge-gap-analyzer.policy';
 import { validatePceOutput } from '../../apps/api/src/modules/pce/domain/pce-quality-validator.policy';
 import {
   cefrBandSchema,
@@ -934,4 +937,104 @@ test('rankContentCandidates respects R2 priority, exclude_content_ids, require_r
   assert.equal(r2Only.retrieved.length, 0);
   assert.equal(r2Only.provenanceHint, 'ai_only');
   assert.equal(r2Only.missingTotal, 2);
+});
+
+test('UAT-07: Quick Listening uses honest 0..100 scale, enforces >=60 strength threshold, preserves 5/10 min/day capacity, and deduplicates Vietnamese summary', () => {
+  const zeroProfile = analyzeLearnerGaps({
+    assessment_mode: 'quick',
+    quick_check: {
+      listening_result: { gist: 0, details: 0 },
+    },
+    interview: {
+      goal: 'communication',
+      barrier: 'finding_words',
+      capacity: { mode: 'known', days: 1, minutes: 5 },
+    },
+  });
+
+  // 1. No artificial 25% floor on 0/4
+  assert.equal(zeroProfile.skill_scores.listening, 0);
+  assert.equal(zeroProfile.skill_cefr.listening, 'A1');
+
+  // 2. Must NOT label 0% Listening as a strength
+  assert.deepEqual(zeroProfile.strengths, []);
+
+  // 3. Must preserve valid 1 day x 5 min/day capacity (5 min/week, not 45!)
+  assert.equal(zeroProfile.goal_synthesis.weekly_days, 1);
+  assert.equal(zeroProfile.goal_synthesis.session_minutes, 5);
+  assert.equal(zeroProfile.goal_synthesis.weekly_minutes, 5);
+
+  // 4/4 Quick Listening -> 100% (no artificial 88% ceiling)
+  const perfectProfile = analyzeLearnerGaps({
+    assessment_mode: 'quick',
+    quick_check: {
+      listening_result: { gist: 2, details: 2 },
+    },
+    interview: {
+      goal: 'work',
+      capacity: { mode: 'known', days: 2, minutes: 10 },
+    },
+  });
+  assert.equal(perfectProfile.skill_scores.listening, 100);
+  assert.equal(perfectProfile.goal_synthesis.weekly_days, 2);
+  assert.equal(perfectProfile.goal_synthesis.session_minutes, 10);
+  assert.equal(perfectProfile.goal_synthesis.weekly_minutes, 20);
+  assert.ok(perfectProfile.strengths.length >= 1);
+
+  // 2/4 Quick Listening (50% < 60%) with gist=1, details=1 -> still no fabricated strength
+  const fiftyProfile = analyzeLearnerGaps({
+    assessment_mode: 'quick',
+    quick_check: {
+      listening_result: { gist: 1, details: 1 },
+    },
+    interview: {
+      goal: 'work',
+      capacity: { mode: 'known', days: 3, minutes: 15 },
+    },
+  });
+  assert.equal(fiftyProfile.skill_scores.listening, 50);
+  assert.deepEqual(fiftyProfile.strengths, []);
+
+  // Measured skill >= 60 with no granular strengths CAN surface as top strength
+  const strongMeasured = analyzeLearnerGaps({
+    assessment_mode: 'policy_skip',
+    existing_skill_scores: { reading: 68 },
+    interview: { goal: 'study', capacity: { mode: 'unknown' } },
+  });
+  assert.equal(strongMeasured.strengths.length, 1);
+  assert.match(strongMeasured.strengths[0] ?? '', /Đọc \(68\/100/);
+
+  // Vietnamese summary deduplicates repeated phrasing cleanly
+  const deduped = deduplicateVietnameseSummary(
+    'Ưu tiên chặng 1 là nghe và từ vựng phản xạ nói. Nghe chi tiết, ý chính và từ vựng phản xạ nói. Nghe chi tiết, ý chính và từ vựng phản xạ nói.',
+  );
+  assert.equal(
+    (deduped.match(/từ vựng phản xạ nói/gi) ?? []).length,
+    1,
+    `Expected repeated Vietnamese clause to be deduplicated, got: "${deduped}"`,
+  );
+
+  // Duplicate/overlapping gaps in analyzeLearnerGaps do not repeat in evidence_summary
+  const dupGapsProfile = analyzeLearnerGaps({
+    assessment_mode: 'quick',
+    quick_check: { listening_result: { gist: 0, details: 0 } },
+    interview: {
+      goal: 'communication',
+      barrier: 'listening',
+      capacity: { mode: 'known', days: 1, minutes: 5 },
+    },
+    kg_errors: [
+      {
+        skill: 'listening',
+        category: 'comprehension',
+        pattern: 'Nghe nắm ý chính hội thoại ngắn',
+        count: 3,
+        severity: 'high',
+      },
+    ],
+  });
+  assert.equal(
+    (dupGapsProfile.evidence_summary.match(/Nghe nắm ý chính hội thoại ngắn/gi) ?? []).length,
+    1,
+  );
 });
