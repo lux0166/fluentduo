@@ -2030,10 +2030,11 @@ test('V3 trial user regressions: free trial billing, early classroom wait, unifi
   await expect(page.getByTestId('trial-certificate-note')).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Mục tiêu CEFR: C1');
 
-  // 4. V3-06: /student/ho-so falls back to PCE roadmap values for existing trial user
+  // 4. V3-06 & UAT-14: /student/ho-so backfills unset target_description/cefr_target from PCE roadmap while preserving existing weekly_study_goal_days (4)
   await page.goto('/student/ho-so');
   await expect(page.locator('main')).toContainText('Tiếng Anh công việc B1 → B2');
-  await expect(page.locator('main')).toContainText('5 ngày/tuần');
+  await expect(page.locator('main')).toContainText('B2');
+  await expect(page.locator('main')).toContainText('4 ngày/tuần');
 
   // 5. V3-06 & V3-08: /student/de-thi & /student/de-thi/tao-de copy, B1_B2 default, sticky submit visible
   await page.goto(`/student/de-thi?ho-so=${trialEnrollmentId}`);
