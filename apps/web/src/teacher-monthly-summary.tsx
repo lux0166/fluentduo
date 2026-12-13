@@ -3,7 +3,7 @@ import { IconClock } from '@tabler/icons-react';
 import { request, useLoad } from './api';
 import type { Output } from './api';
 import { formatVnd } from './billing-types';
-import { dateKey } from './dates';
+import { dateKeyInTimezone, VIETNAM_TIMEZONE } from './dates';
 import { Field, LoadState } from './ui';
 
 type TeachingSummary = Output<'/api/v1/teacher/teaching-summary'>;
@@ -37,14 +37,20 @@ export function buildMonthlySummaryOptions(
   }
 
   const baseIndex = Number(currentMatch[1]) * 12 + (Number(currentMatch[2]) - 1);
-  const futureMonths = Math.max(0, options?.futureMonths ?? 3);
-  const pastMonths = Math.max(0, options?.pastMonths ?? 24);
+  const rawFuture = options?.futureMonths;
+  const rawPast = options?.pastMonths;
+  const futureMonths =
+    typeof rawFuture === 'number' && Number.isFinite(rawFuture)
+      ? Math.max(0, Math.trunc(rawFuture))
+      : 3;
+  const pastMonths =
+    typeof rawPast === 'number' && Number.isFinite(rawPast) ? Math.max(0, Math.trunc(rawPast)) : 24;
   const keys = new Set<string>();
 
   for (let offset = futureMonths; offset >= -pastMonths; offset -= 1) {
     const index = baseIndex + offset;
-    if (index < 0) continue;
     const year = Math.floor(index / 12);
+    if (year < 1 || year > 9999) continue;
     const monthNum = (index % 12) + 1;
     keys.add(`${String(year).padStart(4, '0')}-${String(monthNum).padStart(2, '0')}`);
   }
@@ -58,7 +64,7 @@ export function buildMonthlySummaryOptions(
 }
 
 export function TeacherMonthlySummary() {
-  const currentMonth = dateKey().slice(0, 7);
+  const currentMonth = dateKeyInTimezone(new Date(), VIETNAM_TIMEZONE).slice(0, 7);
   const [month, setMonth] = useState(currentMonth);
   const validMonth = VALID_MONTH_PATTERN.test(month);
   const monthOptions = buildMonthlySummaryOptions(currentMonth, month);

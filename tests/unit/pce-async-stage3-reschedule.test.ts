@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import type { Database } from '../../apps/api/src/shared/database/database';
+import type { Clock } from '../../apps/api/src/shared/clock/clock';
+import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import type { Database, SqlClient } from '../../apps/api/src/shared/database/database';
+import { Pagination } from '../../apps/api/src/shared/database/pagination';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import type { CurriculumPlannerService } from '../../apps/api/src/modules/pce/application/curriculum-planner.service';
 import { PceAsyncTriggerService } from '../../apps/api/src/modules/pce/application/pce-async-trigger.service';
+import { LessonQueryService } from '../../apps/api/src/modules/scheduling/lesson-query.service';
+import type { LessonRepository } from '../../apps/api/src/modules/scheduling/lesson.repository';
+import { lessonDetailOutput } from '../../apps/api/src/modules/scheduling/scheduling.dto';
 
 interface JobRecord {
   id: string;
@@ -146,4 +152,200 @@ test('NEW-03: still logs WARN and marks failed if 409 INVALID_STATE occurs while
   assert.match(warnings[0] ?? '', /INVALID_STATE/);
   assert.equal(jobs[0]?.status, 'failed');
   assert.equal(jobs[0]?.deleted, false);
+});
+
+test('NEW-03: skips stage_3_pre_lesson silently when lesson is deleted after enqueue before worker starts', async () => {
+  let lessonStatus: string | null = 'scheduled';
+  const { db, jobs } = createFakeJobDb(() => lessonStatus);
+  let plannerCalled = false;
+
+  const planner = {
+    async generateStage3PreLesson() {
+      plannerCalled = true;
+      throw new AppError(404, 'NOT_FOUND');
+    },
+  } as unknown as CurriculumPlannerService;
+
+  const service = new PceAsyncTriggerService(db, planner);
+  const { warnings, debugs } = attachLoggerSpy(service);
+
+  await service.triggerStage3PreLesson(randomUUID());
+  // Lesson row removed before detached worker runs
+  lessonStatus = null;
+  await service.drain();
+
+  assert.equal(plannerCalled, false, 'Must skip planner invocation when lesson no longer exists');
+  assert.equal(warnings.length, 0, `Expected 0 WARN logs, got: ${warnings.join('; ')}`);
+  assert.ok(debugs.length >= 1, 'Expected DEBUG log for deleted lesson');
+  assert.equal(jobs[0]?.deleted, true, 'Obsolete generating job row should be cleaned up');
+});
+
+test('NEW-03: skips stage_3_pre_lesson silently when lesson is deleted mid-flight and planner throws 404 NOT_FOUND', async () => {
+  let lessonStatus: string | null = 'scheduled';
+  const { db, jobs } = createFakeJobDb(() => lessonStatus);
+
+  const planner = {
+    async generateStage3PreLesson() {
+      lessonStatus = null;
+      throw new AppError(404, 'NOT_FOUND');
+    },
+  } as unknown as CurriculumPlannerService;
+
+  const service = new PceAsyncTriggerService(db, planner);
+  const { warnings, debugs } = attachLoggerSpy(service);
+
+  await service.triggerStage3PreLesson(randomUUID());
+  await service.drain();
+
+  assert.equal(warnings.length, 0, `Expected 0 WARN logs, got: ${warnings.join('; ')}`);
+  assert.ok(debugs.length >= 1, 'Expected DEBUG log for mid-flight deleted lesson');
+  assert.equal(jobs[0]?.deleted, true);
+  assert.notEqual(jobs[0]?.status, 'failed');
+});
+
+test('NEW-03: does not swallow 409 INVALID_STATE when follow-up lesson status lookup fails with a DB error', async () => {
+  const { db, jobs } = createFakeJobDb(() => 'scheduled');
+  let lessonQueryCount = 0;
+  const flakyDb = {
+    async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('FROM lessons')) {
+        lessonQueryCount += 1;
+        // 1st call: enqueue scope check; 2nd call: pre-worker scope check; 3rd call: catch re-check fails
+        if (lessonQueryCount >= 3) {
+          throw new Error('connection terminated unexpectedly');
+        }
+      }
+      return db.query(sql, params);
+    },
+  } as unknown as Database;
+
+  const planner = {
+    async generateStage3PreLesson() {
+      throw new AppError(409, 'INVALID_STATE');
+    },
+  } as unknown as CurriculumPlannerService;
+
+  const service = new PceAsyncTriggerService(flakyDb, planner);
+  const { warnings } = attachLoggerSpy(service);
+
+  await service.triggerStage3PreLesson(randomUUID());
+  await service.drain();
+
+  assert.equal(
+    warnings.length,
+    1,
+    'Transient DB failure during catch verification must NOT silence real INVALID_STATE error',
+  );
+  assert.match(warnings[0] ?? '', /INVALID_STATE/);
+  assert.equal(jobs[0]?.status, 'failed');
+  assert.equal(jobs[0]?.deleted, false);
+});
+
+test('NEW-05: LessonQueryService.detail returns both student_display_name and teacher_display_name for teacher and student', async () => {
+  const lessonId = randomUUID();
+  const enrollmentId = randomUUID();
+  const studentId = randomUUID();
+  const teacherId = randomUUID();
+  const availabilityId = randomUUID();
+  const lessonRow = {
+    id: lessonId,
+    enrollment_id: enrollmentId,
+    student_id: studentId,
+    teacher_id: teacherId,
+    availability_id: availabilityId,
+    starts_at: '2026-12-13T09:00:00.000Z',
+    ends_at: '2026-12-13T10:00:00.000Z',
+    duration_minutes: 60,
+    status: 'scheduled',
+    lesson_kind: 'regular',
+    meeting_url: null,
+    cancellation_policy: null,
+    cancellation_reason: null,
+    cancelled_at: null,
+    ended_at: null,
+    version: 1,
+    created_at: '2026-12-13T07:00:00.000Z',
+    rescheduled_from_id: null,
+    reschedule_count: 0,
+    series_id: null,
+  };
+
+  const displayNames = new Map<string, string>([
+    [teacherId, 'GV Video UAT'],
+    [studentId, 'HV Video UAT'],
+  ]);
+
+  const tx: SqlClient = {
+    query: async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('FROM lesson_details')) return { rows: [lessonRow], rowCount: 1 };
+      if (sql.includes('lesson_notes')) {
+        return { rows: [{ has_notes: false, has_feedback: false }], rowCount: 1 };
+      }
+      if (sql.includes('FROM enrollments WHERE id=')) {
+        return {
+          rows: [{ status: 'active', mentor_id: teacherId, course_title_snapshot: 'IELTS 1-1' }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('FROM users WHERE id=')) {
+        const name = displayNames.get(String(params[0]));
+        return name ? { rows: [{ display_name: name }], rowCount: 1 } : { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  } as unknown as SqlClient;
+
+  const db = {
+    transaction: async <T>(fn: (client: SqlClient) => Promise<T>) => fn(tx),
+  } as unknown as Database;
+  const lessons = {
+    activeUserWithRole: async () => true,
+  } as unknown as LessonRepository;
+  const service = new LessonQueryService(
+    db,
+    new Pagination(
+      new AppConfig({
+        NODE_ENV: 'test',
+        DATABASE_URL: 'postgresql://u:p@127.0.0.1:5432/t',
+        APP_ORIGIN: 'https://test.example.invalid',
+        CSRF_SECRET: 'test-csrf-secret-value-at-least-32-chars',
+      }),
+    ),
+    { now: () => new Date('2026-12-13T08:00:00.000Z') } as Clock,
+    lessons,
+  );
+
+  const teacherView = await service.detail(
+    {
+      id: teacherId,
+      display_name: 'GV Video UAT',
+      email: 'gv@test.invalid',
+      roles: ['teacher'],
+      permissions: [],
+      must_change_password: false,
+      session_id: randomUUID(),
+      csrf_token_hash: 'hash',
+    },
+    lessonId,
+  );
+  const parsedTeacherView = lessonDetailOutput.parse(teacherView);
+  assert.equal(parsedTeacherView.student_display_name, 'HV Video UAT');
+  assert.equal(parsedTeacherView.teacher_display_name, 'GV Video UAT');
+
+  const studentView = await service.detail(
+    {
+      id: studentId,
+      display_name: 'HV Video UAT',
+      email: 'hv@test.invalid',
+      roles: ['student'],
+      permissions: [],
+      must_change_password: false,
+      session_id: randomUUID(),
+      csrf_token_hash: 'hash',
+    },
+    lessonId,
+  );
+  const parsedStudentView = lessonDetailOutput.parse(studentView);
+  assert.equal(parsedStudentView.student_display_name, 'HV Video UAT');
+  assert.equal(parsedStudentView.teacher_display_name, 'GV Video UAT');
 });

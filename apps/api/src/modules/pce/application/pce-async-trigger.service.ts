@@ -377,6 +377,7 @@ export class PceAsyncTriggerService
         lesson_id: bookedLessonId,
       };
     }
+    const hadScope = scope !== null;
     if (scope) {
       await this.insertJobRow({
         jobId,
@@ -389,16 +390,29 @@ export class PceAsyncTriggerService
 
     this.scheduleDetached(key, jobId, async () => {
       const latestScope = await this.resolveLessonScope(bookedLessonId);
-      if (latestScope && latestScope.status !== 'scheduled') {
-        return { skipped: true, skipReason: `lesson status is ${latestScope.status}` };
+      if ((hadScope && !latestScope) || (latestScope && latestScope.status !== 'scheduled')) {
+        return {
+          skipped: true,
+          skipReason: latestScope ? `lesson status is ${latestScope.status}` : 'lesson not found',
+        };
       }
       try {
         const res = await this.planner.generateStage3PreLesson(bookedLessonId);
         return { packageId: res?.package_id ?? null };
       } catch (error) {
-        if (error instanceof AppError && error.status === 409 && error.code === 'INVALID_STATE') {
-          const afterScope = await this.resolveLessonScope(bookedLessonId).catch(() => null);
-          if (!afterScope || afterScope.status !== 'scheduled') {
+        const isStateOrMissingError =
+          error instanceof AppError &&
+          ((error.status === 409 && error.code === 'INVALID_STATE') ||
+            (error.status === 404 && error.code === 'NOT_FOUND'));
+        if (isStateOrMissingError) {
+          let afterScope:
+            { enrollment_id: string; student_id: string; status: string } | null | undefined;
+          try {
+            afterScope = await this.resolveLessonScope(bookedLessonId);
+          } catch {
+            afterScope = undefined;
+          }
+          if (afterScope !== undefined && (!afterScope || afterScope.status !== 'scheduled')) {
             return {
               skipped: true,
               skipReason: afterScope ? `lesson status is ${afterScope.status}` : 'lesson not found',

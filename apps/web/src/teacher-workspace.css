@@ -996,7 +996,7 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  font-size: 0.9rem;
+  font-size: 0.78rem;
   font-weight: 500;
   line-height: 1;
   background: var(--tw-avatar-self-bg);

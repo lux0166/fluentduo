@@ -40,6 +40,7 @@ import { copy, roles } from './copy';
 import { dateKey, fullDay, shortDay, shiftDay, timeRange } from './dates';
 import { isKeyboardInteraction, isMotionReduced, subscribeMotion } from './motion';
 import { MotionSettings } from './motion-settings';
+import { getUserInitials } from './components/shell/user-initials';
 import { Alert } from './components/ui/alert';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
@@ -95,9 +96,11 @@ export function Brand({ dark = false, compact = false }: { dark?: boolean; compa
 export function AccountAvatar({
   name,
   avatarUrl,
+  fallback = 'HV',
 }: {
   name: string;
   avatarUrl?: string | null | undefined;
+  fallback?: string | undefined;
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   useEffect(() => {
@@ -113,7 +116,7 @@ export function AccountAvatar({
           onError={() => setAvatarFailed(true)}
         />
       ) : (
-        name.trim().charAt(0).toUpperCase()
+        getUserInitials(name, fallback)
       )}
     </span>
   );
@@ -184,7 +187,11 @@ export function AccountMenu({
       }}
     >
       <summary aria-label={'Tài khoản ' + name}>
-        <AccountAvatar name={name} avatarUrl={avatarUrl} />
+        <AccountAvatar
+          name={name}
+          avatarUrl={avatarUrl}
+          fallback={role === 'teacher' ? 'GV' : role === 'admin' ? 'AD' : 'HV'}
+        />
         <span className="account-meta">
           <strong>{name}</strong>
           <span>{roles[role]}</span>

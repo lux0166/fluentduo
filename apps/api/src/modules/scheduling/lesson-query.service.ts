@@ -81,6 +81,15 @@ export class LessonQueryService {
           lesson.teacher_id,
         ])
       ).rows[0];
+      const studentRow =
+        lesson.student_id === lesson.teacher_id
+          ? teacherRow
+          : (
+              await tx.query<{ display_name: string }>(
+                'SELECT display_name FROM users WHERE id=$1',
+                [lesson.student_id],
+              )
+            ).rows[0];
       const disputeRow = (
         await tx.query<LessonDisputeSummaryRow>(
           `SELECT d.id, d.lesson_id, d.raised_by, d.reason_code, d.description, d.evidence_urls,
@@ -168,6 +177,9 @@ export class LessonQueryService {
         ...(canReadFeedback && { has_feedback: flags?.has_feedback ?? false }),
         ...(enrollment?.course_title_snapshot && {
           course_title_snapshot: enrollment.course_title_snapshot,
+        }),
+        ...(studentRow?.display_name && {
+          student_display_name: studentRow.display_name,
         }),
         ...(teacherRow?.display_name && {
           teacher_display_name: teacherRow.display_name,

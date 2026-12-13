@@ -438,10 +438,11 @@ test('UAT-16: teacher avatar URL helper and AccountMenu render live uploaded ava
     createElement(AccountAvatar, {
       name: 'Cô Bùi Thanh Hà',
       avatarUrl: null,
+      fallback: 'GV',
     }),
   );
   assert.equal(avatarFallback.includes('<img'), false);
-  assert.ok(avatarFallback.includes('>C<'));
+  assert.ok(avatarFallback.includes('>CH<'));
 
   const shellSrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-shell.tsx'), 'utf8');
   assert.ok(shellSrc.includes('avatarUrl={avatarUrl}'));

@@ -16,6 +16,7 @@ import {
   TeacherMonthlySummary,
 } from '../src/teacher-monthly-summary';
 import { studentInitials } from '../src/teacher-schedule-data';
+import { AccountAvatar } from '../src/ui';
 
 registerHooks({
   load(url, context, nextLoad) {
@@ -157,5 +158,78 @@ test('NEW-04: TeacherMonthlySummary renders Vietnamese month select instead of l
     ),
     false,
     'Must not render English month names',
+  );
+});
+
+test('NEW-02 hardening: getUserInitials preserves NFD diacritics & surrogate pairs, and AccountAvatar/teacher-shell unify 2-letter role initials', () => {
+  assert.equal(getUserInitials('Nguyễn Minh Ánh'.normalize('NFD')), 'NÁ');
+  assert.equal(getUserInitials('Ánh'.normalize('NFD')), 'ÁN');
+  assert.equal(getUserInitials('😀 Minh'), '😀M');
+  assert.equal(getUserInitials('A😀'), 'A😀');
+  assert.equal(Array.from(getUserInitials('😀 Minh')).length, 2);
+
+  const teacherAvatarHtml = renderToStaticMarkup(
+    createElement(AccountAvatar, {
+      name: 'GV Video UAT',
+      avatarUrl: null,
+      fallback: 'GV',
+    }),
+  );
+  assert.ok(
+    teacherAvatarHtml.includes('>GU<'),
+    `Expected unified 2-letter initials GU in AccountAvatar, got: ${teacherAvatarHtml}`,
+  );
+
+  const blankTeacherAvatarHtml = renderToStaticMarkup(
+    createElement(AccountAvatar, {
+      name: '   ',
+      avatarUrl: null,
+      fallback: 'GV',
+    }),
+  );
+  assert.ok(
+    blankTeacherAvatarHtml.includes('>GV<'),
+    `Expected GV fallback in AccountAvatar for blank teacher name, got: ${blankTeacherAvatarHtml}`,
+  );
+
+  const teacherShellSrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-shell.tsx'), 'utf8');
+  assert.equal(
+    teacherShellSrc.includes('studentInitials(name)'),
+    false,
+    'Teacher sidebar avatar must not use studentInitials (which falls back to HV)',
+  );
+});
+
+test('NEW-04 hardening: buildMonthlySummaryOptions stays within valid 4-digit years and finite integers, and TeacherMonthlySummary anchors on Asia/Ho_Chi_Minh', () => {
+  assert.deepEqual(
+    buildMonthlySummaryOptions('9999-12', '9999-12', { futureMonths: 3, pastMonths: 1 }).map(
+      (item) => item.value,
+    ),
+    ['9999-12', '9999-11'],
+  );
+  assert.deepEqual(
+    buildMonthlySummaryOptions('0001-01', '0001-01', { futureMonths: 1, pastMonths: 2 }).map(
+      (item) => item.value,
+    ),
+    ['0001-02', '0001-01'],
+  );
+  const sanitized = buildMonthlySummaryOptions('2026-12', '2026-12', {
+    pastMonths: Number.NaN,
+    futureMonths: 1.8,
+  });
+  assert.equal(
+    sanitized.length,
+    26,
+    'NaN pastMonths should fall back to 24 and 1.8 futureMonths truncate to 1',
+  );
+  for (const opt of sanitized) {
+    assert.match(opt.value, /^\d{4}-(0[1-9]|1[0-2])$/);
+    assert.match(opt.label, /^Tháng (0[1-9]|1[0-2])\/\d{4}$/);
+  }
+
+  const summarySrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-monthly-summary.tsx'), 'utf8');
+  assert.ok(
+    summarySrc.includes('VIETNAM_TIMEZONE') && summarySrc.includes('dateKeyInTimezone'),
+    'TeacherMonthlySummary must compute current month in Asia/Ho_Chi_Minh rather than browser/user timezone',
   );
 });

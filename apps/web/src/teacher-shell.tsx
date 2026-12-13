@@ -39,11 +39,11 @@ import {
   toggleTeacherThemeWithRipple,
   useTeacherTheme,
 } from './teacher-theme';
+import { getUserInitials } from './components/shell/user-initials';
 import {
   avatarTone,
   groupCoursesFromEnrollments,
   resolveStudentName,
-  studentInitials,
   teacherBreadcrumb,
 } from './teacher-schedule-data';
 import { AccountMenu, Modal, navigation } from './ui';
@@ -759,7 +759,7 @@ export function TeacherShell({
                       onError={() => setSidebarAvatarFailed(true)}
                     />
                   ) : (
-                    studentInitials(name)
+                    getUserInitials(name, 'GV')
                   )}
                 </span>
                 <span className="teacher-profile-meta">
