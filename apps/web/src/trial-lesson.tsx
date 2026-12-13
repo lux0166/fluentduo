@@ -18,7 +18,7 @@ import {
   type PlacementCefrLevel,
 } from './curriculum-recommendation';
 import { usePlatformPolicy } from './platform-policy';
-import { PublicCatalogFooter } from './public-catalog';
+import { PublicCatalogFooter, renderNoWrapOneOnOne } from './public-catalog';
 import { PublicPage } from './public-page';
 import { formatVnd } from './billing-types';
 import {
@@ -103,10 +103,13 @@ export function TrialLessonPage() {
             <IconArrowRight size={16} aria-hidden="true" />
           </Link>
         </div>
-        <h1 className="public-title">Bắt đầu với 1 buổi học thử 1–1 cùng giáo viên</h1>
+        <h1 className="public-title">
+          {renderNoWrapOneOnOne('Bắt đầu với 1 buổi học thử 1–1 cùng giáo viên')}
+        </h1>
         <p className="trial-lead">
-          Đăng ký tài khoản, hoàn thành bài đánh giá năng lực đầu vào trực tuyến và đặt 1 buổi học
-          thử 1–1 miễn phí (0 ₫) cùng giáo viên.
+          {renderNoWrapOneOnOne(
+            'Đăng ký tài khoản, hoàn thành bài đánh giá năng lực đầu vào trực tuyến và đặt 1 buổi học thử 1–1 miễn phí (0 ₫) cùng giáo viên.',
+          )}
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <Link className="journey-button button-primary" to={registerHref}>
@@ -125,7 +128,9 @@ export function TrialLessonPage() {
 
       <section aria-labelledby="trial-steps-heading" className="trial-stage">
         <div className="trial-section-heading">
-          <h2 id="trial-steps-heading">Quy trình nhận buổi học thử 1–1</h2>
+          <h2 id="trial-steps-heading">
+            {renderNoWrapOneOnOne('Quy trình nhận buổi học thử 1–1')}
+          </h2>
         </div>
         <ol className="trial-track-grid" aria-label="Các bước nhận buổi học thử">
           <li className="trial-track-card">
@@ -157,7 +162,7 @@ export function TrialLessonPage() {
             <div className="grid gap-2">
               <div className="trial-track-meta">
                 <span>Bước 3</span>
-                <span>1 buổi 1–1</span>
+                <span>{renderNoWrapOneOnOne('1 buổi 1–1')}</span>
               </div>
               <h3>Đặt lịch buổi học thử với giáo viên</h3>
               <p>
@@ -172,7 +177,9 @@ export function TrialLessonPage() {
 
       <section aria-labelledby="trial-courses-heading" className="trial-stage">
         <div className="trial-section-heading">
-          <h2 id="trial-courses-heading">Các khóa học đang mở học thử 1–1</h2>
+          <h2 id="trial-courses-heading">
+            {renderNoWrapOneOnOne('Các khóa học đang mở học thử 1–1')}
+          </h2>
           <p>Lọc theo mục tiêu hoặc trình độ hiện tại để xem các chặng học phù hợp.</p>
         </div>
 
@@ -241,9 +248,13 @@ export function TrialLessonPage() {
                         {course.price_vnd === 0 ? 'Miễn phí · 0 ₫' : formatVnd(course.price_vnd)}
                       </span>
                     </div>
-                    <h3 className="text-lg font-semibold text-foreground">{course.title}</h3>
+                    <h3 className="text-lg font-semibold text-foreground">
+                      {renderNoWrapOneOnOne(course.title)}
+                    </h3>
                     {course.description && (
-                      <p className="text-sm text-muted-foreground">{course.description}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {renderNoWrapOneOnOne(course.description)}
+                      </p>
                     )}
                     <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1">
@@ -270,7 +281,9 @@ export function TrialLessonPage() {
                       <ol className="m-0 grid list-none gap-1 border-t border-border pt-2 pl-0 text-xs text-muted-foreground">
                         {syllabus.slice(0, 3).map((mod, idx) => (
                           <li key={`${course.id}:mod:${idx}`}>
-                            <strong className="font-medium text-foreground">{mod.title}</strong>
+                            <strong className="font-medium text-foreground">
+                              {renderNoWrapOneOnOne(mod.title)}
+                            </strong>
                             {typeof mod.lessons_count === 'number' && mod.lessons_count > 0
                               ? ` (${mod.lessons_count} buổi)`
                               : ''}

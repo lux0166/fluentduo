@@ -424,14 +424,14 @@ test('Flow A: student completes interview, selects from 2-mode assessment (no po
   await expect(modeSelector).toBeVisible();
   await expect(modeSelector.getByText('Nghe – Đọc 7 phần', { exact: true })).toBeVisible();
   await expect(modeSelector.getByText('40 câu, ~25 phút')).toBeVisible();
-  await expect(modeSelector.getByText('Quick', { exact: true })).toBeVisible();
+  await expect(modeSelector.getByText('Kiểm tra nhanh', { exact: true })).toBeVisible();
   await expect(modeSelector.getByText('4 câu, ~3 phút')).toBeVisible();
   await expect(modeSelector.getByText('Bỏ qua theo chính sách')).toHaveCount(0);
 
   // Select Quick -> PATCH select_assessment_mode -> lands on /student/bat-dau/danh-gia with zero Navy
-  await page.getByRole('radio', { name: /Quick/ }).check();
+  await page.getByRole('radio', { name: /Kiểm tra nhanh/ }).check();
   await captureViewportScreenshot(page, 'pce-v2-onboarding-2mode-1440x900.png');
-  await page.getByRole('button', { name: /Bắt đầu Quick/ }).click();
+  await page.getByRole('button', { name: /Bắt đầu kiểm tra nhanh/ }).click();
 
   await expect
     .poll(() => selectModePayload)
@@ -1147,16 +1147,16 @@ test('Flow C: teacher reviews pending Module 1 on /teacher/kiem-duyet-noi-dung w
   await expect(card.getByText('Minh Học Viên')).toBeVisible();
   await expect(card.getByText('M1', { exact: true })).toBeVisible();
   await expect(card.getByText('A2 → B1', { exact: true })).toBeVisible();
-  await expect(card.getByText('Kho R2 + AI', { exact: true })).toBeVisible();
+  await expect(card.getByText('Kho học liệu + AI', { exact: true })).toBeVisible();
   await expect(card.getByText('Chờ duyệt', { exact: true })).toBeVisible();
 
   // Verify initial module title had leading "Module 1: " stripped cleanly
-  await expect(card.getByLabel('Tên module')).toHaveValue('Nghe hiểu cuộc họp công việc');
+  await expect(card.getByLabel('Tên chặng học')).toHaveValue('Nghe hiểu cuộc họp công việc');
 
   // Verify compact single-row 4-pill validation strip (.pce-axis-pill)
   const axisStrip = card.locator('.pce-axis-strip');
   await expect(axisStrip.locator('.pce-axis-pill')).toHaveCount(4);
-  for (const axisLabel of ['Độ khó', 'Chính xác', 'Bản quyền', 'Rubric']) {
+  for (const axisLabel of ['Độ khó', 'Chính xác', 'Bản quyền', 'Thang chấm điểm']) {
     const pill = axisStrip.locator('.pce-axis-pill', { hasText: axisLabel });
     await expect(pill).toHaveAttribute('data-passed', 'true');
     await expect(pill).toHaveAttribute('aria-label', `${axisLabel}: Đạt`);
@@ -1176,8 +1176,8 @@ test('Flow C: teacher reviews pending Module 1 on /teacher/kiem-duyet-noi-dung w
 
   await page.setViewportSize({ width: 1366, height: 650 });
 
-  // Edit crisp fields (Tên module, Mục tiêu, Ghi chú) and click Phê duyệt & phát hành
-  await card.getByLabel('Tên module', { exact: true }).fill('Báo cáo & Phản hồi cuộc họp');
+  // Edit crisp fields (Tên chặng học, Mục tiêu, Ghi chú) and click Phê duyệt & phát hành
+  await card.getByLabel('Tên chặng học', { exact: true }).fill('Báo cáo & Phản hồi cuộc họp');
   await card
     .getByLabel('Mục tiêu', { exact: true })
     .fill('Nghe hiểu ý chính cuộc họp ngắn\nTrình bày cập nhật tiến độ trong 2 phút');

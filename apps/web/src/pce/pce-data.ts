@@ -462,9 +462,9 @@ export function normalizeProvenanceBadge(
 ): PceBadgeMeta | null {
   switch (provenance) {
     case 'hybrid':
-      return { label: 'Kho R2 + AI', tone: 'info' };
+      return { label: 'Kho học liệu + AI', tone: 'info' };
     case 'bank_only':
-      return { label: 'Kho R2 chuẩn', tone: 'success' };
+      return { label: 'Kho học liệu chuẩn', tone: 'success' };
     case 'deterministic_fallback':
       return { label: 'Bản dự phòng', tone: 'warning' };
     case 'ai_live':
@@ -1014,10 +1014,10 @@ const ERROR_CATEGORY_LABELS: Readonly<Record<string, string>> = {
 
 const PACKAGE_STAGE_LABELS: Readonly<Record<PceLearningPackageView['stage'], string>> = {
   stage_1_roadmap: 'Lộ trình',
-  stage_2_module: 'Học liệu module',
+  stage_2_module: 'Học liệu chặng học',
   stage_3_pre_lesson: 'Giáo án trước buổi',
   stage_4_remedial: 'Bài tập sau buổi',
-  stage_5_module_eval: 'Đánh giá module',
+  stage_5_module_eval: 'Đánh giá chặng học',
   stage_6_final_report: 'Báo cáo tổng kết',
 };
 
@@ -1562,7 +1562,7 @@ export function extractValidationAxes(
     { key: 'difficulty', label: 'Độ khó', flag: 'difficulty_ok' },
     { key: 'accuracy', label: 'Chính xác', flag: 'accuracy_ok' },
     { key: 'copyright', label: 'Bản quyền', flag: 'copyright_ok' },
-    { key: 'rubric', label: 'Rubric', flag: 'rubric_ok' },
+    { key: 'rubric', label: 'Thang chấm điểm', flag: 'rubric_ok' },
   ];
 
   const reportRecord: Record<string, unknown> | undefined = isRecord(report)

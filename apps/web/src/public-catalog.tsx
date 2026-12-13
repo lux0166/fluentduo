@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   IconArrowLeft,
@@ -58,6 +58,32 @@ function StarRatingRow({ rating, size = 14 }: { rating: number; size?: number })
 
 type PublicCourse = Output<'/api/v1/public/courses'>['items'][number];
 type PublicTeacher = Output<'/api/v1/public/teachers'>['items'][number];
+
+const ONE_ON_ONE_TOKEN_RE = /(\b1[\u2013\u2014-]1\b)/g;
+
+export function renderNoWrapOneOnOne(text: string): ReactNode {
+  if (!ONE_ON_ONE_TOKEN_RE.test(text)) {
+    ONE_ON_ONE_TOKEN_RE.lastIndex = 0;
+    return text;
+  }
+  ONE_ON_ONE_TOKEN_RE.lastIndex = 0;
+  const parts = text.split(ONE_ON_ONE_TOKEN_RE);
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <span key={idx} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+export function isFreeTrialCourse(
+  course: Pick<PublicCourse, 'code' | 'price_vnd' | 'is_trial_eligible'>,
+): boolean {
+  return course.is_trial_eligible && course.price_vnd === 0;
+}
 
 const CEFR_OPTIONS = ['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
 
@@ -220,9 +246,11 @@ export function PublicCoursesPage() {
                       <span className="catalog-badge catalog-badge-accent">Học thử</span>
                     )}
                   </div>
-                  <h2 className="catalog-card-title">{course.title}</h2>
+                  <h2 className="catalog-card-title">{renderNoWrapOneOnOne(course.title)}</h2>
                   <p className="text-sm text-[var(--lp-text-muted)]">
-                    {course.description || 'Lộ trình học 1 kèm 1 cùng giáo viên.'}
+                    {renderNoWrapOneOnOne(
+                      course.description || 'Lộ trình học 1 kèm 1 cùng giáo viên.',
+                    )}
                   </p>
                   <div className="catalog-meta">
                     <span className="inline-flex items-center gap-1">
@@ -246,7 +274,7 @@ export function PublicCoursesPage() {
                       <ul className="catalog-syllabus-list">
                         {course.syllabus_json.slice(0, 4).map((mod, idx) => (
                           <li key={idx}>
-                            {mod.title}
+                            {renderNoWrapOneOnOne(mod.title)}
                             {mod.lessons_count ? ` (${mod.lessons_count} buổi)` : ''}
                           </li>
                         ))}
@@ -258,15 +286,24 @@ export function PublicCoursesPage() {
                 <div className="flex flex-col gap-3 pt-2">
                   <div className="catalog-price">{vnd.format(course.price_vnd)}</div>
                   <div className="catalog-actions">
-                    <Link className="journey-button button-primary" to="/dang-ky">
-                      Đăng ký học
-                      <IconArrowRight size={18} aria-hidden="true" />
-                    </Link>
-                    {course.is_trial_eligible && (
-                      <Link className="journey-button button-outline" to="/hoc-thu">
+                    {isFreeTrialCourse(course) ? (
+                      <Link className="journey-button button-primary" to="/hoc-thu">
                         Học thử ngay
                         <IconArrowRight size={18} aria-hidden="true" />
                       </Link>
+                    ) : (
+                      <>
+                        <Link className="journey-button button-primary" to="/dang-ky">
+                          Đăng ký học
+                          <IconArrowRight size={18} aria-hidden="true" />
+                        </Link>
+                        {course.is_trial_eligible && (
+                          <Link className="journey-button button-outline" to="/hoc-thu">
+                            Học thử ngay
+                            <IconArrowRight size={18} aria-hidden="true" />
+                          </Link>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

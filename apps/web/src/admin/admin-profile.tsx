@@ -14,7 +14,7 @@ import {
 import { useLoad } from '../api';
 import type { User } from '../api';
 import { roles } from '../copy';
-import { VIETNAM_TIMEZONE } from '../dates';
+import { VIETNAM_TIMEZONE, timezoneDisplayLabel } from '../dates';
 import { loadTeachers } from '../enrollments';
 import { Alert, AlertDescription } from '@/admin/ui/alert';
 import { Badge } from '@/admin/ui/badge';
@@ -111,7 +111,9 @@ export function AdminProfilePage({
                   <IconClock className="size-3.5 shrink-0" aria-hidden="true" />
                   Múi giờ hiển thị lịch
                 </dt>
-                <dd className="text-sm text-foreground">{VIETNAM_TIMEZONE}</dd>
+                <dd className="text-sm text-foreground">
+                  {timezoneDisplayLabel(VIETNAM_TIMEZONE)}
+                </dd>
               </div>
 
               <div className="flex min-w-0 flex-col gap-1">
@@ -126,7 +128,9 @@ export function AdminProfilePage({
                   <dt className="text-xs font-medium text-muted-foreground">
                     Múi giờ hồ sơ giáo viên
                   </dt>
-                  <dd className="text-sm text-foreground">{teacher.timezone}</dd>
+                  <dd className="text-sm text-foreground">
+                    {timezoneDisplayLabel(teacher.timezone)}
+                  </dd>
                 </div>
               )}
 

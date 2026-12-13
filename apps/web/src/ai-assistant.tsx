@@ -12,7 +12,7 @@ import {
   timeLabel,
   timezoneDisplayLabel,
 } from './dates';
-import { resolveRubricMetadata, useRubrics } from './rubric-catalog';
+import { formatRubricTitle, resolveRubricMetadata, useRubrics } from './rubric-catalog';
 import { Field, LoadState, Modal, Notice } from './ui';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -701,7 +701,11 @@ export function AiWritingReviewPanel({
                         }}
                       >
                         <option value="general-comm-v1">
-                          General Communication v1 (0–100 điểm)
+                          {formatRubricTitle({
+                            version: 'general-comm-v1',
+                            title: 'Giao tiếp tổng quát v1',
+                          })}{' '}
+                          (0–100 điểm)
                         </option>
                         <option value="ielts-academic-v1">IELTS Academic v1 (Band 0–9)</option>
                       </NativeSelect>

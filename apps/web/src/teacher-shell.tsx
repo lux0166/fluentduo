@@ -25,7 +25,7 @@ import {
 } from '@tabler/icons-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { isSessionLogoutInProgress, request, useLoad } from './api';
-import type { Enrollment } from './api';
+import type { Enrollment, Output } from './api';
 import { Aurora } from './aurora';
 import { useMotion } from './motion';
 import {
@@ -102,7 +102,37 @@ export function TeacherShell({
   const [searchTerm, setSearchTerm] = useState('');
   const [moreOverride, setMoreOverride] = useState<boolean | null>(null);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [avatarUrl, setAvatarUrlState] = useState<string | null>(null);
+  const [sidebarAvatarFailed, setSidebarAvatarFailed] = useState(false);
+  const avatarOverrideRef = useRef(false);
   const unreadChatTimerRef = useRef<number | null>(null);
+
+  const setAvatarUrl = useCallback((nextUrl: string | null) => {
+    avatarOverrideRef.current = true;
+    setSidebarAvatarFailed(false);
+    setAvatarUrlState(nextUrl);
+  }, []);
+
+  useEffect(() => {
+    avatarOverrideRef.current = false;
+    setSidebarAvatarFailed(false);
+    setAvatarUrlState(null);
+    if (!userId || isSessionLogoutInProgress()) return;
+    const controller = new AbortController();
+    void request<Output<'/api/v1/teachers/me/profile'>>('/teachers/me/profile', {
+      signal: controller.signal,
+    })
+      .then((profile) => {
+        if (avatarOverrideRef.current || controller.signal.aborted) return;
+        if (profile?.avatar_r2_key) {
+          setAvatarUrlState(
+            `/api/v1/teachers/me/avatar?v=${encodeURIComponent(String(profile.version ?? 0))}`,
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [userId]);
 
   useEffect(
     () => () => {
@@ -252,6 +282,8 @@ export function TeacherShell({
       enrollments,
       studentNames,
       reloadEnrollments,
+      avatarUrl,
+      setAvatarUrl,
     }),
     [
       rosterLoad.result.state,
@@ -260,6 +292,8 @@ export function TeacherShell({
       enrollments,
       studentNames,
       reloadEnrollments,
+      avatarUrl,
+      setAvatarUrl,
     ],
   );
 
@@ -713,8 +747,20 @@ export function TeacherShell({
                 aria-current={pathname === '/teacher/thong-tin' ? 'page' : undefined}
                 title={desktopCollapsed ? `${name}, Giảng viên` : undefined}
               >
-                <span className={'teacher-avatar tone-' + avatarTone(name)} aria-hidden="true">
-                  {studentInitials(name)}
+                <span
+                  className={'teacher-avatar overflow-hidden tone-' + avatarTone(name)}
+                  aria-hidden="true"
+                >
+                  {avatarUrl && !sidebarAvatarFailed ? (
+                    <img
+                      src={avatarUrl}
+                      alt=""
+                      className="size-full object-cover"
+                      onError={() => setSidebarAvatarFailed(true)}
+                    />
+                  ) : (
+                    studentInitials(name)
+                  )}
                 </span>
                 <span className="teacher-profile-meta">
                   <strong>{name}</strong>
@@ -812,7 +858,7 @@ export function TeacherShell({
                   </>
                 )}
               </NavLink>
-              <AccountMenu name={name} role="teacher" account={account} />
+              <AccountMenu name={name} role="teacher" account={account} avatarUrl={avatarUrl} />
             </div>
           </header>
 

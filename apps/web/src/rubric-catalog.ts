@@ -241,6 +241,20 @@ export function formatNumberVi(value: number): string {
   return viNumber.format(value);
 }
 
+const RUBRIC_DISPLAY_TITLES: Readonly<Record<string, string>> = {
+  'internal-v1': 'Thang điểm nội bộ',
+  'general-comm-v1': 'Giao tiếp tổng quát v1',
+};
+
+export function formatRubricTitle(rubric: Pick<RubricMetadata, 'version' | 'title'>): string {
+  const mapped = RUBRIC_DISPLAY_TITLES[rubric.version];
+  if (mapped) return mapped;
+  if (rubric.title.trim().toLowerCase() === 'general communication v1') {
+    return 'Giao tiếp tổng quát v1';
+  }
+  return rubric.title;
+}
+
 export function formatScaleSubtitle(
   rubric: Pick<RubricMetadata, 'version' | 'title' | 'scale_min' | 'scale_max' | 'unit_label'>,
 ): string {
@@ -248,7 +262,7 @@ export function formatScaleSubtitle(
     return 'Thang điểm nội bộ · 0–100';
   }
   return (
-    rubric.title +
+    formatRubricTitle(rubric) +
     ' · ' +
     viNumber.format(rubric.scale_min) +
     '–' +

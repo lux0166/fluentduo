@@ -592,7 +592,7 @@ test('phase 3 live lesson workbench: 2-column grid, live timer, vocab push loop,
 
   // 2. Push 2 vocab cards in LessonVocabPushPanel
   const vocabSection = page.getByRole('region', {
-    name: 'Sổ từ Active Recall buổi học',
+    name: 'Sổ từ vựng buổi học',
     exact: true,
   });
   await expect(vocabSection).toBeVisible();
@@ -614,11 +614,11 @@ test('phase 3 live lesson workbench: 2-column grid, live timer, vocab push loop,
     .fill('Diversification helps mitigate risk.');
 
   await vocabSection
-    .getByRole('button', { name: 'Đẩy vào Sổ Active Recall của học viên', exact: true })
+    .getByRole('button', { name: 'Lưu vào Sổ ôn tập của học viên', exact: true })
     .click();
 
   await expect(
-    vocabSection.getByText('Đã đẩy 2 thẻ vào sổ Active Recall của học viên.', { exact: true }),
+    vocabSection.getByText('Đã lưu 2 thẻ vào Sổ ôn tập của học viên.', { exact: true }),
   ).toBeVisible();
   expect(pushHeaders).toHaveLength(1);
   expect(pushHeaders[0]?.idempotencyKey).toBeTruthy();
@@ -671,7 +671,7 @@ test('phase 3 live lesson workbench: 2-column grid, live timer, vocab push loop,
   await expect(page.getByRole('heading', { name: 'Chi tiết buổi học', exact: true })).toBeVisible();
   expect(
     await vocabSection
-      .getByRole('button', { name: 'Đẩy vào Sổ Active Recall của học viên', exact: true })
+      .getByRole('button', { name: 'Lưu vào Sổ ôn tập của học viên', exact: true })
       .evaluate((node) => getComputedStyle(node).transitionDuration),
   ).toBe('0s');
 
@@ -681,7 +681,7 @@ test('phase 3 live lesson workbench: 2-column grid, live timer, vocab push loop,
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Chi tiết buổi học', exact: true })).toBeVisible();
   const mentorVocabSection = page.getByRole('region', {
-    name: 'Sổ từ Active Recall buổi học',
+    name: 'Sổ từ vựng buổi học',
     exact: true,
   });
   await expect(mentorVocabSection.getByText('articulate clearly', { exact: true })).toBeVisible();

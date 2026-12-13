@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { IconKey, IconPlus, IconUser, IconX } from '@tabler/icons-react';
+import { IconKey, IconPlus, IconUpload, IconUser, IconX } from '@tabler/icons-react';
 import { request, requestFormData, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Input, Output, User } from './api';
 import { errorCode, errorMessage, roles } from './copy';
@@ -18,14 +18,95 @@ import { formatAllowedMeetingHosts, usePlatformPolicy } from './platform-policy'
 import { SessionDevicesCard } from './session-devices-card';
 import { normalizeTeacherCertifications } from './teacher-certifications';
 import { TeacherGoogleCalendarCard } from './teacher-google-calendar-card';
+import { useTeacherWorkspace } from './teacher-workspace-context';
 import { Field, Heading, LoadState, Notice } from './ui';
 
 type TeacherProfile = Output<'/api/v1/teachers/me/profile'>;
 type TeacherPayoutAccount = Output<'/api/v1/teachers/me/payout-account'>;
 type CertificationItem = NonNullable<TeacherProfile['certifications']>[number];
 
+const TEACHING_LANGUAGE_LABELS: Readonly<Record<string, string>> = {
+  vi: 'Tiếng Việt',
+  en: 'Tiếng Anh',
+  ja: 'Tiếng Nhật',
+  ko: 'Tiếng Hàn',
+  zh: 'Tiếng Trung',
+  fr: 'Tiếng Pháp',
+  de: 'Tiếng Đức',
+  es: 'Tiếng Tây Ban Nha',
+};
+
+const TEACHING_LANGUAGE_CODES_BY_LABEL: Readonly<Record<string, string>> = {
+  'tiếng việt': 'vi',
+  'tieng viet': 'vi',
+  vietnamese: 'vi',
+  'tiếng anh': 'en',
+  'tieng anh': 'en',
+  english: 'en',
+  'tiếng nhật': 'ja',
+  'tieng nhat': 'ja',
+  japanese: 'ja',
+  'tiếng hàn': 'ko',
+  'tieng han': 'ko',
+  korean: 'ko',
+  'tiếng trung': 'zh',
+  'tieng trung': 'zh',
+  chinese: 'zh',
+  'tiếng pháp': 'fr',
+  'tieng phap': 'fr',
+  french: 'fr',
+  'tiếng đức': 'de',
+  'tieng duc': 'de',
+  german: 'de',
+  'tiếng tây ban nha': 'es',
+  'tieng tay ban nha': 'es',
+  spanish: 'es',
+};
+
+export function formatTeachingLanguagesDisplay(codes: readonly string[]): string {
+  return codes
+    .map((raw) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      return TEACHING_LANGUAGE_LABELS[trimmed.toLowerCase()] ?? trimmed;
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
+export function parseTeachingLanguagesInput(input: string): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of input.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const lowered = trimmed.toLowerCase();
+    const code = TEACHING_LANGUAGE_LABELS[lowered]
+      ? lowered
+      : (TEACHING_LANGUAGE_CODES_BY_LABEL[lowered] ?? trimmed);
+    if (!seen.has(code)) {
+      seen.add(code);
+      result.push(code);
+    }
+  }
+  return result;
+}
+
+export function buildTeacherAvatarUrl(
+  avatarR2Key: string | null | undefined,
+  version: number | string | null | undefined,
+  cacheBust?: number | null,
+): string | null {
+  if (!avatarR2Key || !avatarR2Key.trim()) return null;
+  const ver = encodeURIComponent(String(version ?? 0));
+  return cacheBust
+    ? `/api/v1/teachers/me/avatar?v=${ver}&t=${encodeURIComponent(String(cacheBust))}`
+    : `/api/v1/teachers/me/avatar?v=${ver}`;
+}
+
 export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teacher' }) {
   const hasTeacherProfile = user.roles.includes('teacher');
+  const workspace = useTeacherWorkspace();
   const profile = useLoad('staff-profile:' + user.id + ':' + hasTeacherProfile, async (signal) => {
     if (!hasTeacherProfile) return undefined;
     const row = await request<TeacherProfile>('/teachers/me/profile', { signal });
@@ -45,6 +126,31 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
   const [conflictNotice, setConflictNotice] = useState('');
   const [publicConflictNotice, setPublicConflictNotice] = useState('');
   const [payoutConflictNotice, setPayoutConflictNotice] = useState('');
+  const [liveAvatarUrl, setLiveAvatarUrl] = useState<string | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const serverAvatarUrl = teacher
+    ? buildTeacherAvatarUrl(teacher.avatar_r2_key, teacher.version)
+    : null;
+  const headerAvatarUrl = liveAvatarUrl ?? workspace.avatarUrl ?? serverAvatarUrl;
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [headerAvatarUrl]);
+
+  useEffect(() => {
+    if (!liveAvatarUrl && serverAvatarUrl && workspace.inShell && !workspace.avatarUrl) {
+      workspace.setAvatarUrl(serverAvatarUrl);
+    }
+  }, [liveAvatarUrl, serverAvatarUrl, workspace]);
+
+  function handleAvatarUpdated(nextUrl: string | null) {
+    setLiveAvatarUrl(nextUrl);
+    setAvatarFailed(false);
+    if (workspace.inShell) {
+      workspace.setAvatarUrl(nextUrl);
+    }
+  }
 
   return (
     <>
@@ -55,9 +161,19 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
       <Card aria-label="Tài khoản đang đăng nhập" className="max-w-2xl">
         <CardHeader className="items-center border-b border-border pb-4">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-full bg-secondary text-foreground">
-              <IconUser size={20} stroke={1.75} aria-hidden="true" />
-            </span>
+            {headerAvatarUrl && !avatarFailed ? (
+              <img
+                src={headerAvatarUrl}
+                alt={user.display_name}
+                data-testid="staff-profile-header-avatar"
+                className="size-10 shrink-0 rounded-full object-cover"
+                onError={() => setAvatarFailed(true)}
+              />
+            ) : (
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground">
+                <IconUser size={20} stroke={1.75} aria-hidden="true" />
+              </span>
+            )}
             <div>
               <CardTitle>{user.display_name}</CardTitle>
               <p className="text-xs text-muted-foreground">{user.email}</p>
@@ -85,7 +201,9 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
             </div>
             <div className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-[180px_1fr]">
               <dt className="text-muted-foreground">Múi giờ hiển thị lịch</dt>
-              <dd className="font-medium text-foreground tabular-nums">{VIETNAM_TIMEZONE}</dd>
+              <dd className="font-medium text-foreground tabular-nums">
+                {timezoneDisplayLabel(VIETNAM_TIMEZONE)}
+              </dd>
             </div>
             {teacher && (
               <div className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-[180px_1fr]">
@@ -202,6 +320,8 @@ export function StaffProfile({ user, role }: { user: User; role: 'admin' | 'teac
               <PublicTeacherProfileForm
                 key={teacher.user_id + ':public:' + teacher.version}
                 initial={teacher}
+                liveAvatarUrl={headerAvatarUrl}
+                onAvatarUpdated={handleAvatarUpdated}
                 conflictNotice={publicConflictNotice}
                 onClearConflict={() => setPublicConflictNotice('')}
                 onReload={profile.reload}
@@ -556,12 +676,16 @@ function PayoutAccountForm({
 
 function PublicTeacherProfileForm({
   initial,
+  liveAvatarUrl,
+  onAvatarUpdated,
   conflictNotice,
   onClearConflict,
   onReload,
   onConflict,
 }: {
   initial: TeacherProfile;
+  liveAvatarUrl: string | null;
+  onAvatarUpdated: (url: string | null) => void;
   conflictNotice: string;
   onClearConflict: () => void;
   onReload: () => void;
@@ -578,7 +702,9 @@ function PublicTeacherProfileForm({
     String(draft?.experience_years ?? initial.experience_years ?? 0),
   );
   const [languagesInput, setLanguagesInput] = useState(
-    (Array.isArray(draft?.languages) ? draft.languages : baseLanguages).join(', '),
+    formatTeachingLanguagesDisplay(
+      Array.isArray(draft?.languages) ? draft.languages : baseLanguages,
+    ),
   );
   const [introVideoUrl, setIntroVideoUrl] = useState(
     draft?.intro_video_url ?? initial.intro_video_url ?? '',
@@ -596,6 +722,7 @@ function PublicTeacherProfileForm({
   const [fieldError, setFieldError] = useState('');
   const [notice, setNotice] = useState('');
   const [avatarNotice, setAvatarNotice] = useState('');
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const action = useAction();
   const avatarAction = useAction();
 
@@ -606,8 +733,15 @@ function PublicTeacherProfileForm({
       async () => {
         const formData = new FormData();
         formData.set('file', selectedFile);
-        await requestFormData<TeacherProfile>('/teachers/me/avatar', formData);
+        const updated = await requestFormData<TeacherProfile>('/teachers/me/avatar', formData);
+        const nextUrl = buildTeacherAvatarUrl(
+          updated?.avatar_r2_key ?? initial.avatar_r2_key ?? 'uploaded',
+          updated?.version ?? initial.version + 1,
+          Date.now(),
+        );
         setSelectedFile(null);
+        if (avatarInputRef.current) avatarInputRef.current.value = '';
+        onAvatarUpdated(nextUrl);
         setAvatarNotice('Đã cập nhật ảnh đại diện.');
         onReload();
       },
@@ -629,12 +763,9 @@ function PublicTeacherProfileForm({
       setFieldError('Liên kết video giới thiệu phải bắt đầu bằng https://');
       return;
     }
-    const langs = languagesInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const langs = parseTeachingLanguagesInput(languagesInput);
     if (langs.length === 0) {
-      setFieldError('Nhập ít nhất một mã ngôn ngữ giảng dạy (ví dụ: vi, en).');
+      setFieldError('Nhập ít nhất một ngôn ngữ giảng dạy (ví dụ: Tiếng Việt, Tiếng Anh).');
       return;
     }
     const normalizedCerts = certifications
@@ -688,9 +819,11 @@ function PublicTeacherProfileForm({
       )}
 
       <div className="flex flex-wrap items-center gap-4 rounded-lg border border-border p-3">
-        {initial.avatar_r2_key ? (
+        {liveAvatarUrl || initial.avatar_r2_key ? (
           <img
-            src={`/api/v1/teachers/me/avatar?v=${initial.version}`}
+            src={
+              liveAvatarUrl ?? buildTeacherAvatarUrl(initial.avatar_r2_key, initial.version) ?? ''
+            }
             alt={initial.display_name}
             className="size-16 rounded-full object-cover"
           />
@@ -699,21 +832,36 @@ function PublicTeacherProfileForm({
             <IconUser size={24} aria-hidden="true" />
           </span>
         )}
-        <div className="flex flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           <label htmlFor="teacher-avatar-input" className="text-sm font-medium text-foreground">
             Ảnh đại diện (PNG, JPEG, WebP, GIF)
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <input
+              ref={avatarInputRef}
               id="teacher-avatar-input"
               type="file"
               accept="image/png,image/jpeg,image/webp,image/gif"
+              className="sr-only"
               disabled={avatarAction.busy}
               onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
             />
             <Button
               type="button"
               variant="outline"
+              size="sm"
+              disabled={avatarAction.busy}
+              onClick={() => avatarInputRef.current?.click()}
+            >
+              <IconUpload data-icon="inline-start" aria-hidden="true" />
+              Chọn tệp ảnh
+            </Button>
+            <span className="max-w-full truncate text-xs text-muted-foreground">
+              {selectedFile ? selectedFile.name : 'Chưa chọn tệp nào'}
+            </span>
+            <Button
+              type="button"
+              variant="default"
               size="sm"
               disabled={!selectedFile || avatarAction.busy}
               onClick={() => void handleUploadAvatar()}
@@ -764,7 +912,7 @@ function PublicTeacherProfileForm({
           <input
             id="teacher-public-languages"
             type="text"
-            placeholder="vi, en"
+            placeholder="Tiếng Việt, Tiếng Anh"
             value={languagesInput}
             disabled={action.busy}
             onChange={(e) => setLanguagesInput(e.target.value)}
@@ -936,7 +1084,7 @@ function TeacherSchedulingPreferencesForm({
         );
       }}
     >
-      <Field id="teacher-pref-timezone" label="Múi giờ giảng dạy (IANA)">
+      <Field id="teacher-pref-timezone" label="Múi giờ giảng dạy">
         <select
           id="teacher-pref-timezone"
           value={timezone}

@@ -258,7 +258,7 @@ function PlacementTabPanel({ data }: { data: PlacementAssessmentOutput | null | 
 
 function PceRoadmapTabPanel({ data }: { data: PceRoadmapResponse | null | undefined }) {
   if (!data?.framework) {
-    return <Empty>Hồ sơ chưa khởi tạo khung lộ trình PCE.</Empty>;
+    return <Empty>Hồ sơ chưa khởi tạo lộ trình cá nhân.</Empty>;
   }
   const framework = data.framework;
   const roadmap = extractFrameworkRoadmap(framework);
@@ -282,7 +282,7 @@ function PceRoadmapTabPanel({ data }: { data: PceRoadmapResponse | null | undefi
             to="/teacher/kiem-duyet-noi-dung"
             className="text-xs font-semibold text-primary underline underline-offset-4"
           >
-            Mở hàng chờ kiểm duyệt PCE
+            Mở hàng chờ kiểm duyệt giáo trình
           </Link>
         )}
       </div>
@@ -292,7 +292,7 @@ function PceRoadmapTabPanel({ data }: { data: PceRoadmapResponse | null | undefi
       )}
 
       {data.modules.length === 0 ? (
-        <Empty>Chưa có module nào trong khung lộ trình PCE.</Empty>
+        <Empty>Chưa có chặng học nào trong lộ trình cá nhân.</Empty>
       ) : (
         <ol className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
           {data.modules.map((mod) => {
@@ -342,7 +342,7 @@ function CompetencyReportTabPanel({
   data: PceStudentCompetencyReportResponse | null | undefined;
 }) {
   if (!data) {
-    return <Empty>Chưa có dữ liệu báo cáo năng lực PCE Stage 6 cho học viên này.</Empty>;
+    return <Empty>Chưa có dữ liệu báo cáo năng lực tổng hợp cho học viên này.</Empty>;
   }
   return (
     <div className="flex flex-col gap-4" data-testid="teacher-insight-competency-report">
@@ -354,8 +354,8 @@ function CompetencyReportTabPanel({
         />
       ) : (
         <Empty>
-          Chưa phát hành báo cáo năng lực tổng kết PCE Stage 6. Hiện có {data.evaluations.length}{' '}
-          bài đánh giá chặng Stage 5.
+          Chưa phát hành báo cáo năng lực tổng hợp. Hiện có {data.evaluations.length} bài đánh giá
+          cuối chặng.
         </Empty>
       )}
     </div>
@@ -583,11 +583,11 @@ export function TeacherStudentInsightsContent({
       <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold tracking-tight text-foreground">
-            Dữ liệu đầu vào, lộ trình PCE & tự học AI
+            Đánh giá đầu vào, lộ trình cá nhân &amp; tự học AI
           </h2>
           <p className="text-xs text-muted-foreground">
-            Chế độ chỉ đọc giúp giáo viên theo sát kết quả đánh giá đầu vào, tiến độ PCE, chuỗi tự
-            học 36 tuần và bản tổng kết hội thoại AI của học viên.
+            Theo dõi kết quả đánh giá đầu vào, lộ trình cá nhân, chuỗi tự học 36 tuần và bản tổng
+            kết hội thoại AI của học viên.
           </p>
         </div>
 
@@ -599,11 +599,11 @@ export function TeacherStudentInsightsContent({
             </TabsTrigger>
             <TabsTrigger value="pce_roadmap">
               <IconMap2 size={15} stroke={1.75} aria-hidden="true" />
-              <span>Lộ trình PCE</span>
+              <span>Lộ trình cá nhân</span>
             </TabsTrigger>
             <TabsTrigger value="competency_report">
               <IconAward size={15} stroke={1.75} aria-hidden="true" />
-              <span>Báo cáo Stage 6</span>
+              <span>Báo cáo năng lực tổng hợp</span>
             </TabsTrigger>
             <TabsTrigger value="study_summary">
               <IconFlame size={15} stroke={1.75} aria-hidden="true" />

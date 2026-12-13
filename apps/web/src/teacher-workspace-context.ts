@@ -12,6 +12,8 @@ export interface TeacherWorkspaceContextValue {
   enrollments: readonly Enrollment[];
   studentNames: ReadonlyMap<string, string>;
   reloadEnrollments: () => void;
+  avatarUrl: string | null;
+  setAvatarUrl: (url: string | null) => void;
 }
 
 const emptyNames: ReadonlyMap<string, string> = new Map();
@@ -24,6 +26,8 @@ export const TeacherWorkspaceContext = createContext<TeacherWorkspaceContextValu
   enrollments: [],
   studentNames: emptyNames,
   reloadEnrollments: () => {},
+  avatarUrl: null,
+  setAvatarUrl: () => {},
 });
 
 export function useTeacherWorkspace() {

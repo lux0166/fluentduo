@@ -508,22 +508,29 @@ export function PracticeReviewDeck({
         </div>
 
         <form className="deck-filter-grid" onSubmit={handleSearchSubmit}>
-          <Field id="deck-search" label="Tìm trong sổ từ">
-            <div className="recall-input-row">
-              <Input
-                id="deck-search"
-                type="search"
-                maxLength={120}
-                placeholder="Tìm từ, cụm từ hoặc câu ví dụ…"
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
-              />
-              <Button type="submit" variant="outline" aria-label="Tìm kiếm thẻ">
-                <IconSearch data-icon="inline-start" aria-hidden="true" />
-                <span>Tìm</span>
-              </Button>
-            </div>
-          </Field>
+          <div className="deck-filter-search">
+            <Field id="deck-search" label="Tìm trong sổ từ">
+              <div className="deck-search-row">
+                <Input
+                  id="deck-search"
+                  type="search"
+                  maxLength={120}
+                  placeholder="Tìm từ, cụm từ hoặc câu ví dụ…"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  className="shrink-0 whitespace-nowrap"
+                  aria-label="Tìm kiếm thẻ"
+                >
+                  <IconSearch data-icon="inline-start" aria-hidden="true" />
+                  <span>Tìm</span>
+                </Button>
+              </div>
+            </Field>
+          </div>
 
           <Field id="deck-skill" label="Kỹ năng của thẻ">
             <NativeSelect

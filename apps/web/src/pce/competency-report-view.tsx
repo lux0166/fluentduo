@@ -80,7 +80,7 @@ export function CompetencyReportView({
             <Badge variant="success">+{report.cefr_gain_steps} bậc</Badge>
           )}
           {report.completed_modules_count > 0 && (
-            <Badge variant="secondary">{report.completed_modules_count} module</Badge>
+            <Badge variant="secondary">{report.completed_modules_count} chặng học</Badge>
           )}
           {report.total_lessons_completed > 0 && (
             <Badge variant="secondary">{report.total_lessons_completed} buổi</Badge>

@@ -11,33 +11,57 @@ import './public-catalog.css';
 
 type PublicCertificate = Output<'/api/v1/public/certificates/{code}'>;
 
+export type PublicCertificateResult =
+  { status: 'ready'; data: PublicCertificate } | { status: 'not_found' } | { status: 'error' };
+
+async function drainResponseBody(res: Response): Promise<void> {
+  try {
+    if (typeof res.text === 'function') {
+      await res.text();
+    }
+  } catch {
+    // Fall through to cancel if reading failed or aborted.
+  }
+  if (res.body && !res.bodyUsed && typeof res.body.cancel === 'function') {
+    await res.body.cancel().catch(() => undefined);
+  }
+}
+
+export async function fetchPublicCertificate(
+  code: string,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<PublicCertificateResult> {
+  const res = await fetchImpl(`/api/v1/public/certificates/${encodeURIComponent(code)}`, {
+    ...(signal ? { signal } : {}),
+  });
+  if (res.status === 404) {
+    await drainResponseBody(res);
+    return { status: 'not_found' };
+  }
+  if (!res.ok) {
+    await drainResponseBody(res);
+    return { status: 'error' };
+  }
+  const data = (await res.json()) as PublicCertificate;
+  return { status: 'ready', data };
+}
+
 export function PublicCertificatePage() {
   const { code = '' } = useParams<{ code: string }>();
-  const [state, setState] = useState<
-    | { status: 'loading' }
-    | { status: 'ready'; data: PublicCertificate }
-    | { status: 'not_found' }
-    | { status: 'error' }
-  >({ status: 'loading' });
+  const [state, setState] = useState<{ status: 'loading' } | PublicCertificateResult>({
+    status: 'loading',
+  });
 
   useEffect(() => {
     const controller = new AbortController();
     document.title = `Xác thực chứng chỉ ${code} · FluentDuo`;
     setState({ status: 'loading' });
-    void fetch(`/api/v1/public/certificates/${encodeURIComponent(code)}`, {
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (res.status === 404) {
-          setState({ status: 'not_found' });
-          return;
+    void fetchPublicCertificate(code, controller.signal)
+      .then((nextState) => {
+        if (!controller.signal.aborted) {
+          setState(nextState);
         }
-        if (!res.ok) {
-          setState({ status: 'error' });
-          return;
-        }
-        const data = (await res.json()) as PublicCertificate;
-        setState({ status: 'ready', data });
       })
       .catch((err) => {
         if (!controller.signal.aborted) {

@@ -551,6 +551,31 @@
     margin-bottom: var(--fd-space-4);
   }
 
+  .deck-filter-search {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .deck-search-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: var(--fd-space-2);
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .deck-search-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--fd-target-min);
+  }
+
+  .deck-search-row [data-slot='button'] {
+    flex: 0 0 auto;
+    min-height: var(--fd-target-min);
+    white-space: nowrap;
+  }
+
   .deck-card-manage-row {
     display: flex;
     flex-wrap: wrap;

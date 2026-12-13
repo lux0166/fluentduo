@@ -55,6 +55,7 @@ import {
 import {
   assignmentProgressPercent,
   buildActivityHeatmapGrid,
+  isHeatmapTickFullyVisible,
   type ActivityHeatmapCell,
   type ActivityHeatmapGrid,
 } from './learner-heatmap-utils';
@@ -181,6 +182,22 @@ function StudyActivityHeatmap({
     const el = scrollerRef.current;
     if (!el) return;
     pinnedToEndRef.current = true;
+    const syncTickVisibility = () => {
+      const containerRect = el.getBoundingClientRect();
+      const ticks = el.querySelectorAll<HTMLElement>('[data-heatmap-tick]');
+      for (const tickEl of ticks) {
+        const tickRect = tickEl.getBoundingClientRect();
+        const tickLeft = el.scrollLeft + (tickRect.left - containerRect.left);
+        const tickWidth = Math.max(tickEl.scrollWidth, tickRect.width);
+        const visible = isHeatmapTickFullyVisible({
+          tickLeft,
+          tickWidth,
+          scrollLeft: el.scrollLeft,
+          clientWidth: el.clientWidth,
+        });
+        tickEl.style.visibility = visible ? 'visible' : 'hidden';
+      }
+    };
     const snapToLatest = (force: boolean) => {
       const scrollable = el.scrollWidth > el.clientWidth + 1;
       if (
@@ -200,11 +217,13 @@ function StudyActivityHeatmap({
         pinnedToEndRef.current = true;
       }
       wasScrollableRef.current = scrollable;
+      syncTickVisibility();
     };
     const handleScroll = () => {
       if (el.scrollWidth <= el.clientWidth + 1) {
         pinnedToEndRef.current = true;
         lastSnappedScrollLeftRef.current = 0;
+        syncTickVisibility();
         return;
       }
       const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
@@ -214,6 +233,7 @@ function StudyActivityHeatmap({
       } else if (el.scrollLeft < lastSnappedScrollLeftRef.current - 4) {
         pinnedToEndRef.current = false;
       }
+      syncTickVisibility();
     };
     snapToLatest(true);
     el.addEventListener('scroll', handleScroll, { passive: true });
@@ -262,7 +282,7 @@ function StudyActivityHeatmap({
           data-testid="learner-activity-heatmap-scroller"
           className="min-w-0 flex-1 overflow-x-auto pb-1.5"
         >
-          <div className="flex min-w-[586px] flex-col gap-1 pl-1 pr-2.5 lg:min-w-0 lg:pl-1 lg:pr-3 xl:pl-1 xl:pr-2.5">
+          <div className="flex min-w-[586px] flex-col gap-1 pl-1 pr-3 lg:min-w-0 lg:pl-1 lg:pr-3 xl:pl-1 xl:pr-3">
             {/* Top date labels (every 3 weeks) */}
             <div
               className="grid h-4 items-end gap-1 lg:gap-0.5 xl:gap-1"

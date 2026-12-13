@@ -280,8 +280,8 @@ const SAMPLE_REVIEW_ITEM: PceReviewQueueItem = {
 };
 
 test('PCE real-state provenance, status badges, and stripModulePrefix avoid boilerplate and duplicates', () => {
-  assert.equal(normalizeProvenanceBadge('hybrid')?.label, 'Kho R2 + AI');
-  assert.equal(normalizeProvenanceBadge('bank_only')?.label, 'Kho R2 chuẩn');
+  assert.equal(normalizeProvenanceBadge('hybrid')?.label, 'Kho học liệu + AI');
+  assert.equal(normalizeProvenanceBadge('bank_only')?.label, 'Kho học liệu chuẩn');
   assert.equal(normalizeProvenanceBadge('deterministic_fallback')?.label, 'Bản dự phòng');
   assert.equal(normalizeProvenanceBadge('ai_live')?.label, 'Biên soạn cá nhân');
   assert.equal(normalizeProvenanceBadge(undefined), null);
@@ -337,7 +337,7 @@ test('4-axis validation extractor maps difficulty, accuracy, copyright, and rubr
   assert.equal(axes.length, 4);
   assert.deepEqual(
     axes.map((a) => a.label),
-    ['Độ khó', 'Chính xác', 'Bản quyền', 'Rubric'],
+    ['Độ khó', 'Chính xác', 'Bản quyền', 'Thang chấm điểm'],
   );
   assert.ok(axes.every((a) => a.passed));
 
@@ -497,16 +497,16 @@ test('TeacherReviewCard renders 4-pill check strip, crisp 2-word labels, R2 cita
   );
 
   assert.ok(html.includes('Nguyễn Minh An'));
-  assert.ok(html.includes('Kho R2 + AI'));
+  assert.ok(html.includes('Kho học liệu + AI'));
   assert.ok(html.includes('Chờ duyệt'));
   assert.ok(html.includes('pce-axis-strip'));
   assert.ok(html.includes('pce-axis-pill'));
   assert.ok(html.includes('Độ khó'));
   assert.ok(html.includes('Chính xác'));
   assert.ok(html.includes('Bản quyền'));
-  assert.ok(html.includes('Rubric'));
+  assert.ok(html.includes('Thang chấm điểm'));
   // Crisp labels with zero parenthetical helper hints
-  assert.ok(html.includes('>Tên module<'));
+  assert.ok(html.includes('>Tên chặng học<'));
   assert.ok(html.includes('>Mục tiêu<'));
   assert.ok(html.includes('>Chủ đề<'));
   assert.ok(html.includes('>Ghi chú<'));
@@ -897,8 +897,10 @@ test('LessonPcePanelContent enforces student RBAC filtering and renders teacher 
   assert.ok(teacherHtml.includes('Tự phát hành sau buổi học'));
   assert.ok(teacherHtml.includes('Đã đồng bộ bài tập'));
   assert.ok(teacherHtml.includes('Yesterday we shipped the patch.'));
-  assert.ok(teacherHtml.includes('Kho R2 + AI'));
-  assert.ok(teacherHtml.includes('Học liệu R2'));
+  assert.ok(teacherHtml.includes('Kho học liệu + AI'));
+  assert.ok(teacherHtml.includes('Học liệu đính kèm'));
+  assert.equal(teacherHtml.includes('Kho R2'), false);
+  assert.equal(teacherHtml.includes('Học liệu R2'), false);
 
   // Student sees approved Stage 3 + auto_released Stage 4 WITHOUT GV cues, teacher controls, or internal R2 labels
   const visibleStudentHtml = renderToStaticMarkup(

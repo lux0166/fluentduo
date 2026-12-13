@@ -182,7 +182,7 @@ test('teacher grades IELTS Academic with Writing Task 2 criteria, student sees B
       .selectOption('general-comm-v1');
     await expect(
       learner.locator('.learning-comparison p', {
-        hasText: 'General Communication v1 · 0–100 điểm',
+        hasText: 'Giao tiếp tổng quát v1 · 0–100 điểm',
       }),
     ).toBeVisible();
     await expect(learner.getByText('75/100', { exact: true }).first()).toBeVisible();

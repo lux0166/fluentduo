@@ -76,7 +76,7 @@ for (const role of ['teacher', 'admin'] as const) {
     );
     const expectedPeriod =
       role === 'teacher'
-        ? 'Tháng 08/2026 · UTC'
+        ? 'Tháng 08/2026 · Tháng đã chốt'
         : 'Từ Thứ Bảy, 01/08/2026 đến Thứ Hai, 31/08/2026 · Giờ Việt Nam';
     await expect(page.getByText(expectedPeriod, { exact: true })).toBeVisible();
     expect(periods).toEqual([
@@ -107,9 +107,9 @@ for (const role of ['teacher', 'admin'] as const) {
       }
     }
     if (role === 'teacher') {
-      await page.getByLabel('Tháng (UTC)', { exact: true }).fill('0099-12');
+      await page.getByLabel('Tháng thống kê', { exact: true }).fill('0099-12');
       await page.getByRole('button', { name: 'Xem báo cáo', exact: true }).click();
-      await expect(page.getByText('Tháng 12/0099 · UTC', { exact: true })).toBeVisible();
+      await expect(page.getByText('Tháng 12/0099 · Tháng đã chốt', { exact: true })).toBeVisible();
       expect(periods.at(-1)).toEqual({
         from: '0099-12-01T00:00:00.000Z',
         to: '0100-01-01T00:00:00.000Z',

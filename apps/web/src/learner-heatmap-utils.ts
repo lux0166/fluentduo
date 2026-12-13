@@ -152,6 +152,20 @@ export function buildActivityHeatmapGrid(input: {
   };
 }
 
+export function isHeatmapTickFullyVisible(input: {
+  tickLeft: number;
+  tickWidth: number;
+  scrollLeft: number;
+  clientWidth: number;
+  marginPx?: number;
+}): boolean {
+  const margin = input.marginPx ?? 1;
+  if (input.clientWidth <= 0 || input.tickWidth <= 0) return true;
+  const visibleLeft = input.scrollLeft + margin;
+  const visibleRight = input.scrollLeft + input.clientWidth - margin;
+  return input.tickLeft >= visibleLeft && input.tickLeft + input.tickWidth <= visibleRight;
+}
+
 export function assignmentProgressPercent(state: Assignment['submission_state']): number {
   switch (state) {
     case 'reviewed':

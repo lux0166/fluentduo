@@ -65,6 +65,114 @@ const SKILL_VI: Readonly<Record<Skill, string>> = {
   writing: 'Viết',
 };
 
+const PCE_ONE_ON_ONE_PROMPT_RULE =
+  '- Bối cảnh lớp học là KÈM RIÊNG 1–1 (1 giáo viên – 1 học viên), KHÔNG có bạn học hay lớp nhóm: TUYỆT ĐỐI KHÔNG viết hướng dẫn kiểu "so sánh với bạn học", "thảo luận nhóm", "làm việc theo cặp với bạn cùng lớp"; mọi hoạt động tương tác đều trao đổi trực tiếp với giáo viên.';
+
+function matchReplacementCase(source: string, replacement: string): string {
+  if (!source || !replacement) return replacement;
+  const first = source.charAt(0);
+  if (first === first.toUpperCase() && first !== first.toLowerCase()) {
+    return replacement.charAt(0).toUpperCase() + replacement.slice(1);
+  }
+  return replacement;
+}
+
+const ONE_ON_ONE_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /so sánh(?:\s+(?:kết quả|ý chính|đáp án|câu trả lời))?\s+(?:với|cùng)\s+(?:các\s+)?bạn\s+(?:học|cùng\s+lớp)/giu,
+    'trao đổi trực tiếp với giáo viên',
+  ],
+  [
+    /thảo luận(?:\s+(?:theo\s+)?(?:nhóm|cặp)(?:\s+(?:với|cùng)\s+(?:các\s+)?bạn\s+(?:học|cùng\s+lớp))?|\s+(?:với|cùng)\s+(?:các\s+)?bạn\s+(?:học|cùng\s+lớp))/giu,
+    'trao đổi trực tiếp với giáo viên',
+  ],
+  [
+    /(?:làm\s+việc|luyện\s+tập|thực\s+hành)\s+(?:theo\s+)?(?:nhóm|cặp)(?:\s+(?:với|cùng)\s+(?:các\s+)?bạn\s+(?:học|cùng\s+lớp))?/giu,
+    'thực hành trực tiếp 1–1 cùng giáo viên',
+  ],
+  [/trước\s+cả\s+lớp/giu, 'cùng giáo viên'],
+  [/(?:với|cùng)\s+(?:các\s+)?bạn\s+(?:học|cùng\s+lớp)/giu, 'trực tiếp với giáo viên'],
+  [/(?:các\s+)?bạn\s+(?:học|cùng\s+lớp)/giu, 'giáo viên'],
+  [
+    /\b(?:compare|discuss|share)(?:\s+(?:notes|answers|ideas))?\s+with\s+(?:a\s+|your\s+)?(?:classmate|classmates|partner|partners|peers?)\b/gi,
+    'discuss directly with your teacher',
+  ],
+  [
+    /\b(?:work|practice|discuss)\s+in\s+(?:pairs|small\s+groups|groups)\b/gi,
+    'practice 1-on-1 with your teacher',
+  ],
+];
+
+export function adaptTextForOneOnOne(text: string): string {
+  if (!text) return text;
+  let result = text;
+  for (const [pattern, replacement] of ONE_ON_ONE_REPLACEMENTS) {
+    result = result.replace(pattern, (matched) => matchReplacementCase(matched, replacement));
+  }
+  return result;
+}
+
+function adaptStage2ModuleForOneOnOne(moduleDraft: ModuleCurriculumDraft): ModuleCurriculumDraft {
+  return {
+    ...moduleDraft,
+    summary: adaptTextForOneOnOne(moduleDraft.summary),
+    learning_objectives: moduleDraft.learning_objectives.map(adaptTextForOneOnOne),
+    lessons: moduleDraft.lessons.map((lesson) => ({
+      ...lesson,
+      learning_objectives: lesson.learning_objectives.map(adaptTextForOneOnOne),
+      warm_up: adaptTextForOneOnOne(lesson.warm_up),
+      core_tasks: lesson.core_tasks.map(adaptTextForOneOnOne),
+      wrap_up: adaptTextForOneOnOne(lesson.wrap_up),
+      ...(lesson.homework_hint
+        ? { homework_hint: adaptTextForOneOnOne(lesson.homework_hint) }
+        : {}),
+    })),
+  };
+}
+
+function adaptStage3ContentForOneOnOne(content: Stage3PreLessonContent): Stage3PreLessonContent {
+  return {
+    ...content,
+    objectives: content.objectives.map(adaptTextForOneOnOne),
+    warm_up: {
+      ...content.warm_up,
+      focus: adaptTextForOneOnOne(content.warm_up.focus),
+      prompt: adaptTextForOneOnOne(content.warm_up.prompt),
+    },
+    core_tasks: content.core_tasks.map((task) => ({
+      ...task,
+      title: adaptTextForOneOnOne(task.title),
+      teacher_cue: adaptTextForOneOnOne(task.teacher_cue),
+      student_task: adaptTextForOneOnOne(task.student_task),
+    })),
+    wrap_up: {
+      ...content.wrap_up,
+      takeaway_check: adaptTextForOneOnOne(content.wrap_up.takeaway_check),
+    },
+    student_prep: adaptTextForOneOnOne(content.student_prep),
+    practice_drills: content.practice_drills.map((drill) => ({
+      ...drill,
+      title: adaptTextForOneOnOne(drill.title),
+      instructions: adaptTextForOneOnOne(drill.instructions),
+      prompt: adaptTextForOneOnOne(drill.prompt),
+    })),
+  };
+}
+
+function adaptStage4ContentForOneOnOne(content: Stage4RemedialContent): Stage4RemedialContent {
+  return {
+    ...content,
+    summary: adaptTextForOneOnOne(content.summary),
+    drills: content.drills.map((drill) => ({
+      ...drill,
+      title: adaptTextForOneOnOne(drill.title),
+      instructions: adaptTextForOneOnOne(drill.instructions),
+      prompt: adaptTextForOneOnOne(drill.prompt),
+      ...(drill.answer_hint ? { answer_hint: adaptTextForOneOnOne(drill.answer_hint) } : {}),
+    })),
+  };
+}
+
 const GOAL_SHORT_VI: Readonly<Record<string, string>> = {
   work: 'Tiếng Anh công việc',
   communication: 'Giao tiếp phản xạ',
@@ -373,9 +481,9 @@ function buildDynamicFallbackRoadmap(params: {
 
   const moduleCount = Math.max(3, Math.min(4, envelopes.length || 3));
   const sessionsPerWeek = Math.max(1, Math.min(7, profile.goal_synthesis.weekly_days));
-  const minutesPerSession = Math.max(15, Math.min(180, profile.goal_synthesis.session_minutes));
+  const minutesPerSession = Math.max(5, Math.min(180, profile.goal_synthesis.session_minutes));
   const selfStudyPerWeek = Math.max(
-    30,
+    5,
     Math.min(600, Math.round(profile.goal_synthesis.weekly_minutes * 0.6)),
   );
 
@@ -1511,6 +1619,7 @@ export class PceContentGeneratorService {
           '- module.summary 1 câu <= 20 từ; learning_objectives 2-3 gạch đầu dòng <= 10 từ; KHÔNG dùng từ tiếng Anh như "high"/"moderate"/"light" trong văn bản hiển thị.',
           '- Mỗi lesson.title <= 6 từ; warm_up, core_tasks, wrap_up, homework_hint ngắn gọn <= 16 từ, ưu tiên khai thác retrieved_materials trước.',
           '- Chỉ sinh delta_items cho đúng missing_slots (để mảng rỗng nếu missing_slots rỗng). Giữ CEFR trong allowed_min_cefr..allowed_max_cefr. Không URL lạ, không tài liệu bản quyền.',
+          PCE_ONE_ON_ONE_PROMPT_RULE,
         ].join('\n'),
         user: JSON.stringify({
           course: params.courseTitle ?? null,
@@ -1577,18 +1686,23 @@ export class PceContentGeneratorService {
         };
       }
 
-      const candidateModule: ModuleCurriculumDraft = {
+      const candidateModule: ModuleCurriculumDraft = adaptStage2ModuleForOneOnOne({
         ...result.data.module,
         module_index: params.envelope.module_index,
         title: stripLeadingModulePrefix(result.data.module.title),
         rubric: result.data.module.rubric ?? rubric,
-      };
-      const candidateItems =
+      });
+      const rawCandidateItems =
         params.retrieval.missingTotal === 0
           ? []
           : result.data.delta_items.length > 0
             ? result.data.delta_items
             : fallback.generatedItems;
+      const candidateItems = rawCandidateItems.map((item) => ({
+        ...item,
+        instructions: adaptTextForOneOnOne(item.instructions),
+        prompt: adaptTextForOneOnOne(item.prompt),
+      }));
 
       const liveChecks = validateStage2(candidateModule, candidateItems);
       if (!liveChecks.syllabusValidation.passed || !liveChecks.practiceValidation.passed) {
@@ -1701,6 +1815,7 @@ export class PceContentGeneratorService {
           '- Ưu tiên khai thác retrieved_materials trong core_tasks; chỉ thêm 0-3 practice_drills bổ trợ cho missing_slots.',
           '- Giữ target_cefr và mọi drill.cefr_level trong allowed_min_cefr..allowed_max_cefr.',
           '- KHÔNG dùng chữ tiếng Anh như "high"/"moderate"/"light" hay mã snake_case nội bộ trong lời văn tiếng Việt. Không URL giả, không trích dẫn giáo trình bản quyền.',
+          PCE_ONE_ON_ONE_PROMPT_RULE,
         ].join('\n'),
         user: JSON.stringify({
           course: params.courseTitle ?? null,
@@ -1761,7 +1876,9 @@ export class PceContentGeneratorService {
         };
       }
 
-      const liveValidation = runValidation(result.data.title, result.data.content);
+      const adaptedTitle = adaptTextForOneOnOne(result.data.title);
+      const adaptedContent = adaptStage3ContentForOneOnOne(result.data.content);
+      const liveValidation = runValidation(adaptedTitle, adaptedContent);
       if (!liveValidation.passed) {
         this.logger.warn(
           `Stage 3 AI output failed 4-axis validation (${liveValidation.issues.length} issues); falling back cleanly`,
@@ -1775,9 +1892,9 @@ export class PceContentGeneratorService {
       }
 
       return {
-        title: clampChars(result.data.title, 200),
-        content: result.data.content,
-        provenance: computeProvenance(true, result.data.content.practice_drills.length),
+        title: clampChars(adaptedTitle, 200),
+        content: adaptedContent,
+        provenance: computeProvenance(true, adaptedContent.practice_drills.length),
         validationReport: liveValidation,
       };
     } catch (error) {
@@ -1879,6 +1996,7 @@ export class PceContentGeneratorService {
           '- Mọi drill PHẢI bám sát trực tiếp các mẫu lỗi trong error_targets (giữ nguyên target_error_pattern khớp với error_focus[].pattern).',
           '- drill_kind chỉ chọn trong: error_fix, sentence_build, listening_check, speaking_cue, vocab_recall (CHỈ đặt trong trường drill_kind, TUYỆT ĐỐI KHÔNG nhắc tên mã đó hay chữ "high"/"moderate"/"light" trong title/summary/instructions/answer_hint).',
           '- Giữ target_cefr và mọi drill.cefr_level trong allowed_min_cefr..allowed_max_cefr. Không bịa URL hay tài liệu bản quyền.',
+          PCE_ONE_ON_ONE_PROMPT_RULE,
         ].join('\n'),
         user: JSON.stringify({
           source: params.targetPlan.source,
@@ -1930,7 +2048,9 @@ export class PceContentGeneratorService {
         };
       }
 
-      const liveValidation = runValidation(result.data.title, result.data.content);
+      const adaptedTitle = adaptTextForOneOnOne(result.data.title);
+      const adaptedContent = adaptStage4ContentForOneOnOne(result.data.content);
+      const liveValidation = runValidation(adaptedTitle, adaptedContent);
       if (!liveValidation.passed) {
         this.logger.warn(
           `Stage 4 AI output failed 4-axis validation (${liveValidation.issues.length} issues); falling back cleanly`,
@@ -1945,8 +2065,8 @@ export class PceContentGeneratorService {
       }
 
       return {
-        title: clampChars(result.data.title, 200),
-        content: result.data.content,
+        title: clampChars(adaptedTitle, 200),
+        content: adaptedContent,
         rubric,
         provenance: computeProvenance(true),
         validationReport: liveValidation,

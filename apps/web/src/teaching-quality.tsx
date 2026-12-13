@@ -156,7 +156,7 @@ export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | '
         description={
           admin
             ? 'Xem kết quả buổi học và phản hồi theo giáo viên, trong khoảng ngày bạn chọn.'
-            : 'Xem kết quả buổi học và phản hồi theo tháng dương lịch UTC đã chốt (sau khi kết thúc tháng hơn 30 ngày).'
+            : 'Xem kết quả buổi học và phản hồi theo tháng đã chốt (sau khi kết thúc tháng hơn 30 ngày).'
         }
       />
       {!admin && (
@@ -168,7 +168,7 @@ export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | '
             role="separator"
             aria-label="Chất lượng giảng dạy đã chốt"
           >
-            <span>Chất lượng giảng dạy (tháng UTC đã chốt &gt; 30 ngày · từ 3 học viên)</span>
+            <span>Chất lượng giảng dạy (tháng đã chốt &gt; 30 ngày · từ 3 học viên)</span>
           </div>
         </>
       )}
@@ -259,10 +259,10 @@ export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | '
               ) : (
                 <Field
                   id="quality-month"
-                  label="Tháng (UTC)"
+                  label="Tháng thống kê"
                   help={
                     /^\d{4}-\d{2}$/.test(values.month)
-                      ? `Đang chọn: Tháng ${values.month.slice(5, 7)}/${values.month.slice(0, 4)} (UTC)`
+                      ? `Đang chọn: Tháng ${values.month.slice(5, 7)}/${values.month.slice(0, 4)}`
                       : undefined
                   }
                   error={errors.month}
@@ -281,7 +281,7 @@ export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | '
             <p className="muted">
               {admin
                 ? 'Tối đa 90 ngày, tính cả ngày bắt đầu và kết thúc. Giờ Việt Nam.'
-                : 'Giáo viên xem từng tháng dương lịch UTC sau khi kết thúc tháng hơn 30 ngày. Số liệu phản hồi hiển thị khi có ít nhất 3 học viên khác nhau gửi phản hồi.'}
+                : 'Giáo viên xem báo cáo theo tháng đã chốt sau khi kết thúc tháng hơn 30 ngày. Số liệu phản hồi hiển thị khi có ít nhất 3 học viên khác nhau gửi phản hồi.'}
             </p>
             <div className="form-actions">
               <button className="button primary" disabled={result.state === 'loading'}>
@@ -345,7 +345,7 @@ function ReportContent({
           </>
         ) : (
           <>
-            Tháng {report.from.slice(5, 7)}/{report.from.slice(0, 4)} · UTC
+            Tháng {report.from.slice(5, 7)}/{report.from.slice(0, 4)} · Tháng đã chốt
           </>
         )}
       </p>
@@ -354,8 +354,8 @@ function ReportContent({
       </p>
       <p className="muted">
         Chỉ tính buổi có giờ bắt đầu{' '}
-        {admin ? 'trong khoảng ngày đã chọn (giờ Việt Nam)' : 'trong tháng đã chọn (giờ UTC)'} và đã
-        đến giờ kết thúc tại thời điểm tính số liệu.
+        {admin ? 'trong khoảng ngày đã chọn (giờ Việt Nam)' : 'trong tháng đã chọn'} và đã đến giờ
+        kết thúc tại thời điểm tính số liệu.
       </p>
       {!ended && <Empty>Chưa có buổi học đã đến giờ kết thúc trong khoảng này.</Empty>}
       <dl className="quality-stats quality-counts">

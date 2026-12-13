@@ -323,7 +323,7 @@ export function Stage3PlanPreview({
       <PcePackageAssetList
         assets={assets}
         newTabHintId={newTabHintId}
-        heading={role === 'student' ? 'Học liệu bài học' : 'Học liệu R2'}
+        heading={role === 'student' ? 'Học liệu bài học' : 'Học liệu đính kèm'}
       />
     </div>
   );
@@ -395,7 +395,7 @@ export function Stage4RemedialPreview({
       <PcePackageAssetList
         assets={assets}
         newTabHintId={newTabHintId}
-        heading={role === 'student' ? 'Học liệu bài học' : 'Học liệu R2'}
+        heading={role === 'student' ? 'Học liệu bài học' : 'Học liệu đính kèm'}
       />
     </div>
   );

@@ -164,7 +164,7 @@ export function LessonVocabPushPanel({
         true,
       );
       setNotice(
-        `Đã đẩy ${response.created_count} thẻ vào sổ Active Recall của học viên${
+        `Đã lưu ${response.created_count} thẻ vào Sổ ôn tập của học viên${
           response.skipped_duplicate_count > 0
             ? ` (bỏ qua ${response.skipped_duplicate_count} thẻ trùng)`
             : ''
@@ -184,11 +184,11 @@ export function LessonVocabPushPanel({
     >
       <div className="panel-heading">
         <div>
-          <h2 id={titleId}>Sổ từ Active Recall buổi học</h2>
+          <h2 id={titleId}>Sổ từ vựng buổi học</h2>
           <p className="muted">
             {canTeach
-              ? 'Đẩy nhanh 1–5 thẻ từ vựng hoặc mẫu câu vào Sổ Active Recall của học viên.'
-              : 'Danh sách thẻ từ vựng đã được đẩy vào Sổ Active Recall từ buổi học này.'}
+              ? 'Lưu nhanh 1–5 thẻ từ vựng hoặc mẫu câu vào Sổ ôn tập của học viên.'
+              : 'Danh sách thẻ từ vựng đã được lưu vào Sổ ôn tập từ buổi học này.'}
           </p>
         </div>
         <span className="pill">{items.length} thẻ</span>
@@ -336,7 +336,7 @@ export function LessonVocabPushPanel({
               + Thêm dòng từ
             </button>
             <button type="submit" className="button primary" disabled={action.busy}>
-              {action.busy ? 'Đang đẩy thẻ…' : 'Đẩy vào Sổ Active Recall của học viên'}
+              {action.busy ? 'Đang lưu thẻ…' : 'Lưu vào Sổ ôn tập của học viên'}
             </button>
           </div>
         </form>
@@ -358,7 +358,7 @@ export function LessonVocabPushPanel({
                   <div className="lesson-vocab-badges">
                     <span className="pill">{skillNames[card.skill]}</span>
                     <span className="pill">{CATEGORY_LABELS[card.category]}</span>
-                    <span className="pill">Mức nhớ FSRS {card.leitner_box}/5</span>
+                    <span className="pill">Mức ghi nhớ {card.leitner_box}/5</span>
                   </div>
                 </div>
                 <p>{card.answer_back}</p>
@@ -400,12 +400,10 @@ export function StudentLessonVocabList({
       <div className="panel-heading">
         <div>
           <h2 id={titleId}>Từ vựng và cấu trúc từ buổi học</h2>
-          <p className="muted">
-            Các thẻ giáo viên đã đẩy vào Sổ Active Recall của bạn từ buổi học này.
-          </p>
+          <p className="muted">Các thẻ giáo viên đã lưu vào Sổ ôn tập của bạn từ buổi học này.</p>
         </div>
         <Link className="button secondary" to={reviewHref}>
-          Ôn tập trong Sổ Active Recall
+          Mở Sổ ôn tập
         </Link>
       </div>
       {result.state !== 'ready' ? (
@@ -421,7 +419,7 @@ export function StudentLessonVocabList({
                 <div className="lesson-vocab-badges">
                   <span className="pill">{skillNames[card.skill]}</span>
                   <span className="pill">{CATEGORY_LABELS[card.category]}</span>
-                  <span className="pill">Mức nhớ FSRS {card.leitner_box}/5</span>
+                  <span className="pill">Mức ghi nhớ {card.leitner_box}/5</span>
                 </div>
               </div>
               <p>{card.answer_back}</p>

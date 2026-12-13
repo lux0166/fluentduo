@@ -92,14 +92,43 @@ export function Brand({ dark = false, compact = false }: { dark?: boolean; compa
   );
 }
 
+export function AccountAvatar({
+  name,
+  avatarUrl,
+}: {
+  name: string;
+  avatarUrl?: string | null | undefined;
+}) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarUrl]);
+  return (
+    <span className="account-avatar overflow-hidden" aria-hidden="true">
+      {avatarUrl && !avatarFailed ? (
+        <img
+          src={avatarUrl}
+          alt=""
+          className="size-full rounded-full object-cover"
+          onError={() => setAvatarFailed(true)}
+        />
+      ) : (
+        name.trim().charAt(0).toUpperCase()
+      )}
+    </span>
+  );
+}
+
 export function AccountMenu({
   name,
   role,
   account,
+  avatarUrl,
 }: {
   name: string;
   role: Role;
   account: ReactNode;
+  avatarUrl?: string | null | undefined;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const pointerInside = useRef(false);
@@ -155,9 +184,7 @@ export function AccountMenu({
       }}
     >
       <summary aria-label={'Tài khoản ' + name}>
-        <span className="account-avatar" aria-hidden="true">
-          {name.trim().charAt(0).toUpperCase()}
-        </span>
+        <AccountAvatar name={name} avatarUrl={avatarUrl} />
         <span className="account-meta">
           <strong>{name}</strong>
           <span>{roles[role]}</span>

@@ -142,7 +142,7 @@ export function TeacherReviewCard({
 
     if (action === 'approve') {
       if (trimmedTitle.length < 2) {
-        setLocalError('Nhập tên module tối thiểu 2 ký tự.');
+        setLocalError('Nhập tên chặng học tối thiểu 2 ký tự.');
         return;
       }
       if (parsedObjectives.length === 0) {
@@ -227,7 +227,7 @@ export function TeacherReviewCard({
       <div className="pce-review-grid" data-single={!hasAside ? 'true' : undefined}>
         <div className="pce-review-form">
           <div className="pce-review-form-row">
-            <Field id={'pce-title-' + moduleId} label="Tên module">
+            <Field id={'pce-title-' + moduleId} label="Tên chặng học">
               <Input
                 id={'pce-title-' + moduleId}
                 value={title}
@@ -294,7 +294,7 @@ export function TeacherReviewCard({
 
             {citations.length > 0 && (
               <div className="pce-section">
-                <h3>Học liệu R2</h3>
+                <h3>Học liệu đính kèm</h3>
                 <ul className="pce-asset-list">
                   {citations.map((entry) => {
                     const isAudio = isAudioAssetMime(entry.mimeType);
@@ -790,7 +790,7 @@ export function TeacherReviewQueue({ user }: { user: User }) {
 
   const filterTabs: ReadonlyArray<{ id: ReviewQueueFilter; label: string; count: number }> = [
     { id: 'all', label: 'Tất cả', count: items.length + packages.length },
-    { id: 'module', label: 'Module', count: items.length },
+    { id: 'module', label: 'Chặng học', count: items.length },
     { id: 'stage_3_pre_lesson', label: 'Giáo án trước buổi', count: stage3Count },
     { id: 'stage_4_remedial', label: 'Bài tập sau buổi', count: stage4Count },
     { id: 'stage_5_6', label: 'Đánh giá & Báo cáo', count: stage56Count },

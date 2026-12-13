@@ -337,9 +337,9 @@ export const learnerGoalSynthesisSchema = z
   .object({
     primary_goal: z.string().trim().min(1).max(80),
     focus_skills: z.array(pceSkillSchema).min(1).max(4),
-    weekly_minutes: z.number().int().min(30).max(1680),
+    weekly_minutes: z.number().int().min(5).max(1680),
     weekly_days: z.number().int().min(1).max(7),
-    session_minutes: z.number().int().min(15).max(180),
+    session_minutes: z.number().int().min(5).max(180),
     barrier: z.string().trim().max(80).nullable(),
     deadline: z.string().trim().max(80).nullable(),
     scenario_summary: z.string().trim().max(300).nullable(),
@@ -493,7 +493,7 @@ export const roadmapDraftSchema = z
     weekly_cadence: z
       .object({
         sessions_per_week: z.number().int().min(1).max(7),
-        minutes_per_session: z.number().int().min(15).max(180),
+        minutes_per_session: z.number().int().min(5).max(180),
         self_study_minutes_per_week: z.number().int().min(0).max(1200),
       })
       .strict(),
