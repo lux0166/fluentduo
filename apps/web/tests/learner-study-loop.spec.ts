@@ -809,6 +809,40 @@ test('student Today shows streak, weekly dots, guided steps isolated from .task-
 
   await expect(dailyPlan.locator('.daily-step-row')).toHaveCount(2);
   await expect(page.locator('.task-link')).toHaveCount(1);
+
+  // Desktop floating sidebar capsule expands smoothly on hover without shifting icons or <main>
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const navCapsule = page.locator('.learner-fleet-rail nav.nav-dock.learner-rail-capsule');
+  const firstIcon = navCapsule.locator('.learner-rail-icon').first();
+  const firstLabel = navCapsule.locator('.learner-rail-label').first();
+  const mainEl = page.locator('main#main');
+  await expect(navCapsule).toBeVisible();
+
+  const collapsedCapsuleBox = await navCapsule.boundingBox();
+  const collapsedIconBox = await firstIcon.boundingBox();
+  const collapsedMainBox = await mainEl.boundingBox();
+  expect(collapsedCapsuleBox && collapsedCapsuleBox.width <= 62).toBe(true);
+  await expect(firstLabel).toHaveCSS('opacity', '0');
+
+  await navCapsule.hover();
+  await expect
+    .poll(async () => (await navCapsule.boundingBox())?.width ?? 0)
+    .toBeGreaterThanOrEqual(200);
+  await expect(firstLabel).toHaveCSS('opacity', '1');
+
+  const expandedIconBox = await firstIcon.boundingBox();
+  const expandedMainBox = await mainEl.boundingBox();
+  expect(
+    collapsedIconBox && expandedIconBox && Math.abs(expandedIconBox.x - collapsedIconBox.x) <= 1,
+  ).toBe(true);
+  expect(
+    collapsedMainBox && expandedMainBox && Math.abs(expandedMainBox.x - collapsedMainBox.x) <= 1,
+  ).toBe(true);
+
+  await page.mouse.move(720, 450);
+  await expect
+    .poll(async () => (await navCapsule.boundingBox())?.width ?? 999)
+    .toBeLessThanOrEqual(62);
 });
 
 test('student profile displays and updates weekly_study_goal_days and exposes voluntary password change link', async ({

@@ -340,3 +340,25 @@ test('UI conciseness & layout invariants across quality, teacher today, and stud
     'Quality report must not repeat "đã đến giờ kết thúc" across multiple blocks',
   );
 });
+
+test('Learner floating sidebar rail expands smoothly on hover/focus-within with fixed icon slot and reduced-motion guard', () => {
+  const shellSrc = readFileSync(
+    path.join(WEB_SRC_DIR, 'components/shell/learner-shell.tsx'),
+    'utf8',
+  );
+  assert.ok(shellSrc.includes('learner-rail-icon'));
+  assert.ok(shellSrc.includes('learner-rail-label'));
+  assert.ok(shellSrc.includes('learner-rail-btn-active'));
+
+  const cssSrc = readFileSync(path.join(WEB_SRC_DIR, 'tailwind.css'), 'utf8');
+  assert.ok(cssSrc.includes('.learner-rail-capsule:hover'));
+  assert.ok(cssSrc.includes('.learner-rail-capsule:focus-within'));
+  assert.ok(cssSrc.includes('background-color: var(--brand-coral)'));
+  assert.ok(cssSrc.includes('@media (hover: hover) and (pointer: fine)'));
+  assert.ok(cssSrc.includes('@media (prefers-reduced-motion: reduce)'));
+  assert.equal(
+    cssSrc.includes('.learner-rail-btn[data-tip]::after'),
+    false,
+    'Old floating data-tip tooltip must be removed once inline expanded capsule labels are shown',
+  );
+});

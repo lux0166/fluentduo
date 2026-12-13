@@ -440,7 +440,7 @@ function LearnerShellInner({
         {isDesktop && (
           <aside
             ref={railRef}
-            className="learner-fleet-rail relative z-20 flex h-full flex-col items-center justify-between gap-2 py-0.5"
+            className="learner-fleet-rail relative z-20 flex h-full flex-col items-start justify-between gap-2 py-0.5"
             aria-label="Thanh điều hướng nổi"
             onPointerLeave={() => setDismissedRailTip(null)}
           >
@@ -457,9 +457,10 @@ function LearnerShellInner({
                 onPointerLeave={() => {
                   if (dismissedRailTip === 'brand') setDismissedRailTip(null);
                 }}
-                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="learner-rail-btn text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                {brandCompact}
+                <span className="learner-rail-icon">{brandCompact}</span>
+                <span className="learner-rail-label learner-rail-label-brand">FluentDuo</span>
               </Link>
 
               <button
@@ -479,9 +480,12 @@ function LearnerShellInner({
                 onPointerLeave={() => {
                   if (dismissedRailTip === 'search') setDismissedRailTip(null);
                 }}
-                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="learner-rail-btn cursor-pointer text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <IconSearch size={19} stroke={1.75} aria-hidden="true" />
+                <span className="learner-rail-icon">
+                  <IconSearch size={19} stroke={1.75} aria-hidden="true" />
+                </span>
+                <span className="learner-rail-label">Tìm nhanh</span>
               </button>
             </div>
 
@@ -494,14 +498,15 @@ function LearnerShellInner({
                 const grouped = isLearnerNavItemGroupedActive(to, pathname);
                 const content = (
                   <>
-                    <Icon size={19} stroke={1.75} aria-hidden="true" />
-                    <span className="sr-only">{title}</span>
+                    <span className="learner-rail-icon">
+                      <Icon size={19} stroke={1.75} aria-hidden="true" />
+                    </span>
+                    <span className="learner-rail-label">{title}</span>
                   </>
                 );
                 const baseClass =
-                  'learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
-                const activeClass =
-                  'bg-learner-accent-soft text-[color:var(--learner-accent-ink)] shadow-xs';
+                  'learner-rail-btn focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
+                const activeClass = 'learner-rail-btn-active shadow-xs';
                 const idleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
                 const handleRailNavClick = (event: MouseEvent<HTMLAnchorElement>) => {
                   setDismissedRailTip(to);
@@ -557,9 +562,12 @@ function LearnerShellInner({
                 onPointerLeave={() => {
                   if (dismissedRailTip === 'theme') setDismissedRailTip(null);
                 }}
-                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="learner-rail-btn cursor-pointer text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <ThemeIcon size={19} stroke={1.75} aria-hidden="true" />
+                <span className="learner-rail-icon">
+                  <ThemeIcon size={19} stroke={1.75} aria-hidden="true" />
+                </span>
+                <span className="learner-rail-label">{themeTip}</span>
               </button>
               <Link
                 to="/student/ho-so"
@@ -573,9 +581,17 @@ function LearnerShellInner({
                 onPointerLeave={() => {
                   if (dismissedRailTip === 'profile') setDismissedRailTip(null);
                 }}
-                className="learner-rail-btn inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-border bg-learner-accent-soft text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors duration-150 hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="learner-rail-btn text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                {getUserInitials(name)}
+                <span className="learner-rail-icon">
+                  <span
+                    className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-learner-accent-soft text-xs font-semibold text-[color:var(--learner-accent-ink)]"
+                    aria-hidden="true"
+                  >
+                    {getUserInitials(name)}
+                  </span>
+                </span>
+                <span className="learner-rail-label">{name}</span>
               </Link>
             </div>
           </aside>
