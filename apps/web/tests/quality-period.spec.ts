@@ -107,8 +107,26 @@ for (const role of ['teacher', 'admin'] as const) {
       }
     }
     if (role === 'teacher') {
-      await page.getByLabel('Tháng thống kê', { exact: true }).fill('0099-12');
+      const monthSelect = page.getByLabel('Tháng thống kê', { exact: true });
+      await expect(monthSelect).toHaveJSProperty('tagName', 'SELECT');
+      const optionLabels = await monthSelect
+        .locator('option')
+        .evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ''));
+      expect(optionLabels.length).toBeGreaterThanOrEqual(2);
+      for (const label of optionLabels) {
+        expect(label).toMatch(/^Tháng (0[1-9]|1[0-2])\/\d{4}$/);
+      }
+      await monthSelect.selectOption('2026-07');
       await page.getByRole('button', { name: 'Xem báo cáo', exact: true }).click();
+      await expect(page.getByText('Tháng 07/2026 · Tháng đã chốt', { exact: true })).toBeVisible();
+      expect(periods.at(-1)).toEqual({
+        from: '2026-07-01T00:00:00.000Z',
+        to: '2026-08-01T00:00:00.000Z',
+      });
+
+      // Century-boundary deep link stays selectable and preserves full 4-digit year.
+      await page.goto('/teacher/chat-luong?thang=0099-12');
+      await expect(page.getByLabel('Tháng thống kê', { exact: true })).toHaveValue('0099-12');
       await expect(page.getByText('Tháng 12/0099 · Tháng đã chốt', { exact: true })).toBeVisible();
       expect(periods.at(-1)).toEqual({
         from: '0099-12-01T00:00:00.000Z',

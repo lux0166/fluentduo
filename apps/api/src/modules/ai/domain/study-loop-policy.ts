@@ -495,10 +495,10 @@ export function buildDailyStudyPlan(input: {
     steps.push({
       step_id: 'step-diagnostic',
       kind: 'diagnostic_onboarding',
-      title: 'Đặt buổi đánh giá đầu vào với giáo viên phụ trách',
+      title: 'Đặt buổi đánh giá đầu vào',
       detail: input.hasAvailableCredits
-        ? 'Hoàn thành buổi đầu tiên để mở khóa lộ trình học và mục tiêu cá nhân hóa.'
-        : 'Kiểm tra học phí và số buổi còn lại trước khi đặt buổi đánh giá đầu vào.',
+        ? 'Hoàn thành buổi đầu để mở lộ trình học.'
+        : 'Kiểm tra số buổi còn lại trước khi đặt lịch.',
       estimated_minutes: 5,
       status: input.hasScheduledDiagnosticLesson ? 'completed' : 'pending',
       action_href: input.hasScheduledDiagnosticLesson
@@ -514,8 +514,8 @@ export function buildDailyStudyPlan(input: {
     steps.push({
       step_id: 'step-reassessment',
       kind: 'reassessment_checkpoint',
-      title: 'Đến mốc tái đánh giá năng lực theo lộ trình',
-      detail: 'Xem lại mục tiêu hiện tại và phối hợp với giáo viên cho lần đánh giá tiếp theo.',
+      title: 'Đến mốc tái đánh giá năng lực',
+      detail: 'Xem lại mục tiêu và chốt lịch đánh giá mới.',
       estimated_minutes: 5,
       status: 'pending',
       action_href: `/student/lo-trinh?${profileQuery}`,
@@ -529,9 +529,9 @@ export function buildDailyStudyPlan(input: {
       step_id: `step-homework-${input.urgentAssignment.id}`,
       kind: 'homework_due',
       title: needsRevision
-        ? `Sửa bài theo yêu cầu: ${input.urgentAssignment.title}`
-        : `Hoàn thành bài tập: ${input.urgentAssignment.title}`,
-      detail: 'Nộp bài đúng hạn để giáo viên chấm điểm và cập nhật bằng chứng mục tiêu.',
+        ? `Sửa bài: ${input.urgentAssignment.title}`
+        : `Bài tập: ${input.urgentAssignment.title}`,
+      detail: 'Nộp đúng hạn để giáo viên chấm điểm.',
       estimated_minutes: 10,
       status: 'pending',
       action_href: `/student/bai-tap/${encodeURIComponent(input.urgentAssignment.id)}?${profileQuery}`,
@@ -543,8 +543,8 @@ export function buildDailyStudyPlan(input: {
     steps.push({
       step_id: `step-prep-${input.upcomingLesson48h.id}`,
       kind: 'lesson_prep',
-      title: 'Chuẩn bị câu hỏi cho buổi học 1–1 sắp tới',
-      detail: 'Ghi chú trước phần bạn còn vướng mắc để giáo viên tập trung xử lý trên lớp.',
+      title: 'Chuẩn bị buổi học 1–1 sắp tới',
+      detail: 'Ghi nhanh câu hỏi cần giáo viên giải đáp.',
       estimated_minutes: 4,
       status: 'pending',
       action_href: `/student/lich-hoc/${encodeURIComponent(input.upcomingLesson48h.id)}?${profileQuery}`,
@@ -558,9 +558,9 @@ export function buildDailyStudyPlan(input: {
       kind: 'review_cards',
       title:
         input.dueReviewCount > 0
-          ? `Ôn tập ${input.dueReviewCount} thẻ từ & lỗi đến hạn`
-          : `Đã ôn ${input.reviewedTodayCount} thẻ trong sổ từ hôm nay`,
-      detail: 'Kết hợp nghe mẫu, điền từ hoặc gõ đáp án để đẩy thẻ lên giai đoạn ôn FSRS cao hơn.',
+          ? `Ôn ${input.dueReviewCount} thẻ từ đến hạn`
+          : `Đã ôn ${input.reviewedTodayCount} thẻ hôm nay`,
+      detail: 'Ôn ngắn để giữ nhịp nhớ từ vựng.',
       estimated_minutes:
         input.dueReviewCount > 0
           ? Math.min(8, Math.max(3, Math.ceil(input.dueReviewCount / 2)))
@@ -583,10 +583,15 @@ export function buildDailyStudyPlan(input: {
     const goalId =
       preferredRec.focus_goal_id ??
       (input.roadmap.focus_goal?.skill === preferredRec.skill ? input.roadmap.focus_goal.id : null);
+    const cleanedTopic = preferredRec.topic_title.trim().replace(/^Luyện\s+/i, '');
+    const normalizedTopic =
+      cleanedTopic.length > 0
+        ? cleanedTopic.charAt(0).toUpperCase() + cleanedTopic.slice(1)
+        : preferredRec.topic_title.trim();
     steps.push({
       step_id: `step-practice-${preferredRec.recommendation_id}`,
       kind: 'ai_practice',
-      title: `Luyện ${SKILL_NAMES_VI[preferredRec.skill]}: ${preferredRec.topic_title}`,
+      title: `Luyện ${SKILL_NAMES_VI[preferredRec.skill]}: ${normalizedTopic}`,
       detail: preferredRec.rationale,
       estimated_minutes: 8,
       status: input.practiceAttemptSkillsToday.includes(preferredRec.skill)

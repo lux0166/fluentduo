@@ -1861,24 +1861,27 @@ export function LearnerDashboard({
                   ) : (
                     <>
                       <TabsContent value="all" className="flex flex-col gap-1.5 pt-1">
-                        {todayData.tasks.length > 0 ? (
-                          <TrackerAssignmentList
-                            assignments={todayData.tasks}
-                            enrollment={enrollment}
-                            linkKind="pending"
-                            showSkill
-                          />
-                        ) : (
+                        {todayData.tasks.length === 0 && allTabExtraHistory.length === 0 ? (
                           <Empty>{emptyTasksCopy(todayData)}</Empty>
-                        )}
-
-                        {allTabExtraHistory.length > 0 && (
-                          <TrackerAssignmentList
-                            assignments={allTabExtraHistory}
-                            enrollment={enrollment}
-                            linkKind="history"
-                            showSkill
-                          />
+                        ) : (
+                          <>
+                            {todayData.tasks.length > 0 && (
+                              <TrackerAssignmentList
+                                assignments={todayData.tasks}
+                                enrollment={enrollment}
+                                linkKind="pending"
+                                showSkill
+                              />
+                            )}
+                            {allTabExtraHistory.length > 0 && (
+                              <TrackerAssignmentList
+                                assignments={allTabExtraHistory}
+                                enrollment={enrollment}
+                                linkKind="history"
+                                showSkill
+                              />
+                            )}
+                          </>
                         )}
                       </TabsContent>
 

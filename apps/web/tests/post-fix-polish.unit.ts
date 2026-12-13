@@ -290,3 +290,34 @@ test('NEW-04 hardening: buildMonthlySummaryOptions stays within valid 4-digit ye
     'TeacherMonthlySummary must compute current month in Asia/Ho_Chi_Minh rather than browser/user timezone',
   );
 });
+
+test('UI conciseness & layout invariants across quality, teacher today, and student profile', () => {
+  const qualitySrc = readFileSync(path.join(WEB_SRC_DIR, 'teaching-quality.tsx'), 'utf8');
+  assert.equal(
+    qualitySrc.includes('type="month"'),
+    false,
+    'NEW-06: #quality-month must use Vietnamese <select>, not native <input type="month">',
+  );
+  assert.equal(
+    qualitySrc.includes('Tổng hợp trượt 30 ngày gần nhất; chỉ hiển thị điểm khi đạt tối thiểu 5'),
+    false,
+    'TeacherQualityPulseCard must not duplicate the 5-feedback/3-student threshold rule',
+  );
+
+  const summarySrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-monthly-summary.tsx'), 'utf8');
+  assert.equal(
+    summarySrc.includes('Hoàn thành thiếu tổng kết'),
+    false,
+    'Monthly summary KPI card label must stay concise ("Thiếu tổng kết") without wrapping orphan word',
+  );
+
+  const todaySrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-today.tsx'), 'utf8');
+  assert.equal(todaySrc.includes('Thiếu link phòng học'), false);
+  assert.equal(todaySrc.includes('Chưa có link phòng học'), false);
+  assert.equal(todaySrc.includes('Xem trên timeline'), false);
+
+  const profileSrc = readFileSync(path.join(WEB_SRC_DIR, 'student-profile.tsx'), 'utf8');
+  assert.equal(profileSrc.includes('Nói (Speaking)'), false);
+  assert.equal(profileSrc.includes('Viết (Writing)'), false);
+  assert.equal(profileSrc.includes('Mục tiêu tự học mỗi tuần'), false);
+});

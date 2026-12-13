@@ -471,11 +471,14 @@ function StudentDailyPlanContent({
                         )}
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <strong className="truncate text-[13px] font-semibold leading-snug text-foreground">
+                        <strong className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
                           {step.title}
                         </strong>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {step.detail} ({step.estimated_minutes} phút)
+                        <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">
+                          {step.detail} ·{' '}
+                          <span className="whitespace-nowrap tabular-nums">
+                            {step.estimated_minutes} phút
+                          </span>
                         </span>
                       </span>
                       <Badge

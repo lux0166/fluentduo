@@ -373,6 +373,36 @@ test('buildDailyStudyPlan respects AI disabled, closed enrollment, and completed
   assert.equal(crossSkillPlan.steps[0]?.kind, 'ai_practice');
   assert.equal(crossSkillPlan.steps[0]?.status, 'pending');
   assert.ok(!crossSkillPlan.steps[0]?.action_href.includes('muc-tieu='));
+
+  // Daily study plan step copy stays concise and avoids duplicating "Luyện <kỹ năng>: Luyện ..."
+  const prefixedTopicPlan = buildDailyStudyPlan({
+    enrollmentId: 'e-1',
+    mentorId: 'm-1',
+    hasAvailableCredits: true,
+    hasScheduledDiagnosticLesson: false,
+    roadmap: activeRoadmap,
+    urgentAssignment: null,
+    upcomingLesson48h: { id: 'l-2', has_student_prep: false },
+    dueReviewCount: 2,
+    reviewedTodayCount: 0,
+    practiceAttemptSkillsToday: [],
+    recommendations: [
+      {
+        ...disabledRec,
+        topic_title: 'Luyện viết luận IELTS Task 2',
+        rationale: 'Rèn lập luận và từ nối tự nhiên.',
+        runnable: true,
+        availability_status: 'ready',
+      },
+    ],
+  });
+  const prepStep = prefixedTopicPlan.steps.find((s) => s.kind === 'lesson_prep');
+  const aiStep = prefixedTopicPlan.steps.find((s) => s.kind === 'ai_practice');
+  assert.ok(prepStep && prepStep.detail.length <= 50, `prep detail too long: ${prepStep?.detail}`);
+  assert.ok(
+    aiStep && !/^Luyện [^:]+:\s*Luyện\b/i.test(aiStep.title),
+    `duplicate "Luyện" prefix in AI step title: ${aiStep?.title}`,
+  );
 });
 
 test('computeStudyStreak accepts YYYY-MM-DD keys directly beyond 62 days', () => {

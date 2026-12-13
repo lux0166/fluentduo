@@ -789,9 +789,7 @@ function StudentProfileEditBody({
           </Field>
 
           <Field data-invalid={errors.weekly_study_goal_days ? true : undefined}>
-            <FieldLabel htmlFor="profile-weekly_study_goal_days">
-              Mục tiêu tự học mỗi tuần
-            </FieldLabel>
+            <FieldLabel htmlFor="profile-weekly_study_goal_days">Mục tiêu mỗi tuần</FieldLabel>
             <AdminSelect
               id="profile-weekly_study_goal_days"
               disabled={locked}
@@ -846,7 +844,7 @@ function StudentProfileEditBody({
                 <dd>{edit.latest.target_description || 'Chưa ghi mục tiêu học.'}</dd>
               </div>
               <div>
-                <dt>Mục tiêu tự học mỗi tuần</dt>
+                <dt>Mục tiêu mỗi tuần</dt>
                 <dd>{edit.latest.weekly_study_goal_days ?? 4} ngày/tuần</dd>
               </div>
             </dl>
@@ -1292,7 +1290,7 @@ function AdminEnrollmentWorkspace({
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs text-muted-foreground">Mục tiêu tự học mỗi tuần</dt>
+                      <dt className="text-xs text-muted-foreground">Mục tiêu mỗi tuần</dt>
                       <dd className="mt-0.5 tabular-nums">
                         {profile.weekly_study_goal_days ?? 4} ngày/tuần
                       </dd>

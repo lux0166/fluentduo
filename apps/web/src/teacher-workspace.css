@@ -2187,7 +2187,7 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 
 @media (min-width: 900px) {
   .teacher-workspace .teacher-kpi-grid.teacher-today-kpis {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2863,6 +2863,16 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   align-items: flex-end;
 }
 
+.teacher-workspace .teacher-monthly-summary h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.teacher-workspace .teacher-monthly-summary h2 svg {
+  flex: 0 0 auto;
+}
+
 .teacher-workspace .monthly-summary-month {
   min-width: min(100%, 210px);
 }
@@ -2880,6 +2890,7 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 
 .teacher-workspace .monthly-summary-card {
   display: grid;
+  align-content: start;
   gap: 6px;
   min-width: 0;
   padding: 14px;
@@ -2900,6 +2911,13 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   font-weight: 600;
   line-height: 1.2;
   color: var(--tw-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.teacher-workspace .monthly-summary-sub {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--tw-muted);
   font-variant-numeric: tabular-nums;
 }
 

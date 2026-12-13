@@ -579,8 +579,8 @@ export function buildRecommendationsList(input: {
       skill: 'writing',
       mode: 'goal_rehearsal',
       difficulty_band: 'core',
-      topic_title: `Luyện viết theo mục tiêu: ${scrubSensitiveText(writingGoal.objective).slice(0, 80)}`,
-      rationale: 'Thực hành viết bám sát mục tiêu chưa hoàn thành trên lộ trình đang áp dụng.',
+      topic_title: `Viết theo mục tiêu: ${scrubSensitiveText(writingGoal.objective).slice(0, 60)}`,
+      rationale: 'Luyện viết bám sát mục tiêu hiện tại.',
       focus_goal_id: writingGoal.id,
       source_lesson_error_id: null,
       source_takeaway_id: null,
@@ -598,12 +598,11 @@ export function buildRecommendationsList(input: {
       difficulty_band: writingWeak ? 'foundation' : 'core',
       topic_title:
         input.rubricVersion === 'ielts-academic-v1'
-          ? 'Luyện viết luận IELTS Task 2 có dẫn chứng'
-          : 'Luyện viết phản hồi công việc mạch lạc',
+          ? 'Viết luận IELTS Task 2'
+          : 'Viết phản hồi công việc',
       rationale: writingWeak
-        ? writingWeak.rationale ||
-          'Kỹ năng Viết đang cần củng cố theo kết quả đánh giá và tự luyện gần nhất.'
-        : 'Rèn kỹ năng lập luận và dùng từ nối tự nhiên qua nhiều lần chỉnh sửa.',
+        ? writingWeak.rationale || 'Củng cố kỹ năng Viết theo kết quả gần nhất.'
+        : 'Rèn lập luận và từ nối tự nhiên.',
       focus_goal_id: null,
       source_lesson_error_id: null,
       source_takeaway_id: input.latestTakeaway?.id ?? null,

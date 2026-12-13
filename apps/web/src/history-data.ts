@@ -90,3 +90,48 @@ export function qualityMonthRange(month: string) {
     error: '',
   };
 }
+
+const QUALITY_MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+export function buildQualityMonthOptions(
+  latestClosedMonth: string,
+  selectedMonth?: string,
+  pastMonths = 24,
+): ReadonlyArray<{ value: string; label: string }> {
+  const parseValid = (
+    value: string | undefined,
+  ): { year: number; month: number; key: string } | null => {
+    if (!value) return null;
+    const trimmed = value.trim();
+    const match = QUALITY_MONTH_PATTERN.exec(trimmed);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (year < 1 || year > 9998) return null;
+    return { year, month, key: trimmed };
+  };
+
+  const keys = new Set<string>();
+  const base = parseValid(latestClosedMonth);
+  const safePast = Number.isFinite(pastMonths) ? Math.max(0, Math.trunc(pastMonths)) : 24;
+  if (base) {
+    const baseIndex = base.year * 12 + (base.month - 1);
+    for (let offset = 0; offset <= safePast; offset += 1) {
+      const index = baseIndex - offset;
+      const year = Math.floor(index / 12);
+      if (year < 1 || year > 9998) continue;
+      const monthNum = (index % 12) + 1;
+      keys.add(`${String(year).padStart(4, '0')}-${String(monthNum).padStart(2, '0')}`);
+    }
+  }
+  const selected = parseValid(selectedMonth);
+  if (selected) {
+    keys.add(selected.key);
+  }
+  return Array.from(keys)
+    .sort((a, b) => b.localeCompare(a))
+    .map((value) => ({
+      value,
+      label: `Tháng ${value.slice(5, 7)}/${value.slice(0, 4)}`,
+    }));
+}

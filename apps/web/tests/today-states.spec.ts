@@ -120,6 +120,8 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
   await expect(page.getByText('Bạn chưa có bài tập được giao.', { exact: true })).toBeVisible();
   state = 'submitted';
   await page.reload();
+  await expect(page.getByText(/Bạn đã nộp tất cả bài tập được giao/)).toHaveCount(0);
+  await page.getByRole('tab', { name: /Cần làm/ }).click();
   await expect(
     page.getByText('Bạn đã nộp tất cả bài tập được giao. Các bài nộp đang chờ giáo viên chấm.', {
       exact: true,
@@ -127,6 +129,8 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
   ).toBeVisible();
   state = 'reviewed';
   await page.reload();
+  await expect(page.getByText(/Bạn đã nộp tất cả bài tập được giao/)).toHaveCount(0);
+  await page.getByRole('tab', { name: /Cần làm/ }).click();
   await expect(
     page.getByText('Bạn đã nộp tất cả bài tập được giao. Xem điểm và nhận xét trong Bài tập.', {
       exact: true,
@@ -134,6 +138,8 @@ test('Today separates unassigned, awaiting review, reviewed, mixed, overdue and 
   ).toBeVisible();
   state = 'mixed';
   await page.reload();
+  await expect(page.getByText(/Bạn đã nộp tất cả bài tập được giao/)).toHaveCount(0);
+  await page.getByRole('tab', { name: /Cần làm/ }).click();
   await expect(
     page.getByText(
       'Bạn đã nộp tất cả bài tập được giao. Một số bài đã có nhận xét; các bài còn lại đang chờ chấm.',

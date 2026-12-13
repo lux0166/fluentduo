@@ -1,16 +1,15 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { IconArrowRight, IconSparkles } from '@tabler/icons-react';
-import { isSessionLogoutInProgress, request, safeHttpsUrl, useAction, useLoad } from './api';
+import { isSessionLogoutInProgress, request, useLoad } from './api';
 import type { Output, User } from './api';
 import { skillNames } from './assessment-data';
 import { CLASSROOM_OPEN_BEFORE_START_MS } from './classroom-window';
-import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay, timeLabel, timeRange } from './dates';
 import { useRealtimeStream } from './realtime';
 import { avatarTone, studentInitials } from './teacher-schedule-data';
 import { TeacherPreLessonBriefCard } from './teacher-pre-lesson-brief';
-import { Empty, Heading, isLessonInProgress, LoadState, Notice, lessonStatus } from './ui';
+import { Empty, Heading, isLessonInProgress, LoadState, lessonStatus } from './ui';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -90,8 +89,6 @@ export function TeacherTodayLessonActions({
 }
 
 export function TeacherToday({ user }: { user: User }) {
-  const [bulkNotice, setBulkNotice] = useState('');
-  const [bulkMissingDefaultUrl, setBulkMissingDefaultUrl] = useState(false);
   const [briefLesson, setBriefLesson] = useState<{
     id: string;
     studentName: string;
@@ -99,7 +96,6 @@ export function TeacherToday({ user }: { user: User }) {
   } | null>(null);
   const [nowMs, setNowMs] = useState(Date.now);
   const reloadTimerRef = useRef<number | null>(null);
-  const bulkAction = useAction();
   const { result, reload } = useLoad(
     'teacher:dashboard:' + user.id,
     (signal) => request<TeacherDashboard>('/teacher/dashboard', { signal }),
@@ -161,17 +157,6 @@ export function TeacherToday({ user }: { user: User }) {
         }
       />
 
-      {bulkNotice && <Notice>{bulkNotice}</Notice>}
-      {bulkMissingDefaultUrl && (
-        <Notice error>
-          Bạn chưa cài liên kết phòng học mặc định.{' '}
-          <Link className="text-link" to="/teacher/thong-tin">
-            Cài link mặc định ngay
-          </Link>
-        </Notice>
-      )}
-      {bulkAction.error && <Notice error>{bulkAction.error}</Notice>}
-
       <section className="teacher-kpi-grid teacher-today-kpis" aria-label="Tổng quan công việc">
         <Link className="teacher-kpi-card" to="/teacher">
           <span>Buổi học hôm nay</span>
@@ -180,10 +165,6 @@ export function TeacherToday({ user }: { user: User }) {
         <div className={'teacher-kpi-card' + (c.overdue_lessons > 0 ? ' is-warn' : '')}>
           <span>Chờ xác nhận kết thúc</span>
           <strong>{c.overdue_lessons}</strong>
-        </div>
-        <div className={'teacher-kpi-card' + (c.missing_meeting_links > 0 ? ' is-warn' : '')}>
-          <span>Thiếu link phòng học</span>
-          <strong>{c.missing_meeting_links}</strong>
         </div>
         <Link
           className={'teacher-kpi-card' + (c.pending_grading > 0 ? ' is-warn' : '')}
@@ -216,7 +197,7 @@ export function TeacherToday({ user }: { user: User }) {
             <p className="muted">{c.active_students} học viên đang phụ trách</p>
           </div>
           <Link className="text-link" to="/teacher?xem=day">
-            Xem trên timeline <IconArrowRight size={16} aria-hidden="true" />
+            Xem lịch dạy <IconArrowRight size={16} aria-hidden="true" />
           </Link>
         </div>
 
@@ -232,12 +213,10 @@ export function TeacherToday({ user }: { user: User }) {
           </Empty>
         ) : (
           data.lessons_today.items.map((lesson) => {
-            const hasLink = Boolean(safeHttpsUrl(lesson.meeting_url));
             const lessonMeta = [
               timeRange(lesson.starts_at, lesson.ends_at),
               lesson.course_title,
               lesson.lesson_kind === 'diagnostic' ? 'Đánh giá đầu vào' : '',
-              hasLink ? '' : 'Chưa có link phòng học',
               lesson.has_notes ? 'Đã lưu nhận xét' : '',
             ]
               .filter(Boolean)
@@ -288,64 +267,6 @@ export function TeacherToday({ user }: { user: User }) {
               </div>
               <Link className="button primary" to={'/teacher/buoi-hoc/' + lesson.id}>
                 Xác nhận kết thúc
-              </Link>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {data.missing_meeting_link_lessons.items.length > 0 && (
-        <section className="panel section-gap" aria-labelledby="missing-links-heading">
-          <div className="panel-heading">
-            <h2 id="missing-links-heading">Chưa có link phòng học</h2>
-            <div className="teacher-hub-actions">
-              <span className="pill pending">{data.missing_meeting_link_lessons.count} buổi</span>
-              <button
-                type="button"
-                className="button secondary"
-                disabled={bulkAction.busy}
-                onClick={() => {
-                  setBulkNotice('');
-                  setBulkMissingDefaultUrl(false);
-                  void bulkAction.run(
-                    async () => {
-                      const res = await bulkAction.send<
-                        Output<'/api/v1/lessons/bulk-meeting-link', 'post', 200>
-                      >(
-                        '/lessons/bulk-meeting-link',
-                        { method: 'POST', body: { only_missing: true } },
-                        true,
-                      );
-                      setBulkNotice(`Đã gán link phòng học cho ${res.updated_count} buổi.`);
-                      reload();
-                    },
-                    (error) => {
-                      if (errorCode(error) === 'DEFAULT_MEETING_URL_NOT_SET') {
-                        setBulkMissingDefaultUrl(true);
-                        return '';
-                      }
-                      return errorMessage(error);
-                    },
-                  );
-                }}
-              >
-                {bulkAction.busy
-                  ? 'Đang gán…'
-                  : `Gán link mặc định (${data.missing_meeting_link_lessons.count})`}
-              </button>
-            </div>
-          </div>
-          {data.missing_meeting_link_lessons.items.map((lesson) => (
-            <div className="list-row teacher-hub-row" key={lesson.id}>
-              <span className={'teacher-avatar tone-' + avatarTone(lesson.student_id)}>
-                {studentInitials(lesson.student_name)}
-              </span>
-              <div className="row-copy">
-                <strong>{lesson.student_name}</strong>
-                <span>{`${fullDay(lesson.starts_at)}, ${timeRange(lesson.starts_at, lesson.ends_at)}, ${lesson.course_title}`}</span>
-              </div>
-              <Link className="button secondary" to={'/teacher/buoi-hoc/' + lesson.id}>
-                Thêm liên kết
               </Link>
             </div>
           ))}

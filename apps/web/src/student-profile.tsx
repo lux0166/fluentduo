@@ -38,10 +38,10 @@ const messages = {
 
 const CEFR_OPTIONS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
 const SKILL_OPTIONS = [
-  { id: 'speaking', label: 'Nói (Speaking)' },
-  { id: 'listening', label: 'Nghe (Listening)' },
-  { id: 'reading', label: 'Đọc (Reading)' },
-  { id: 'writing', label: 'Viết (Writing)' },
+  { id: 'speaking', label: 'Nói' },
+  { id: 'listening', label: 'Nghe' },
+  { id: 'reading', label: 'Đọc' },
+  { id: 'writing', label: 'Viết' },
   { id: 'vocabulary', label: 'Từ vựng' },
 ] as const;
 
@@ -117,43 +117,43 @@ export function StudentProfileDetails({
   return (
     <dl className="detail-list divide-y divide-border text-sm">
       {showContact && (
-        <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+        <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
           <dt className="text-muted-foreground">Thông tin liên hệ</dt>
           <dd className="whitespace-pre-wrap font-medium text-foreground">
             {profile.contact || 'Chưa có thông tin liên hệ.'}
           </dd>
         </div>
       )}
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
         <dt className="text-muted-foreground">Mục tiêu học</dt>
         <dd className="whitespace-pre-wrap font-medium text-foreground">
           {profile.target_description || 'Chưa ghi mục tiêu học.'}
         </dd>
       </div>
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
         <dt className="text-muted-foreground">Trình độ CEFR mục tiêu</dt>
         <dd className="font-medium text-foreground">{profile.cefr_target ?? 'Chưa chọn'}</dd>
       </div>
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
         <dt className="text-muted-foreground">Hạn hoàn thành</dt>
         <dd className="font-medium text-foreground tabular-nums">
           {profile.target_deadline ?? 'Chưa đặt hạn'}
         </dd>
       </div>
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
         <dt className="text-muted-foreground">Kỹ năng ưu tiên</dt>
         <dd className="font-medium text-foreground">
           {preferredSkills.length > 0 ? preferredSkills.map(skillLabel).join(', ') : 'Chưa chọn'}
         </dd>
       </div>
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[160px_1fr]">
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
         <dt className="text-muted-foreground">Múi giờ cá nhân</dt>
         <dd className="font-medium text-foreground tabular-nums">
           {timezoneDisplayLabel(profile.timezone)}
         </dd>
       </div>
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[160px_1fr]">
-        <dt className="text-muted-foreground">Mục tiêu tự học mỗi tuần</dt>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[176px_1fr]">
+        <dt className="text-muted-foreground">Mục tiêu mỗi tuần</dt>
         <dd className="font-medium text-foreground tabular-nums">{goalDays} ngày/tuần</dd>
       </div>
     </dl>
@@ -571,7 +571,7 @@ function ProfileEdit({
         </Field>
         <Field
           id="profile-weekly_study_goal_days"
-          label="Mục tiêu tự học mỗi tuần"
+          label="Mục tiêu mỗi tuần"
           help="Số ngày bạn đặt mục tiêu duy trì thói quen học trong tuần (1–7 ngày)."
           error={errors.weekly_study_goal_days}
         >

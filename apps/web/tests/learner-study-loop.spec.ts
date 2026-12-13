@@ -829,7 +829,9 @@ test('student profile displays and updates weekly_study_goal_days and exposes vo
   await expect(changePwdInPanel).toHaveAttribute('href', '/doi-mat-khau');
 
   await page.getByRole('button', { name: 'Sửa thông tin học viên' }).click();
-  await page.getByLabel('Mục tiêu tự học mỗi tuần').selectOption('6');
+  await expect(page.getByText('Nói (Speaking)')).toHaveCount(0);
+  await expect(page.getByText('Viết (Writing)')).toHaveCount(0);
+  await page.getByLabel('Mục tiêu mỗi tuần').selectOption('6');
   await page.getByRole('button', { name: 'Lưu thông tin học viên' }).click();
 
   await expect(profileSection.getByText('6 ngày/tuần')).toBeVisible();

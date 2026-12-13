@@ -477,18 +477,20 @@ test('phase 1 teacher ops: default meeting link, bulk apply, recurring & block-d
   await page.getByRole('button', { name: 'Lưu link mặc định', exact: true }).click();
   await expect(page.getByText('Đã lưu link phòng học mặc định.', { exact: true })).toBeVisible();
 
-  // 3. 1-click bulk apply on /teacher/hom-nay
+  // 3. /teacher/hom-nay uses balanced 6-card KPI grid without obsolete external link warning or "timeline" leak
   await page.goto('/teacher/hom-nay');
-  await page.getByRole('button', { name: 'Gán link mặc định (1)', exact: true }).click();
-  await expect(page.getByText('Đã gán link phòng học cho 1 buổi.', { exact: true })).toBeVisible();
-  expect(bulkCalls).toBe(2);
+  await expect(page.locator('.teacher-today-kpis .teacher-kpi-card')).toHaveCount(6);
+  await expect(page.getByText('Thiếu link phòng học')).toHaveCount(0);
+  await expect(page.getByText('Chưa có link phòng học')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Xem lịch dạy/ })).toBeVisible();
+  await expect(page.getByText(/timeline/i)).toHaveCount(0);
 
-  // Also test clear default link on /teacher/thong-tin & bulk apply from /teacher schedule
+  // Also test 1-click bulk apply from /teacher schedule
   lessonMissingMeetingUrl = null;
   await page.goto('/teacher');
   await page.getByRole('button', { name: 'Gán link mặc định (1)', exact: true }).click();
   await expect(page.getByText('Đã gán link phòng học cho 1 buổi.', { exact: true })).toBeVisible();
-  expect(bulkCalls).toBe(3);
+  expect(bulkCalls).toBe(2);
 
   // 4. .ics export download from /teacher
   const downloadPromise = page.waitForEvent('download');
@@ -570,7 +572,8 @@ test('phase 1 teacher ops: default meeting link, bulk apply, recurring & block-d
   await expect(page.getByText('Buổi đã dạy', { exact: true })).toBeVisible();
   await expect(page.getByText('Giờ đã dạy', { exact: true })).toBeVisible();
   await expect(page.getByText('Buổi sắp tới (3g)', { exact: true })).toBeVisible();
-  await expect(page.getByText('Hoàn thành thiếu tổng kết', { exact: true })).toBeVisible();
+  await expect(page.getByText('Thiếu tổng kết', { exact: true })).toBeVisible();
+  await expect(page.locator('#quality-month')).toHaveJSProperty('tagName', 'SELECT');
 
   // 8. Verify 320px zero horizontal overflow, dark mode, and no 700 font weight in .teacher-workspace
   await page.setViewportSize({ width: 320, height: 844 });

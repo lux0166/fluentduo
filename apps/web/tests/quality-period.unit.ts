@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultQualityMonth, qualityMonthRange } from '../src/history-data';
+import {
+  buildQualityMonthOptions,
+  defaultQualityMonth,
+  qualityMonthRange,
+} from '../src/history-data';
 
 test('quality months preserve the complete year across century and December boundaries', () => {
   for (const [month, from, to] of [
@@ -49,4 +53,25 @@ test('the default quality month respects the strictly-more-than-thirty-day final
   assert.equal(defaultQualityMonth(new Date('2026-11-13T12:00:00Z')), '2026-09');
   assert.equal(defaultQualityMonth(new Date('2026-12-01T00:00:00Z')), '2026-09');
   assert.equal(defaultQualityMonth(new Date('2026-12-01T00:00:00.001Z')), '2026-10');
+});
+
+test('buildQualityMonthOptions renders closed months in pure Vietnamese descending order and preserves valid deep links', () => {
+  const options = buildQualityMonthOptions('2026-10', '0099-12', 3);
+  assert.deepEqual(options, [
+    { value: '2026-10', label: 'Tháng 10/2026' },
+    { value: '2026-09', label: 'Tháng 09/2026' },
+    { value: '2026-08', label: 'Tháng 08/2026' },
+    { value: '2026-07', label: 'Tháng 07/2026' },
+    { value: '0099-12', label: 'Tháng 12/0099' },
+  ]);
+
+  // Clamps to valid 4-digit quality years (0001..9998) and ignores invalid deep links.
+  assert.deepEqual(buildQualityMonthOptions('0001-02', '9999-01', 5), [
+    { value: '0001-02', label: 'Tháng 02/0001' },
+    { value: '0001-01', label: 'Tháng 01/0001' },
+  ]);
+  assert.deepEqual(buildQualityMonthOptions('2026-10', 'not-a-month', 1), [
+    { value: '2026-10', label: 'Tháng 10/2026' },
+    { value: '2026-09', label: 'Tháng 09/2026' },
+  ]);
 });

@@ -4,6 +4,7 @@ import { collectPages, request, useLoad } from './api';
 import type { Output, User } from './api';
 import { fullDay, timeLabel } from './dates';
 import {
+  buildQualityMonthOptions,
   defaultHistoryRange,
   defaultQualityMonth,
   historyRange,
@@ -42,10 +43,6 @@ function TeacherQualityPulseCard({ userId }: { userId: string }) {
       <div className="panel-heading">
         <div>
           <h2 id="quality-pulse-title">Nhịp độ hài lòng 30 ngày (ẩn danh)</h2>
-          <p className="muted">
-            Tổng hợp trượt 30 ngày gần nhất; chỉ hiển thị điểm khi đạt tối thiểu 5 phản hồi từ ít
-            nhất 3 học viên khác nhau và không bao giờ lộ tên hay nhận xét riêng lẻ.
-          </p>
         </div>
       </div>
       {pulse.result.state !== 'ready' ? (
@@ -59,9 +56,8 @@ function TeacherQualityPulseCard({ userId }: { userId: string }) {
         data &&
         (data.insufficient_data ? (
           <p className="quality-info">
-            Chưa đủ ngưỡng ẩn danh để hiển thị điểm 30 ngày (cần ít nhất{' '}
-            {data.minimum_feedback_count} phản hồi từ tối thiểu {data.minimum_distinct_students} học
-            viên khác nhau). Tỷ lệ hoàn thành hiện tại:{' '}
+            Chưa đủ dữ liệu ẩn danh (cần tối thiểu {data.minimum_feedback_count} phản hồi từ{' '}
+            {data.minimum_distinct_students} học viên) · Hoàn thành:{' '}
             {data.teacher_completion_rate === null
               ? 'Chưa có dữ liệu'
               : percent.format(data.teacher_completion_rate)}
@@ -257,31 +253,27 @@ export function TeachingQuality({ user, role }: { user: User; role?: 'admin' | '
                   </Field>
                 ))
               ) : (
-                <Field
-                  id="quality-month"
-                  label="Tháng thống kê"
-                  help={
-                    /^\d{4}-\d{2}$/.test(values.month)
-                      ? `Đang chọn: Tháng ${values.month.slice(5, 7)}/${values.month.slice(0, 4)}`
-                      : undefined
-                  }
-                  error={errors.month}
-                >
-                  <input
+                <Field id="quality-month" label="Tháng thống kê" error={errors.month}>
+                  <select
                     id="quality-month"
-                    type="month"
                     value={values.month}
                     onChange={(event) => setValues({ ...values, month: event.target.value })}
                     aria-invalid={Boolean(errors.month)}
                     aria-describedby={errors.month ? 'quality-month-error' : undefined}
-                  />
+                  >
+                    {buildQualityMonthOptions(defaultMonth, values.month).map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
               )}
             </div>
             <p className="muted">
               {admin
                 ? 'Tối đa 90 ngày, tính cả ngày bắt đầu và kết thúc. Giờ Việt Nam.'
-                : 'Giáo viên xem báo cáo theo tháng đã chốt sau khi kết thúc tháng hơn 30 ngày. Số liệu phản hồi hiển thị khi có ít nhất 3 học viên khác nhau gửi phản hồi.'}
+                : 'Chỉ hiển thị tháng đã chốt hơn 30 ngày · Giờ Việt Nam.'}
             </p>
             <div className="form-actions">
               <button className="button primary" disabled={result.state === 'loading'}>

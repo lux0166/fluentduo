@@ -144,17 +144,20 @@ export function TeacherMonthlySummary() {
                   (summary.completed_missing_notes > 0 ? ' is-attention' : '')
                 }
               >
-                <dt>Hoàn thành thiếu tổng kết</dt>
+                <dt>Thiếu tổng kết</dt>
                 <dd>{summary.completed_missing_notes}</dd>
               </div>
               {summary.hourly_rate_vnd !== undefined && (
                 <div className="monthly-summary-card">
-                  <dt>Thù lao tạm tính ({formatVnd(summary.hourly_rate_vnd)}/giờ)</dt>
+                  <dt>Thù lao tạm tính</dt>
                   <dd>
                     {summary.estimated_payout_vnd !== undefined
                       ? formatVnd(summary.estimated_payout_vnd)
                       : '—'}
                   </dd>
+                  <span className="monthly-summary-sub">
+                    {formatVnd(summary.hourly_rate_vnd)}/giờ
+                  </span>
                 </div>
               )}
             </dl>
