@@ -11,6 +11,7 @@ import {
 } from '../src/components/ai-typewriter-utils';
 import { isAssessmentTimeoutError } from '../src/assessment/deep-assessment-state';
 import { AiTypewriterText } from '../src/components/ai-typewriter-text';
+import { errorMessage } from '../src/copy';
 
 test('splitTypewriterChunks preserves Vietnamese Unicode diacritics, arrows, and exact whitespace', () => {
   const input = 'Trình độ A2 → B1 (67%): cần luyện Hỏi – đáp và Ngữ pháp.';
@@ -89,18 +90,33 @@ test('buildProposalAiSummary summarizes CEFR target, cadence, priority focus, an
   assert.ok(summary.includes('Nói, Viết'));
 });
 
-test('AiTypewriterText renders full text synchronously in SSR without caret and provides sr-only copy', () => {
+test('AiTypewriterText renders full text synchronously in SSR without caret or duplicate sr-only/sizer copies', () => {
+  const sample = 'Phân tích AI hoàn tất cho lộ trình A2 → B1.';
   const html = renderToStaticMarkup(
     createElement(AiTypewriterText, {
-      text: 'Phân tích AI hoàn tất cho lộ trình A2 → B1.',
+      text: sample,
       storageKey: 'test-ssr-key',
     }),
   );
 
-  assert.ok(html.includes('Phân tích AI hoàn tất cho lộ trình A2 → B1.'));
-  assert.ok(html.includes('sr-only'));
+  assert.equal(
+    html.split(sample).length - 1,
+    1,
+    `Completed AiTypewriterText must render text exactly once in DOM, got: ${html}`,
+  );
+  assert.equal(html.includes('sr-only'), false);
+  assert.equal(html.includes('fd-typewriter-sizer'), false);
+  assert.equal(html.includes('aria-hidden="true"'), false);
   assert.equal(html.includes('fd-typewriter-caret'), false);
   assert.equal(html.includes('Hiện toàn bộ'), false);
+});
+
+test('error copy for LESSON_VOCAB_LIMIT_REACHED and INVALID_TIMEZONE avoids Active Recall and IANA jargon', () => {
+  const vocabErr = errorMessage(Object.assign(new Error(), { code: 'LESSON_VOCAB_LIMIT_REACHED' }));
+  const tzErr = errorMessage(Object.assign(new Error(), { code: 'INVALID_TIMEZONE' }));
+  assert.equal(vocabErr.includes('Active Recall'), false, vocabErr);
+  assert.ok(vocabErr.includes('Sổ ôn tập'), vocabErr);
+  assert.equal(tzErr.includes('IANA'), false, tzErr);
 });
 
 test('buildLiveAiEvaluationText composes real ai_live commentary without duplication and returns null for deterministic fallback', () => {

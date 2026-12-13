@@ -241,7 +241,7 @@ const errors: Record<string, string> = {
   REVIEW_CARD_LIMIT_REACHED:
     'Sổ từ tự tạo của hồ sơ này đã đạt giới hạn 500 thẻ. Bạn có thể chỉnh sửa trực tiếp các thẻ đã lưu.',
   LESSON_VOCAB_LIMIT_REACHED:
-    'Buổi học này đã đạt giới hạn tối đa 20 thẻ từ vựng được đẩy vào Sổ Active Recall.',
+    'Buổi học này đã đạt giới hạn tối đa 20 thẻ từ vựng được đẩy vào Sổ ôn tập.',
   TEACHER_VOCAB_LIMIT_REACHED:
     'Sổ từ do giảng viên gửi của hồ sơ này đã đạt giới hạn 200 thẻ. Học viên có thể lưu trữ bớt thẻ cũ trước khi thêm mới.',
   CARD_TEXT_IMMUTABLE:
@@ -316,7 +316,7 @@ const errors: Record<string, string> = {
     'Một đề đã có cùng ID nhưng nội dung khác. Hãy cập nhật ID trong tệp.',
   PRACTICE_BANK_CONTENT_UNAVAILABLE: 'Chưa thể xác minh nội dung đã lưu của đề.',
   INVALID_LESSON_DURATION: 'Thời lượng buổi học không khớp với cấu hình của khóa học.',
-  INVALID_TIMEZONE: 'Múi giờ IANA không hợp lệ.',
+  INVALID_TIMEZONE: 'Múi giờ chưa hợp lệ.',
   DAILY_LESSON_LIMIT_REACHED: 'Giáo viên đã đạt giới hạn số buổi học trong ngày.',
   SUBSTITUTE_REQUEST_EXISTS: 'Buổi học này đã có yêu cầu nhờ dạy thay đang xử lý.',
   SELF_SUBSTITUTE_NOT_ALLOWED: 'Bạn không thể tự nhận yêu cầu dạy thay của chính mình.',

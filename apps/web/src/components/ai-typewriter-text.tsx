@@ -90,18 +90,22 @@ export function AiTypewriterText({
           )}
         </div>
       )}
-      <span className="sr-only">{text}</span>
-      <div
-        className="fd-typewriter"
-        aria-hidden="true"
-        onClick={done ? undefined : handleRevealAll}
-      >
-        <span className="fd-typewriter-sizer">{text}</span>
-        <span className="fd-typewriter-live">
-          {visibleText}
-          {!done && <span className="fd-typewriter-caret" />}
-        </span>
-      </div>
+      {done ? (
+        <div className="fd-typewriter">
+          <span className="fd-typewriter-live">{text}</span>
+        </div>
+      ) : (
+        <>
+          <span className="sr-only">{text}</span>
+          <div className="fd-typewriter" aria-hidden="true" onClick={handleRevealAll}>
+            <span className="fd-typewriter-sizer">{text}</span>
+            <span className="fd-typewriter-live">
+              {visibleText}
+              <span className="fd-typewriter-caret" />
+            </span>
+          </div>
+        </>
+      )}
       {!header && !done && (
         <button type="button" className="fd-typewriter-skip" onClick={handleRevealAll}>
           Hiện toàn bộ

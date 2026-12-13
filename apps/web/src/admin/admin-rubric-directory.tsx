@@ -686,7 +686,7 @@ export function AdminRubricDirectory() {
                     <TextInput
                       id="rubric-edit-title"
                       value={editor.title}
-                      placeholder="General Communication v2"
+                      placeholder="Giao tiếp tổng quát (mẫu mới)"
                       onChange={(e) =>
                         setEditor((prev) => (prev ? { ...prev, title: e.target.value } : prev))
                       }
