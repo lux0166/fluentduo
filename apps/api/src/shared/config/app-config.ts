@@ -108,6 +108,9 @@ export function isUnsupportedChatTemplateKwargsError(errorText: string): boolean
 
 export const SANDBOX_WEBHOOK_FALLBACK_SECRET = 'fluentduo-sandbox-webhook-secret';
 export const SANDBOX_CLASSROOM_WEBHOOK_SECRET = 'fluentduo-sandbox-classroom-webhook-secret';
+export const SANDBOX_BILLING_BANK_BIN = '970422';
+export const SANDBOX_BILLING_BANK_ACCOUNT = '0000123456789';
+export const SANDBOX_BILLING_BANK_ACCOUNT_NAME = 'FLUENTDUO EDUCATION';
 
 const r2EnvShape = {
   R2_STORAGE_MODE: z.enum(['disabled', 'local', 'r2']).default('disabled'),
@@ -209,16 +212,23 @@ const envSchema = z
     SESSION_HOURS: z.coerce.number().int().min(1).max(24).default(12),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(2).default(0),
 
+    BILLING_COLLECTION_ENABLED: emptyToUndefined(booleanEnv('true')),
     BILLING_WEBHOOK_PROVIDER: z.enum(['vietqr_sepay', 'vietqr_sandbox']).default('vietqr_sandbox'),
-    BILLING_BANK_BIN: z
-      .string()
-      .regex(/^\d{6}$/)
-      .default('970422'),
-    BILLING_BANK_ACCOUNT: z
-      .string()
-      .regex(/^[A-Z0-9]{6,24}$/)
-      .default('0000123456789'),
-    BILLING_BANK_ACCOUNT_NAME: z.string().trim().min(1).max(120).default('FLUENTDUO EDUCATION'),
+    BILLING_BANK_BIN: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/)
+        .optional(),
+    ),
+    BILLING_BANK_ACCOUNT: emptyToUndefined(
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Z0-9]{6,24}$/)
+        .optional(),
+    ),
+    BILLING_BANK_ACCOUNT_NAME: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     BILLING_WEBHOOK_SECRET: emptyToUndefined(
       z
         .string()
@@ -498,6 +508,13 @@ const envSchema = z
             'BILLING_WEBHOOK_SECRET (at least 32 non-sandbox characters) is required in production',
         });
       }
+      if (data.BILLING_BANK_ACCOUNT === SANDBOX_BILLING_BANK_ACCOUNT) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BILLING_BANK_ACCOUNT'],
+          message: 'BILLING_BANK_ACCOUNT cannot use the sandbox placeholder account in production',
+        });
+      }
       if (data.AI_EXECUTION_MODE === 'fixture') {
         ctx.addIssue({
           code: 'custom',
@@ -736,6 +753,21 @@ export class AppConfig {
       classroomDefaults = { CLASSROOM_PROVIDER: 'livekit' };
     }
 
+    const nonProdBillingBankDefaults: Partial<NodeJS.ProcessEnv> =
+      input.NODE_ENV === 'production'
+        ? {}
+        : {
+            ...(!input.BILLING_BANK_BIN?.trim()
+              ? { BILLING_BANK_BIN: SANDBOX_BILLING_BANK_BIN }
+              : {}),
+            ...(!input.BILLING_BANK_ACCOUNT?.trim()
+              ? { BILLING_BANK_ACCOUNT: SANDBOX_BILLING_BANK_ACCOUNT }
+              : {}),
+            ...(!input.BILLING_BANK_ACCOUNT_NAME?.trim()
+              ? { BILLING_BANK_ACCOUNT_NAME: SANDBOX_BILLING_BANK_ACCOUNT_NAME }
+              : {}),
+          };
+
     const normalizedInput: NodeJS.ProcessEnv =
       input.NODE_ENV === 'production'
         ? {
@@ -746,6 +778,7 @@ export class AppConfig {
           }
         : {
             ...input,
+            ...nonProdBillingBankDefaults,
             ...classroomDefaults,
           };
     const result = envSchema.safeParse(normalizedInput);

@@ -5,6 +5,7 @@ import {
   IconCash,
   IconChevronDown,
   IconCopy,
+  IconExternalLink,
   IconFileTypePdf,
   IconGift,
   IconQrcode,
@@ -31,11 +32,16 @@ import {
   formatPaymentReferenceLabel,
   formatVnd,
   gatewayProviderLabel,
+  gatewaySubmitLabel,
+  isBillingPauseCode,
   isFreeTrialBillingEnrollment,
+  isVietQrGateway,
+  resolveEnabledGateways,
 } from './billing-types';
 import type {
   CreditLotsResponse,
   GatewayProvider,
+  OrderQuote,
   PaymentOrder,
   ReferralSummary,
   RefundQuote,
@@ -78,7 +84,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
-type OrderQuote = Output<'/api/v1/enrollments/{id}/payment-order-quote'>;
 type PaymentsPage = Output<'/api/v1/payment-records'>;
 type CreditLedgerSnapshot = Output<'/api/v1/enrollments/{id}/credit-ledger'>;
 
@@ -196,6 +201,23 @@ export function LearnerBillingConsole({
       : customQuote.result.state === 'ready'
         ? customQuote.result.data
         : undefined;
+
+  const { collectionEnabled, gateways: enabledGateways } = resolveEnabledGateways(
+    quote ?? initialQuote,
+  );
+  const selectedGateway: GatewayProvider | undefined =
+    gatewayProvider !== 'default' && enabledGateways.includes(gatewayProvider)
+      ? gatewayProvider
+      : enabledGateways[0];
+  const blockedQuoteCode =
+    defaults.result.state === 'ready'
+      ? (defaults.result.data?.blocked_code ??
+        (!collectionEnabled
+          ? 'BILLING_COLLECTION_DISABLED'
+          : enabledGateways.length === 0
+            ? 'BILLING_BANK_NOT_CONFIGURED'
+            : 'REQUEST_FAILED'))
+      : 'REQUEST_FAILED';
 
   const recordsLoad = useLoad(`${recordsPath}:${revision}`, (signal) =>
     request<PaymentsPage>(recordsPath, { signal }),
@@ -412,7 +434,20 @@ export function LearnerBillingConsole({
 
   function handleCreateOrder(event: React.FormEvent) {
     event.preventDefault();
-    if (!quote?.available || (firstPurchase && pendingOrder)) return;
+    if (
+      !quote?.available ||
+      !collectionEnabled ||
+      !selectedGateway ||
+      (firstPurchase && pendingOrder)
+    ) {
+      return;
+    }
+    const explicitGateway =
+      Array.isArray(quote.available_gateways) && quote.available_gateways.includes(selectedGateway)
+        ? selectedGateway
+        : gatewayProvider !== 'default'
+          ? gatewayProvider
+          : undefined;
     setOrderNotice('');
     void createOrderAction.run(
       async () => {
@@ -424,7 +459,7 @@ export function LearnerBillingConsole({
               enrollment_id: enrollment.id,
               credit_units: quote.credit_units,
               ...(effectiveAppliedVoucher ? { voucher_code: effectiveAppliedVoucher.code } : {}),
-              ...(gatewayProvider !== 'default' ? { gateway_provider: gatewayProvider } : {}),
+              ...(explicitGateway ? { gateway_provider: explicitGateway } : {}),
             },
           },
           true,
@@ -732,7 +767,7 @@ export function LearnerBillingConsole({
                   </InfoTip>
                 </div>
                 {unitPrice != null && (
-                  <Badge variant="outline" className="tabular-nums">
+                  <Badge variant="outline" className="tabular-nums whitespace-nowrap">
                     {formatVnd(unitPrice)} / buổi
                   </Badge>
                 )}
@@ -776,7 +811,10 @@ export function LearnerBillingConsole({
                     retry: defaults.reload,
                   })}
                 />
-              ) : defaults.result.data?.can_choose_credit_units ? (
+              ) : defaults.result.data?.can_choose_credit_units &&
+                collectionEnabled &&
+                enabledGateways.length > 0 &&
+                selectedGateway ? (
                 <form className="flex flex-col gap-4" onSubmit={handleCreateOrder}>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     {presets.length > 0 && (
@@ -862,15 +900,16 @@ export function LearnerBillingConsole({
                     <Field id={`gateway-select-${enrollment.id}`} label="Cổng thanh toán">
                       <NativeSelect
                         id={`gateway-select-${enrollment.id}`}
-                        value={gatewayProvider}
+                        value={selectedGateway}
                         onChange={(event) =>
-                          setGatewayProvider(event.target.value as 'default' | GatewayProvider)
+                          setGatewayProvider(event.target.value as GatewayProvider)
                         }
                       >
-                        <option value="default">VietQR (Mặc định)</option>
-                        <option value="vnpay">VNPay</option>
-                        <option value="momo">Ví MoMo</option>
-                        <option value="stripe">Thẻ quốc tế (Stripe)</option>
+                        {enabledGateways.map((provider) => (
+                          <option key={provider} value={provider}>
+                            {gatewayProviderLabel(provider)}
+                          </option>
+                        ))}
                       </NativeSelect>
                     </Field>
                   </div>
@@ -898,23 +937,26 @@ export function LearnerBillingConsole({
                       <div className="flex flex-wrap items-baseline gap-2">
                         {effectiveAppliedVoucher ? (
                           <>
-                            <span className="text-sm text-muted-foreground line-through tabular-nums">
+                            <span className="text-sm text-muted-foreground line-through tabular-nums whitespace-nowrap">
                               {formatVnd(effectiveAppliedVoucher.gross_amount_vnd)}
                             </span>
-                            <strong className="text-xl font-bold text-foreground tabular-nums">
+                            <strong className="text-xl font-bold text-foreground tabular-nums whitespace-nowrap">
                               {formatVnd(effectiveAppliedVoucher.final_amount_vnd)}
                             </strong>
-                            <Badge variant="secondary" className="font-mono text-xs">
+                            <Badge
+                              variant="secondary"
+                              className="font-mono text-xs whitespace-nowrap"
+                            >
                               -{formatVnd(effectiveAppliedVoucher.discount_vnd)}
                             </Badge>
                           </>
                         ) : (
-                          <strong className="text-xl font-bold text-foreground tabular-nums">
+                          <strong className="text-xl font-bold text-foreground tabular-nums whitespace-nowrap">
                             {quote?.amount_vnd != null ? formatVnd(quote.amount_vnd) : 'Đang tính…'}
                           </strong>
                         )}
                         {quote?.credit_units != null && (
-                          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                          <span className="text-xs font-medium text-muted-foreground tabular-nums whitespace-nowrap">
                             {quote.credit_units} buổi
                           </span>
                         )}
@@ -934,17 +976,26 @@ export function LearnerBillingConsole({
                         Boolean(firstPurchase && pendingOrder)
                       }
                     >
-                      <IconQrcode data-icon="inline-start" aria-hidden="true" />
-                      <span>
-                        {createOrderAction.busy ? 'Đang tạo mã…' : 'Tạo mã VietQR thanh toán'}
-                      </span>
+                      {isVietQrGateway(selectedGateway) ? (
+                        <IconQrcode data-icon="inline-start" aria-hidden="true" />
+                      ) : (
+                        <IconExternalLink data-icon="inline-start" aria-hidden="true" />
+                      )}
+                      <span>{gatewaySubmitLabel(selectedGateway, createOrderAction.busy)}</span>
                     </Button>
                   </div>
                 </form>
               ) : (
-                <Notice error>
+                <Notice
+                  tone={
+                    isBillingPauseCode(blockedQuoteCode) || !collectionEnabled ? 'warning' : 'error'
+                  }
+                >
                   {billingErrorMessage(
-                    new ApiError(defaults.result.data?.blocked_code ?? 'REQUEST_FAILED', 409),
+                    new ApiError(
+                      blockedQuoteCode,
+                      isBillingPauseCode(blockedQuoteCode) || !collectionEnabled ? 503 : 409,
+                    ),
                     errorMessage,
                   )}
                 </Notice>
@@ -1030,23 +1081,26 @@ export function LearnerBillingConsole({
                       <div className="divide-y divide-border border-t border-border">
                         {orders.map((order) => (
                           <div
-                            className="flex flex-wrap items-center justify-between gap-3 py-3"
+                            className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                             key={order.id}
                           >
                             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <strong className="flex flex-wrap items-baseline gap-x-1.5 text-sm font-semibold tabular-nums text-foreground">
+                              <strong className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm font-semibold tabular-nums text-foreground">
                                 <span className="font-mono whitespace-nowrap">
                                   {order.order_code}
                                 </span>
-                                <span>
-                                  · {formatVnd(order.amount_vnd)} ({order.credit_units} buổi)
+                                <span className="whitespace-nowrap">
+                                  {formatVnd(order.amount_vnd)}
+                                </span>
+                                <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
+                                  ({order.credit_units} buổi)
                                 </span>
                               </strong>
                               <span className="block text-xs text-muted-foreground tabular-nums">
                                 {fullDay(order.created_at)}
                               </span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                               <OrderStatusBadge status={order.status} />
                               <Button
                                 type="button"
@@ -1093,20 +1147,29 @@ export function LearnerBillingConsole({
                       <div className="divide-y divide-border border-t border-border">
                         {recordsLoad.result.data.items.map((record) => (
                           <div
-                            className="flex flex-wrap items-center justify-between gap-3 py-3"
+                            className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                             key={record.id}
                           >
                             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <strong className="block text-sm font-semibold tabular-nums text-foreground">
-                                {formatVnd(record.amount_vnd)} · {record.credit_units} buổi
+                              <strong className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm font-semibold tabular-nums text-foreground">
+                                <span className="whitespace-nowrap">
+                                  {formatVnd(record.amount_vnd)}
+                                </span>
+                                <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
+                                  {record.credit_units} buổi
+                                </span>
                               </strong>
-                              <span className="block text-xs text-muted-foreground tabular-nums">
-                                {record.method === 'cash'
-                                  ? 'Tiền mặt'
-                                  : record.method === 'complimentary'
-                                    ? 'Tặng / Miễn phí'
-                                    : 'Chuyển khoản'}{' '}
-                                · {calendarDate(record.created_at)}
+                              <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
+                                <span className="whitespace-nowrap">
+                                  {record.method === 'cash'
+                                    ? 'Tiền mặt'
+                                    : record.method === 'complimentary'
+                                      ? 'Tặng / Miễn phí'
+                                      : 'Chuyển khoản'}
+                                </span>
+                                <span className="whitespace-nowrap">
+                                  · {calendarDate(record.created_at)}
+                                </span>
                               </span>
                               <span
                                 className={cn(
@@ -1117,7 +1180,7 @@ export function LearnerBillingConsole({
                                 {formatPaymentReferenceLabel(record.reference)}
                               </span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                               <PaymentStatusBadge status={record.status} />
                               {record.status === 'confirmed' && (
                                 <>
@@ -1240,12 +1303,17 @@ export function LearnerBillingConsole({
                     <div className="divide-y divide-border border-t border-border">
                       {refundRequests.map((refund) => (
                         <div
-                          className="flex flex-wrap items-start justify-between gap-3 py-3.5"
+                          className="flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
                           key={refund.id}
                         >
                           <div className="flex min-w-0 flex-1 flex-col gap-1">
-                            <strong className="block text-sm font-semibold tabular-nums text-foreground">
-                              {refund.units} buổi · {formatVnd(refund.amount_vnd)}
+                            <strong className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm font-semibold tabular-nums text-foreground">
+                              <span className="whitespace-nowrap">
+                                {formatVnd(refund.amount_vnd)}
+                              </span>
+                              <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
+                                {refund.units} buổi
+                              </span>
                             </strong>
                             <span className="block text-xs text-muted-foreground">
                               {refund.reason} · {fullDay(refund.created_at)}
@@ -1401,7 +1469,7 @@ export function LearnerBillingConsole({
                               <strong className="font-semibold text-foreground">
                                 Còn {alloc.available}/{lot.total_units} buổi
                               </strong>
-                              <span className="text-muted-foreground">
+                              <span className="text-muted-foreground whitespace-nowrap">
                                 {formatVnd(lot.amount_vnd)}
                               </span>
                             </div>
@@ -1530,7 +1598,7 @@ export function LearnerBillingConsole({
                         >
                           <div className="flex items-center justify-between gap-2 text-sm">
                             <span className="text-muted-foreground">Hoàn dự kiến</span>
-                            <strong className="font-semibold tabular-nums text-foreground">
+                            <strong className="font-semibold tabular-nums whitespace-nowrap text-foreground">
                               {formatVnd(refundQuoteLoad.result.data.amount_vnd)}
                             </strong>
                           </div>
@@ -1657,11 +1725,14 @@ export function LearnerBillingConsole({
                         {pendingRefunds.map((refund) => (
                           <div
                             key={refund.id}
-                            className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-0"
+                            className="flex flex-col gap-2 py-2.5 first:pt-1 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                           >
                             <div className="min-w-0 flex-1">
-                              <strong className="block text-xs font-semibold tabular-nums text-foreground">
-                                {refund.units} buổi · {formatVnd(refund.amount_vnd)}
+                              <strong className="flex flex-wrap items-baseline gap-x-1.5 text-xs font-semibold tabular-nums text-foreground">
+                                <span className="whitespace-nowrap">{refund.units} buổi</span>
+                                <span className="whitespace-nowrap">
+                                  {formatVnd(refund.amount_vnd)}
+                                </span>
                               </strong>
                               <span className="block truncate text-xs text-muted-foreground">
                                 {refund.reason}

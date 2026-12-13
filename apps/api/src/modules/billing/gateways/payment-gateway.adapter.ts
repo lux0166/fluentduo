@@ -27,6 +27,7 @@ export interface GatewayWebhookVerificationContext {
 
 export interface PaymentGatewayAdapter {
   readonly provider: GatewayProvider;
+  isCheckoutEnabled(): boolean;
   buildCheckoutUrl(input: GatewayCheckoutRequest): string | null;
   verifyWebhookSignature(ctx: GatewayWebhookVerificationContext): boolean;
   normalizeWebhookPayload(
@@ -146,15 +147,28 @@ export function signStripeWebhookPayload(
 export class VnPayGatewayAdapter implements PaymentGatewayAdapter {
   readonly provider = 'vnpay' as const;
   constructor(
-    private readonly options: { tmnCode?: string; hashSecret?: string; returnUrl?: string } = {},
+    private readonly options: {
+      tmnCode?: string;
+      hashSecret?: string;
+      returnUrl?: string;
+      isProduction?: boolean;
+    } = {},
   ) {}
 
-  buildCheckoutUrl(input: GatewayCheckoutRequest): string {
+  isCheckoutEnabled(): boolean {
+    // Only sandbox checkout URL generation is implemented; never emit sandbox URLs in production or without real credentials.
+    return Boolean(!this.options.isProduction && this.options.tmnCode && this.options.hashSecret);
+  }
+
+  buildCheckoutUrl(input: GatewayCheckoutRequest): string | null {
+    if (!this.isCheckoutEnabled() || !this.options.tmnCode || !this.options.hashSecret) {
+      return null;
+    }
     const returnUrl = this.options.returnUrl ?? `${input.appOrigin}/student/hoc-phi`;
     const params: Record<string, string> = {
       vnp_Version: '2.1.0',
       vnp_Command: 'pay',
-      vnp_TmnCode: this.options.tmnCode ?? 'FLUENTDUO',
+      vnp_TmnCode: this.options.tmnCode,
       vnp_Amount: String(input.amountVnd * 100),
       vnp_CurrCode: 'VND',
       vnp_TxnRef: input.orderCode,
@@ -166,11 +180,8 @@ export class VnPayGatewayAdapter implements PaymentGatewayAdapter {
       vnp_ExpireDate: formatVnPayTimestamp(input.expiresAt),
     };
     const query = buildVnPayCanonicalQuery(params);
-    if (this.options.hashSecret) {
-      const hash = signVnPayParams(params, this.options.hashSecret);
-      return `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?${query}&vnp_SecureHash=${hash}`;
-    }
-    return `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?${query}`;
+    const hash = signVnPayParams(params, this.options.hashSecret);
+    return `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?${query}&vnp_SecureHash=${hash}`;
   }
 
   verifyWebhookSignature(ctx: GatewayWebhookVerificationContext): boolean {
@@ -232,13 +243,27 @@ export class MoMoGatewayAdapter implements PaymentGatewayAdapter {
       accessKey?: string;
       secretKey?: string;
       redirectUrl?: string;
+      isProduction?: boolean;
     } = {},
   ) {}
 
-  buildCheckoutUrl(input: GatewayCheckoutRequest): string {
+  isCheckoutEnabled(): boolean {
+    // Only non-production test redirect URL generation is implemented; never emit test-payment.momo.vn in production or without credentials.
+    return Boolean(
+      !this.options.isProduction &&
+      this.options.partnerCode &&
+      this.options.accessKey &&
+      this.options.secretKey,
+    );
+  }
+
+  buildCheckoutUrl(input: GatewayCheckoutRequest): string | null {
+    if (!this.isCheckoutEnabled() || !this.options.partnerCode) {
+      return null;
+    }
     const redirectUrl = this.options.redirectUrl ?? `${input.appOrigin}/student/hoc-phi`;
     const params = new URLSearchParams({
-      partnerCode: this.options.partnerCode ?? 'MOMO_FLUENTDUO',
+      partnerCode: this.options.partnerCode,
       orderId: input.orderCode,
       amount: String(input.amountVnd),
       orderInfo: `Thanh toan ${input.orderCode}`,
@@ -304,9 +329,26 @@ export class MoMoGatewayAdapter implements PaymentGatewayAdapter {
 
 export class StripeGatewayAdapter implements PaymentGatewayAdapter {
   readonly provider = 'stripe' as const;
-  constructor(private readonly options: { successUrl?: string } = {}) {}
+  constructor(
+    private readonly options: {
+      secretKey?: string;
+      webhookSecret?: string;
+      successUrl?: string;
+      isProduction?: boolean;
+    } = {},
+  ) {}
 
-  buildCheckoutUrl(input: GatewayCheckoutRequest): string {
+  isCheckoutEnabled(): boolean {
+    // No live Stripe Checkout Sessions API call is wired yet; disable in production and when credentials are absent.
+    return Boolean(
+      !this.options.isProduction && this.options.secretKey && this.options.webhookSecret,
+    );
+  }
+
+  buildCheckoutUrl(input: GatewayCheckoutRequest): string | null {
+    if (!this.isCheckoutEnabled()) {
+      return null;
+    }
     const successUrl = this.options.successUrl ?? `${input.appOrigin}/student/hoc-phi`;
     const params = new URLSearchParams({
       client_reference_id: input.orderCode,
@@ -393,10 +435,12 @@ export class GatewayAdapterRegistry {
 
   constructor(@Optional() @Inject(AppConfig) private readonly config?: AppConfig) {
     const env = config?.env;
+    const isProduction = env?.NODE_ENV === 'production';
     this.adapters = new Map<GatewayProvider, PaymentGatewayAdapter>([
       [
         'vnpay',
         new VnPayGatewayAdapter({
+          isProduction,
           ...(env?.VNPAY_TMN_CODE ? { tmnCode: env.VNPAY_TMN_CODE } : {}),
           ...(env?.VNPAY_HASH_SECRET ? { hashSecret: env.VNPAY_HASH_SECRET } : {}),
           ...(env?.VNPAY_RETURN_URL ? { returnUrl: env.VNPAY_RETURN_URL } : {}),
@@ -405,6 +449,7 @@ export class GatewayAdapterRegistry {
       [
         'momo',
         new MoMoGatewayAdapter({
+          isProduction,
           ...(env?.MOMO_PARTNER_CODE ? { partnerCode: env.MOMO_PARTNER_CODE } : {}),
           ...(env?.MOMO_ACCESS_KEY ? { accessKey: env.MOMO_ACCESS_KEY } : {}),
           ...(env?.MOMO_SECRET_KEY ? { secretKey: env.MOMO_SECRET_KEY } : {}),
@@ -414,6 +459,9 @@ export class GatewayAdapterRegistry {
       [
         'stripe',
         new StripeGatewayAdapter({
+          isProduction,
+          ...(env?.STRIPE_SECRET_KEY ? { secretKey: env.STRIPE_SECRET_KEY } : {}),
+          ...(env?.STRIPE_WEBHOOK_SECRET ? { webhookSecret: env.STRIPE_WEBHOOK_SECRET } : {}),
           ...(env?.STRIPE_SUCCESS_URL ? { successUrl: env.STRIPE_SUCCESS_URL } : {}),
         }),
       ],
@@ -422,6 +470,16 @@ export class GatewayAdapterRegistry {
 
   getAdapter(provider: GatewayProvider): PaymentGatewayAdapter | undefined {
     return this.adapters.get(provider);
+  }
+
+  isGatewayCheckoutEnabled(provider: GatewayProvider): boolean {
+    return this.adapters.get(provider)?.isCheckoutEnabled() ?? false;
+  }
+
+  listEnabledExternalGateways(): GatewayProvider[] {
+    return (['vnpay', 'momo', 'stripe'] as const).filter((provider) =>
+      this.isGatewayCheckoutEnabled(provider),
+    );
   }
 
   resolveWebhookSecret(provider: GatewayProvider): {

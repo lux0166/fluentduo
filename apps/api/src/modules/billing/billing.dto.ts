@@ -86,6 +86,8 @@ export const paymentOrderQuoteOutput = z
     discount_vnd: money.optional(),
     voucher_code: z.string().nullable().optional(),
     voucher_blocked_code: z.string().nullable().optional(),
+    collection_enabled: z.boolean().optional(),
+    available_gateways: z.array(gatewayProviderSchema).optional(),
     credit_units: count,
     min_credit_units: count,
     max_credit_units: count,

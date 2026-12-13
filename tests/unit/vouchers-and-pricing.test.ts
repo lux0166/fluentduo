@@ -273,7 +273,7 @@ test('buildInvoicePdfBuffer outputs a structurally valid %PDF-1.4 document witho
   assert.ok(text.includes('/Type /Catalog'));
   assert.ok(text.includes('/Type /Page'));
   assert.ok(text.includes('INV-20261101-AB12CD'));
-  assert.ok(text.includes('900,000 VND'));
+  assert.ok(text.includes('900.000 VND'));
   assert.ok(text.includes('xref\n'));
   assert.ok(text.includes('startxref\n'));
   assert.ok(text.trimEnd().endsWith('%%EOF'));

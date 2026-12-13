@@ -4,7 +4,12 @@ import type { z } from 'zod';
 import type { Actor } from '../../shared/authorization/actor';
 import { isAdminWithAnyPermission, isAdminWithPermission } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
-import { AppConfig } from '../../shared/config/app-config';
+import {
+  AppConfig,
+  SANDBOX_BILLING_BANK_ACCOUNT,
+  SANDBOX_BILLING_BANK_ACCOUNT_NAME,
+  SANDBOX_BILLING_BANK_BIN,
+} from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import {
   dispatchPaymentConfirmedEmail,
@@ -45,6 +50,10 @@ import { WebhookReconciliationService } from './webhook-reconciliation.service';
 
 export type PaymentOrderDto = z.infer<typeof paymentOrderOutput>;
 
+export function isVietQrGatewayProvider(provider: string): boolean {
+  return provider === 'vietqr_sepay' || provider === 'vietqr_sandbox';
+}
+
 export function canCancelPaymentOrder(actor: Actor, enrollmentStudentId: string): boolean {
   return (
     isAdminWithPermission(actor, 'billing.manage') ||
@@ -62,24 +71,39 @@ export function toPaymentOrderDto(
     >,
   canCancel = true,
   sandboxCheckoutEnabled?: boolean,
+  isProduction = false,
 ): PaymentOrderDto {
+  const gatewayProvider = row.gateway_provider ?? (row.provider as GatewayProvider);
+  const isVietQr = isVietQrGatewayProvider(gatewayProvider);
+  const isBlockedProdPlaceholder =
+    isProduction && row.account_number.trim() === SANDBOX_BILLING_BANK_ACCOUNT;
+  const hasValidVietQrBank =
+    isVietQr &&
+    !isBlockedProdPlaceholder &&
+    /^\d{6}$/.test(row.bank_bin) &&
+    /^[A-Z0-9]{6,24}$/.test(row.account_number);
   return {
     ...row,
-    gateway_provider: row.gateway_provider ?? (row.provider as GatewayProvider),
+    gateway_provider: gatewayProvider,
     checkout_url: row.checkout_url ?? null,
     voucher_code: row.voucher_code ?? null,
     discount_vnd: row.discount_vnd ?? 0,
+    bank_bin: hasValidVietQrBank ? row.bank_bin : '',
+    account_number: hasValidVietQrBank ? row.account_number : '',
+    account_name: hasValidVietQrBank ? row.account_name : '',
     can_cancel: row.status === 'pending' && canCancel,
     ...(sandboxCheckoutEnabled !== undefined && {
       sandbox_checkout_available:
         row.status === 'pending' && row.provider === 'vietqr_sandbox' && sandboxCheckoutEnabled,
     }),
-    qr_payload: buildVietQrPayload({
-      bankBin: row.bank_bin,
-      accountNumber: row.account_number,
-      amountVnd: row.amount_vnd,
-      orderCode: row.order_code,
-    }),
+    qr_payload: hasValidVietQrBank
+      ? buildVietQrPayload({
+          bankBin: row.bank_bin,
+          accountNumber: row.account_number,
+          amountVnd: row.amount_vnd,
+          orderCode: row.order_code,
+        })
+      : '',
     transfer_content: row.order_code,
   };
 }
@@ -125,6 +149,79 @@ export class PaymentOrdersService {
     );
   }
 
+  private isProduction(): boolean {
+    return this.config.env.NODE_ENV === 'production';
+  }
+
+  private isCollectionEnabled(): boolean {
+    return this.config.env.BILLING_COLLECTION_ENABLED !== false;
+  }
+
+  private resolveVietQrBankConfig(
+    vietqrBank?: {
+      bank_bin?: string | undefined;
+      bank_account?: string | undefined;
+      bank_account_name?: string | undefined;
+    } | null,
+  ): { bankBin: string; accountNumber: string; accountName: string } | null {
+    const isProduction = this.isProduction();
+    const bankBin =
+      vietqrBank?.bank_bin?.trim() ||
+      this.config.env.BILLING_BANK_BIN?.trim() ||
+      (isProduction ? '' : SANDBOX_BILLING_BANK_BIN);
+    const accountNumber =
+      vietqrBank?.bank_account?.trim() ||
+      this.config.env.BILLING_BANK_ACCOUNT?.trim() ||
+      (isProduction ? '' : SANDBOX_BILLING_BANK_ACCOUNT);
+    const accountName =
+      vietqrBank?.bank_account_name?.trim() ||
+      this.config.env.BILLING_BANK_ACCOUNT_NAME?.trim() ||
+      (isProduction ? '' : SANDBOX_BILLING_BANK_ACCOUNT_NAME);
+    if (
+      !/^\d{6}$/.test(bankBin) ||
+      !/^[A-Z0-9]{6,24}$/.test(accountNumber) ||
+      !accountName ||
+      (isProduction && accountNumber === SANDBOX_BILLING_BANK_ACCOUNT)
+    ) {
+      return null;
+    }
+    return { bankBin, accountNumber, accountName };
+  }
+
+  private async resolveBillingCapabilities(): Promise<{
+    collectionEnabled: boolean;
+    vietqrBank: { bankBin: string; accountNumber: string; accountName: string } | null;
+    availableGateways: GatewayProvider[];
+  }> {
+    if (!this.isCollectionEnabled()) {
+      return {
+        collectionEnabled: false,
+        vietqrBank: null,
+        availableGateways: [],
+      };
+    }
+    const rawBank = await this.platformSettings?.getVietQrBankConfig();
+    const vietqrBank = this.resolveVietQrBankConfig(rawBank);
+    const availableGateways: GatewayProvider[] = [];
+    if (vietqrBank) {
+      const vietqrProvider: GatewayProvider =
+        this.config.env.BILLING_WEBHOOK_PROVIDER ?? 'vietqr_sandbox';
+      if (!this.isProduction() || vietqrProvider !== 'vietqr_sandbox') {
+        availableGateways.push(vietqrProvider);
+      }
+    }
+    if (!this.isProduction()) {
+      for (const external of this.gateways.listEnabledExternalGateways()) {
+        availableGateways.push(external);
+      }
+    }
+    return {
+      collectionEnabled: true,
+      vietqrBank,
+      availableGateways,
+    };
+  }
+
   async quote(actor: Actor, enrollmentId: string, units?: number, voucherCode?: string) {
     if (
       !isAdminWithAnyPermission(
@@ -139,6 +236,7 @@ export class PaymentOrdersService {
     }
     const enrollment = await enrollmentFor(this.db, actor, enrollmentId, 'billing');
     const purchase = await firstPurchaseBooking(this.db, enrollment.id);
+    const capabilities = await this.resolveBillingCapabilities();
     const creditUnits =
       units ??
       (purchase && !purchase.paid
@@ -148,10 +246,21 @@ export class PaymentOrdersService {
       credit_units: creditUnits,
       min_credit_units: MIN_PAYMENT_ORDER_UNITS,
       max_credit_units: MAX_PAYMENT_ORDER_UNITS,
-      can_choose_credit_units: enrollment.status !== 'closed',
+      can_choose_credit_units:
+        enrollment.status !== 'closed' &&
+        capabilities.collectionEnabled &&
+        capabilities.availableGateways.length > 0,
+      collection_enabled: capabilities.collectionEnabled,
+      available_gateways: capabilities.availableGateways,
     };
     try {
-      if (!limits.can_choose_credit_units) throw new AppError(409, 'ENROLLMENT_CLOSED');
+      if (enrollment.status === 'closed') throw new AppError(409, 'ENROLLMENT_CLOSED');
+      if (!capabilities.collectionEnabled) {
+        throw new AppError(503, 'BILLING_COLLECTION_DISABLED');
+      }
+      if (capabilities.availableGateways.length === 0) {
+        throw new AppError(503, 'BILLING_BANK_NOT_CONFIGURED');
+      }
       const policyConfig = await this.platformSettings?.getSchedulingPolicy();
       const firstPurchase = await checkFirstPurchaseOrder(
         this.db,
@@ -218,6 +327,9 @@ export class PaymentOrdersService {
     if (!canManage && !actor.roles.includes('student')) {
       throw new AppError(403, 'FORBIDDEN');
     }
+    if (!this.isCollectionEnabled()) {
+      throw new AppError(503, 'BILLING_COLLECTION_DISABLED');
+    }
     return this.idem.execute(
       actor,
       'POST /payment-orders',
@@ -270,21 +382,35 @@ export class PaymentOrdersService {
           now.getTime() + this.config.env.BILLING_ORDER_TTL_MINUTES * 60_000,
         );
         const gatewayProvider = input.gateway_provider ?? this.config.env.BILLING_WEBHOOK_PROVIDER;
-        if (this.config.env.NODE_ENV === 'production' && gatewayProvider === 'vietqr_sandbox') {
+        if (this.isProduction() && gatewayProvider === 'vietqr_sandbox') {
           throw new AppError(422, 'VALIDATION_FAILED');
+        }
+        const isVietQr = isVietQrGatewayProvider(gatewayProvider);
+        const resolvedBank = this.resolveVietQrBankConfig(vietqrBank);
+        if (isVietQr && !resolvedBank) {
+          throw new AppError(503, 'BILLING_BANK_NOT_CONFIGURED');
+        }
+        if (
+          !isVietQr &&
+          (this.isProduction() || !this.gateways.isGatewayCheckoutEnabled(gatewayProvider))
+        ) {
+          throw new AppError(503, 'GATEWAY_NOT_ENABLED');
         }
         const orderCode = generateOrderCode(12);
         const adapter = this.gateways.getAdapter(gatewayProvider);
-        const checkoutUrl = adapter
-          ? adapter.buildCheckoutUrl({
+        const checkoutUrl = !isVietQr
+          ? (adapter?.buildCheckoutUrl({
               orderId: orderCode,
               orderCode,
               amountVnd,
               creditUnits: input.credit_units,
               expiresAt,
               appOrigin: this.config.env.APP_ORIGIN,
-            })
+            }) ?? null)
           : null;
+        if (!isVietQr && !checkoutUrl) {
+          throw new AppError(503, 'GATEWAY_NOT_ENABLED');
+        }
         const row = await this.repo.create(tx, {
           enrollment_id: enrollment.id,
           created_by: actor.id,
@@ -294,9 +420,9 @@ export class PaymentOrdersService {
           voucher_code: voucherCode,
           discount_vnd: discountVnd,
           order_code: orderCode,
-          bank_bin: vietqrBank?.bank_bin || this.config.env.BILLING_BANK_BIN,
-          account_number: vietqrBank?.bank_account || this.config.env.BILLING_BANK_ACCOUNT,
-          account_name: vietqrBank?.bank_account_name || this.config.env.BILLING_BANK_ACCOUNT_NAME,
+          bank_bin: resolvedBank?.bankBin ?? SANDBOX_BILLING_BANK_BIN,
+          account_number: resolvedBank?.accountNumber ?? 'GATEWAY000',
+          account_name: resolvedBank?.accountName ?? gatewayProvider.toUpperCase(),
           amount_vnd: amountVnd,
           credit_units: input.credit_units,
           expires_at: expiresAt,
@@ -325,7 +451,7 @@ export class PaymentOrdersService {
         });
         return {
           status: 201,
-          body: toPaymentOrderDto(row, true, this.isSandboxCheckoutEnabled()),
+          body: toPaymentOrderDto(row, true, this.isSandboxCheckoutEnabled(), this.isProduction()),
         };
       },
       async (tx) => {
@@ -374,6 +500,7 @@ export class PaymentOrdersService {
             row,
             canCancelPaymentOrder(actor, enrollment_student_id),
             this.isSandboxCheckoutEnabled(),
+            this.isProduction(),
           ),
         ),
         input.limit,
@@ -402,6 +529,7 @@ export class PaymentOrdersService {
         row,
         canCancelPaymentOrder(actor, enrollment.student_id),
         this.isSandboxCheckoutEnabled(),
+        this.isProduction(),
       );
     });
   }
@@ -442,7 +570,12 @@ export class PaymentOrdersService {
         });
         return {
           status: 200,
-          body: toPaymentOrderDto(updated, true, this.isSandboxCheckoutEnabled()),
+          body: toPaymentOrderDto(
+            updated,
+            true,
+            this.isSandboxCheckoutEnabled(),
+            this.isProduction(),
+          ),
         };
       },
       async (tx) => {
@@ -570,6 +703,7 @@ export class PaymentOrdersService {
                 updated,
                 canCancelPaymentOrder(actor, enrollment.student_id),
                 this.isSandboxCheckoutEnabled(),
+                this.isProduction(),
               ),
               webhook_event: receipt,
               scenario: evaluated.outcome,

@@ -32,17 +32,58 @@ export interface InvoicePdfData {
 
 export const extractInvoicePdfActualText = extractPdfActualText;
 
-function formatVndLabel(amount: number): string {
-  return `${Math.round(amount).toLocaleString('en-US')} VND`;
+const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const vietnamPartsFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: VIETNAM_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+function getVietnamDateParts(date: Date): {
+  day: string;
+  month: string;
+  year: string;
+  hour: string;
+  minute: string;
+  second: string;
+} {
+  const parts = vietnamPartsFormatter.formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '00';
+  return {
+    day: pick('day'),
+    month: pick('month'),
+    year: pick('year'),
+    hour: pick('hour'),
+    minute: pick('minute'),
+    second: pick('second'),
+  };
 }
 
-function formatIssuedDateVi(iso: string): string {
+export function formatVndLabel(amount: number): string {
+  const rounded = Math.round(amount);
+  const sign = rounded < 0 ? '-' : '';
+  const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${sign}${digits} VND`;
+}
+
+export function formatIssuedDateVi(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const yyyy = d.getUTCFullYear();
-  return `${dd}/${mm}/${yyyy}`;
+  const { day, month, year } = getVietnamDateParts(d);
+  return `${day}/${month}/${year}`;
+}
+
+export function formatIssuedTimestampVi(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const { day, month, year, hour, minute, second } = getVietnamDateParts(d);
+  return `${day}/${month}/${year} ${hour}:${minute}:${second} (GMT+7)`;
 }
 
 function formatPaymentMethodVi(method: string): string {
@@ -311,7 +352,7 @@ export function buildInvoicePdfBuffer(data: InvoicePdfData): Buffer {
   );
   ops.push(
     renderUnicodePdfLine({
-      text: `Chứng từ điện tử · ${data.invoiceNumber} · ${data.issuedAt}`,
+      text: `Chứng từ điện tử · ${data.invoiceNumber} · ${formatIssuedTimestampVi(data.issuedAt)}`,
       x: 50,
       y: 70,
       fontSize: 8.5,
@@ -402,7 +443,8 @@ export class InvoicesService {
     }
 
     const now = this.clock.now();
-    const ymd = now.toISOString().slice(0, 10).replace(/-/g, '');
+    const { year, month, day } = getVietnamDateParts(now);
+    const ymd = `${year}${month}${day}`;
     const suffix = row.payment_id.replace(/-/g, '').slice(0, 8).toUpperCase();
     const defaultNumber = `INV-${ymd}-${suffix}`;
 

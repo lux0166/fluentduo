@@ -4,6 +4,11 @@ export type PaymentOrder =
   paths['/api/v1/payment-orders/{id}']['get']['responses'][200]['content']['application/json'];
 export type PaymentOrderStatus = PaymentOrder['status'];
 export type GatewayProvider = PaymentOrder['gateway_provider'];
+export type OrderQuote =
+  paths['/api/v1/enrollments/{id}/payment-order-quote']['get']['responses'][200]['content']['application/json'] & {
+    collection_enabled?: boolean;
+    available_gateways?: GatewayProvider[];
+  };
 export type PromoVoucher =
   paths['/api/v1/admin/vouchers']['get']['responses'][200]['content']['application/json']['items'][number];
 export type VoucherValidation =
@@ -120,6 +125,12 @@ export interface RefundWithBalance extends RefundRequest {
 }
 
 const BILLING_ERRORS: Record<string, string> = {
+  BILLING_COLLECTION_DISABLED:
+    'Hệ thống hiện đang tạm dừng tiếp nhận thanh toán trực tuyến. Vui lòng liên hệ trung tâm để được hướng dẫn.',
+  BILLING_BANK_NOT_CONFIGURED:
+    'Chưa cấu hình tài khoản ngân hàng nhận chuyển khoản. Vui lòng liên hệ trung tâm để được hỗ trợ.',
+  GATEWAY_NOT_ENABLED:
+    'Cổng thanh toán này hiện chưa được kích hoạt. Vui lòng chọn phương thức thanh toán khác.',
   ENROLLMENT_CLOSED: 'Hồ sơ học đã kết thúc nên không thể tạo lệnh thanh toán mới.',
   INVALID_ORDER_AMOUNT: 'Học phí hồ sơ chưa hợp lệ để tạo mã chuyển khoản.',
   ORDER_EXPIRED: 'Lệnh thanh toán đã hết hạn. Hãy tạo mã VietQR mới.',
@@ -146,6 +157,48 @@ const BILLING_ERRORS: Record<string, string> = {
   CREDIT_TRANSFER_STUDENT_MISMATCH: 'Hai hồ sơ chuyển buổi phải thuộc cùng một học viên.',
 };
 
+export function isVietQrGateway(provider: string): boolean {
+  return provider === 'vietqr_sepay' || provider === 'vietqr_sandbox';
+}
+
+export function isBillingPauseCode(code: string | null | undefined): boolean {
+  return (
+    code === 'BILLING_COLLECTION_DISABLED' ||
+    code === 'BILLING_BANK_NOT_CONFIGURED' ||
+    code === 'GATEWAY_NOT_ENABLED'
+  );
+}
+
+export function resolveEnabledGateways(
+  quote?: {
+    collection_enabled?: boolean | undefined;
+    available_gateways?: readonly GatewayProvider[] | undefined;
+    blocked_code?: string | null | undefined;
+  } | null,
+): { collectionEnabled: boolean; gateways: GatewayProvider[] } {
+  if (
+    quote?.collection_enabled === false ||
+    quote?.blocked_code === 'BILLING_COLLECTION_DISABLED'
+  ) {
+    return { collectionEnabled: false, gateways: [] };
+  }
+  if (Array.isArray(quote?.available_gateways)) {
+    const seen = new Set<GatewayProvider>();
+    const gateways: GatewayProvider[] = [];
+    for (const provider of quote.available_gateways) {
+      if (!seen.has(provider)) {
+        seen.add(provider);
+        gateways.push(provider);
+      }
+    }
+    return { collectionEnabled: true, gateways };
+  }
+  if (quote?.blocked_code === 'BILLING_BANK_NOT_CONFIGURED') {
+    return { collectionEnabled: true, gateways: [] };
+  }
+  return { collectionEnabled: true, gateways: ['vietqr_sepay'] };
+}
+
 export function gatewayProviderLabel(provider: string): string {
   switch (provider) {
     case 'vnpay':
@@ -157,6 +210,34 @@ export function gatewayProviderLabel(provider: string): string {
     default:
       return 'VietQR Napas247';
   }
+}
+
+export function gatewaySubmitLabel(provider: GatewayProvider, busy: boolean): string {
+  if (isVietQrGateway(provider)) {
+    return busy ? 'Đang tạo mã…' : 'Tạo mã VietQR thanh toán';
+  }
+  if (busy) return 'Đang tạo liên kết…';
+  switch (provider) {
+    case 'vnpay':
+      return 'Thanh toán qua VNPay';
+    case 'momo':
+      return 'Thanh toán qua Ví MoMo';
+    case 'stripe':
+      return 'Thanh toán qua Stripe';
+    default:
+      return `Thanh toán qua ${gatewayProviderLabel(provider)}`;
+  }
+}
+
+export function hasRenderableVietQrDetails(
+  order: Pick<PaymentOrder, 'gateway_provider' | 'qr_payload' | 'bank_bin' | 'account_number'>,
+): boolean {
+  return (
+    isVietQrGateway(order.gateway_provider) &&
+    order.qr_payload.trim().length > 0 &&
+    /^\d{6}$/.test(order.bank_bin.trim()) &&
+    /^[A-Z0-9]{6,24}$/.test(order.account_number.trim())
+  );
 }
 
 export function billingErrorMessage(error: unknown, fallback: (err: unknown) => string): string {

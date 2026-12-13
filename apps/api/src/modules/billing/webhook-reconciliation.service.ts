@@ -324,7 +324,7 @@ export class WebhookReconciliationService {
       this.config.env.BILLING_BANK_ACCOUNT;
     const isExternalGateway =
       event.provider === 'vnpay' || event.provider === 'momo' || event.provider === 'stripe';
-    if (!isExternalGateway && event.account_number !== expectedAccount) {
+    if (!isExternalGateway && (!expectedAccount || event.account_number !== expectedAccount)) {
       return this.repo.markNeedsReview(tx, event.id, null, 'ACCOUNT_MISMATCH');
     }
 
