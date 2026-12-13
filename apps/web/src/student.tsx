@@ -447,7 +447,9 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
         sharedRoadmap={pceRoadmap}
         sharedRoadmapLoaded={pceRoadmapLoad.result.state !== 'loading'}
       />
-      <ReassessmentReminder role="student" />
+      <Suspense fallback={null}>
+        <ReassessmentReminder role="student" />
+      </Suspense>
       {onboardingGate && (
         <Card className="mb-5" aria-label="Tiến trình đầu vào">
           <CardHeader>

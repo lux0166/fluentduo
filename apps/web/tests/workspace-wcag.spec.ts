@@ -7543,11 +7543,12 @@ test('Alex AI drawer survives enrollments-changed event, mid-stream close+naviga
     .getByRole('link', { name: 'Hôm nay', exact: true })
     .click();
   await expect(page).toHaveURL(/\/student$/);
+  await expect(page.getByRole('heading', { name: 'Hôm nay', exact: true })).toBeVisible();
   await coachInput.fill('Nháp thuộc hồ sơ 1');
   recRequestsByEnrollment[secondEnrollmentId] = 0;
 
   await page.getByLabel('Hồ sơ học').selectOption(secondEnrollmentId);
-  await expect(page).toHaveURL(new RegExp(`ho-so=${secondEnrollmentId}`));
+  await expect(page).toHaveURL(new RegExp(`/student\\?.*ho-so=${secondEnrollmentId}`));
   await expect(coachInput).toHaveValue('');
   await expect(liveReplies).toHaveCount(0);
   await expect(page.getByLabel('Chọn hội thoại gần đây')).toContainText('Hội thoại Công sở');

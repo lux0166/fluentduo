@@ -1,5 +1,5 @@
-import { Link, useSearchParams } from 'react-router';
-import { useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { IconSearch } from '@tabler/icons-react';
 import {
@@ -114,6 +114,56 @@ export async function loadTeachers(
   });
 }
 
+export type EnrollmentSelectionNavigation =
+  | { kind: 'set-params'; params: URLSearchParams }
+  | { kind: 'navigate'; pathname: string; search: string }
+  | { kind: 'ignore' };
+
+export function resolveEnrollmentSelectionNavigation(input: {
+  scope: string;
+  selectedEnrollmentId: string;
+  routePathname: string;
+  routeParams: URLSearchParams;
+  resetParamsOnEnrollmentChange: readonly string[];
+  browserLocation?: { pathname: string; search: string } | undefined;
+  syncedWithBrowserHistory: boolean;
+}): EnrollmentSelectionNavigation {
+  const {
+    scope,
+    selectedEnrollmentId,
+    routePathname,
+    routeParams,
+    resetParamsOnEnrollmentChange,
+    browserLocation,
+    syncedWithBrowserHistory,
+  } = input;
+
+  if (syncedWithBrowserHistory && browserLocation && browserLocation.pathname !== routePathname) {
+    const rolePrefix = scope.split(':')[0] ?? '';
+    const workspaceRoot = rolePrefix ? '/' + rolePrefix : '';
+    const inSameWorkspace =
+      Boolean(workspaceRoot) &&
+      (browserLocation.pathname === workspaceRoot ||
+        browserLocation.pathname.startsWith(workspaceRoot + '/'));
+    if (!inSameWorkspace) {
+      return { kind: 'ignore' };
+    }
+    const next = new URLSearchParams(browserLocation.search);
+    next.set('ho-so', selectedEnrollmentId);
+    const encoded = next.toString();
+    return {
+      kind: 'navigate',
+      pathname: browserLocation.pathname,
+      search: encoded ? '?' + encoded : '',
+    };
+  }
+
+  const next = new URLSearchParams(routeParams);
+  next.set('ho-so', selectedEnrollmentId);
+  for (const key of resetParamsOnEnrollmentChange) next.delete(key);
+  return { kind: 'set-params', params: next };
+}
+
 export function EnrollmentArea({
   scope,
   heading,
@@ -125,7 +175,15 @@ export function EnrollmentArea({
   resetParamsOnEnrollmentChange?: string[] | undefined;
   children: (enrollment: Enrollment, updated: (row: Enrollment) => void) => ReactNode;
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const syncedWithBrowserHistoryRef = useRef(false);
+  useLayoutEffect(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === location.pathname) {
+      syncedWithBrowserHistoryRef.current = true;
+    }
+  }, [location.pathname]);
   const [updates, setUpdates] = useState<{ scope: string; rows: Record<string, Enrollment> }>();
   const admin = scope.startsWith('admin:');
   const teacher = scope.startsWith('teacher:');
@@ -294,10 +352,23 @@ export function EnrollmentArea({
                   id="enrollment"
                   value={current?.id ?? ''}
                   onChange={(event) => {
-                    const next = new URLSearchParams(params);
-                    next.set('ho-so', event.target.value);
-                    for (const key of resetParamsOnEnrollmentChange) next.delete(key);
-                    setParams(next);
+                    const target = resolveEnrollmentSelectionNavigation({
+                      scope,
+                      selectedEnrollmentId: event.target.value,
+                      routePathname: location.pathname,
+                      routeParams: params,
+                      resetParamsOnEnrollmentChange,
+                      browserLocation:
+                        typeof window !== 'undefined'
+                          ? { pathname: window.location.pathname, search: window.location.search }
+                          : undefined,
+                      syncedWithBrowserHistory: syncedWithBrowserHistoryRef.current,
+                    });
+                    if (target.kind === 'set-params') {
+                      setParams(target.params);
+                    } else if (target.kind === 'navigate') {
+                      navigate({ pathname: target.pathname, search: target.search });
+                    }
                   }}
                 >
                   {!current && (

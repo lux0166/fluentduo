@@ -10,6 +10,7 @@ import {
   resolveSlotQueryRangeMs,
 } from '../src/availability-data';
 import { errorMessage, formatDynamicPolicyError } from '../src/copy';
+import { resolveEnrollmentSelectionNavigation } from '../src/enrollments';
 import { resolveCompletionEligibility } from '../src/learner-schedule-utils';
 import {
   formatAllowedMeetingHosts,
@@ -544,4 +545,59 @@ test('public legal and landing pages contain zero leaked code enums or unslop co
 
   const landingRoadmap = readFileSync(path.join(srcDir, 'landing-journey-roadmap.tsx'), 'utf8');
   assert.doesNotMatch(landingRoadmap, /từ hệ thống/);
+});
+
+test('resolveEnrollmentSelectionNavigation never reverts an in-flight route transition back to the outgoing route', () => {
+  const sameRoute = resolveEnrollmentSelectionNavigation({
+    scope: 'student:schedule',
+    selectedEnrollmentId: 'enr-2',
+    routePathname: '/student/lich-hoc',
+    routeParams: new URLSearchParams('tuan=2026-10-19&foo=1'),
+    resetParamsOnEnrollmentChange: ['tuan', 'dat'],
+    browserLocation: { pathname: '/student/lich-hoc', search: '?tuan=2026-10-19&foo=1' },
+    syncedWithBrowserHistory: true,
+  });
+  assert.equal(sameRoute.kind, 'set-params');
+  assert.equal(sameRoute.params.get('ho-so'), 'enr-2');
+  assert.equal(sameRoute.params.get('tuan'), null);
+  assert.equal(sameRoute.params.get('foo'), '1');
+
+  const inWorkspaceTransition = resolveEnrollmentSelectionNavigation({
+    scope: 'student:schedule',
+    selectedEnrollmentId: 'enr-2',
+    routePathname: '/student/lich-hoc',
+    routeParams: new URLSearchParams('tuan=2026-10-19'),
+    resetParamsOnEnrollmentChange: ['tuan'],
+    browserLocation: { pathname: '/student', search: '' },
+    syncedWithBrowserHistory: true,
+  });
+  assert.deepEqual(inWorkspaceTransition, {
+    kind: 'navigate',
+    pathname: '/student',
+    search: '?ho-so=enr-2',
+  });
+
+  const leavingWorkspace = resolveEnrollmentSelectionNavigation({
+    scope: 'student:schedule',
+    selectedEnrollmentId: 'enr-2',
+    routePathname: '/student/lich-hoc',
+    routeParams: new URLSearchParams(),
+    resetParamsOnEnrollmentChange: [],
+    browserLocation: { pathname: '/dang-nhap', search: '' },
+    syncedWithBrowserHistory: true,
+  });
+  assert.deepEqual(leavingWorkspace, { kind: 'ignore' });
+
+  const memoryRouter = resolveEnrollmentSelectionNavigation({
+    scope: 'student:schedule',
+    selectedEnrollmentId: 'enr-2',
+    routePathname: '/student/lich-hoc',
+    routeParams: new URLSearchParams('tuan=2026-10-19'),
+    resetParamsOnEnrollmentChange: ['tuan'],
+    browserLocation: { pathname: '/', search: '' },
+    syncedWithBrowserHistory: false,
+  });
+  assert.equal(memoryRouter.kind, 'set-params');
+  assert.equal(memoryRouter.params.get('ho-so'), 'enr-2');
+  assert.equal(memoryRouter.params.get('tuan'), null);
 });
