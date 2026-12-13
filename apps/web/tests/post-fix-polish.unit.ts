@@ -320,4 +320,23 @@ test('UI conciseness & layout invariants across quality, teacher today, and stud
   assert.equal(profileSrc.includes('Nói (Speaking)'), false);
   assert.equal(profileSrc.includes('Viết (Writing)'), false);
   assert.equal(profileSrc.includes('Mục tiêu tự học mỗi tuần'), false);
+
+  const privacySrc = readFileSync(path.join(WEB_SRC_DIR, 'privacy-settings-card.tsx'), 'utf8');
+  assert.equal(
+    privacySrc.includes('(PDPD / GDPR)'),
+    false,
+    'Student privacy card title must avoid legal jargon "(PDPD / GDPR)"',
+  );
+
+  const dashboardSrc = readFileSync(path.join(WEB_SRC_DIR, 'learner-dashboard.tsx'), 'utf8');
+  assert.equal(
+    dashboardSrc.includes('`Kỹ năng: ${skillLabel} · ${deadlineText}`'),
+    false,
+    'Tracker assignment subtitle must stay concise so due date stays visible on 390px mobile',
+  );
+  assert.equal(
+    qualitySrc.includes('Chưa có buổi học đã đến giờ kết thúc trong khoảng này.'),
+    false,
+    'Quality report must not repeat "đã đến giờ kết thúc" across multiple blocks',
+  );
 });

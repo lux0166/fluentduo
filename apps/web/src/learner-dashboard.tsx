@@ -474,13 +474,14 @@ function TrackerAssignmentList({
         const progressPct = assignmentProgressPercent(assignment.submission_state);
         const skillLabel = assignment.focus_skill ? skillNames[assignment.focus_skill] : null;
         const deadlineText = assignmentDeadline(assignment);
+        const shortDeadline = deadlineText.replace(/^Hạn nộp /, 'Hạn ');
         const subtitle = isReviewed
           ? skillLabel
-            ? `Kỹ năng: ${skillLabel} · Xem điểm và nhận xét`
-            : 'Xem điểm và nhận xét chi tiết'
+            ? `${skillLabel} · Xem điểm và nhận xét`
+            : 'Xem điểm và nhận xét'
           : showSkill && skillLabel
-            ? `Kỹ năng: ${skillLabel} · ${deadlineText}`
-            : deadlineText;
+            ? `${skillLabel} · ${shortDeadline}`
+            : shortDeadline;
 
         const pendingMeta = assignmentBadgeInfo(assignment);
         const badgeElement = isReviewed ? (
@@ -529,8 +530,8 @@ function TrackerAssignmentList({
               >
                 <div className="flex min-w-[min(100%,11rem)] flex-1 items-center gap-2.5 @[20rem]:min-w-0 @[34rem]:gap-3">
                   <SkillIconTile skill={assignment.focus_skill} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-[14px] leading-[16px] font-medium text-foreground group-hover:underline">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="line-clamp-2 text-[14px] leading-snug font-medium text-foreground group-hover:underline">
                       {assignment.title}
                     </span>
                     <span className="truncate text-[13px] leading-[16px] font-medium text-muted-foreground">
@@ -1313,7 +1314,7 @@ export function LearnerDashboard({
                         {todayData.plan || !pceFallback ? 'mục tiêu' : 'chặng'}
                       </span>
                     </div>
-                    <p className="truncate text-[0.6875rem] text-muted-foreground">
+                    <p className="line-clamp-2 text-[0.6875rem] leading-snug text-muted-foreground">
                       {todayData.plan
                         ? todayData.plan.goal
                         : (pceFallback?.kpiSubtitle ?? 'Chưa có lộ trình')}
@@ -1524,7 +1525,7 @@ export function LearnerDashboard({
                 {!(perfTab === 'schedule' && upcoming.result.state === 'error') && (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
                     <p
-                      className="min-w-[min(100%,180px)] flex-1 truncate text-xs text-muted-foreground tabular-nums"
+                      className="min-w-[min(100%,180px)] flex-1 text-xs leading-snug text-muted-foreground tabular-nums"
                       title={
                         selectedHeatmapCell
                           ? undefined
@@ -1688,13 +1689,9 @@ export function LearnerDashboard({
                       </div>
                     </div>
 
-                    <div className="-my-1 max-w-full py-1.5 sm:overflow-x-auto sm:py-2">
+                    <div className="-my-1 max-w-full overflow-x-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       <TabsList
-                        className={cn(
-                          'relative h-auto w-full flex-wrap justify-start gap-0.5 rounded-2xl border border-border/70 bg-muted/70 p-1',
-                          'sm:-my-1.5 sm:w-fit sm:flex-nowrap sm:rounded-full sm:border-0 sm:bg-transparent sm:p-0',
-                          'sm:before:pointer-events-none sm:before:absolute sm:before:inset-x-0 sm:before:top-1/2 sm:before:h-8 sm:before:-translate-y-1/2 sm:before:rounded-full sm:before:border sm:before:border-border/70 sm:before:bg-muted/70',
-                        )}
+                        className={cn(SLEEK_TABS_LIST_CLASS, 'w-fit flex-nowrap justify-start')}
                         aria-label="Lọc hoạt động học tập"
                       >
                         <TabsTrigger

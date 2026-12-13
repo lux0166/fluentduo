@@ -447,21 +447,18 @@ test('R9-04 frontend: partial placement shows Chưa đo for unmeasured skills, s
   assert.match(progressHtml, /1\/4 kỹ năng/);
 });
 
-test('R9-05: /student/lo-trinh avoids internal PCE jargon and mobile tracker tabs wrap without clipping', () => {
+test('R9-05: /student/lo-trinh avoids internal PCE jargon and mobile tracker tabs scroll cleanly on one row without clipping', () => {
   const studentSrc = readWebSrc('student.tsx');
   assert.doesNotMatch(studentSrc, /Lộ trình học PCE/);
   assert.match(studentSrc, /Lộ trình cá nhân/);
 
   const dashboardSrc = readWebSrc('learner-dashboard.tsx');
-  assert.match(
-    dashboardSrc,
-    /aria-label="Lọc hoạt động học tập"[\s\S]{0,120}|flex-wrap[\s\S]{0,300}aria-label="Lọc hoạt động học tập"/,
-  );
-  // Ensure tracker TabsList specifically allows flex-wrap on mobile (< sm)
+  // Ensure tracker TabsList stays on one single horizontally scrollable row on mobile (< sm)
   const trackerIdx = dashboardSrc.indexOf('aria-label="Lọc hoạt động học tập"');
   assert.ok(trackerIdx > 0);
   const trackerSnippet = dashboardSrc.slice(Math.max(0, trackerIdx - 560), trackerIdx + 60);
-  assert.match(trackerSnippet, /\bflex-wrap\b/);
+  assert.match(trackerSnippet, /\boverflow-x-auto\b/);
+  assert.match(trackerSnippet, /\bflex-nowrap\b/);
 
   const timelineSrc = readWebSrc('progress-timeline-chart.tsx');
   assert.doesNotMatch(timelineSrc, /đánh giá chặng PCE/);

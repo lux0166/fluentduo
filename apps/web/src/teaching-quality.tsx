@@ -345,11 +345,10 @@ function ReportContent({
         Số liệu tính đến {fullDay(report.as_of)} · {timeLabel(report.as_of)} · Giờ Việt Nam.
       </p>
       <p className="muted">
-        Chỉ tính buổi có giờ bắt đầu{' '}
-        {admin ? 'trong khoảng ngày đã chọn (giờ Việt Nam)' : 'trong tháng đã chọn'} và đã đến giờ
-        kết thúc tại thời điểm tính số liệu.
+        Tính các buổi đã kết thúc{' '}
+        {admin ? 'trong khoảng ngày đã chọn (giờ Việt Nam).' : 'trong tháng đã chọn.'}
       </p>
-      {!ended && <Empty>Chưa có buổi học đã đến giờ kết thúc trong khoảng này.</Empty>}
+      {!ended && <Empty>Chưa có buổi học nào trong khoảng này.</Empty>}
       <dl className="quality-stats quality-counts">
         {(
           [
@@ -362,9 +361,7 @@ function ReportContent({
           <div key={key}>
             <dt>{label}</dt>
             <dd>{number.format(report.lessons[key])}</dd>
-            {key === 'pending_overdue' && (
-              <p>Đã đến giờ kết thúc, chưa ghi nhận đã học hoặc vắng.</p>
-            )}
+            {key === 'pending_overdue' && <p>Chưa xác nhận đã học hoặc vắng.</p>}
           </div>
         ))}
       </dl>
@@ -399,10 +396,8 @@ function ReportContent({
       <h3>Điểm phản hồi trung bình</h3>
       {report.insufficient_data ? (
         <p className="quality-info">
-          Chưa đủ phản hồi để hiển thị điểm trung bình. Cần ít nhất {report.minimum_feedback_count}{' '}
-          {admin
-            ? 'phản hồi trong khoảng đã chọn.'
-            : 'học viên khác nhau gửi phản hồi trong tháng.'}
+          Chưa đủ phản hồi để hiển thị điểm trung bình (cần tối thiểu{' '}
+          {report.minimum_feedback_count} {admin ? 'phản hồi' : 'học viên'}).
         </p>
       ) : (
         <dl className="quality-stats">

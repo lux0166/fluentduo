@@ -100,7 +100,7 @@ export function PrivacySettingsCard({ userId }: { userId: string }) {
       <CardHeader>
         <div className="flex items-center gap-2">
           <IconShieldLock size={18} stroke={1.75} aria-hidden="true" />
-          <CardTitle>Quyền dữ liệu cá nhân (PDPD / GDPR)</CardTitle>
+          <CardTitle>Quyền dữ liệu cá nhân</CardTitle>
         </div>
         <CardDescription>
           Tải xuống toàn bộ dữ liệu cá nhân của bạn hoặc yêu cầu ẩn danh hóa và đóng tài khoản.
