@@ -484,10 +484,18 @@ function mapQuestionsToTwoPassages(
 
   const chosen1 = selectBalancedSectionItems(bucket1, perPassageTarget);
   const chosen2 = selectBalancedSectionItems(bucket2, perPassageTarget);
-  return [...chosen1, ...chosen2].map((q, idx) => ({
-    ...q,
-    id: `q${startQuestionNum + idx}`,
-  }));
+  return [...chosen1, ...chosen2].map((q, idx) => {
+    const rawPrompt = typeof q['prompt'] === 'string' ? q['prompt'].trim() : '';
+    const prompt =
+      forcedSection === 'cloze' && rawPrompt.length < 4
+        ? `Choose the best option for blank [${(idx % perPassageTarget) + 1}].`
+        : q['prompt'];
+    return {
+      ...q,
+      id: `q${startQuestionNum + idx}`,
+      prompt,
+    };
+  });
 }
 
 export function normalizeUseOfEnglishChunk(raw: unknown): unknown {
@@ -1180,7 +1188,7 @@ export class AiPlacementGeneratorService {
       '- grammar_questions: EXACTLY 8 items (q1..q8), section="grammar_vocab", distributed 2xA2, 2xB1, 2xB2, 2xC1.',
       '  * Standalone realistic English sentence containing "______" blank testing grammar, collocation, or lexical precision. OMIT context_line and passage_id.',
       '- cloze_passages: EXACTLY 2 short realistic passages ("p_cloze_1", "p_cloze_2"), kind="cloze", each 90–160 English words containing EXACTLY three inline markers "[1]", "[2]", and "[3]", with natural Vietnamese label, English heading, body, and clear Vietnamese translation_vi.',
-      '- cloze_questions: EXACTLY 6 items (q9..q14), section="cloze", spanning A2–C1: 3 referencing passage_id="p_cloze_1" (blanks [1], [2], [3]) and 3 referencing passage_id="p_cloze_2" (blanks [1], [2], [3]). OMIT context_line.',
+      '- cloze_questions: EXACTLY 6 items (q9..q14), section="cloze", spanning A2–C1: 3 referencing passage_id="p_cloze_1" (blanks [1], [2], [3]) and 3 referencing passage_id="p_cloze_2" (blanks [1], [2], [3]). Use a clear prompt like "Choose the best option for blank [1]." (>= 12 chars). OMIT context_line.',
       '- Every question MUST have 4 distinct plausible options (a, b, c, d), 1 indisputably correct correct_answer, and a concise 1–2 sentence Vietnamese explanation_vi.',
       '',
       ANTI_SLOP_SYSTEM_RULES,
@@ -1191,7 +1199,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_USE_OF_ENGLISH_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 0,
+      maxRetries: 1,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),
@@ -1276,7 +1284,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_READING_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 0,
+      maxRetries: 1,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),
@@ -1354,7 +1362,7 @@ export class AiPlacementGeneratorService {
       routingHint: 'exam_generation',
       maxTokens: CHUNK_PRAGMATICS_WRITING_MAX_TOKENS,
       retryOnTimeout: false,
-      maxRetries: 0,
+      maxRetries: 1,
       temperature,
       system: systemPrompt,
       user: JSON.stringify(sharedUserBase),

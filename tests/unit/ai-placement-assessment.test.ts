@@ -38,6 +38,7 @@ import {
   AI_PLACEMENT_V1_BLUEPRINT_ID,
   AI_PLACEMENT_V2_BLUEPRINT_ID,
   aiEvaluationResultSchema,
+  aiExamQuestionSnapshotSchema,
   aiExamSnapshotSchema,
   aiExamViewSchema,
   type AiExamSnapshotV2,
@@ -1340,4 +1341,46 @@ test('UAT-12: AiPlacementGeneratorService bounds total generation + retry time c
     callCount <= 3,
     `Expected retries to be skipped once budget exhausted (calls=${callCount})`,
   );
+});
+
+test('UAT-12: normalizeUseOfEnglishChunk repairs short/blank cloze prompts to satisfy aiExamQuestionSnapshotSchema', () => {
+  const seed = pickFreshThemeSeed({ goal: 'work' }, [], () => 0);
+  const valid = buildFixtureAiExam({
+    generationId: randomUUID(),
+    generatedAt: '2026-12-13T04:00:00.000Z',
+    themeSeed: seed,
+    answers: { goal: 'work' },
+  });
+  const grammarQs = valid.questions.filter((q) => q.section === 'grammar_vocab');
+  const clozePassages = valid.passages.filter((p) => p.kind === 'cloze');
+  const clozeQs = valid.questions.filter((q) => q.section === 'cloze');
+  assert.equal(clozeQs.length, 6);
+
+  const shortPrompts = ['[1]', '(2)', ' [3] ', '', '1', 'Choose the best option for blank [3].'];
+  const normalized = normalizeUseOfEnglishChunk({
+    theme_label: valid.theme_label,
+    grammar_questions: grammarQs,
+    cloze_passages: clozePassages,
+    cloze_questions: clozeQs.map((q, idx) => ({
+      ...q,
+      prompt: shortPrompts[idx] ?? q.prompt,
+    })),
+  }) as Record<string, unknown>;
+
+  const repaired = normalized['cloze_questions'] as Array<Record<string, unknown>>;
+  assert.equal(repaired.length, 6);
+  assert.equal(repaired[0]?.['prompt'], 'Choose the best option for blank [1].');
+  assert.equal(repaired[1]?.['prompt'], 'Choose the best option for blank [2].');
+  assert.equal(repaired[2]?.['prompt'], 'Choose the best option for blank [3].');
+  assert.equal(repaired[3]?.['prompt'], 'Choose the best option for blank [1].');
+  assert.equal(repaired[4]?.['prompt'], 'Choose the best option for blank [2].');
+  assert.equal(repaired[5]?.['prompt'], 'Choose the best option for blank [3].');
+  for (const q of repaired) {
+    const parsed = aiExamQuestionSnapshotSchema.safeParse(q);
+    assert.equal(
+      parsed.success,
+      true,
+      parsed.success ? '' : `Repaired cloze question failed schema: ${parsed.error.message}`,
+    );
+  }
 });
