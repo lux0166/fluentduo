@@ -15048,6 +15048,22 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "collection_enabled": {
+                      "type": "boolean"
+                    },
+                    "available_gateways": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "vietqr_sepay",
+                          "vietqr_sandbox",
+                          "vnpay",
+                          "momo",
+                          "stripe"
+                        ]
+                      }
+                    },
                     "credit_units": {
                       "type": "integer",
                       "minimum": 0,

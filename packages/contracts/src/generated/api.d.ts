@@ -9954,6 +9954,8 @@ export interface operations {
                         discount_vnd?: number;
                         voucher_code?: string | null;
                         voucher_blocked_code?: string | null;
+                        collection_enabled?: boolean;
+                        available_gateways?: ("vietqr_sepay" | "vietqr_sandbox" | "vnpay" | "momo" | "stripe")[];
                         credit_units: number;
                         min_credit_units: number;
                         max_credit_units: number;
