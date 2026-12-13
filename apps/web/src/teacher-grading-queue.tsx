@@ -138,7 +138,7 @@ function SnippetModal({
           />
         </Field>
         <div className="form-grid">
-          <Field id="snippet-skill" label="Kỹ năng (không bắt buộc)">
+          <Field id="snippet-skill" label="Kỹ năng">
             <select
               id="snippet-skill"
               value={skill}
@@ -152,7 +152,7 @@ function SnippetModal({
               ))}
             </select>
           </Field>
-          <Field id="snippet-category" label="Nhóm / Danh mục (không bắt buộc)">
+          <Field id="snippet-category" label="Danh mục">
             <input
               id="snippet-category"
               maxLength={60}
@@ -359,9 +359,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
         <div>
           <h2>Mẫu nhận xét nhanh</h2>
           <p className="muted">
-            {currentItem
-              ? 'Nhấn vào mẫu để chèn nhanh nhận xét tiếng Anh vào khung chấm.'
-              : 'Quản lý mẫu nhận xét cá nhân. Chèn mẫu sẽ bật khi có bài nộp đang mở.'}
+            {currentItem ? 'Chạm mẫu để chèn vào nhận xét.' : 'Quản lý mẫu nhận xét cá nhân.'}
           </p>
         </div>
         <button
@@ -474,7 +472,6 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     <div className="teacher-grading-queue-page">
       <Heading
         title="Hàng đợi chấm liên tiếp"
-        description="Chấm lần lượt các bài nộp đang chờ theo thứ tự nộp sớm nhất trước."
         aside={
           <div className="grading-queue-header-actions">
             {queueLoad.result.state === 'ready' && queue.length > 0 && (
@@ -529,9 +526,12 @@ export function TeacherGradingQueue({ user }: { user: User }) {
                       </span>
                       <div className="row-copy">
                         <strong>{currentItem.student_name}</strong>
-                        <span>
-                          {currentItem.course_title} · Nộp lúc {fullDay(currentItem.submitted_at)}{' '}
-                          {timeLabel(currentItem.submitted_at)}
+                        <span className="grading-queue-submeta">
+                          <span>{currentItem.course_title}</span>
+                          <span className="whitespace-nowrap">
+                            Nộp {fullDay(currentItem.submitted_at)}{' '}
+                            {timeLabel(currentItem.submitted_at)}
+                          </span>
                         </span>
                       </div>
                     </div>

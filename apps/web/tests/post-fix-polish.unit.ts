@@ -50,7 +50,18 @@ test('NEW-01: grading queue removes FIFO/FSRS technical jargon and localizes bui
     'ReviewErrorTagsField helper copy must not expose FSRS',
   );
   assert.ok(
-    errorTagsHtml.includes('Gắn nhãn lỗi để tự động tạo thẻ ôn tập cho học viên sau khi lưu điểm.'),
+    errorTagsHtml.includes('Tự tạo thẻ ôn tập khi lưu điểm.'),
+    'ReviewErrorTagsField must use concise single-line helper copy',
+  );
+  assert.equal(
+    errorTagsHtml.includes('(không bắt buộc)'),
+    false,
+    'ReviewErrorTagsField must not pad heading with (không bắt buộc)',
+  );
+  const placeholderMatch = errorTagsHtml.match(/placeholder="([^"]+)"/);
+  assert.ok(
+    placeholderMatch && placeholderMatch[1] && placeholderMatch[1].length <= 22,
+    `Custom error tag placeholder must fit cleanly without mid-word clipping, got: ${placeholderMatch?.[1]}`,
   );
 
   const categories = BUILT_IN_FEEDBACK_SNIPPETS.map((snippet) => snippet.category);
@@ -73,6 +84,52 @@ test('NEW-01: grading queue removes FIFO/FSRS technical jargon and localizes bui
     [...new Set(categories)],
     ['Phát âm', 'Độ trôi chảy', 'Từ vựng', 'Mạch lạc', 'Ngữ pháp', 'Nghe / Đọc'],
   );
+});
+
+test('UI conciseness & anti-wrap: grading queue, snippet modal, AI panels, and form-grid stay concise and aligned', () => {
+  const queueSrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-grading-queue.tsx'), 'utf8');
+  const aiSrc = readFileSync(path.join(WEB_SRC_DIR, 'ai-assistant.tsx'), 'utf8');
+  const libSrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-library.tsx'), 'utf8');
+  const stylesCss = readFileSync(path.join(WEB_SRC_DIR, 'styles.css'), 'utf8');
+  const teacherCss = readFileSync(path.join(WEB_SRC_DIR, 'teacher-workspace.css'), 'utf8');
+
+  // SnippetModal & teacher-library 1-line labels + aligned .form-grid
+  assert.equal(queueSrc.includes('Nhóm / Danh mục (không bắt buộc)'), false);
+  assert.equal(queueSrc.includes('Kỹ năng (không bắt buộc)'), false);
+  assert.ok(queueSrc.includes('label="Kỹ năng"'));
+  assert.ok(queueSrc.includes('label="Danh mục"'));
+  assert.equal(libSrc.includes('Kỹ năng (không bắt buộc)'), false);
+  assert.equal(libSrc.includes('Trình độ CEFR (không bắt buộc)'), false);
+  assert.match(stylesCss, /\.form-grid\s*\{[^}]*align-items:\s*flex-end;/);
+
+  // Grading queue drops verbose subtitle & prevents date split across lines
+  assert.equal(
+    queueSrc.includes('Chấm lần lượt các bài nộp đang chờ theo thứ tự nộp sớm nhất trước.'),
+    false,
+  );
+  assert.ok(queueSrc.includes('grading-queue-submeta'));
+
+  // Built-in snippet titles stay single-line (<= 22 chars) with no slash-chain breaks
+  for (const snippet of BUILT_IN_FEEDBACK_SNIPPETS) {
+    assert.ok(
+      snippet.title.length <= 22,
+      `Snippet title "${snippet.title}" is too long (${snippet.title.length} chars) and wraps awkwardly`,
+    );
+    assert.equal(snippet.title.includes('/'), false, `Avoid slash chains in "${snippet.title}"`);
+  }
+  assert.equal(
+    /\.snippet-chip-btn strong\s*\{[^}]*overflow-wrap:\s*anywhere;/.test(teacherCss),
+    false,
+    '.snippet-chip-btn strong must not use overflow-wrap: anywhere',
+  );
+
+  // AI assistant panels drop repeated AI-slop disclaimers, lecturing copy, and truncated rubric strings
+  assert.equal(aiSrc.includes('Bảo mật dữ liệu: chỉ gửi nội dung học tập đã tối giản'), false);
+  assert.equal(aiSrc.includes('Giáo viên luôn xem xét, chỉnh sửa và quyết định cuối cùng.'), false);
+  assert.equal(aiSrc.includes('Dịch vụ AI trực tiếp'), false);
+  assert.equal(aiSrc.includes('(không bắt buộc)'), false);
+  assert.equal(aiSrc.includes('(Stale)'), false);
+  assert.equal(aiSrc.includes('(0–100 điểm)'), false);
 });
 
 test('NEW-02: shell header initials and ClassroomRoom avatar initials match for all multi-word names', async () => {

@@ -339,7 +339,7 @@ function ResourceFormModal({
               <option value="shared_center">Dùng chung trung tâm</option>
             </NativeSelect>
           </Field>
-          <Field id="res-skill" label="Kỹ năng (không bắt buộc)">
+          <Field id="res-skill" label="Kỹ năng">
             <NativeSelect
               id="res-skill"
               value={skill}
@@ -353,7 +353,7 @@ function ResourceFormModal({
               ))}
             </NativeSelect>
           </Field>
-          <Field id="res-cefr" label="Trình độ CEFR (không bắt buộc)">
+          <Field id="res-cefr" label="Trình độ CEFR">
             <NativeSelect
               id="res-cefr"
               value={cefrLevel}

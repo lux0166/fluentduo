@@ -3056,6 +3056,12 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   min-width: 0;
 }
 
+.teacher-workspace .grading-queue-submeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
 .teacher-workspace .grading-queue-badges {
   display: flex;
   flex-wrap: wrap;
@@ -3200,7 +3206,7 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 .teacher-workspace .snippet-chip-btn strong {
   font-size: 0.82rem;
   font-weight: 500;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .teacher-workspace .snippet-chip-btn span {

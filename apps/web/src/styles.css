@@ -695,6 +695,9 @@
     flex-wrap: wrap;
     gap: 9px;
   }
+  .form-grid {
+    align-items: flex-end;
+  }
   .form-grid .field {
     flex: 1 1 145px;
   }

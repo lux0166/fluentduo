@@ -38,14 +38,10 @@ export function ReviewErrorTagsField({
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border/80 bg-muted/25 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-foreground">
-          Nhãn lỗi cần khắc phục (không bắt buộc)
-        </span>
-        <span className="text-xs text-muted-foreground tabular-nums">{value.length}/10 nhãn</span>
+        <span className="text-xs font-semibold text-foreground">Nhãn lỗi</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{value.length}/10</span>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Gắn nhãn lỗi để tự động tạo thẻ ôn tập cho học viên sau khi lưu điểm.
-      </p>
+      <p className="text-xs text-muted-foreground">Tự tạo thẻ ôn tập khi lưu điểm.</p>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Nhãn lỗi phổ biến">
         {COMMON_ERROR_TAGS.map((tag) => {
           const selected = value.includes(tag);
@@ -99,7 +95,7 @@ export function ReviewErrorTagsField({
           value={customTag}
           maxLength={180}
           disabled={disabled || value.length >= 10}
-          placeholder="Thêm nhãn lỗi cụ thể (vd: Dùng sai thì quá khứ đơn)…"
+          placeholder="Nhập nhãn lỗi…"
           aria-label="Thêm nhãn lỗi cụ thể"
           className="min-w-0 flex-1"
           onChange={(event) => setCustomTag(event.target.value)}

@@ -12,7 +12,7 @@ import {
   timeLabel,
   timezoneDisplayLabel,
 } from './dates';
-import { formatRubricTitle, resolveRubricMetadata, useRubrics } from './rubric-catalog';
+import { resolveRubricMetadata, useRubrics } from './rubric-catalog';
 import { Field, LoadState, Modal, Notice } from './ui';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -268,21 +268,15 @@ function AiModeHeader({
     effectiveMode === 'fixture'
       ? 'Chế độ mô phỏng kiểm thử'
       : effectiveMode === 'live'
-        ? 'Dịch vụ AI trực tiếp'
+        ? `${usedToday}/${dailyLimit} lượt hôm nay`
         : 'AI đang tạm tắt';
 
   return (
     <div className="ai-panel-header">
-      <div className="flex flex-col gap-0.5">
-        <h3 className="flex items-center gap-1.5 text-base font-semibold tracking-tight text-foreground">
-          <IconMessageChatbot size={18} className="shrink-0" aria-hidden="true" />
-          <span>{title}</span>
-        </h3>
-        <p className="muted">
-          Giáo viên luôn xem xét, chỉnh sửa và quyết định cuối cùng.
-          {effectiveMode !== 'disabled' && ` · Đã dùng ${usedToday}/${dailyLimit} lượt hôm nay`}
-        </p>
-      </div>
+      <h3 className="flex items-center gap-1.5 text-base font-semibold tracking-tight text-foreground">
+        <IconMessageChatbot size={18} className="shrink-0" aria-hidden="true" />
+        <span>{title}</span>
+      </h3>
       <div className="ai-panel-badges">
         <span className={`ai-mode-pill ${effectiveMode}`}>{label}</span>
       </div>
@@ -294,12 +288,7 @@ function AiPrivacyBanner({ mode, enabled }: { mode: AiExecutionMode; enabled: bo
   if (!enabled || mode === 'disabled') {
     return <Notice>{AI_ERRORS.AI_DISABLED}</Notice>;
   }
-  return (
-    <p className="ai-privacy-note">
-      Bảo mật dữ liệu: chỉ gửi nội dung học tập đã tối giản (mục tiêu, lộ trình, bài nộp). Không bao
-      giờ gửi email, thông tin liên hệ, học phí hay giao dịch thanh toán.
-    </p>
-  );
+  return null;
 }
 
 function TeacherConsentStatus({ consent }: { consent: ReturnType<typeof useAiConsent> }) {
@@ -653,7 +642,7 @@ export function AiWritingReviewPanel({
               <div className="ai-stale-banner" role="alert">
                 <strong className="inline-flex items-center gap-1.5">
                   <IconAlertTriangle size={17} className="shrink-0" aria-hidden="true" />
-                  <span>Gợi ý AI đã cũ (Stale)</span>
+                  <span>Gợi ý AI đã cũ</span>
                 </strong>
                 <span>
                   {activeJob?.error_message ||
@@ -700,14 +689,8 @@ export function AiWritingReviewPanel({
                           }
                         }}
                       >
-                        <option value="general-comm-v1">
-                          {formatRubricTitle({
-                            version: 'general-comm-v1',
-                            title: 'Giao tiếp tổng quát v1',
-                          })}{' '}
-                          (0–100 điểm)
-                        </option>
-                        <option value="ielts-academic-v1">IELTS Academic v1 (Band 0–9)</option>
+                        <option value="general-comm-v1">Giao tiếp (0–100)</option>
+                        <option value="ielts-academic-v1">IELTS (Band 0–9)</option>
                       </NativeSelect>
                     </Field>
                     <Field id="ai-writing-task-type" label="Dạng bài viết">
@@ -723,11 +706,9 @@ export function AiWritingReviewPanel({
                           );
                         }}
                       >
-                        <option value="general_writing">Bài viết giao tiếp tổng quát</option>
-                        <option value="ielts_writing_task1">
-                          IELTS Writing Task 1 (Biểu đồ/Bảng/Sơ đồ)
-                        </option>
-                        <option value="ielts_writing_task2">IELTS Writing Task 2 (Bài luận)</option>
+                        <option value="general_writing">Giao tiếp tổng quát</option>
+                        <option value="ielts_writing_task1">IELTS Task 1 (Biểu đồ)</option>
+                        <option value="ielts_writing_task2">IELTS Task 2 (Bài luận)</option>
                       </NativeSelect>
                     </Field>
                   </div>
@@ -753,14 +734,11 @@ export function AiWritingReviewPanel({
 
                 {!reviewed && (
                   <>
-                    <Field
-                      id="ai-writing-guidance"
-                      label="Lưu ý cho AI (không bắt buộc)"
-                      help="Ví dụ: Chú trọng kiểm tra cấu trúc câu phức và từ nối đoạn văn."
-                    >
+                    <Field id="ai-writing-guidance" label="Ghi chú cho AI">
                       <TextInput
                         id="ai-writing-guidance"
                         maxLength={1000}
+                        placeholder="Ví dụ: Chú ý câu phức và từ nối"
                         value={guidance}
                         disabled={action.busy}
                         onChange={(event) => setGuidance(event.target.value)}
@@ -1121,7 +1099,7 @@ export function AiAssignmentSuggestionPanel({
               <div className="ai-stale-banner" role="alert">
                 <strong className="inline-flex items-center gap-1.5">
                   <IconAlertTriangle size={17} className="shrink-0" aria-hidden="true" />
-                  <span>Gợi ý AI đã cũ (Stale)</span>
+                  <span>Gợi ý AI đã cũ</span>
                 </strong>
                 <span>
                   Lộ trình hoặc thông tin hồ sơ đã thay đổi sau khi tạo gợi ý. Hãy tạo gợi ý bài tập
@@ -1149,18 +1127,18 @@ export function AiAssignmentSuggestionPanel({
                       disabled={action.busy}
                       onChange={(event) => setFocusSkill(event.target.value as 'all' | Skill)}
                     >
-                      <option value="all">Tự động theo mục tiêu lộ trình</option>
-                      <option value="listening">Nghe (Listening)</option>
-                      <option value="speaking">Nói (Speaking)</option>
-                      <option value="reading">Đọc (Reading)</option>
-                      <option value="writing">Viết (Writing)</option>
+                      <option value="all">Theo mục tiêu lộ trình</option>
+                      <option value="listening">Nghe</option>
+                      <option value="speaking">Nói</option>
+                      <option value="reading">Đọc</option>
+                      <option value="writing">Viết</option>
                     </NativeSelect>
                   </Field>
-                  <Field id="ai-assign-guidance" label="Định hướng giáo viên (không bắt buộc)">
+                  <Field id="ai-assign-guidance" label="Ghi chú thêm">
                     <TextInput
                       id="ai-assign-guidance"
                       maxLength={1000}
-                      placeholder="Ví dụ: Tập trung vào bài viết nêu quan điểm kèm ví dụ"
+                      placeholder="Ví dụ: Viết nêu quan điểm kèm ví dụ"
                       value={guidance}
                       disabled={action.busy}
                       onChange={(event) => setGuidance(event.target.value)}
@@ -1488,7 +1466,7 @@ export function AiPlanSuggestionPanel({
               <div className="ai-stale-banner" role="alert">
                 <strong className="inline-flex items-center gap-1.5">
                   <IconAlertTriangle size={17} className="shrink-0" aria-hidden="true" />
-                  <span>Gợi ý AI đã cũ (Stale)</span>
+                  <span>Gợi ý AI đã cũ</span>
                 </strong>
                 <span>
                   Lộ trình đang áp dụng đã thay đổi sau khi AI phân tích. Hãy tạo gợi ý mới để giữ
@@ -1507,11 +1485,11 @@ export function AiPlanSuggestionPanel({
 
             {result.data.ai_enabled && result.data.execution_mode !== 'disabled' && (
               <>
-                <Field id="ai-plan-guidance" label="Định hướng điều chỉnh (không bắt buộc)">
+                <Field id="ai-plan-guidance" label="Ghi chú thêm">
                   <TextInput
                     id="ai-plan-guidance"
                     maxLength={1000}
-                    placeholder="Ví dụ: Giảm tải mục tiêu nói và bổ sung thời gian luyện viết"
+                    placeholder="Ví dụ: Giảm tải Nói, tăng luyện Viết"
                     value={guidance}
                     disabled={action.busy}
                     onChange={(event) => setGuidance(event.target.value)}
