@@ -156,7 +156,7 @@ function SnippetModal({
             <input
               id="snippet-category"
               maxLength={60}
-              placeholder="Ví dụ: Grammar, Cohesion"
+              placeholder="Ví dụ: Ngữ pháp, Mạch lạc"
               value={category}
               onChange={(event) => setCategory(event.target.value)}
             />
@@ -474,7 +474,7 @@ export function TeacherGradingQueue({ user }: { user: User }) {
     <div className="teacher-grading-queue-page">
       <Heading
         title="Hàng đợi chấm liên tiếp"
-        description="Chấm lần lượt các bài nộp đang chờ theo thứ tự nộp sớm nhất trước (FIFO)."
+        description="Chấm lần lượt các bài nộp đang chờ theo thứ tự nộp sớm nhất trước."
         aside={
           <div className="grading-queue-header-actions">
             {queueLoad.result.state === 'ready' && queue.length > 0 && (

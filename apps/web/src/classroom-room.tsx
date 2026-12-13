@@ -58,7 +58,7 @@ import { LessonNotes } from './lesson-notes';
 import { LessonVocabPushPanel, StudentLessonVocabList } from './lesson-vocab-push';
 import { LessonPcePanel } from './pce/lesson-pce-panel';
 import { useRealtimeStream } from './realtime';
-import { studentInitials } from './teacher-schedule-data';
+import { getUserInitials } from './components/shell/user-initials';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -140,8 +140,8 @@ export function ClassroomCameraOffOverlay({
 }) {
   const peerRoleLabel = role === 'teacher' ? 'Học viên' : 'Giáo viên';
   const resolvedPeerName = peerName.trim() || peerRoleLabel;
-  const peerInitials = studentInitials(resolvedPeerName);
-  const localInitials = studentInitials(localName);
+  const peerInitials = getUserInitials(resolvedPeerName, role === 'teacher' ? 'HV' : 'GV');
+  const localInitials = getUserInitials(localName, role === 'teacher' ? 'GV' : 'HV');
 
   return (
     <>

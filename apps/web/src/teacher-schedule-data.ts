@@ -1,6 +1,7 @@
 import { safeHttpsUrl } from './api';
 import type { Enrollment, Lesson } from './api';
 import type { Availability } from './availability-data';
+import { getUserInitials } from './components/shell/user-initials';
 import {
   VIETNAM_TIMEZONE,
   dateKey,
@@ -745,12 +746,7 @@ export function formatLiveVietnamClock(nowMs: number): string {
 
 /** Extract 1-2 uppercase initials from a Vietnamese full name. */
 export function studentInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'HV';
-  if (parts.length === 1) return (parts[0]?.slice(0, 2) ?? 'HV').toUpperCase();
-  const first = parts[0]?.charAt(0) ?? '';
-  const last = parts[parts.length - 1]?.charAt(0) ?? '';
-  return (first + last).toUpperCase();
+  return getUserInitials(name, 'HV');
 }
 
 /** Deterministic avatar tone index (0..5) for neutral-friendly subtle badges. */

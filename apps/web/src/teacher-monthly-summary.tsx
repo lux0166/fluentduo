@@ -8,15 +8,60 @@ import { Field, LoadState } from './ui';
 
 type TeachingSummary = Output<'/api/v1/teacher/teaching-summary'>;
 
+const VALID_MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
 export function formatSummaryHours(hours: number): string {
   const rounded = Math.round(hours * 10) / 10;
   if (Number.isInteger(rounded)) return `${rounded}g`;
   return `${String(rounded).replace('.', ',')}g`;
 }
 
+export function formatVietnameseMonthLabel(monthKey: string): string {
+  const match = VALID_MONTH_PATTERN.exec(monthKey);
+  if (!match) return monthKey;
+  return `Tháng ${match[2]}/${match[1]}`;
+}
+
+export function buildMonthlySummaryOptions(
+  currentMonth: string,
+  selectedMonth?: string,
+  options?: { pastMonths?: number; futureMonths?: number },
+): ReadonlyArray<{ value: string; label: string }> {
+  const currentMatch = VALID_MONTH_PATTERN.exec(currentMonth);
+  const selectedValid =
+    selectedMonth && VALID_MONTH_PATTERN.test(selectedMonth) ? selectedMonth : null;
+  if (!currentMatch) {
+    return selectedValid
+      ? [{ value: selectedValid, label: formatVietnameseMonthLabel(selectedValid) }]
+      : [];
+  }
+
+  const baseIndex = Number(currentMatch[1]) * 12 + (Number(currentMatch[2]) - 1);
+  const futureMonths = Math.max(0, options?.futureMonths ?? 3);
+  const pastMonths = Math.max(0, options?.pastMonths ?? 24);
+  const keys = new Set<string>();
+
+  for (let offset = futureMonths; offset >= -pastMonths; offset -= 1) {
+    const index = baseIndex + offset;
+    if (index < 0) continue;
+    const year = Math.floor(index / 12);
+    const monthNum = (index % 12) + 1;
+    keys.add(`${String(year).padStart(4, '0')}-${String(monthNum).padStart(2, '0')}`);
+  }
+  if (selectedValid) {
+    keys.add(selectedValid);
+  }
+
+  return Array.from(keys)
+    .sort((a, b) => b.localeCompare(a))
+    .map((value) => ({ value, label: formatVietnameseMonthLabel(value) }));
+}
+
 export function TeacherMonthlySummary() {
-  const [month, setMonth] = useState(() => dateKey().slice(0, 7));
-  const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+  const currentMonth = dateKey().slice(0, 7);
+  const [month, setMonth] = useState(currentMonth);
+  const validMonth = VALID_MONTH_PATTERN.test(month);
+  const monthOptions = buildMonthlySummaryOptions(currentMonth, month);
 
   const { result, reload } = useLoad(
     'teacher:teaching-summary:' + (validMonth ? month : 'invalid'),
@@ -45,12 +90,17 @@ export function TeacherMonthlySummary() {
         </div>
         <div className="monthly-summary-month">
           <Field id="monthly-summary-month" label="Tháng (giờ Việt Nam)">
-            <input
+            <select
               id="monthly-summary-month"
-              type="month"
               value={month}
               onChange={(event) => setMonth(event.target.value)}
-            />
+            >
+              {monthOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
       </div>

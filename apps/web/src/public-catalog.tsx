@@ -14,6 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { request, safeHttpsUrl, useLoad } from './api';
 import type { Output } from './api';
+import { getUserInitials } from './components/shell/user-initials';
 import {
   getPublicTeacherAvailabilityPreview,
   getPublicTeacherReviews,
@@ -101,13 +102,7 @@ function languageLabel(code: string) {
 }
 
 function initialsOf(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (
-    parts
-      .slice(-2)
-      .map((p) => p[0]?.toUpperCase() ?? '')
-      .join('') || 'GV'
-  );
+  return getUserInitials(name, 'GV');
 }
 
 export function PublicCatalogFooter() {

@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { getUserInitials } from '../src/components/shell/user-initials';
+import { BUILT_IN_FEEDBACK_SNIPPETS } from '../src/feedback-snippets-presets';
+import { teacherInitials } from '../src/learner-schedule-utils';
+import { ReviewErrorTagsField } from '../src/review-error-tags';
+import {
+  buildMonthlySummaryOptions,
+  formatVietnameseMonthLabel,
+  TeacherMonthlySummary,
+} from '../src/teacher-monthly-summary';
+import { studentInitials } from '../src/teacher-schedule-data';
+
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) {
+      return { format: 'module', source: '', shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const WEB_SRC_DIR = path.resolve(import.meta.dirname, '../src');
+
+test('NEW-01: grading queue removes FIFO/FSRS technical jargon and localizes built-in snippet categories', () => {
+  const queueSrc = readFileSync(path.join(WEB_SRC_DIR, 'teacher-grading-queue.tsx'), 'utf8');
+  assert.equal(queueSrc.includes('(FIFO)'), false, 'Heading description must not expose (FIFO)');
+  assert.equal(
+    queueSrc.includes('Grammar, Cohesion'),
+    false,
+    'Category placeholder must be Vietnamese',
+  );
+
+  const errorTagsHtml = renderToStaticMarkup(
+    createElement(ReviewErrorTagsField, {
+      value: [],
+      onChange: () => undefined,
+    }),
+  );
+  assert.equal(
+    errorTagsHtml.includes('FSRS'),
+    false,
+    'ReviewErrorTagsField helper copy must not expose FSRS',
+  );
+  assert.ok(
+    errorTagsHtml.includes('Gắn nhãn lỗi để tự động tạo thẻ ôn tập cho học viên sau khi lưu điểm.'),
+  );
+
+  const categories = BUILT_IN_FEEDBACK_SNIPPETS.map((snippet) => snippet.category);
+  const englishCategories = [
+    'Pronunciation',
+    'Fluency',
+    'Vocabulary',
+    'Cohesion',
+    'Grammar',
+    'Listening / Reading',
+  ];
+  for (const english of englishCategories) {
+    assert.equal(
+      categories.includes(english),
+      false,
+      `Snippet category "${english}" must be localized to Vietnamese`,
+    );
+  }
+  assert.deepEqual(
+    [...new Set(categories)],
+    ['Phát âm', 'Độ trôi chảy', 'Từ vựng', 'Mạch lạc', 'Ngữ pháp', 'Nghe / Đọc'],
+  );
+});
+
+test('NEW-02: shell header initials and ClassroomRoom avatar initials match for all multi-word names', async () => {
+  const { ClassroomCameraOffOverlay } = await import('../src/classroom-room');
+
+  assert.equal(getUserInitials('HV Video UAT'), 'HU');
+  assert.equal(getUserInitials('GV Video UAT'), 'GU');
+  assert.equal(getUserInitials('HV Video UAT'), studentInitials('HV Video UAT'));
+  assert.equal(getUserInitials('GV Video UAT', 'GV'), teacherInitials('GV Video UAT'));
+  assert.equal(getUserInitials('Nguyễn Minh An'), 'NA');
+  assert.equal(getUserInitials('Trần Ngọc Mai'), 'TM');
+  assert.equal(getUserInitials('Lan'), 'LA');
+  assert.equal(getUserInitials('   '), 'HV');
+  assert.equal(getUserInitials('', 'GV'), 'GV');
+
+  const studentRoomHtml = renderToStaticMarkup(
+    createElement(ClassroomCameraOffOverlay, {
+      role: 'student',
+      peerConnected: true,
+      peerName: 'GV Video UAT',
+      localName: 'HV Video UAT',
+      remoteMedia: { audio: true, video: false, screen: false },
+      localMicEnabled: true,
+      localCamEnabled: false,
+    }),
+  );
+  const expectedLocal = getUserInitials('HV Video UAT');
+  const expectedPeer = getUserInitials('GV Video UAT', 'GV');
+  assert.ok(
+    studentRoomHtml.includes(`>${expectedLocal}<`),
+    `Expected local initials ${expectedLocal}`,
+  );
+  assert.ok(
+    studentRoomHtml.includes(`>${expectedPeer}<`),
+    `Expected peer initials ${expectedPeer}`,
+  );
+  assert.notEqual(expectedLocal, expectedPeer, 'Student and teacher initials must remain distinct');
+});
+
+test('NEW-04: TeacherMonthlySummary renders Vietnamese month select instead of locale-dependent input[type=month]', () => {
+  assert.equal(formatVietnameseMonthLabel('2026-12'), 'Tháng 12/2026');
+  assert.equal(formatVietnameseMonthLabel('2026-01'), 'Tháng 01/2026');
+  assert.equal(formatVietnameseMonthLabel('invalid'), 'invalid');
+
+  const decOptions = buildMonthlySummaryOptions('2026-12', '2026-12', {
+    pastMonths: 2,
+    futureMonths: 2,
+  });
+  assert.deepEqual(
+    decOptions.map((item) => item.value),
+    ['2027-02', '2027-01', '2026-12', '2026-11', '2026-10'],
+  );
+  assert.equal(decOptions[1]?.label, 'Tháng 01/2027');
+
+  const janOptions = buildMonthlySummaryOptions('2026-01', '2024-05', {
+    pastMonths: 1,
+    futureMonths: 1,
+  });
+  assert.deepEqual(
+    janOptions.map((item) => item.value),
+    ['2026-02', '2026-01', '2025-12', '2024-05'],
+  );
+  assert.equal(janOptions[2]?.label, 'Tháng 12/2025');
+  assert.equal(janOptions[3]?.label, 'Tháng 05/2024');
+  assert.deepEqual(buildMonthlySummaryOptions('bad-month'), []);
+
+  const html = renderToStaticMarkup(
+    createElement(MemoryRouter, null, createElement(TeacherMonthlySummary)),
+  );
+  assert.equal(html.includes('type="month"'), false, 'Must not use native <input type="month">');
+  assert.ok(
+    html.includes('<select') && html.includes('id="monthly-summary-month"'),
+    'Must render a <select id="monthly-summary-month"> dropdown',
+  );
+  assert.match(
+    html,
+    /Tháng (0[1-9]|1[0-2])\/\d{4}/,
+    'Must format options as Vietnamese Tháng MM/YYYY',
+  );
+  assert.equal(
+    /\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/.test(
+      html,
+    ),
+    false,
+    'Must not render English month names',
+  );
+});

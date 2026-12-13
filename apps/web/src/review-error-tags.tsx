@@ -44,7 +44,7 @@ export function ReviewErrorTagsField({
         <span className="text-xs text-muted-foreground tabular-nums">{value.length}/10 nhãn</span>
       </div>
       <p className="text-xs text-muted-foreground">
-        Gắn nhãn lỗi để tự động tạo thẻ ôn tập FSRS cho học viên sau khi lưu điểm.
+        Gắn nhãn lỗi để tự động tạo thẻ ôn tập cho học viên sau khi lưu điểm.
       </p>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Nhãn lỗi phổ biến">
         {COMMON_ERROR_TAGS.map((tag) => {

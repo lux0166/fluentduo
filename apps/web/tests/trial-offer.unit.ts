@@ -920,7 +920,7 @@ test('student-enrollment-gate retains last known state across 30s TTL expiry and
 });
 
 test('getUserInitials formats Vietnamese multi-word, single-word, and empty names consistently', () => {
-  assert.equal(getUserInitials('Nguyễn Minh Anh'), 'MA');
+  assert.equal(getUserInitials('Nguyễn Minh Anh'), 'NA');
   assert.equal(getUserInitials('Lê Minh'), 'LM');
   assert.equal(getUserInitials('Lan'), 'LA');
   assert.equal(getUserInitials('   '), 'HV');

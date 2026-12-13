@@ -1,4 +1,5 @@
 import type { Enrollment, Lesson } from './api';
+import { getUserInitials } from './components/shell/user-initials';
 import {
   dateKey,
   dateKeyInTimezone,
@@ -225,12 +226,7 @@ export function formatStudyDuration(minutes: number): string {
 }
 
 export function teacherInitials(name?: string): string {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'GV';
-  if (parts.length === 1) return (parts[0] ?? 'GV').slice(0, 2).toUpperCase();
-  const first = parts[0]?.[0] ?? '';
-  const last = parts[parts.length - 1]?.[0] ?? '';
-  return (first + last).toUpperCase();
+  return getUserInitials(name ?? '', 'GV');
 }
 
 export function meetingLinkLabel(host: string): string {

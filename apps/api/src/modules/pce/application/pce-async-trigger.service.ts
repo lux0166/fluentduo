@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Database } from '../../../shared/database/database';
+import { AppError } from '../../../shared/errors/app-error';
 import type { Stage2ModuleTrigger } from '../../academics/enrollment-requests.service';
 import type { PaidEnrollmentPceTrigger } from '../../billing/billing.public';
 import type { Stage4RemedialTrigger } from '../../learning/application/lesson-notes.service';
@@ -135,10 +136,30 @@ export class PceAsyncTriggerService
     }
   }
 
+  private async clearSkippedJob(jobId: string): Promise<void> {
+    try {
+      await this.db.query(
+        `DELETE FROM pce_generation_jobs
+         WHERE id = $1
+           AND status = 'generating'`,
+        [jobId],
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Unable to clean up skipped pce_generation_jobs(${jobId}): ${sanitizeErrorMessage(error)}`,
+      );
+    }
+  }
+
   private scheduleDetached(
     key: string,
     jobId: string,
-    work: () => Promise<{ packageId?: string | null; moduleId?: string | null }>,
+    work: () => Promise<{
+      packageId?: string | null;
+      moduleId?: string | null;
+      skipped?: boolean;
+      skipReason?: string;
+    }>,
   ): void {
     if (this.shuttingDown) return;
     if (this.inFlightByKey.has(key)) return;
@@ -148,6 +169,13 @@ export class PceAsyncTriggerService
         void (async () => {
           try {
             const output = await work();
+            if (output.skipped) {
+              this.logger.debug(
+                `Skipped async PCE job ${key}: ${output.skipReason ?? 'no longer applicable'}`,
+              );
+              await this.clearSkippedJob(jobId);
+              return;
+            }
             await this.markJobReady(jobId, output);
           } catch (error) {
             this.logger.warn(`Async PCE job ${key} failed: ${sanitizeErrorMessage(error)}`);
@@ -360,8 +388,25 @@ export class PceAsyncTriggerService
     }
 
     this.scheduleDetached(key, jobId, async () => {
-      const res = await this.planner.generateStage3PreLesson(bookedLessonId);
-      return { packageId: res?.package_id ?? null };
+      const latestScope = await this.resolveLessonScope(bookedLessonId);
+      if (latestScope && latestScope.status !== 'scheduled') {
+        return { skipped: true, skipReason: `lesson status is ${latestScope.status}` };
+      }
+      try {
+        const res = await this.planner.generateStage3PreLesson(bookedLessonId);
+        return { packageId: res?.package_id ?? null };
+      } catch (error) {
+        if (error instanceof AppError && error.status === 409 && error.code === 'INVALID_STATE') {
+          const afterScope = await this.resolveLessonScope(bookedLessonId).catch(() => null);
+          if (!afterScope || afterScope.status !== 'scheduled') {
+            return {
+              skipped: true,
+              skipReason: afterScope ? `lesson status is ${afterScope.status}` : 'lesson not found',
+            };
+          }
+        }
+        throw error;
+      }
     });
 
     return {
