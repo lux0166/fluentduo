@@ -416,23 +416,27 @@ test('formatHoursTotal, formatBlockTime, studentInitials, teacherBreadcrumb, and
     page: 'Bài tập',
   });
   assert.deepEqual(teacherBreadcrumb('/teacher/tac-vu-ai'), {
-    section: 'Vận hành',
+    section: 'Giảng dạy',
     page: 'Trợ lý AI',
   });
   assert.deepEqual(teacherBreadcrumb('/teacher/lich-su-buoi-hoc'), {
-    section: 'Vận hành',
+    section: 'Giảng dạy',
     page: 'Lịch sử buổi dạy',
   });
   assert.deepEqual(teacherBreadcrumb('/teacher/buoi-hoc/abc'), {
     section: 'Giảng dạy',
     page: 'Chi tiết buổi học',
   });
+  assert.deepEqual(teacherBreadcrumb('/teacher/lop-hoc/abc'), {
+    section: 'Giảng dạy',
+    page: 'Phòng học 1-1',
+  });
   assert.deepEqual(teacherBreadcrumb('/teacher/danh-gia'), {
     section: 'Học viên',
     page: 'Đánh giá năng lực',
   });
   assert.deepEqual(teacherBreadcrumb('/teacher/hoc-lieu'), {
-    section: 'Vận hành',
+    section: 'Học liệu',
     page: 'Thư viện học liệu',
   });
   assert.deepEqual(teacherBreadcrumb('/teacher/de-thi/tao-de'), {

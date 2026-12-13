@@ -4,6 +4,7 @@ import { IconArrowRight, IconSparkles } from '@tabler/icons-react';
 import { isSessionLogoutInProgress, request, safeHttpsUrl, useAction, useLoad } from './api';
 import type { Output, User } from './api';
 import { skillNames } from './assessment-data';
+import { CLASSROOM_OPEN_BEFORE_START_MS } from './classroom-window';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, fullDay, timeLabel, timeRange } from './dates';
 import { useRealtimeStream } from './realtime';
@@ -40,6 +41,53 @@ const AI_STATUS_LABELS: Record<string, string> = {
   stale: 'Cần tạo lại',
   cancelled: 'Đã hủy',
 };
+
+/** Match the student dashboard live/opening-soon classroom join window (15 min before start until end). */
+export function isTeacherLessonClassroomJoinable(
+  lesson: { status: string; starts_at: string; ends_at: string },
+  nowMs: number = Date.now(),
+): boolean {
+  if (lesson.status !== 'scheduled') return false;
+  const startMs = Date.parse(lesson.starts_at);
+  const endMs = Date.parse(lesson.ends_at);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return false;
+  return nowMs >= startMs - CLASSROOM_OPEN_BEFORE_START_MS && nowMs < endMs;
+}
+
+export function TeacherTodayLessonActions({
+  lesson,
+  nowMs,
+  onOpenBrief,
+}: {
+  lesson: {
+    id: string;
+    status: string;
+    starts_at: string;
+    ends_at: string;
+  };
+  nowMs: number;
+  onOpenBrief: () => void;
+}) {
+  const canJoinRoom = isTeacherLessonClassroomJoinable(lesson, nowMs);
+  return (
+    <>
+      {canJoinRoom && (
+        <Link className="button primary" to={'/teacher/lop-hoc/' + lesson.id}>
+          Vào phòng học
+        </Link>
+      )}
+      {lesson.status === 'scheduled' && (
+        <Button type="button" variant="outline" size="sm" onClick={onOpenBrief}>
+          <IconSparkles data-icon="inline-start" aria-hidden="true" />
+          Tóm tắt
+        </Button>
+      )}
+      <Link className="button secondary" to={'/teacher/buoi-hoc/' + lesson.id}>
+        Mở buổi học
+      </Link>
+    </>
+  );
+}
 
 export function TeacherToday({ user }: { user: User }) {
   const [bulkNotice, setBulkNotice] = useState('');
@@ -206,26 +254,17 @@ export function TeacherToday({ user }: { user: User }) {
                 <span className={'pill ' + (lesson.status === 'scheduled' ? 'positive' : '')}>
                   {isLessonInProgress(lesson, nowMs) ? 'Đang diễn ra' : lessonStatus[lesson.status]}
                 </span>
-                {lesson.status === 'scheduled' && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      setBriefLesson({
-                        id: lesson.id,
-                        studentName: lesson.student_name,
-                        timeSlot: timeRange(lesson.starts_at, lesson.ends_at),
-                      })
-                    }
-                  >
-                    <IconSparkles data-icon="inline-start" aria-hidden="true" />
-                    Tóm tắt
-                  </Button>
-                )}
-                <Link className="button secondary" to={'/teacher/buoi-hoc/' + lesson.id}>
-                  Mở buổi học
-                </Link>
+                <TeacherTodayLessonActions
+                  lesson={lesson}
+                  nowMs={nowMs}
+                  onOpenBrief={() =>
+                    setBriefLesson({
+                      id: lesson.id,
+                      studentName: lesson.student_name,
+                      timeSlot: timeRange(lesson.starts_at, lesson.ends_at),
+                    })
+                  }
+                />
               </div>
             );
           })

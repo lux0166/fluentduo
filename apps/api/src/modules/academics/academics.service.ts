@@ -32,7 +32,6 @@ import {
   firstPurchaseBooking,
   requireFirstPurchaseSlots,
   requireFirstPurchaseTeacher,
-  checkFirstPurchaseRoomRemoval,
 } from './first-purchase.policy';
 import { AvailabilityRepository } from '../scheduling/availability.repository';
 import { bookingWindow, MINUTE_MS } from '../scheduling/scheduling.policy';
@@ -317,9 +316,6 @@ export class AcademicsService {
             input.default_meeting_url !== null && input.default_meeting_url !== undefined
               ? validateMeetingUrl(input.default_meeting_url, meetingHosts)
               : null;
-          if (defaultMeetingUrl === null && row.default_meeting_url !== null) {
-            await checkFirstPurchaseRoomRemoval(tx, actor.id, now);
-          }
         }
 
         const publicPatch: PendingTeacherProfile = {};
@@ -578,9 +574,8 @@ export class AcademicsService {
       duration_minutes?: number | undefined;
     },
   ) {
-    const requireDefaultMeetingUrl =
-      Boolean(input.first_purchase) &&
-      (this.config?.env.MEETING_LINK_PROVIDER ?? 'manual') === 'manual';
+    // Built-in WebRTC 1-on-1 live classrooms work without an external Google Meet/Zoom backup URL.
+    const requireDefaultMeetingUrl = false;
     const isAdmin = isAdminWithAnyPermission(
       actor,
       'academics.view',

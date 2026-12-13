@@ -13,6 +13,11 @@ import { getUserTimezone, timezoneDisplayLabel } from './dates';
 import { focusField, serverFields, uncertainWrite } from './setup-forms';
 import { Field, LoadState, Modal, Notice } from './ui';
 
+export function formatAvailabilityTimezoneNote(tz: string): string {
+  const display = timezoneDisplayLabel(tz).replace(/^Giờ\s+/i, '');
+  return `Múi giờ: ${display}`;
+}
+
 export function AvailabilityForm({
   teacherId,
   initial,
@@ -92,7 +97,7 @@ export function AvailabilityForm({
       initialFocusId="availability-starts_at"
     >
       <p className="muted">
-        Múi giờ {timezoneDisplayLabel(getUserTimezone())}.
+        {formatAvailabilityTimezoneNote(getUserTimezone())}.
         {limits.result.state === 'ready' &&
           ' Mỗi buổi học cần ' +
             limits.result.data.min_availability_ms / 60_000 +

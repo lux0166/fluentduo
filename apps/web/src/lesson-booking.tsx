@@ -7,8 +7,11 @@ import { buildWeekSlotQueryWindow, countWeekSlotsByDay, WeekDayGrid } from './bo
 import { copy, errorCode, errorMessage } from './copy';
 import {
   dateKey,
+  dateKeyInTimezone,
   fullDay,
   getUserTimezone,
+  HOUR_MS,
+  midnightInTimezone,
   shiftDay,
   timeLabel,
   timeRange,
@@ -46,6 +49,57 @@ const seriesSlotStatus: Record<SeriesPreview['slots'][number]['status'], string>
   outside_window: 'Quá cửa sổ đặt lịch',
 };
 
+export function buildFutureSlotScanWindow(
+  currentWeekStart: string,
+  earliestSlotIso: string | undefined,
+  latestSlotIso: string | undefined,
+  lessonDurationMinutes: number,
+  tz: string = getUserTimezone(),
+): { from: string; to: string } | null {
+  if (!earliestSlotIso || !latestSlotIso) return null;
+  const earliestMs = Date.parse(earliestSlotIso);
+  const latestMs = Date.parse(latestSlotIso);
+  if (!Number.isFinite(earliestMs) || !Number.isFinite(latestMs) || latestMs <= earliestMs) {
+    return null;
+  }
+  const nextWeekStart = shiftDay(currentWeekStart, 7);
+  const limitDay = dateKeyInTimezone(latestSlotIso, tz);
+  if (nextWeekStart > limitDay) return null;
+  const nextWeekMidnightMs = Date.parse(midnightInTimezone(nextWeekStart, tz));
+  if (!Number.isFinite(nextWeekMidnightMs)) return null;
+  const fromMs = Math.max(nextWeekMidnightMs, earliestMs);
+  if (fromMs >= latestMs) return null;
+  const maxSpanMs = Math.max(HOUR_MS, latestMs - earliestMs);
+  const desiredToMs = latestMs + Math.max(1, lessonDurationMinutes) * 60_000;
+  const toMs = Math.min(desiredToMs, fromMs + maxSpanMs);
+  if (toMs <= fromMs) return null;
+  return {
+    from: new Date(fromMs).toISOString(),
+    to: new Date(toMs).toISOString(),
+  };
+}
+
+export function findFirstAvailableWeekStart(
+  slots: readonly Pick<Slot, 'starts_at'>[],
+  currentWeekStart: string,
+  today: string,
+  limit: string,
+  tz: string = getUserTimezone(),
+): string | null {
+  let earliestDay: string | null = null;
+  for (const item of slots) {
+    const dayKey = dateKeyInTimezone(item.starts_at, tz);
+    if (dayKey < today || dayKey > limit) continue;
+    if (earliestDay === null || dayKey < earliestDay) {
+      earliestDay = dayKey;
+    }
+  }
+  if (!earliestDay) return null;
+  const targetWeek = weekStart(earliestDay);
+  if (targetWeek <= currentWeekStart || targetWeek > weekStart(limit)) return null;
+  return targetWeek;
+}
+
 export function LessonBooking({
   role = 'student',
   enrollment,
@@ -73,6 +127,8 @@ export function LessonBooking({
   const [confirmation, setConfirmation] = useState('');
   const [confirmationSeq, setConfirmationSeq] = useState(0);
   const confirmationRef = useRef<HTMLDivElement | null>(null);
+  const autoAdvancedScopeRef = useRef('');
+  const manualWeekNavScopeRef = useRef('');
   const [bookedLessonId, setBookedLessonId] = useState<string | null>(null);
   const action = useAction();
   const teachers = useLoad(enrollment.id + ':booking-teachers', loadTeachers);
@@ -171,9 +227,73 @@ export function LessonBooking({
     [previewScope],
   );
 
+  const initialWeek = weekStart(today);
+  const teacherScope = `${enrollment.id}:${teacherId}`;
+  const autoScanScope = `${teacherScope}:${today}:${limit}:${viewerTimezone}`;
+
   useEffect(() => {
-    if (start < weekStart(today)) setStart(weekStart(today));
-  }, [today, start]);
+    if (start < initialWeek) setStart(initialWeek);
+  }, [initialWeek, start]);
+
+  useEffect(() => {
+    if (studentBlock || bookingBlock || !selectedTeacher || !options) return;
+    if (slots.result.state !== 'ready' || slots.result.data.length > 0) return;
+    if (start !== initialWeek) return;
+    if (manualWeekNavScopeRef.current === teacherScope) return;
+    if (autoAdvancedScopeRef.current === autoScanScope) return;
+
+    const scanWindow = buildFutureSlotScanWindow(
+      start,
+      options.earliest_slot,
+      options.latest_slot,
+      lessonDurationMinutes,
+      viewerTimezone,
+    );
+    autoAdvancedScopeRef.current = autoScanScope;
+    if (!scanWindow) return;
+
+    const controller = new AbortController();
+    const search = new URLSearchParams({
+      teacher_id: teacherId,
+      enrollment_id: enrollment.id,
+      from: scanWindow.from,
+      to: scanWindow.to,
+    });
+    void request<Slot[]>('/lesson-slots?' + search.toString(), { signal: controller.signal })
+      .then((futureSlots) => {
+        if (controller.signal.aborted || !Array.isArray(futureSlots)) return;
+        const nextWeek = findFirstAvailableWeekStart(
+          futureSlots,
+          start,
+          today,
+          limit,
+          viewerTimezone,
+        );
+        if (nextWeek) {
+          setStart(nextWeek);
+          setDay(undefined);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => controller.abort();
+  }, [
+    autoScanScope,
+    bookingBlock,
+    enrollment.id,
+    initialWeek,
+    lessonDurationMinutes,
+    limit,
+    options,
+    selectedTeacher,
+    slots.result,
+    start,
+    studentBlock,
+    teacherId,
+    teacherScope,
+    today,
+    viewerTimezone,
+  ]);
 
   useEffect(() => {
     if (!confirmation || confirmationSeq === 0) return;
@@ -195,6 +315,7 @@ export function LessonBooking({
   }, [confirmation, confirmationSeq]);
 
   function moveWeek(next: string) {
+    manualWeekNavScopeRef.current = teacherScope;
     setStart(next);
     setDay(undefined);
   }

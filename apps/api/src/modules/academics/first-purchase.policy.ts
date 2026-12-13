@@ -27,23 +27,24 @@ export function checkFirstPurchaseBooking(
   purchase: Awaited<ReturnType<typeof firstPurchaseBooking>>,
   enrollment: Enrollment,
   teacherId: string,
-  meetingUrl: string | null,
-  autoProvisionMeeting = false,
+  _meetingUrl: string | null = null,
+  _autoProvisionMeeting = false,
 ) {
+  void _meetingUrl;
+  void _autoProvisionMeeting;
   if (!purchase?.mentor_required) return;
   if (teacherId !== enrollment.mentor_id) throw new AppError(409, 'FIRST_LESSON_REQUIRES_MENTOR');
   if (!purchase.paid) throw new AppError(409, 'INSUFFICIENT_CREDITS');
-  if (!meetingUrl && !autoProvisionMeeting)
-    throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
 }
 
 export async function requireFirstPurchaseTeacher(
   sql: SqlClient,
   teacherId: string,
   lock = false,
-  autoProvisionMeeting = false,
+  _autoProvisionMeeting = false,
   options?: { requirePublicOrExistingMentorForStudentId?: string | undefined },
 ) {
+  void _autoProvisionMeeting;
   const teacher = (
     await sql.query<{ default_meeting_url: string | null; is_listed_publicly?: boolean }>(
       `SELECT p.default_meeting_url, p.is_listed_publicly FROM users u JOIN teacher_profiles p ON p.user_id=u.id WHERE u.id=$1
@@ -53,9 +54,6 @@ export async function requireFirstPurchaseTeacher(
     )
   ).rows[0];
   if (!teacher) throw new AppError(409, 'TEACHER_UNAVAILABLE');
-  if (!teacher.default_meeting_url && !autoProvisionMeeting) {
-    throw new AppError(409, 'FIRST_LESSON_MEETING_REQUIRED');
-  }
   const studentId = options?.requirePublicOrExistingMentorForStudentId;
   if (studentId && !teacher.is_listed_publicly) {
     const existingMentor = await sql.query(

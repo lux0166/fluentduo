@@ -921,7 +921,7 @@ export class AcademicsRepository {
   }) {
     const scope = `${input.first_purchase ? 'teachers:first-purchase' : 'teachers'}:${input.requireApprovedPublicOrMentor ? 'restricted' : 'all'}:${input.viewerStudentId ?? ''}`;
     const c = this.pages.read(input.cursor, scope);
-    const requireMeetingRoom = input.requireDefaultMeetingUrl ?? Boolean(input.first_purchase);
+    const requireMeetingRoom = input.requireDefaultMeetingUrl ?? false;
     const requireVisibility = input.requireApprovedPublicOrMentor ?? false;
     const viewerStudentId = input.viewerStudentId ?? null;
     const rows = (

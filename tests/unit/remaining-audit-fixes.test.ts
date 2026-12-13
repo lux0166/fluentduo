@@ -123,8 +123,9 @@ test('Fix 1: requireFirstPurchaseTeacher blocks unlisted teachers for non-mentee
     requirePublicOrExistingMentorForStudentId: studentId,
   });
 
-  // Case 3: Missing meeting URL still returns FIRST_LESSON_MEETING_REQUIRED before public-listing check
-  const missingRoomSql: SqlClient = {
+  // Case 3: Missing optional external meeting URL no longer blocks public teachers (built-in WebRTC classroom),
+  // while unlisted teachers with NULL default_meeting_url are still rejected with TEACHER_UNAVAILABLE.
+  const missingRoomUnlistedSql: SqlClient = {
     query: async <T extends object>(sql: string) => {
       if (sql.includes('FROM users u JOIN teacher_profiles p')) {
         return {
@@ -137,12 +138,27 @@ test('Fix 1: requireFirstPurchaseTeacher blocks unlisted teachers for non-mentee
   };
   await assert.rejects(
     () =>
-      requireFirstPurchaseTeacher(missingRoomSql, teacherId, false, false, {
+      requireFirstPurchaseTeacher(missingRoomUnlistedSql, teacherId, false, false, {
         requirePublicOrExistingMentorForStudentId: studentId,
       }),
     (err: unknown) =>
-      err instanceof AppError && err.status === 409 && err.code === 'FIRST_LESSON_MEETING_REQUIRED',
+      err instanceof AppError && err.status === 409 && err.code === 'TEACHER_UNAVAILABLE',
   );
+
+  const missingRoomPublicSql: SqlClient = {
+    query: async <T extends object>(sql: string) => {
+      if (sql.includes('FROM users u JOIN teacher_profiles p')) {
+        return {
+          rows: [{ default_meeting_url: null, is_listed_publicly: true }] as unknown as T[],
+          rowCount: 1,
+        };
+      }
+      return { rows: [] as T[], rowCount: 0 };
+    },
+  };
+  await requireFirstPurchaseTeacher(missingRoomPublicSql, teacherId, false, false, {
+    requirePublicOrExistingMentorForStudentId: studentId,
+  });
 
   // Case 4: Admin override (no studentId option) allows unlisted approved teacher
   await requireFirstPurchaseTeacher(unlistedNoEnrollmentSql, teacherId, false, false);

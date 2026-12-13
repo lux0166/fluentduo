@@ -75,6 +75,15 @@ const CEFR_LEVEL_OPTIONS: readonly { value: PlacementCefrLevel; label: string }[
   { value: 'B2', label: 'B2 - Trung cao cấp' },
 ];
 
+export function NoAvailableTeachersNotice() {
+  return (
+    <Notice tone="warning">
+      Hiện chưa có giáo viên sẵn sàng nhận học viên mới. Bạn có thể gửi yêu cầu xếp lịch ở trang Đề
+      xuất.
+    </Notice>
+  );
+}
+
 function EnrollCourseModal({
   course,
   userId,
@@ -373,12 +382,7 @@ function EnrollCourseModal({
               </NativeSelect>
             </Field>
 
-            {!teachers.length && (
-              <Notice>
-                Hiện chưa có giáo viên sẵn sàng nhận học viên mới. Bạn có thể gửi yêu cầu xếp lịch ở
-                trang Đề xuất.
-              </Notice>
-            )}
+            {!teachers.length && <NoAvailableTeachersNotice />}
 
             {selectedTeacher?.bio && (
               <p className="text-sm text-muted-foreground">{selectedTeacher.bio}</p>

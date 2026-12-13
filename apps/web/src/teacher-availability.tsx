@@ -52,6 +52,78 @@ function weekdayLabel(weekday: number): string {
   return WEEKDAY_OPTIONS.find((item) => item.value === weekday)?.label ?? `Thứ ${weekday}`;
 }
 
+/** Count non-cancelled lessons per availability slot (matches backend availability.repository.ts). */
+export function countActiveLessonsByAvailability(
+  lessons: readonly Pick<Lesson, 'availability_id' | 'status'>[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const lesson of lessons) {
+    if (lesson.status === 'cancelled') continue;
+    counts.set(lesson.availability_id, (counts.get(lesson.availability_id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function AvailabilityDeleteConfirmation({
+  availability,
+  activeLessonCount,
+  busy,
+  error,
+  unknownDelete,
+  onClose,
+  onConfirmDelete,
+}: {
+  availability: Pick<Availability, 'starts_at' | 'ends_at'>;
+  activeLessonCount: number;
+  busy: boolean;
+  error?: string | undefined;
+  unknownDelete: boolean;
+  onClose: () => void;
+  onConfirmDelete: () => void;
+}) {
+  const blocked = activeLessonCount > 0;
+  return (
+    <>
+      <p>Xóa khung giờ rảnh này? Học viên sẽ không thể đặt thêm buổi trong khoảng này.</p>
+      {blocked && (
+        <Notice tone="warning">
+          Khung giờ này đang có {activeLessonCount} buổi học nên hệ thống sẽ giữ lại để bảo vệ lịch
+          học.
+        </Notice>
+      )}
+      <p className="muted">
+        {availabilityTimeLabel(availability.starts_at)}
+        <br />
+        đến {availabilityTimeLabel(availability.ends_at)}
+      </p>
+      {error && <Notice error>{error}</Notice>}
+      {unknownDelete && (
+        <p className="notice notice-error" role="status">
+          Chưa xác nhận được kết quả xóa. Hãy tải lại danh sách để kiểm tra khung giờ.
+        </p>
+      )}
+      <div className="form-actions">
+        <button className="button secondary" disabled={busy} onClick={onClose}>
+          {unknownDelete ? 'Đóng' : 'Giữ khung giờ'}
+        </button>
+        {unknownDelete ? (
+          <button className="button secondary" disabled={busy} onClick={onClose}>
+            Tải lại danh sách
+          </button>
+        ) : (
+          <button
+            className="button destructive"
+            disabled={busy || blocked}
+            onClick={onConfirmDelete}
+          >
+            {busy ? 'Đang xóa…' : 'Xóa giờ rảnh'}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function TeacherAvailability({
   teacherId,
   teacherName,
@@ -102,10 +174,7 @@ export function TeacherAvailability({
         signal,
       ).catch(() => [] as Lesson[]),
     ]);
-    const lessonCounts = new Map<string, number>();
-    for (const lesson of lessons) {
-      lessonCounts.set(lesson.availability_id, (lessonCounts.get(lesson.availability_id) ?? 0) + 1);
-    }
+    const lessonCounts = countActiveLessonsByAvailability(lessons);
     return {
       rows: rows.sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id)),
       lessonCounts,
@@ -122,7 +191,7 @@ export function TeacherAvailability({
       returnFocus.current = undefined;
     }
   }, [editing, removing, batchOpen, result.state]);
-  const activeTzLabel = timezoneDisplayLabel(getUserTimezone());
+  const activeTzLabel = timezoneDisplayLabel(getUserTimezone()).replace(/^Giờ\s+/i, '');
   return (
     <>
       <Heading
@@ -299,68 +368,43 @@ export function TeacherAvailability({
       )}
       {removing && (
         <Modal title="Xóa giờ rảnh" close={closeRemoval} busy={action.busy}>
-          <p>Xóa khung giờ rảnh này? Học viên sẽ không thể đặt thêm buổi trong khoảng này.</p>
-          {result.state === 'ready' && (result.data.lessonCounts.get(removing.id) ?? 0) > 0 && (
-            <Notice>
-              Khung giờ này đang có {result.data.lessonCounts.get(removing.id)} buổi học nên hệ
-              thống sẽ giữ lại để bảo vệ lịch học.
-            </Notice>
-          )}
-          <p className="muted">
-            {availabilityTimeLabel(removing.starts_at)}
-            <br />
-            đến {availabilityTimeLabel(removing.ends_at)}
-          </p>
-          {action.error && <Notice error>{action.error}</Notice>}
-          {unknownDelete && (
-            <p className="notice notice-error" role="status">
-              Chưa xác nhận được kết quả xóa. Hãy tải lại danh sách để kiểm tra khung giờ.
-            </p>
-          )}
-          <div className="form-actions">
-            <button className="button secondary" disabled={action.busy} onClick={closeRemoval}>
-              {unknownDelete ? 'Đóng' : 'Giữ khung giờ'}
-            </button>
-            {unknownDelete ? (
-              <button className="button secondary" disabled={action.busy} onClick={closeRemoval}>
-                Tải lại danh sách
-              </button>
-            ) : (
-              <button
-                className="button destructive"
-                disabled={action.busy}
-                onClick={() =>
-                  void action.run(
-                    async () => {
-                      try {
-                        await request('/teacher-availabilities/' + removing.id, {
-                          method: 'DELETE',
-                          body: { version: removing.version },
-                        });
-                        closeRemoval();
-                        setMessage('Đã xóa giờ rảnh.');
-                      } catch (error) {
-                        if (uncertainWrite(error)) {
-                          setUnknownDelete(true);
-                          return;
-                        }
-                        if (['VERSION_CONFLICT', 'NOT_FOUND'].includes(errorCode(error))) {
-                          closeRemoval();
-                        }
-                        throw error;
-                      }
-                    },
-                    (error) =>
-                      errorCode(error) === 'CONTAINS_LESSONS'
-                        ? 'Khung giờ này đã có buổi học nên không thể xóa. Hãy kiểm tra lịch dạy.'
-                        : errorMessage(error),
-                  )
-                }
-              >
-                {action.busy ? 'Đang xóa…' : 'Xóa giờ rảnh'}
-              </button>
-            )}
-          </div>
+          <AvailabilityDeleteConfirmation
+            availability={removing}
+            activeLessonCount={
+              result.state === 'ready' ? (result.data.lessonCounts.get(removing.id) ?? 0) : 0
+            }
+            busy={action.busy}
+            error={action.error}
+            unknownDelete={unknownDelete}
+            onClose={closeRemoval}
+            onConfirmDelete={() =>
+              void action.run(
+                async () => {
+                  try {
+                    await request('/teacher-availabilities/' + removing.id, {
+                      method: 'DELETE',
+                      body: { version: removing.version },
+                    });
+                    closeRemoval();
+                    setMessage('Đã xóa giờ rảnh.');
+                  } catch (error) {
+                    if (uncertainWrite(error)) {
+                      setUnknownDelete(true);
+                      return;
+                    }
+                    if (['VERSION_CONFLICT', 'NOT_FOUND'].includes(errorCode(error))) {
+                      closeRemoval();
+                    }
+                    throw error;
+                  }
+                },
+                (error) =>
+                  errorCode(error) === 'CONTAINS_LESSONS'
+                    ? 'Khung giờ này đã có buổi học nên không thể xóa. Hãy kiểm tra lịch dạy.'
+                    : errorMessage(error),
+              )
+            }
+          />
         </Modal>
       )}
       {batchOpen && (

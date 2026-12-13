@@ -770,6 +770,9 @@ export function teacherBreadcrumb(pathname: string): { section: string; page: st
   if (pathname.startsWith('/teacher/buoi-hoc/')) {
     return { section: 'Giảng dạy', page: 'Chi tiết buổi học' };
   }
+  if (pathname.startsWith('/teacher/lop-hoc/')) {
+    return { section: 'Giảng dạy', page: 'Phòng học 1-1' };
+  }
   if (pathname.startsWith('/teacher/gio-ranh')) {
     return { section: 'Giảng dạy', page: 'Giờ rảnh' };
   }
@@ -801,31 +804,31 @@ export function teacherBreadcrumb(pathname: string): { section: string; page: st
     return { section: 'Học viên', page: 'Đánh giá năng lực' };
   }
   if (pathname.startsWith('/teacher/tac-vu-ai')) {
-    return { section: 'Vận hành', page: 'Trợ lý AI' };
+    return { section: 'Giảng dạy', page: 'Trợ lý AI' };
   }
   if (pathname.startsWith('/teacher/lich-su-buoi-hoc')) {
-    return { section: 'Vận hành', page: 'Lịch sử buổi dạy' };
+    return { section: 'Giảng dạy', page: 'Lịch sử buổi dạy' };
   }
   if (pathname.startsWith('/teacher/thang-danh-gia')) {
-    return { section: 'Vận hành', page: 'Thang đánh giá' };
+    return { section: 'Học liệu', page: 'Thang đánh giá' };
   }
   if (pathname.startsWith('/teacher/hoc-lieu')) {
-    return { section: 'Vận hành', page: 'Thư viện học liệu' };
+    return { section: 'Học liệu', page: 'Thư viện học liệu' };
   }
   if (pathname.startsWith('/teacher/tin-nhan')) {
-    return { section: 'Vận hành', page: 'Tin nhắn' };
+    return { section: 'Trao đổi', page: 'Tin nhắn' };
   }
   if (pathname.startsWith('/teacher/ho-tro')) {
-    return { section: 'Vận hành', page: 'Hỗ trợ' };
+    return { section: 'Trao đổi', page: 'Hỗ trợ' };
   }
   if (pathname.startsWith('/teacher/thu-nhap')) {
-    return { section: 'Vận hành', page: 'Thu nhập & Phiếu lương' };
+    return { section: 'Tài khoản', page: 'Thu nhập & Phiếu lương' };
   }
   if (pathname.startsWith('/teacher/chat-luong')) {
-    return { section: 'Vận hành', page: 'Chất lượng giảng dạy' };
+    return { section: 'Giảng dạy', page: 'Chất lượng giảng dạy' };
   }
   if (pathname.startsWith('/teacher/thong-bao')) {
-    return { section: 'Vận hành', page: 'Thông báo' };
+    return { section: 'Trao đổi', page: 'Thông báo' };
   }
   if (pathname.startsWith('/teacher/thong-tin')) {
     return { section: 'Tài khoản', page: 'Thông tin cá nhân' };

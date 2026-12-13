@@ -58,6 +58,8 @@ import { LessonNotes } from './lesson-notes';
 import { LessonVocabPushPanel, StudentLessonVocabList } from './lesson-vocab-push';
 import { LessonPcePanel } from './pce/lesson-pce-panel';
 import { useRealtimeStream } from './realtime';
+import { studentInitials } from './teacher-schedule-data';
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -102,6 +104,120 @@ function formatPresenceSeconds(seconds: number): string {
   const secs = safe % 60;
   if (mins <= 0) return `${secs} giây`;
   return secs > 0 ? `${mins} phút ${secs} giây` : `${mins} phút`;
+}
+
+export function hasActiveRemoteVideo(
+  remoteStream: Pick<MediaStream, 'getVideoTracks'> | null,
+  remoteMedia: PeerMediaState,
+  remoteMediaKnown = false,
+): boolean {
+  if (!remoteStream) return false;
+  if (remoteMediaKnown) {
+    return remoteMedia.video || remoteMedia.screen;
+  }
+  if (remoteMedia.video || remoteMedia.screen) return true;
+  const videoTracks =
+    typeof remoteStream.getVideoTracks === 'function' ? remoteStream.getVideoTracks() : [];
+  return videoTracks.some((track) => track.readyState === 'live' && track.enabled && !track.muted);
+}
+
+export function ClassroomCameraOffOverlay({
+  role,
+  peerConnected,
+  peerName,
+  localName,
+  remoteMedia,
+  localMicEnabled,
+  localCamEnabled,
+}: {
+  role: 'student' | 'teacher';
+  peerConnected: boolean;
+  peerName: string;
+  localName: string;
+  remoteMedia: PeerMediaState;
+  localMicEnabled: boolean;
+  localCamEnabled: boolean;
+}) {
+  const peerRoleLabel = role === 'teacher' ? 'Học viên' : 'Giáo viên';
+  const resolvedPeerName = peerName.trim() || peerRoleLabel;
+  const peerInitials = studentInitials(resolvedPeerName);
+  const localInitials = studentInitials(localName);
+
+  return (
+    <>
+      <div
+        className="flex flex-col items-center gap-3 px-6 text-center"
+        data-testid="classroom-camera-off-stage"
+      >
+        {peerConnected ? (
+          <>
+            <div
+              className="flex size-20 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-xl font-semibold tracking-wide text-slate-100"
+              aria-hidden="true"
+            >
+              {peerInitials}
+            </div>
+            <div className="flex flex-col items-center gap-1">
+              <p className="m-0 text-sm font-semibold text-slate-100">{resolvedPeerName}</p>
+              <p className="m-0 text-xs text-slate-300">{peerRoleLabel} đang trong lớp</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/90 px-3 py-1 text-slate-200">
+                {remoteMedia.audio ? (
+                  <IconMicrophone size={14} stroke={1.75} aria-hidden="true" />
+                ) : (
+                  <IconMicrophoneOff size={14} stroke={1.75} aria-hidden="true" />
+                )}
+                <span>{remoteMedia.audio ? 'Micro đang bật' : 'Đã tắt micro'}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/90 px-3 py-1 text-slate-300">
+                <IconCameraOff size={14} stroke={1.75} aria-hidden="true" />
+                <span>Camera đang tắt</span>
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <IconVideo size={28} stroke={1.75} className="text-slate-300" aria-hidden="true" />
+            <p className="m-0 text-sm font-semibold">
+              {role === 'teacher'
+                ? 'Đang chờ học viên tham gia phòng học'
+                : 'Đang chờ giáo viên tham gia phòng học'}
+            </p>
+            <p className="m-0 max-w-md text-xs text-slate-300">
+              Phòng học P2P 1-1 sẵn sàng cho {localName}. Thời gian tham gia của bạn đang được tự
+              động ghi nhận.
+            </p>
+          </>
+        )}
+      </div>
+
+      {!localCamEnabled && (
+        <div
+          className="absolute right-3 bottom-3 flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-2.5 py-2 text-xs text-slate-100"
+          data-testid="classroom-local-avatar"
+        >
+          <span
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-semibold text-slate-100"
+            aria-hidden="true"
+          >
+            {localInitials}
+          </span>
+          <div className="flex flex-col leading-tight">
+            <span className="font-medium text-slate-100">Bạn</span>
+            <span className="inline-flex items-center gap-1 text-[11px] text-slate-300">
+              {localMicEnabled ? (
+                <IconMicrophone size={12} stroke={1.75} aria-hidden="true" />
+              ) : (
+                <IconMicrophoneOff size={12} stroke={1.75} aria-hidden="true" />
+              )}
+              <span>{localMicEnabled ? 'Mic bật' : 'Mic tắt'} · Camera tắt</span>
+            </span>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 function ClassroomPreflightCheck() {
@@ -565,6 +681,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
     video: false,
     screen: false,
   });
+  const [remoteMediaKnown, setRemoteMediaKnown] = useState(false);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
@@ -753,7 +870,10 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
         if (mountedRef.current) setRemoteStream(stream);
       },
       onRemoteMediaState: (media) => {
-        if (mountedRef.current) setRemoteMedia(media);
+        if (mountedRef.current) {
+          setRemoteMedia(media);
+          setRemoteMediaKnown(true);
+        }
       },
       onScreenShareChange: (sharing) => {
         if (mountedRef.current) setScreenSharing(sharing);
@@ -849,6 +969,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
       localStreamRef.current = null;
       setLocalStream(null);
       setRemoteStream(null);
+      setRemoteMediaKnown(false);
     };
   }, [readyToken?.session_id, loadedLesson?.id, connectionMode, reloadAttendance]);
 
@@ -1076,6 +1197,11 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
   const timerState = formatLessonTimer(lesson.starts_at, lesson.ends_at, nowMs);
   const statusMeta = resolveStatusBadgeMeta(rtcStatus, role);
   const viewerTzLabel = timezoneDisplayLabel(getUserTimezone());
+  const showRemoteVideo = hasActiveRemoteVideo(remoteStream, remoteMedia, remoteMediaKnown);
+  const peerDisplayName =
+    role === 'teacher'
+      ? (lesson.student_display_name ?? 'Học viên')
+      : (lesson.teacher_display_name ?? 'Giáo viên');
 
   return (
     <div className="flex flex-col gap-5">
@@ -1272,35 +1398,27 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                 ) : (
                   <>
                     <div className="relative flex aspect-video max-h-[340px] w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-border bg-slate-950 text-slate-100 xl:max-h-[420px]">
-                      {remoteStream ? (
+                      {remoteStream && (
                         <video
                           ref={attachRemoteVideo}
                           autoPlay
                           playsInline
-                          className="h-full w-full object-cover"
+                          className={cn(
+                            'h-full w-full object-cover',
+                            !showRemoteVideo && 'pointer-events-none absolute inset-0 opacity-0',
+                          )}
                         />
-                      ) : (
-                        <div className="flex flex-col items-center gap-2 px-6 text-center">
-                          <IconVideo
-                            size={28}
-                            stroke={1.75}
-                            className="text-slate-300"
-                            aria-hidden="true"
-                          />
-                          <p className="text-sm font-semibold">
-                            {peerConnected
-                              ? role === 'teacher'
-                                ? 'Học viên đã vào lớp — đang kết nối hình ảnh/âm thanh'
-                                : 'Giáo viên đã vào lớp — đang kết nối hình ảnh/âm thanh'
-                              : role === 'teacher'
-                                ? 'Đang chờ học viên tham gia phòng học'
-                                : 'Đang chờ giáo viên tham gia phòng học'}
-                          </p>
-                          <p className="max-w-md text-xs text-slate-300">
-                            Phòng học P2P 1-1 sẵn sàng cho {user.display_name}. Thời gian tham gia
-                            của bạn đang được tự động ghi nhận.
-                          </p>
-                        </div>
+                      )}
+                      {!showRemoteVideo && (
+                        <ClassroomCameraOffOverlay
+                          role={role}
+                          peerConnected={peerConnected}
+                          peerName={peerDisplayName}
+                          localName={user.display_name}
+                          remoteMedia={remoteMedia}
+                          localMicEnabled={micEnabled}
+                          localCamEnabled={camEnabled}
+                        />
                       )}
 
                       {peerConnected && (
@@ -1313,7 +1431,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                               Đang chia sẻ màn hình
                             </Badge>
                           )}
-                          {!remoteMedia.audio && (
+                          {showRemoteVideo && !remoteMedia.audio && (
                             <Badge variant="secondary" className="bg-slate-900/80 text-slate-200">
                               Đang tắt micro
                             </Badge>

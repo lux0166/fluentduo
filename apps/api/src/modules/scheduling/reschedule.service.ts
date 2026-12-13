@@ -159,6 +159,13 @@ export class RescheduleService {
         const durationMinutes = oldLesson.duration_minutes;
         const newStart = new Date(input.starts_at),
           newEnd = new Date(newStart.getTime() + durationMinutes * MINUTE_MS);
+        const oldStart = new Date(oldLesson.starts_at);
+        if (
+          input.availability_id === oldLesson.availability_id &&
+          newStart.getTime() === oldStart.getTime()
+        ) {
+          throw new AppError(422, 'SAME_SLOT');
+        }
         const bufferMinutes = await this.lessons.teacherBufferMinutes(
           tx,
           targetAvailability.teacher_id,

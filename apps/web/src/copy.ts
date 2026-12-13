@@ -42,6 +42,7 @@ const errors: Record<string, string> = {
   RESCHEDULE_WINDOW_CLOSED: 'Đã quá thời hạn cho phép đổi giờ học trước giờ bắt đầu.',
   RESCHEDULE_LIMIT_REACHED:
     'Buổi học đã đạt giới hạn đổi giờ tối đa. Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
+  SAME_SLOT: 'Khung giờ mới trùng với giờ học hiện tại. Hãy chọn một khung giờ khác.',
   DISPUTE_WINDOW_CLOSED: 'Đã quá thời hạn báo giáo viên vắng hoặc gửi khiếu nại cho buổi học này.',
   CLASSROOM_NOT_OPEN_YET:
     'Phòng học chỉ mở từ 15 phút trước giờ bắt đầu đến 30 phút sau giờ kết thúc buổi học.',
