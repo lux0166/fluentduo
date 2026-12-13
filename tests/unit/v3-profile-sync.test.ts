@@ -88,4 +88,23 @@ test('V3-06 & UAT-14: syncStudentProfileFromOnboarding only fills NULL cefr_targ
     5,
     ['speaking', 'listening'],
   ]);
+
+  // Explicit interactive onboarding answers still refine version=1 defaults (e.g. Q3 days replacing Q1 default 4)
+  queries.length = 0;
+  await syncStudentProfileFromOnboarding(
+    fakeSql,
+    'student-1',
+    {
+      targetDescription: 'Tiếng Anh công việc: Viết email công việc',
+      cefrTarget: null,
+      weeklyStudyGoalDays: 3,
+      preferredSkills: ['writing'],
+    },
+    { mode: 'onboarding_interview' },
+  );
+  assert.equal(queries.length, 2);
+  const interviewUpdate = queries[1];
+  assert.ok(interviewUpdate);
+  assert.match(interviewUpdate.text, /WHEN \(version = 1 OR weekly_study_goal_days IS NULL\)/i);
+  assert.match(interviewUpdate.text, /WHEN \(version = 1 OR cefr_target IS NULL\)/i);
 });

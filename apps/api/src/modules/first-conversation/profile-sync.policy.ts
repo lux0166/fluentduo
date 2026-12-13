@@ -175,15 +175,20 @@ export function deriveStudentProfileSyncFromOnboarding(
   };
 }
 
+export type StudentProfileSyncMode = 'pce_backfill' | 'onboarding_interview';
+
 /**
- * Backfills student_profiles from onboarding / PCE without clobbering existing profile values.
- * Never overwrites an already-set non-null `cefr_target` or `weekly_study_goal_days` merely
- * because `version = 1`; only fills those fields when `NULL` (or on initial row insert).
+ * Backfills student_profiles from onboarding or PCE.
+ * - Default `'pce_backfill'` (automatic Stage 1 roadmap sync): only fills `cefr_target` and
+ *   `weekly_study_goal_days` when `NULL`, never overwriting pre-existing values even on `version = 1`.
+ * - `'onboarding_interview'` (explicit interactive Q1–Q3 answers): refines fields while `version = 1`
+ *   (so Q3 study days can replace the Q1 default `4`), and never overwrites manual edits once `version > 1`.
  */
 export async function syncStudentProfileFromOnboarding(
   sql: Pick<SqlClient, 'query'>,
   studentId: string,
   sync: StudentProfileOnboardingSync,
+  options?: { mode?: StudentProfileSyncMode | undefined },
 ): Promise<void> {
   const hasAnyValue =
     sync.targetDescription !== null ||
@@ -192,12 +197,20 @@ export async function syncStudentProfileFromOnboarding(
     sync.preferredSkills.length > 0;
   if (!hasAnyValue || typeof sql?.query !== 'function') return;
 
+  const allowVersion1Refine = options?.mode === 'onboarding_interview';
+
   await sql.query(
     `INSERT INTO student_profiles(user_id, weekly_study_goal_days)
      VALUES($1, COALESCE($2::int, 4))
      ON CONFLICT (user_id) DO NOTHING`,
     [studentId, sync.weeklyStudyGoalDays],
   );
+  const cefrGuard = allowVersion1Refine
+    ? '(version = 1 OR cefr_target IS NULL)'
+    : 'cefr_target IS NULL';
+  const daysGuard = allowVersion1Refine
+    ? '(version = 1 OR weekly_study_goal_days IS NULL)'
+    : 'weekly_study_goal_days IS NULL';
   await sql.query(
     `UPDATE student_profiles
      SET target_description = CASE
@@ -205,11 +218,11 @@ export async function syncStudentProfileFromOnboarding(
            ELSE target_description
          END,
          cefr_target = CASE
-           WHEN cefr_target IS NULL AND $3::text IS NOT NULL THEN $3
+           WHEN ${cefrGuard} AND $3::text IS NOT NULL THEN $3
            ELSE cefr_target
          END,
          weekly_study_goal_days = CASE
-           WHEN weekly_study_goal_days IS NULL AND $4::int IS NOT NULL THEN $4
+           WHEN ${daysGuard} AND $4::int IS NOT NULL THEN $4
            ELSE weekly_study_goal_days
          END,
          preferred_skills = CASE

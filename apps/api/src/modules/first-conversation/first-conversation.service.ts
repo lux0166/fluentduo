@@ -427,7 +427,9 @@ export class FirstConversationService {
         const profileSync = deriveStudentProfileSyncFromOnboarding({
           answers: next.answers,
         });
-        await syncStudentProfileFromOnboarding(tx, actor.id, profileSync);
+        await syncStudentProfileFromOnboarding(tx, actor.id, profileSync, {
+          mode: 'onboarding_interview',
+        });
         if (
           input.action === 'confirm' ||
           input.action === 'refresh_proposal' ||

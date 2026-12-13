@@ -29,15 +29,15 @@ test('self-serve checkout matches the selected package and requires a ready clas
     course_id: null,
     request: null,
   });
-  // Active student without admission_requests is eligible for self-enrollment; blocked only by teacher readiness
-  const beforeRoomEarly = await learner.request('POST', learnerPath, selection, write());
-  assert.equal(beforeRoomEarly.status, 409);
-  assert.equal(objectBody(beforeRoomEarly.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
+  // Active student without admission_requests is eligible for self-enrollment; blocked when teacher is not publicly listed
+  const beforeListedEarly = await learner.request('POST', learnerPath, selection, write());
+  assert.equal(beforeListedEarly.status, 409);
+  assert.equal(objectBody(beforeListedEarly.body).code, 'TEACHER_UNAVAILABLE');
   ctx.config.env.FIRST_PURCHASE_COURSE_ID = courseId;
   assert.equal((await learner.request('GET', adminPath)).status, 403);
-  const beforeRoomWithConfig = await learner.request('POST', learnerPath, selection, write());
-  assert.equal(beforeRoomWithConfig.status, 409);
-  assert.equal(objectBody(beforeRoomWithConfig.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
+  const beforeListedWithConfig = await learner.request('POST', learnerPath, selection, write());
+  assert.equal(beforeListedWithConfig.status, 409);
+  assert.equal(objectBody(beforeListedWithConfig.body).code, 'TEACHER_UNAVAILABLE');
   await ctx.fixtures.query(
     `INSERT INTO admission_requests(id,kind,display_name,email,motivation,availability,
        request_key,request_hash,status,user_id,reviewed_by,reviewed_at)
@@ -60,17 +60,28 @@ test('self-serve checkout matches the selected package and requires a ready clas
      VALUES($1,$2,$5,$6),($3,$4,$5,$6)`,
     [slot, teacher.id, alternateSlot, alternate.id, start, end],
   );
-  const missingRoom = await learner.request('POST', learnerPath, selection, write());
-  assert.equal(missingRoom.status, 409);
-  assert.equal(objectBody(missingRoom.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
+  const unlistedTeacher = await learner.request('POST', learnerPath, selection, write());
+  assert.equal(unlistedTeacher.status, 409);
+  assert.equal(objectBody(unlistedTeacher.body).code, 'TEACHER_UNAVAILABLE');
   const firstTeacherList = '/api/v1/teachers?first_purchase=true&limit=100';
-  const beforeRoom = (await learner.request('GET', firstTeacherList)).body as {
+  const beforeListed = (await learner.request('GET', firstTeacherList)).body as {
     items: { id: string }[];
   };
-  assert.ok(beforeRoom.items.every((item) => item.id !== teacher.id));
+  assert.ok(beforeListed.items.every((item) => item.id !== teacher.id));
+  // UAT-02: once listed publicly, teacher is eligible even with default_meeting_url = NULL (built-in WebRTC classroom)
+  await ctx.fixtures.query(
+    'UPDATE teacher_profiles SET is_listed_publicly=TRUE WHERE user_id IN ($1,$2)',
+    [teacher.id, alternate.id],
+  );
+  const listedWithoutMeet = (await learner.request('GET', firstTeacherList)).body as {
+    items: Record<string, unknown>[];
+  };
+  const listedTeacherNoMeet = listedWithoutMeet.items.find((item) => item.id === teacher.id);
+  assert.ok(listedTeacherNoMeet);
+  assert.equal('default_meeting_url' in listedTeacherNoMeet, false);
   const meetingUrl = 'https://meet.google.com/test-room-url';
   await ctx.fixtures.query(
-    'UPDATE teacher_profiles SET default_meeting_url=$1, is_listed_publicly=TRUE WHERE user_id IN ($2,$3)',
+    'UPDATE teacher_profiles SET default_meeting_url=$1 WHERE user_id IN ($2,$3)',
     [meetingUrl, teacher.id, alternate.id],
   );
   const afterRoom = (await learner.request('GET', firstTeacherList)).body as {
@@ -205,11 +216,18 @@ test('self-serve checkout matches the selected package and requires a ready clas
     (await learner.request('POST', orderPath, orderInput, orderKey)).body,
   );
   const mentorBeforePayment = await ctx.client(teacher);
+  // UAT-02: clearing optional external backup Meet link succeeds cleanly because built-in WebRTC is primary
   const removal = await mentorBeforePayment.request('PATCH', '/api/v1/teachers/me/profile', {
     default_meeting_url: null,
     version: 1,
   });
-  assert.equal(objectBody(removal.body).code, 'FIRST_LESSON_MEETING_IN_USE');
+  assert.equal(removal.status, 200, JSON.stringify(removal.body));
+  assert.equal(objectBody(removal.body).default_meeting_url, null);
+  const restored = await mentorBeforePayment.request('PATCH', '/api/v1/teachers/me/profile', {
+    default_meeting_url: meetingUrl,
+    version: 2,
+  });
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
   assert.equal(order.amount_vnd, 200000);
   assert.deepEqual((await learner.request('POST', orderPath, orderInput, orderKey)).body, order);
   assert.equal(
@@ -339,19 +357,14 @@ test('self-serve checkout matches the selected package and requires a ready clas
   const waitingToBook = Number(objectBody(paidMetrics.body).paid_without_booking);
   assert.ok(waitingToBook >= 1);
 
+  // UAT-02: booking succeeds cleanly even when teacher has no external default_meeting_url (built-in WebRTC classroom)
   await ctx.fixtures.query(
     'UPDATE teacher_profiles SET default_meeting_url=NULL WHERE user_id=$1',
     [teacher.id],
   );
-  const noMeeting = await learner.request('POST', '/api/v1/lessons', lesson, write());
-  assert.equal(objectBody(noMeeting.body).code, 'FIRST_LESSON_MEETING_REQUIRED');
-  await ctx.fixtures.query('UPDATE teacher_profiles SET default_meeting_url=$1 WHERE user_id=$2', [
-    meetingUrl,
-    teacher.id,
-  ]);
   const booked = await learner.request('POST', '/api/v1/lessons', lesson, write());
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
-  assert.equal(objectBody(booked.body).meeting_url, meetingUrl);
+  assert.equal(objectBody(booked.body).meeting_url, null);
   const lessonId = objectBody(booked.body).id;
   assert.equal(
     objectBody(
