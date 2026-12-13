@@ -530,8 +530,8 @@ function TrackerAssignmentList({
               >
                 <div className="flex min-w-[min(100%,11rem)] flex-1 items-center gap-2.5 @[20rem]:min-w-0 @[34rem]:gap-3">
                   <SkillIconTile skill={assignment.focus_skill} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="line-clamp-2 text-[14px] leading-snug font-medium text-foreground group-hover:underline">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="line-clamp-2 text-[14px] leading-[16px] font-medium text-foreground group-hover:underline">
                       {assignment.title}
                     </span>
                     <span className="truncate text-[13px] leading-[16px] font-medium text-muted-foreground">
