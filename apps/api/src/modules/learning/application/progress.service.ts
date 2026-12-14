@@ -260,7 +260,7 @@ export function derivePlacementBaselineScores(input: {
     scores.push({
       skill,
       score: scalePercentToRubricStep(pct, input.rubric),
-      rationale: 'Tự động khởi tạo từ kết quả đánh giá đầu vào (Placement).',
+      rationale: 'Tự động khởi tạo từ kết quả đánh giá đầu vào.',
     });
   }
   return scores.length > 0 ? scores : null;
@@ -547,7 +547,7 @@ export class ProgressService {
           id: deterministicBaselineId(enrollmentId, 'timeline-placement'),
           recorded_at: recordedAt,
           source: 'placement',
-          label: 'Đánh giá đầu vào (Placement)',
+          label: 'Đánh giá đầu vào',
           cefr_level: cefr,
           overall_score: overall,
           skills: {

@@ -589,7 +589,10 @@ export function buildDailyStudyPlan(input: {
     const goalId =
       preferredRec.focus_goal_id ??
       (input.roadmap.focus_goal?.skill === preferredRec.skill ? input.roadmap.focus_goal.id : null);
-    const cleanedTopic = preferredRec.topic_title.trim().replace(/^Luyện\s+/i, '');
+    const cleanedTopic = preferredRec.topic_title
+      .trim()
+      .replace(/^Luyện\s+/i, '')
+      .replace(/^(?:đọc|nghe|viết|nói)\s+theo\s+mục\s+tiêu\s*:\s*/i, '');
     const normalizedTopic =
       cleanedTopic.length > 0
         ? cleanedTopic.charAt(0).toUpperCase() + cleanedTopic.slice(1)

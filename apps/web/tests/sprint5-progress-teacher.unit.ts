@@ -161,7 +161,7 @@ test('buildTimelineSeriesData sorts chronologically, formats all-time hours, and
   assert.equal(series.reassessmentBanner.cadence, 8);
   assert.equal(formatStudyHoursVi(24.5), '24,5 giờ');
   assert.equal(formatStudyHoursVi(0), '0 giờ');
-  assert.equal(formatTimelineSourceLabel('pce_stage5'), 'Đánh giá chặng PCE');
+  assert.equal(formatTimelineSourceLabel('pce_stage5'), 'Đánh giá chặng học');
   assert.equal(formatTimelineSourceLabel('placement'), 'Đầu vào');
 });
 

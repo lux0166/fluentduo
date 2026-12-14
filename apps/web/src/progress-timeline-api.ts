@@ -19,7 +19,7 @@ export type CertificateEligibilityOutput =
 export const TIMELINE_SOURCE_LABELS: Readonly<Record<ProgressTimelineSource, string>> = {
   placement: 'Đầu vào',
   assessment: 'Đánh giá GV',
-  pce_stage5: 'Đánh giá chặng PCE',
+  pce_stage5: 'Đánh giá chặng học',
   exam: 'Bài kiểm tra',
   lesson_milestone: 'Mốc buổi học',
 };

@@ -554,12 +554,18 @@ test('Populated Actionable Student Roadmap Hub: scoreboard, goal edit PATCH, rad
   ).toBeVisible();
   await expect(weeklyRhythm.getByText('3/5 ngày', { exact: true })).toBeVisible();
 
-  // 3. Competency Radar Modal ("Hồ sơ năng lực")
+  // 3. Competency Radar Modal ("Hồ sơ năng lực") + contextual link to full teacher evaluations
+  await expect(
+    page.getByRole('navigation', { name: 'Nội dung hồ sơ học', exact: true }),
+  ).toHaveCount(0);
   await page.getByTestId('roadmap-radar-toggle-btn').click();
   const radarDialog = page.getByRole('dialog', { name: 'Hồ sơ năng lực', exact: true });
   await expect(radarDialog).toBeVisible();
   await expect(radarDialog.getByTestId('pce-radar-modal-content')).toBeVisible();
   await expect(radarDialog.getByTestId('pce-competency-radar')).toBeVisible();
+  await expect(
+    radarDialog.getByRole('link', { name: 'Xem đầy đủ phiếu đánh giá từ giáo viên' }),
+  ).toHaveAttribute('href', `/student/nang-luc?ho-so=${enrollmentId}`);
   await page.keyboard.press('Escape');
   await expect(radarDialog).toHaveCount(0);
 
@@ -575,9 +581,13 @@ test('Populated Actionable Student Roadmap Hub: scoreboard, goal edit PATCH, rad
   await expect(vocabStrip.getByText('12 thẻ cần ôn hôm nay', { exact: true })).toBeVisible();
   await expect(vocabStrip.getByRole('link', { name: 'Ôn từ', exact: true })).toBeVisible();
 
-  // 5. 1-1 Next Lesson (target="_blank" rel="noopener noreferrer") & Pending Homework
+  // 5. 1-1 Next Lesson (target="_blank" rel="noopener noreferrer"), Lesson History link & Pending Homework
   const oneOnOneCard = page.getByTestId('roadmap-1v1-card');
   await expect(oneOnOneCard).toBeVisible();
+  await expect(oneOnOneCard.getByRole('link', { name: 'Lịch sử buổi học' })).toHaveAttribute(
+    'href',
+    `/student/lich-su-hoc?ho-so=${enrollmentId}`,
+  );
   await expect(oneOnOneCard.getByText('Giáo viên: Cô Lan', { exact: true })).toBeVisible();
   const joinClassroomLink = oneOnOneCard.getByRole('link', { name: 'Vào lớp học' });
   await expect(joinClassroomLink).toBeVisible();

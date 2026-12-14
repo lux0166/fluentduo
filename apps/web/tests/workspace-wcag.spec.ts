@@ -3488,11 +3488,8 @@ test('LearnerRoadmap renders bento progress, skill targets, timeline, version sw
   await roadmapCard.getByRole('button', { name: 'Xem bản đang áp dụng', exact: true }).click();
   await expect(roadmapCard.getByRole('heading', { name: plan2.goal, exact: true })).toBeVisible();
 
-  // WCAG contrast checks across heading, LearningLinks active tab, buttons, and spotlight CTA
+  // WCAG contrast checks across heading, reload button, and spotlight CTA
   expect(await contrastRatio(page.getByRole('heading', { level: 1 }))).toBeGreaterThanOrEqual(4.5);
-  expect(
-    await contrastRatio(page.locator('.learning-links a[aria-current="page"]')),
-  ).toBeGreaterThanOrEqual(4.5);
   expect(await contrastRatio(reloadBtn)).toBeGreaterThanOrEqual(4.5);
   expect(
     await contrastRatio(roadmapCard.getByRole('link', { name: /^Tự luyện AI · / }).first()),

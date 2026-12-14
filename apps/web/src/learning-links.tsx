@@ -7,7 +7,6 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
     role === 'student'
       ? [
           ['/student/lo-trinh', 'Lộ trình'],
-          ['/student/bang-hoc', 'Bảng học'],
           ['/student/nang-luc', 'Năng lực'],
           ['/student/tien-bo', 'Tiến bộ'],
           ['/student/lich-su-hoc', 'Lịch sử buổi học'],
@@ -31,7 +30,7 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
   return (
     <nav
       className={cn(
-        'learning-links mb-5 inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1',
+        'learning-links mb-5 flex w-fit max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 sm:inline-flex sm:flex-wrap',
       )}
       aria-label="Nội dung hồ sơ học"
     >

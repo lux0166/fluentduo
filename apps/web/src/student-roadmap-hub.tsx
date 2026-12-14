@@ -599,6 +599,8 @@ export function StudentRoadmapHub({
   const practiceBaseHref = `/student/tu-luyen?ho-so=${enrollmentParam}`;
   const vocabHref = `/student/tu-luyen?ho-so=${enrollmentParam}&muc=so-tu`;
   const scheduleHref = `/student/lich-hoc?ho-so=${enrollmentParam}`;
+  const journalHref = `/student/lich-su-hoc?ho-so=${enrollmentParam}`;
+  const competencyHref = `/student/nang-luc?ho-so=${enrollmentParam}`;
   const assignmentsHref = `/student/bai-tap?ho-so=${enrollmentParam}`;
   const progressHref = `/student/tien-bo?ho-so=${enrollmentParam}`;
 
@@ -675,7 +677,7 @@ export function StudentRoadmapHub({
               <span>Sửa mục tiêu</span>
             </Button>
 
-            {framework && (
+            {framework ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -686,6 +688,13 @@ export function StudentRoadmapHub({
               >
                 <IconChartRadar data-icon="inline-start" stroke={1.75} aria-hidden="true" />
                 <span>Hồ sơ năng lực</span>
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" className="min-h-11" asChild>
+                <Link to={competencyHref}>
+                  <IconChartRadar data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                  <span>Hồ sơ năng lực</span>
+                </Link>
               </Button>
             )}
           </div>
@@ -868,9 +877,18 @@ export function StudentRoadmapHub({
             aria-label="Lớp 1–1 và bài tập"
             className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
           >
-            <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-              Lớp 1–1 &amp; Bài tập
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                Lớp 1–1 &amp; Bài tập
+              </h2>
+              <Link
+                to={journalHref}
+                className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-medium text-primary underline-offset-4 transition-colors duration-150 hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>Lịch sử buổi học</span>
+                <IconArrowRight size={14} stroke={1.8} aria-hidden="true" />
+              </Link>
+            </div>
 
             {nextLessonEntry ? (
               <div className="flex flex-col gap-2.5">
@@ -1263,6 +1281,16 @@ export function StudentRoadmapHub({
       {radarOpen && studentVisibleRoadmap && framework && (
         <Modal title="Hồ sơ năng lực" close={() => setRadarOpen(false)}>
           <PceRadarModalContent roadmap={studentVisibleRoadmap} />
+          <div className="mt-4 flex justify-end border-t border-border pt-3">
+            <Link
+              to={competencyHref}
+              onClick={() => setRadarOpen(false)}
+              className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm font-medium text-primary underline-offset-4 transition-colors duration-150 hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>Xem đầy đủ phiếu đánh giá từ giáo viên</span>
+              <IconArrowRight size={15} stroke={1.8} aria-hidden="true" />
+            </Link>
+          </div>
         </Modal>
       )}
     </div>

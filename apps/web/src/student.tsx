@@ -61,7 +61,6 @@ import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LessonPcePanel } from './pce/lesson-pce-panel';
 import { loadStudentPceRoadmap, type PceRoadmapResponse } from './pce/pce-data';
-import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { loadFirstPurchase } from './first-purchase';
 import { StudentJourneyCards } from './trial-offer-cta';
@@ -1463,7 +1462,6 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
           </Button>
         }
       />
-      <LearningLinks role="student" enrollment={enrollment} />
       {showCourseTabs ? (
         <Tabs
           value={roadmapTab}
@@ -1719,7 +1717,6 @@ export function StudentArea({ user }: { user: User }) {
                     title="Bảng học"
                     description="Quản lý lộ trình, bài tập, gợi ý AI và thẻ tự thêm."
                   />
-                  <LearningLinks role="student" enrollment={enrollment} />
                   <LearnerKanban enrollment={enrollment} />
                 </>
               )}

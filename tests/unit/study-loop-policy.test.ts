@@ -403,6 +403,31 @@ test('buildDailyStudyPlan respects AI disabled, closed enrollment, and completed
     aiStep && !/^Luyện [^:]+:\s*Luyện\b/i.test(aiStep.title),
     `duplicate "Luyện" prefix in AI step title: ${aiStep?.title}`,
   );
+
+  // Deduplicates "Luyện đọc theo mục tiêu: ..." so the step title has a single clean colon
+  const goalPrefixedPlan = buildDailyStudyPlan({
+    enrollmentId: 'e-1',
+    mentorId: 'm-1',
+    hasAvailableCredits: true,
+    hasScheduledDiagnosticLesson: false,
+    roadmap: activeRoadmap,
+    urgentAssignment: null,
+    upcomingLesson48h: null,
+    dueReviewCount: 0,
+    reviewedTodayCount: 0,
+    practiceAttemptSkillsToday: [],
+    recommendations: [
+      {
+        ...disabledRec,
+        recommendation_id: 'rec-reading-goal',
+        skill: 'reading',
+        topic_title: 'Luyện đọc theo mục tiêu: Đọc hiểu văn bản công việc Part 7',
+        runnable: true,
+        availability_status: 'ready',
+      },
+    ],
+  });
+  assert.equal(goalPrefixedPlan.steps[0]?.title, 'Luyện Đọc: Đọc hiểu văn bản công việc Part 7');
 });
 
 test('computeStudyStreak accepts YYYY-MM-DD keys directly beyond 62 days', () => {

@@ -965,19 +965,23 @@ test('Flow B2: /student/lo-trinh avoids duplicating legacy LearnerRoadmap under 
   await expect(page.getByRole('region', { name: 'Tiến độ lộ trình', exact: true })).toHaveCount(0);
   await expect(page.getByText(/Buổi tiếp theo: Bài/)).toHaveCount(0);
 
-  // 2. Desktop 1-click links to analytics views are visible
-  const linksNav = page.getByRole('navigation', { name: 'Nội dung hồ sơ học', exact: true });
-  await expect(linksNav.getByRole('link', { name: 'Năng lực', exact: true })).toHaveAttribute(
-    'href',
-    `/student/nang-luc?ho-so=${enrollmentId}`,
-  );
-  await expect(linksNav.getByRole('link', { name: 'Tiến bộ', exact: true })).toHaveAttribute(
-    'href',
-    `/student/tien-bo?ho-so=${enrollmentId}`,
-  );
+  // 2. Redundant LearningLinks pill bar is omitted on /student/lo-trinh; contextual links reach all 3 analytics views
   await expect(
-    linksNav.getByRole('link', { name: 'Lịch sử buổi học', exact: true }),
+    page.getByRole('navigation', { name: 'Nội dung hồ sơ học', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByTestId('roadmap-1v1-card').getByRole('link', { name: 'Lịch sử buổi học' }),
   ).toHaveAttribute('href', `/student/lich-su-hoc?ho-so=${enrollmentId}`);
+  await expect(
+    page.getByTestId('roadmap-progress-card').getByRole('link', { name: 'Xem chi tiết tiến bộ' }),
+  ).toHaveAttribute('href', `/student/tien-bo?ho-so=${enrollmentId}`);
+  await page.getByTestId('roadmap-radar-toggle-btn').click();
+  const radarDialog = page.getByRole('dialog', { name: 'Hồ sơ năng lực', exact: true });
+  await expect(
+    radarDialog.getByRole('link', { name: 'Xem đầy đủ phiếu đánh giá từ giáo viên' }),
+  ).toHaveAttribute('href', `/student/nang-luc?ho-so=${enrollmentId}`);
+  await page.keyboard.press('Escape');
+  await expect(radarDialog).toHaveCount(0);
 
   // 3. Switch to enrollment B (no PCE framework, teacher-published LearnerRoadmap) -> renders cleanly
   const enrollmentSelect = page.getByLabel('Hồ sơ học', { exact: true });
