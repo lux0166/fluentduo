@@ -424,6 +424,11 @@ test('Google Meet lobby -> full-viewport live stage -> interactive whiteboard ->
     expect(mobileLeaveBox.x + mobileLeaveBox.width).toBeLessThanOrEqual(390);
     expect(mobileLeaveBox.height).toBeGreaterThanOrEqual(44);
   }
+  // Mobile 390px top bar keeps semantic h1 for a11y (sr-only) instead of a crushed 1-char sliver next to timer
+  const liveTitle = page.getByTestId('classroom-live-title');
+  await expect(liveTitle).toHaveCount(1);
+  const mobileTitleBox = await liveTitle.boundingBox();
+  expect(mobileTitleBox && mobileTitleBox.width <= 2).toBe(true);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
     const ok = await page.evaluate(
@@ -432,6 +437,8 @@ test('Google Meet lobby -> full-viewport live stage -> interactive whiteboard ->
     expect(ok, `Live Whiteboard has no horizontal overflow at ${width}px`).toBe(true);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  const desktopTitleBox = await liveTitle.boundingBox();
+  expect(desktopTitleBox && desktopTitleBox.width > 80).toBe(true);
 
   // 4. Saved whiteboard renders on post-lesson archive for BOTH Teacher and Student
   await page.goto(`/teacher/buoi-hoc/${lessonId}`);

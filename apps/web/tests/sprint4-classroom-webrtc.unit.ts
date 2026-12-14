@@ -610,6 +610,115 @@ test('Classroom scratchpad merge applies newer remote updates cleanly and flags 
   assert.equal(validateScratchpadVocabItem({ term: 'idiom', meaning: 'thành ngữ' }), null);
 });
 
+test('ClassroomWebRtcController serializes concurrent multi-tab answer signals without InvalidStateError', async () => {
+  class StrictSignalingPc {
+    signalingState: RTCSignalingState = 'stable';
+    connectionState: RTCPeerConnectionState = 'new';
+    iceConnectionState: RTCIceConnectionState = 'new';
+    localDescription: RTCSessionDescriptionInit | null = null;
+    remoteDescription: RTCSessionDescriptionInit | null = null;
+    onicecandidate: (() => void) | null = null;
+    ontrack: (() => void) | null = null;
+    ondatachannel: (() => void) | null = null;
+    onconnectionstatechange: (() => void) | null = null;
+    oniceconnectionstatechange: (() => void) | null = null;
+    remoteAnswerCalls = 0;
+
+    createDataChannel() {
+      return {
+        label: CLASSROOM_COLLAB_CHANNEL,
+        readyState: 'connecting',
+        onopen: null,
+        onclose: null,
+        onerror: null,
+        onmessage: null,
+        send: () => undefined,
+        close: () => undefined,
+      } as unknown as RTCDataChannel;
+    }
+    getSenders() {
+      return [];
+    }
+    async createOffer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'offer', sdp: 'v=0\r\nteacher-offer' };
+    }
+    async createAnswer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'answer', sdp: 'v=0\r\nstudent-answer' };
+    }
+    async setLocalDescription(desc: RTCSessionDescriptionInit) {
+      this.localDescription = desc;
+      if (desc.type === 'offer') this.signalingState = 'have-local-offer';
+      if (desc.type === 'answer') this.signalingState = 'stable';
+    }
+    async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+      // Simulate real async browser WebRTC operations queue so concurrent calls overlap before state transitions
+      await new Promise((r) => setTimeout(r, 15));
+      if (desc.type === 'answer') {
+        this.remoteAnswerCalls += 1;
+        if (this.signalingState !== 'have-local-offer') {
+          throw new DOMException(
+            `Failed to execute 'setRemoteDescription' on 'RTCPeerConnection': Failed to set remote answer sdp: Called in wrong state: ${this.signalingState}`,
+            'InvalidStateError',
+          );
+        }
+        this.remoteDescription = desc;
+        this.signalingState = 'stable';
+        return;
+      }
+      this.remoteDescription = desc;
+    }
+    async addIceCandidate() {
+      return undefined;
+    }
+    close() {
+      this.signalingState = 'closed';
+    }
+  }
+
+  let pc: StrictSignalingPc | null = null;
+  const errors: string[] = [];
+  const teacherCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-multitab-answer',
+    role: 'teacher',
+    iceServers: [],
+    sendSignal: async () => undefined,
+    sendPresence: async () => undefined,
+    peerFactory: () => {
+      pc = new StrictSignalingPc();
+      return pc as unknown as RTCPeerConnection;
+    },
+    onError: (msg) => errors.push(msg),
+    heartbeatIntervalMs: 60_000,
+  });
+
+  await teacherCtrl.connect();
+  await teacherCtrl.handlePeerEvent({ action: 'join', media: { audio: true, video: true } });
+  assert.ok(pc);
+  const activePc: StrictSignalingPc = pc;
+  assert.equal(activePc.signalingState, 'have-local-offer');
+
+  // Fire two answers concurrently (e.g., Desktop + Mobile Student tabs answering the same offer)
+  await Promise.all([
+    teacherCtrl.handleSignalEvent({
+      kind: 'answer',
+      payload: { sdp: { type: 'answer', sdp: 'v=0\r\nanswer-tab-1' } },
+    }),
+    teacherCtrl.handleSignalEvent({
+      kind: 'answer',
+      payload: { sdp: { type: 'answer', sdp: 'v=0\r\nanswer-tab-2' } },
+    }),
+  ]);
+
+  assert.equal(activePc.signalingState, 'stable');
+  assert.equal(
+    activePc.remoteAnswerCalls,
+    1,
+    'Duplicate concurrent answer should be skipped once state is stable',
+  );
+  assert.deepEqual(errors, [], 'Duplicate multi-tab answer must not surface an error banner');
+  await teacherCtrl.disconnect();
+});
+
 test('classroom-booking-api helpers hit exact Wave 1 OpenAPI paths and methods', async (t) => {
   clearSessionToken();
   const calls: Array<{ url: string; method: string }> = [];

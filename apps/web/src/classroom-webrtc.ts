@@ -242,6 +242,7 @@ export class ClassroomWebRtcController {
   private remoteStream: MediaStream | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private signalingChain: Promise<void> = Promise.resolve();
   private makingOffer = false;
   private pendingOffer: { iceRestart: boolean } | null = null;
   private ignoreOffer = false;
@@ -728,6 +729,15 @@ export class ClassroomWebRtcController {
     }
   }
 
+  private enqueueSignaling(task: () => Promise<void>): Promise<void> {
+    const next = this.signalingChain.then(async () => {
+      if (this.destroyed) return;
+      await task();
+    });
+    this.signalingChain = next.catch(() => undefined);
+    return next;
+  }
+
   async handlePeerEvent(payload: Record<string, unknown>): Promise<void> {
     if (this.destroyed) return;
     const action = typeof payload.action === 'string' ? payload.action : '';
@@ -745,7 +755,7 @@ export class ClassroomWebRtcController {
       this.peerConnected = true;
       this.callbacks.onPeerConnectedChange?.(true);
       if (shouldInitiateOffer(this.role)) {
-        await this.initiateOffer(false);
+        await this.enqueueSignaling(() => this.initiateOffer(false));
       } else if (!this.isTransportConnected(this.pc)) {
         this.emitStatus('connecting');
       }
@@ -789,79 +799,94 @@ export class ClassroomWebRtcController {
       return;
     }
 
-    const pc = this.ensurePeerConnection();
-    const polite = !shouldInitiateOffer(this.role);
+    await this.enqueueSignaling(async () => {
+      const pc = this.ensurePeerConnection();
+      const polite = !shouldInitiateOffer(this.role);
 
-    if (kind === 'renegotiate') {
-      if (shouldInitiateOffer(this.role)) {
-        await this.initiateOffer(body.reason === 'ice_restart');
-      }
-      return;
-    }
-
-    if (kind === 'offer') {
-      const sdp = body.sdp as RTCSessionDescriptionInit | undefined;
-      if (!sdp || typeof sdp.sdp !== 'string') return;
-      this.peerConnected = true;
-      this.callbacks.onPeerConnectedChange?.(true);
-      const offerCollision = this.makingOffer || pc.signalingState !== 'stable';
-      this.ignoreOffer = !polite && offerCollision;
-      if (this.ignoreOffer) return;
-
-      if (!this.isTransportConnected(pc)) {
-        this.emitStatus('connecting');
-      }
-      try {
-        await pc.setRemoteDescription(sdp);
-        await this.flushPendingIce();
-        const answer = await pc.createAnswer();
-        if (this.destroyed) return;
-        await pc.setLocalDescription(answer);
-        await this.sendSignalResilient(
-          'answer',
-          {
-            sdp: { type: answer.type, sdp: answer.sdp ?? '' },
-          },
-          { retries: 2, notifyOnFailure: true },
-        );
-        if (!this.destroyed && this.isTransportConnected(pc)) {
-          this.emitStatus('connected');
+      if (kind === 'renegotiate') {
+        if (shouldInitiateOffer(this.role)) {
+          await this.initiateOffer(body.reason === 'ice_restart');
         }
-        await this.flushPendingOffer();
-      } catch {
-        if (!this.destroyed) {
-          this.callbacks.onError?.('Đường truyền đang tạm gián đoạn. Hãy thử kết nối lại.');
-        }
-      }
-      return;
-    }
-
-    if (kind === 'answer') {
-      const sdp = body.sdp as RTCSessionDescriptionInit | undefined;
-      if (!sdp || typeof sdp.sdp !== 'string') return;
-      if (pc.signalingState !== 'have-local-offer') return;
-      await pc.setRemoteDescription(sdp);
-      await this.flushPendingIce();
-      if (!this.destroyed && this.isTransportConnected(pc)) {
-        this.emitStatus('connected');
-      }
-      await this.flushPendingOffer();
-      return;
-    }
-
-    if (kind === 'ice') {
-      const candidate = body.candidate as RTCIceCandidateInit | undefined;
-      if (!candidate || typeof candidate.candidate !== 'string') return;
-      if (!pc.remoteDescription) {
-        this.pendingIce.push(candidate);
         return;
       }
-      await pc.addIceCandidate(candidate).catch(() => {
-        if (!this.ignoreOffer) {
-          this.callbacks.onError?.('Đường truyền đang bị gián đoạn. Đang thử kết nối lại.');
+
+      if (kind === 'offer') {
+        const sdp = body.sdp as RTCSessionDescriptionInit | undefined;
+        if (!sdp || typeof sdp.sdp !== 'string') return;
+        this.peerConnected = true;
+        this.callbacks.onPeerConnectedChange?.(true);
+        const offerCollision = this.makingOffer || pc.signalingState !== 'stable';
+        this.ignoreOffer = !polite && offerCollision;
+        if (this.ignoreOffer) return;
+
+        if (!this.isTransportConnected(pc)) {
+          this.emitStatus('connecting');
         }
-      });
-    }
+        try {
+          await pc.setRemoteDescription(sdp);
+          await this.flushPendingIce();
+          const answer = await pc.createAnswer();
+          if (this.destroyed) return;
+          await pc.setLocalDescription(answer);
+          await this.sendSignalResilient(
+            'answer',
+            {
+              sdp: { type: answer.type, sdp: answer.sdp ?? '' },
+            },
+            { retries: 2, notifyOnFailure: true },
+          );
+          if (!this.destroyed && this.isTransportConnected(pc)) {
+            this.emitStatus('connected');
+          }
+          await this.flushPendingOffer();
+        } catch {
+          if (!this.destroyed) {
+            this.callbacks.onError?.('Đường truyền đang tạm gián đoạn. Hãy thử kết nối lại.');
+          }
+        }
+        return;
+      }
+
+      if (kind === 'answer') {
+        const sdp = body.sdp as RTCSessionDescriptionInit | undefined;
+        if (!sdp || typeof sdp.sdp !== 'string') return;
+        if (pc.signalingState !== 'have-local-offer') return;
+        try {
+          await pc.setRemoteDescription(sdp);
+          await this.flushPendingIce();
+          if (!this.destroyed && this.isTransportConnected(pc)) {
+            this.emitStatus('connected');
+          }
+          await this.flushPendingOffer();
+        } catch (err) {
+          const latestState: RTCSignalingState | undefined = this.pc?.signalingState;
+          const isStaleState =
+            latestState === 'stable' ||
+            (typeof err === 'object' &&
+              err !== null &&
+              'name' in err &&
+              (err as { name?: unknown }).name === 'InvalidStateError');
+          if (!isStaleState && !this.destroyed) {
+            this.callbacks.onError?.('Đường truyền đang tạm gián đoạn. Hãy thử kết nối lại.');
+          }
+        }
+        return;
+      }
+
+      if (kind === 'ice') {
+        const candidate = body.candidate as RTCIceCandidateInit | undefined;
+        if (!candidate || typeof candidate.candidate !== 'string') return;
+        if (!pc.remoteDescription) {
+          this.pendingIce.push(candidate);
+          return;
+        }
+        await pc.addIceCandidate(candidate).catch(() => {
+          if (!this.ignoreOffer) {
+            this.callbacks.onError?.('Đường truyền đang bị gián đoạn. Đang thử kết nối lại.');
+          }
+        });
+      }
+    });
   }
 
   async startScreenShare(providedStream?: MediaStream): Promise<MediaStream | null> {

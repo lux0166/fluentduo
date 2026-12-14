@@ -2082,7 +2082,10 @@ export function ClassroomRoomPage({
       {/* Slim Top Bar (~52px) */}
       <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-950/95 px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <h1 className="m-0 min-w-0 truncate text-sm font-semibold text-zinc-100">
+          <h1
+            data-testid="classroom-live-title"
+            className="sr-only sm:not-sr-only sm:m-0 sm:min-w-0 sm:truncate sm:text-sm sm:font-semibold sm:text-zinc-100"
+          >
             {lessonTitle}
           </h1>
           <Badge
