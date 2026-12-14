@@ -7,6 +7,7 @@ import { Pagination } from '../../../shared/database/pagination';
 import type { SqlClient } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
+import { RealtimeBusService } from '../../../shared/realtime/realtime-bus.service';
 import { enrollmentFor, onSubmissionReviewedProgressSync } from '../../academics/academics.public';
 import { lessonFor, lessonInEnrollment } from '../../scheduling/scheduling.public';
 import { appendAudit } from '../../audit/audit.public';
@@ -50,6 +51,9 @@ export class AssignmentsService {
     @Optional()
     @Inject(AttachmentsRepository)
     private readonly attachmentsRepo?: AttachmentsRepository,
+    @Optional()
+    @Inject(RealtimeBusService)
+    private readonly realtime?: RealtimeBusService,
   ) {}
   private async hydrateAssignment(row: Assignment): Promise<Assignment> {
     if (this.contentStore) return this.contentStore.hydrateAssignment(row);
@@ -96,7 +100,7 @@ export class AssignmentsService {
     input: AssignmentInput,
     options?: { templateId?: string | null | undefined },
   ) {
-    return this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       requireRole(actor, 'teacher');
       const enrollment = required(
         (
@@ -106,16 +110,19 @@ export class AssignmentsService {
           )
         ).rows[0],
       );
+      let linkedLesson: { student_id: string; teacher_id: string } | null = null;
       if (input.lesson_id) {
         try {
           const lesson = await lessonFor(tx, actor, input.lesson_id, 'teach');
           if (lesson.enrollment_id !== input.enrollment_id)
             throw new AppError(422, 'LESSON_ENROLLMENT_MISMATCH');
+          linkedLesson = { student_id: lesson.student_id, teacher_id: lesson.teacher_id };
         } catch (error) {
           if (!(error instanceof AppError) || error.code !== 'NOT_FOUND') throw error;
           if (actor.id !== enrollment.mentor_id || actor.id === enrollment.student_id)
             throw new AppError(404, 'NOT_FOUND');
-          await lessonInEnrollment(tx, input.enrollment_id, input.lesson_id);
+          const lesson = await lessonInEnrollment(tx, input.enrollment_id, input.lesson_id);
+          linkedLesson = { student_id: lesson.student_id, teacher_id: lesson.teacher_id };
         }
       } else if (actor.id !== enrollment.mentor_id || actor.id === enrollment.student_id) {
         throw new AppError(404, 'NOT_FOUND');
@@ -173,12 +180,29 @@ export class AssignmentsService {
         });
         await this.kanban?.syncEnrollmentAssignment(tx, input.enrollment_id, id);
         const created = required(await this.repo.find(tx, id, false, this.clock.now()));
-        return { ...stripAssignmentStorageMeta(created), instructions: input.instructions };
+        return {
+          linkedLesson,
+          output: { ...stripAssignmentStorageMeta(created), instructions: input.instructions },
+        };
       } catch (error) {
         await this.contentStore?.cleanupKeys([prepared.r2Key]);
         throw error;
       }
     });
+    if (this.realtime && input.lesson_id && result.linkedLesson) {
+      const recipients = [
+        ...new Set([result.linkedLesson.student_id, result.linkedLesson.teacher_id]),
+      ];
+      for (const userId of recipients) {
+        await this.realtime.publishAfterCommit(userId, 'classroom.assignment', {
+          lesson_id: input.lesson_id,
+          enrollment_id: input.enrollment_id,
+          assignment_id: result.output.id,
+          title: result.output.title,
+        });
+      }
+    }
+    return result.output;
   }
   async update(actor: Actor, id: string, input: AssignmentEditInput) {
     let oldR2KeyToCleanup: string | null = null;

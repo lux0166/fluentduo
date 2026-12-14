@@ -36,6 +36,10 @@ import type {
   classroomTokenOutput,
   classroomVocabItemSchema,
   classroomWebhookReceiptOutput,
+  classroomWhiteboardOutput,
+  classroomWhiteboardPutInput,
+  whiteboardStrokeSchema,
+  whiteboardTextSchema,
 } from './classroom.dto';
 
 interface ClassroomSessionRow {
@@ -76,8 +80,20 @@ interface ScratchpadRow {
   updated_at: Date;
 }
 
+interface WhiteboardRow {
+  lesson_id: string;
+  strokes_json: unknown;
+  texts_json: unknown;
+  version: number;
+  updated_by: string | null;
+  updated_at: Date;
+}
+
 const PEER_ACTIVE_WINDOW_MS = 90_000;
 const MAX_SIGNAL_PAYLOAD_BYTES = 32_768;
+const MAX_WHITEBOARD_PAYLOAD_BYTES = 512 * 1024;
+const WHITEBOARD_TOOLS = new Set(['pen', 'highlighter', 'line', 'arrow', 'rect']);
+const WHITEBOARD_HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 
 const LESSON_UUID_FROM_ROOM_REGEX =
   /^fd-lesson-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -103,6 +119,98 @@ function normalizeVocabItems(raw: unknown): Array<z.infer<typeof classroomVocabI
     });
   }
   return items;
+}
+
+function normalizeWhiteboardStrokes(raw: unknown): Array<z.infer<typeof whiteboardStrokeSchema>> {
+  if (!Array.isArray(raw)) return [];
+  const strokes: Array<z.infer<typeof whiteboardStrokeSchema>> = [];
+  for (const entry of raw) {
+    if (strokes.length >= 500) break;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.id !== 'string' || !rec.id.trim()) continue;
+    if (typeof rec.tool !== 'string' || !WHITEBOARD_TOOLS.has(rec.tool)) continue;
+    if (typeof rec.color !== 'string' || !WHITEBOARD_HEX_COLOR_REGEX.test(rec.color)) continue;
+    if (
+      typeof rec.width !== 'number' ||
+      !Number.isFinite(rec.width) ||
+      rec.width < 1 ||
+      rec.width > 24
+    ) {
+      continue;
+    }
+    if (!Array.isArray(rec.points) || rec.points.length === 0) continue;
+    const points: Array<{ x: number; y: number }> = [];
+    for (const pt of rec.points) {
+      if (points.length >= 1000) break;
+      if (!pt || typeof pt !== 'object' || Array.isArray(pt)) continue;
+      const pointRec = pt as Record<string, unknown>;
+      if (
+        typeof pointRec.x !== 'number' ||
+        typeof pointRec.y !== 'number' ||
+        !Number.isFinite(pointRec.x) ||
+        !Number.isFinite(pointRec.y) ||
+        pointRec.x < 0 ||
+        pointRec.x > 1 ||
+        pointRec.y < 0 ||
+        pointRec.y > 1
+      ) {
+        continue;
+      }
+      points.push({ x: pointRec.x, y: pointRec.y });
+    }
+    if (points.length === 0) continue;
+    strokes.push({
+      id: rec.id.trim().slice(0, 64),
+      tool: rec.tool as z.infer<typeof whiteboardStrokeSchema>['tool'],
+      color: rec.color,
+      width: rec.width,
+      points,
+    });
+  }
+  return strokes;
+}
+
+function normalizeWhiteboardTexts(raw: unknown): Array<z.infer<typeof whiteboardTextSchema>> {
+  if (!Array.isArray(raw)) return [];
+  const texts: Array<z.infer<typeof whiteboardTextSchema>> = [];
+  for (const entry of raw) {
+    if (texts.length >= 100) break;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.id !== 'string' || !rec.id.trim()) continue;
+    if (typeof rec.text !== 'string' || !rec.text.trim()) continue;
+    if (typeof rec.color !== 'string' || !WHITEBOARD_HEX_COLOR_REGEX.test(rec.color)) continue;
+    if (
+      typeof rec.x !== 'number' ||
+      typeof rec.y !== 'number' ||
+      !Number.isFinite(rec.x) ||
+      !Number.isFinite(rec.y) ||
+      rec.x < 0 ||
+      rec.x > 1 ||
+      rec.y < 0 ||
+      rec.y > 1
+    ) {
+      continue;
+    }
+    if (
+      typeof rec.font_size !== 'number' ||
+      !Number.isFinite(rec.font_size) ||
+      rec.font_size < 10 ||
+      rec.font_size > 48
+    ) {
+      continue;
+    }
+    texts.push({
+      id: rec.id.trim().slice(0, 64),
+      x: rec.x,
+      y: rec.y,
+      text: rec.text.trim().slice(0, 500),
+      color: rec.color,
+      font_size: rec.font_size,
+    });
+  }
+  return texts;
 }
 
 @Injectable()
@@ -515,6 +623,144 @@ export class ClassroomService {
         updated_by: saved.output.updated_by,
         updated_at: saved.output.updated_at,
       });
+    }
+
+    return saved.output;
+  }
+
+  async getWhiteboard(
+    actor: Actor,
+    lessonId: string,
+  ): Promise<z.infer<typeof classroomWhiteboardOutput>> {
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read');
+      const row = (
+        await tx.query<WhiteboardRow>(
+          `SELECT lesson_id, strokes_json, texts_json, version, updated_by, updated_at
+           FROM lesson_classroom_whiteboards
+           WHERE lesson_id = $1`,
+          [lesson.id],
+        )
+      ).rows[0];
+      if (!row) {
+        return {
+          lesson_id: lesson.id,
+          strokes: [],
+          texts: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
+        };
+      }
+      return {
+        lesson_id: row.lesson_id,
+        strokes: normalizeWhiteboardStrokes(row.strokes_json),
+        texts: normalizeWhiteboardTexts(row.texts_json),
+        version: row.version,
+        updated_by: row.updated_by,
+        updated_at: new Date(row.updated_at).toISOString(),
+      };
+    });
+  }
+
+  async putWhiteboard(
+    actor: Actor,
+    lessonId: string,
+    input: z.infer<typeof classroomWhiteboardPutInput>,
+  ): Promise<z.infer<typeof classroomWhiteboardOutput>> {
+    const now = this.clock.now();
+    const strokesJson = JSON.stringify(input.strokes);
+    const textsJson = JSON.stringify(input.texts);
+    if (
+      Buffer.byteLength(strokesJson, 'utf8') + Buffer.byteLength(textsJson, 'utf8') >
+      MAX_WHITEBOARD_PAYLOAD_BYTES
+    ) {
+      throw new AppError(422, 'VALIDATION_FAILED', 'Whiteboard payload exceeds maximum size');
+    }
+
+    const saved = await this.db.transaction(async (tx) => {
+      const lesson = await this.authorizeParticipant(tx, actor, lessonId);
+      if (lesson.status !== 'scheduled') {
+        throw new AppError(
+          409,
+          'INVALID_STATE',
+          lesson.status === 'cancelled'
+            ? 'Cancelled lessons cannot edit whiteboard'
+            : 'Completed or closed lessons cannot edit whiteboard',
+        );
+      }
+      const existing = (
+        await tx.query<WhiteboardRow>(
+          `SELECT lesson_id, strokes_json, texts_json, version, updated_by, updated_at
+           FROM lesson_classroom_whiteboards
+           WHERE lesson_id = $1
+           FOR UPDATE`,
+          [lesson.id],
+        )
+      ).rows[0];
+      checkVersion(existing?.version ?? 0, input.version);
+
+      let row: WhiteboardRow;
+      if (existing) {
+        row = required(
+          (
+            await tx.query<WhiteboardRow>(
+              `UPDATE lesson_classroom_whiteboards
+               SET strokes_json = $2::jsonb,
+                   texts_json = $3::jsonb,
+                   version = version + 1,
+                   updated_by = $4,
+                   updated_at = $5
+               WHERE lesson_id = $1
+               RETURNING lesson_id, strokes_json, texts_json, version, updated_by, updated_at`,
+              [lesson.id, strokesJson, textsJson, actor.id, now],
+            )
+          ).rows[0],
+        );
+      } else {
+        const inserted = (
+          await tx.query<WhiteboardRow>(
+            `INSERT INTO lesson_classroom_whiteboards
+               (lesson_id, strokes_json, texts_json, version, updated_by, created_at, updated_at)
+             VALUES ($1, $2::jsonb, $3::jsonb, 1, $4, $5, $5)
+             ON CONFLICT (lesson_id) DO NOTHING
+             RETURNING lesson_id, strokes_json, texts_json, version, updated_by, updated_at`,
+            [lesson.id, strokesJson, textsJson, actor.id, now],
+          )
+        ).rows[0];
+        if (!inserted) {
+          throw new AppError(409, 'VERSION_CONFLICT');
+        }
+        row = inserted;
+      }
+
+      return {
+        studentId: lesson.student_id,
+        teacherId: lesson.teacher_id,
+        output: {
+          lesson_id: row.lesson_id,
+          strokes: normalizeWhiteboardStrokes(row.strokes_json),
+          texts: normalizeWhiteboardTexts(row.texts_json),
+          version: row.version,
+          updated_by: row.updated_by,
+          updated_at: new Date(row.updated_at).toISOString(),
+        } satisfies z.infer<typeof classroomWhiteboardOutput>,
+      };
+    });
+
+    if (this.realtime) {
+      const recipients = [...new Set([saved.studentId, saved.teacherId])];
+      for (const userId of recipients) {
+        await this.realtime.publishAfterCommit(userId, 'classroom.whiteboard', {
+          lesson_id: saved.output.lesson_id,
+          strokes: saved.output.strokes,
+          texts: saved.output.texts,
+          version: saved.output.version,
+          updated_by: saved.output.updated_by,
+          updated_at: saved.output.updated_at,
+        });
+      }
     }
 
     return saved.output;

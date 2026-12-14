@@ -44,6 +44,8 @@ import {
   classroomTokenOutput,
   classroomWebhookPayloadInput,
   classroomWebhookReceiptOutput,
+  classroomWhiteboardOutput,
+  classroomWhiteboardPutInput,
 } from './classroom.dto';
 import { ClassroomService } from './classroom.service';
 
@@ -115,6 +117,27 @@ export class ClassroomController {
       actorFrom(req),
       parse(id, raw),
       parse(classroomScratchpadPutInput, body),
+    );
+  }
+
+  @Get('lessons/:id/classroom/whiteboard')
+  @ApiCookieAuth()
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiOutput(classroomWhiteboardOutput)
+  getWhiteboard(@Req() req: AuthRequest, @Param('id') raw: string) {
+    return this.service.getWhiteboard(actorFrom(req), parse(id, raw));
+  }
+
+  @Put('lessons/:id/classroom/whiteboard')
+  @ApiCookieAuth()
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiInput(classroomWhiteboardPutInput)
+  @ApiOutput(classroomWhiteboardOutput)
+  putWhiteboard(@Req() req: AuthRequest, @Param('id') raw: string, @Body() body: unknown) {
+    return this.service.putWhiteboard(
+      actorFrom(req),
+      parse(id, raw),
+      parse(classroomWhiteboardPutInput, body),
     );
   }
 

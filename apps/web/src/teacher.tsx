@@ -1,4 +1,4 @@
-import { useState, lazy, Suspense } from 'react';
+import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import { collectPages, readStudentProfile, useLoad } from './api';
@@ -34,10 +34,6 @@ import { TeacherExamGeneratorPage } from './exams/teacher-exam-generator-page';
 import { TeacherEnrollmentEvaluationsPanel } from './pce/module-eval-panel';
 import { TeacherStudentInsights } from './teacher-student-insights';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
-
-const ClassroomRoomPage = lazy(() =>
-  import('./classroom-room').then((m) => ({ default: m.ClassroomRoomPage })),
-);
 
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [assign, setAssign] = useState(false);
@@ -231,14 +227,6 @@ export function TeacherArea({ user }: { user: User }) {
       <Route path="ho-tro" element={<SupportTicketsPage user={user} role="teacher" />} />
       <Route path="thu-nhap" element={<TeacherPayslips user={user} />} />
       <Route path="buoi-hoc/:id" element={<TeacherLesson user={user} />} />
-      <Route
-        path="lop-hoc/:id"
-        element={
-          <Suspense fallback={<LoadState />}>
-            <ClassroomRoomPage user={user} role="teacher" />
-          </Suspense>
-        }
-      />
       <Route
         path="danh-gia"
         element={

@@ -102,6 +102,57 @@ export const classroomScratchpadOutput = z
   })
   .strict();
 
+export const whiteboardToolSchema = z.enum(['pen', 'highlighter', 'line', 'arrow', 'rect']);
+
+export const whiteboardHexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+export const whiteboardPointSchema = z
+  .object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+  })
+  .strict();
+
+export const whiteboardStrokeSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    tool: whiteboardToolSchema,
+    color: whiteboardHexColorSchema,
+    width: z.number().min(1).max(24),
+    points: z.array(whiteboardPointSchema).min(1).max(1000),
+  })
+  .strict();
+
+export const whiteboardTextSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    text: z.string().trim().min(1).max(500),
+    color: whiteboardHexColorSchema,
+    font_size: z.number().min(10).max(48),
+  })
+  .strict();
+
+export const classroomWhiteboardPutInput = z
+  .object({
+    strokes: z.array(whiteboardStrokeSchema).max(500),
+    texts: z.array(whiteboardTextSchema).max(100),
+    version: z.number().int().min(0),
+  })
+  .strict();
+
+export const classroomWhiteboardOutput = z
+  .object({
+    lesson_id: id,
+    strokes: z.array(whiteboardStrokeSchema),
+    texts: z.array(whiteboardTextSchema),
+    version: z.number().int().min(0),
+    updated_by: id.nullable(),
+    updated_at: instant.nullable(),
+  })
+  .strict();
+
 export const classroomWebhookPayloadInput = z.record(z.string(), z.unknown());
 
 export const classroomWebhookReceiptOutput = z

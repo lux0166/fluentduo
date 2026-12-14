@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { requireRole } from '../../../shared/authorization/actor';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
+import { RealtimeBusService } from '../../../shared/realtime/realtime-bus.service';
 import { appendAudit } from '../../audit/audit.public';
 import { deliverNotification } from '../../notifications/notifications.public';
 import { lessonFor } from '../../scheduling/scheduling.public';
@@ -17,6 +18,7 @@ export class LessonAgendaService {
     @Inject(Database) private readonly db: Database,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AgendaRepository) private readonly agendas: AgendaRepository,
+    @Optional() @Inject(RealtimeBusService) private readonly realtime?: RealtimeBusService,
   ) {}
 
   private permissions(
@@ -74,7 +76,7 @@ export class LessonAgendaService {
 
   async put(actor: Actor, lessonId: string, input: AgendaInput) {
     requireRole(actor, 'teacher', 'student');
-    return this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const ref = await lessonFor(tx, actor, lessonId, 'read');
       const enrollment = await this.agendas.enrollment(tx, ref.enrollment_id, true);
       const lesson = await lessonFor(tx, actor, lessonId, 'read', true);
@@ -139,10 +141,25 @@ export class LessonAgendaService {
         });
       }
       return {
-        ...saved,
-        can_edit_focus: perms.canEditFocus,
-        can_edit_questions: perms.canEditQuestions,
+        studentId: lesson.student_id,
+        teacherId: lesson.teacher_id,
+        output: {
+          ...saved,
+          can_edit_focus: perms.canEditFocus,
+          can_edit_questions: perms.canEditQuestions,
+        },
       };
     });
+    if (this.realtime) {
+      const updatedAtIso = new Date(result.output.updated_at).toISOString();
+      const recipients = [...new Set([result.studentId, result.teacherId])];
+      for (const userId of recipients) {
+        await this.realtime.publishAfterCommit(userId, 'classroom.agenda', {
+          lesson_id: lessonId,
+          updated_at: updatedAtIso,
+        });
+      }
+    }
+    return result.output;
   }
 }

@@ -159,9 +159,6 @@ const ExamRunner = lazy(() =>
 const StudentCatalogPage = lazy(() =>
   import('./student-catalog').then((m) => ({ default: m.StudentCatalogPage })),
 );
-const ClassroomRoomPage = lazy(() =>
-  import('./classroom-room').then((m) => ({ default: m.ClassroomRoomPage })),
-);
 const LessonRecordingPlayer = lazy(() =>
   import('./lesson-recording-player').then((m) => ({ default: m.LessonRecordingPlayer })),
 );
@@ -170,6 +167,9 @@ const LessonAttendanceLogCard = lazy(() =>
 );
 const ClassroomScratchpad = lazy(() =>
   import('./classroom-scratchpad').then((m) => ({ default: m.ClassroomScratchpad })),
+);
+const ClassroomWhiteboard = lazy(() =>
+  import('./classroom-whiteboard').then((m) => ({ default: m.ClassroomWhiteboard })),
 );
 const StudentRoadmapView = lazy(() =>
   import('./pce/student-roadmap-view').then((m) => ({ default: m.StudentRoadmapView })),
@@ -824,11 +824,19 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                           encodeURIComponent(lesson.id) +
                           (params.toString() ? '?' + params.toString() : '')
                         }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-describedby={newTabHintId}
                       >
                         <IconVideo data-icon="inline-start" stroke={1.75} aria-hidden="true" />
                         Vào lớp học trực tiếp
                       </Link>
                     </Button>
+                  )}
+                  {lesson.status === 'scheduled' && !lessonEnded && (
+                    <span id={newTabHintId} className="sr-only">
+                      Mở trong tab mới
+                    </span>
                   )}
                   {(() => {
                     const meetingLink =
@@ -854,9 +862,6 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                               Mở liên kết buổi học
                             </a>
                           </Button>
-                          <span id={newTabHintId} className="sr-only">
-                            Mở trong tab mới
-                          </span>
                           <span className="text-xs text-muted-foreground">
                             ({meetingLink.host})
                           </span>
@@ -972,6 +977,13 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
           />
           <Suspense fallback={null}>
             <ClassroomScratchpad
+              lessonId={lesson.id}
+              userId={user.id}
+              readOnly
+              variant="archive"
+              hideWhenEmpty
+            />
+            <ClassroomWhiteboard
               lessonId={lesson.id}
               userId={user.id}
               readOnly
@@ -1511,7 +1523,6 @@ export function StudentArea({ user }: { user: User }) {
           }
         />
         <Route path="lich-hoc/:id" element={<LessonDetail user={user} />} />
-        <Route path="lop-hoc/:id" element={<ClassroomRoomPage user={user} role="student" />} />
         <Route
           path="nang-luc"
           element={

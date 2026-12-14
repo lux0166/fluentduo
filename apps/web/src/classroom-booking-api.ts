@@ -9,6 +9,12 @@ export type ClassroomPresenceBody = Input<'/api/v1/lessons/{id}/classroom/presen
 export type ClassroomPresenceResponse = Output<'/api/v1/lessons/{id}/classroom/presence', 'post'>;
 export type ClassroomScratchpadResponse = Output<'/api/v1/lessons/{id}/classroom/scratchpad'>;
 export type ClassroomScratchpadPutBody = Input<'/api/v1/lessons/{id}/classroom/scratchpad', 'put'>;
+export type ClassroomWhiteboardResponse = Output<'/api/v1/lessons/{id}/classroom/whiteboard'>;
+export type ClassroomWhiteboardPutBody = Input<'/api/v1/lessons/{id}/classroom/whiteboard', 'put'>;
+export type ClassroomWhiteboardStroke = ClassroomWhiteboardResponse['strokes'][number];
+export type ClassroomWhiteboardText = ClassroomWhiteboardResponse['texts'][number];
+export type ClassroomWhiteboardPoint = ClassroomWhiteboardStroke['points'][number];
+export type ClassroomWhiteboardStrokeTool = ClassroomWhiteboardStroke['tool'];
 export type ClassroomAttendanceLogResponse = Output<'/api/v1/lessons/{id}/attendance-log'>;
 export type LessonAttendanceLogResponse = ClassroomAttendanceLogResponse;
 export type LessonAttendanceEvent = ClassroomAttendanceLogResponse['events'][number];
@@ -106,6 +112,24 @@ export function putClassroomScratchpad(
 ) {
   return request<ClassroomScratchpadResponse>(
     `/lessons/${encodeURIComponent(lessonId)}/classroom/scratchpad`,
+    { method: 'PUT', body, ...(signal && { signal }) },
+  );
+}
+
+export function getClassroomWhiteboard(lessonId: string, signal?: AbortSignal) {
+  return request<ClassroomWhiteboardResponse>(
+    `/lessons/${encodeURIComponent(lessonId)}/classroom/whiteboard`,
+    { ...(signal && { signal }) },
+  );
+}
+
+export function putClassroomWhiteboard(
+  lessonId: string,
+  body: ClassroomWhiteboardPutBody,
+  signal?: AbortSignal,
+) {
+  return request<ClassroomWhiteboardResponse>(
+    `/lessons/${encodeURIComponent(lessonId)}/classroom/whiteboard`,
     { method: 'PUT', body, ...(signal && { signal }) },
   );
 }

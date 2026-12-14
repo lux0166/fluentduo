@@ -1,9 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
 import type { Transaction } from '../../../shared/database/database';
 import { Clock } from '../../../shared/clock/clock';
 import { AppError, checkVersion, required } from '../../../shared/errors/app-error';
+import {
+  buildCompactPayload,
+  REALTIME_NOTIFY_CHANNEL,
+  RealtimeBusService,
+} from '../../../shared/realtime/realtime-bus.service';
 import { syncLessonNoteReviewCards } from '../../ai/infrastructure/review-card-sync';
 import { lessonFor } from '../../scheduling/scheduling.public';
 import type { Lesson } from '../../scheduling/scheduling.public';
@@ -38,6 +44,9 @@ export class LessonNotesService {
     @Optional()
     @Inject(PCE_STAGE4_TRIGGER)
     private readonly stage4Trigger?: Stage4RemedialTrigger,
+    @Optional()
+    @Inject(RealtimeBusService)
+    private readonly realtime?: RealtimeBusService,
   ) {}
 
   private async enqueueStage4Remedial(bookedLessonId: string): Promise<void> {
@@ -57,7 +66,7 @@ export class LessonNotesService {
   }
   async put(actor: Actor, lessonId: string, input: PutNoteInput) {
     let shouldTriggerStage4 = false;
-    const savedNote = await this.db.transaction(async (tx) => {
+    const saved = await this.db.transaction(async (tx) => {
       const prior = await lessonFor(tx, actor, lessonId, 'teach');
       const enrollment = required(
         (
@@ -114,12 +123,27 @@ export class LessonNotesService {
           entityId: lessonId,
         });
       }
-      return note;
+      return {
+        studentId: lesson.student_id,
+        teacherId: lesson.teacher_id,
+        note,
+      };
     });
+    if (this.realtime) {
+      const updatedAtIso = new Date(saved.note.updated_at).toISOString();
+      const recipients = [...new Set([saved.studentId, saved.teacherId])];
+      for (const userId of recipients) {
+        await this.realtime.publishAfterCommit(userId, 'classroom.notes', {
+          lesson_id: lessonId,
+          has_notes: true,
+          updated_at: updatedAtIso,
+        });
+      }
+    }
     if (shouldTriggerStage4) {
       await this.enqueueStage4Remedial(lessonId);
     }
-    return savedNote;
+    return saved.note;
   }
   async complete(
     tx: Transaction,
@@ -130,13 +154,14 @@ export class LessonNotesService {
   ): Promise<void> {
     const lesson = completedLesson ?? (await lessonFor(tx, actor, lessonId, 'teach'));
     const current = await this.notes.find(tx, lessonId, true);
+    const now = this.clock.now();
     const note = await this.notes.put(
       tx,
       lessonId,
       summary,
       current?.strengths ?? '',
       current?.improvements ?? '',
-      this.clock.now(),
+      now,
     );
     if (lesson.status === 'completed' && (note.error_items.length > 0 || note.takeaways.length > 0))
       await scheduleSpacedReview(tx, lesson);
@@ -144,5 +169,21 @@ export class LessonNotesService {
       previous_version: current?.version ?? 0,
       version: note.version,
     });
+    const updatedAtIso = new Date(note.updated_at).toISOString();
+    const recipients = [...new Set([lesson.student_id, lesson.teacher_id])];
+    for (const userId of recipients) {
+      const payload = buildCompactPayload({
+        id: randomUUID(),
+        user_id: userId,
+        event: 'classroom.notes',
+        data: {
+          lesson_id: lessonId,
+          has_notes: true,
+          updated_at: updatedAtIso,
+        },
+        emitted_at: now.toISOString(),
+      });
+      await tx.query('SELECT pg_notify($1, $2)', [REALTIME_NOTIFY_CHANNEL, payload]);
+    }
   }
 }

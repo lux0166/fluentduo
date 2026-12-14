@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { IconArrowRight, IconSparkles } from '@tabler/icons-react';
 import { isSessionLogoutInProgress, request, useLoad } from './api';
@@ -67,13 +67,25 @@ export function TeacherTodayLessonActions({
   nowMs: number;
   onOpenBrief: () => void;
 }) {
+  const newTabHintId = useId();
   const canJoinRoom = isTeacherLessonClassroomJoinable(lesson, nowMs);
   return (
     <>
       {canJoinRoom && (
-        <Link className="button primary" to={'/teacher/lop-hoc/' + lesson.id}>
-          Vào phòng học
-        </Link>
+        <>
+          <Link
+            className="button primary"
+            to={'/teacher/lop-hoc/' + lesson.id}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-describedby={newTabHintId}
+          >
+            Vào phòng học
+          </Link>
+          <span id={newTabHintId} className="sr-only">
+            Mở trong tab mới
+          </span>
+        </>
       )}
       {lesson.status === 'scheduled' && (
         <Button type="button" variant="outline" size="sm" onClick={onOpenBrief}>

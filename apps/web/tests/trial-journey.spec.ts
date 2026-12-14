@@ -2002,17 +2002,13 @@ test('V3 trial user regressions: free trial billing, early classroom wait, unifi
   await expect(lotsCard).toContainText('Đang giữ lịch: 1');
   await expect(page.locator('main')).not.toContainText('TRIAL-9c0c');
 
-  // 2. V3-04: /student/lop-hoc/:id before open window skips POST /classroom/token and highlights Lịch học
+  // 2. V3-04: /student/lop-hoc/:id before open window skips POST /classroom/token and renders standalone without LearnerShell sidebar
   await page.goto(`/student/lop-hoc/${lessonId}?ho-so=${trialEnrollmentId}`);
   await expect(page.getByTestId('classroom-waiting-card')).toBeVisible();
   await expect(page.locator('.notice-warning')).toBeVisible();
   await expect(page.locator('.notice-success')).toHaveCount(0);
   expect(classroomTokenCalls).toBe(0);
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Điều hướng chính' })
-      .getByRole('link', { name: 'Lịch học 1-1' }),
-  ).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toHaveCount(0);
 
   // 3. V3-05 & V3-06: /student/nang-luc & /student/tien-bo use unified Learning tabs + pending copy + trial cert note
   await page.goto(`/student/nang-luc?ho-so=${trialEnrollmentId}`);

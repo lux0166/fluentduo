@@ -163,6 +163,8 @@ export interface ClassroomWebRtcCallbacks {
   onRemoteStream?: (stream: MediaStream | null) => void;
   onRemoteMediaState?: (state: PeerMediaState) => void;
   onScreenShareChange?: (sharing: boolean) => void;
+  onDataChannelMessage?: (raw: string) => void;
+  onDataChannelStateChange?: (open: boolean) => void;
   onError?: (message: string) => void;
 }
 
@@ -181,6 +183,7 @@ export interface ClassroomWebRtcOptions extends ClassroomWebRtcCallbacks {
 }
 
 const DEFAULT_HEARTBEAT_MS = 30_000;
+export const CLASSROOM_COLLAB_CHANNEL = 'fluentduo-collab';
 
 export class ClassroomWebRtcController {
   private readonly lessonId: string;
@@ -193,6 +196,7 @@ export class ClassroomWebRtcController {
   private readonly callbacks: ClassroomWebRtcCallbacks;
 
   private pc: RTCPeerConnection | null = null;
+  private collabChannel: RTCDataChannel | null = null;
   private sendersByKind: Partial<Record<'audio' | 'video', RTCRtpSender>> = {};
   private localStream: MediaStream | null = null;
   private screenStream: MediaStream | null = null;
@@ -234,6 +238,12 @@ export class ClassroomWebRtcController {
       ...(options.onRemoteStream ? { onRemoteStream: options.onRemoteStream } : {}),
       ...(options.onRemoteMediaState ? { onRemoteMediaState: options.onRemoteMediaState } : {}),
       ...(options.onScreenShareChange ? { onScreenShareChange: options.onScreenShareChange } : {}),
+      ...(options.onDataChannelMessage
+        ? { onDataChannelMessage: options.onDataChannelMessage }
+        : {}),
+      ...(options.onDataChannelStateChange
+        ? { onDataChannelStateChange: options.onDataChannelStateChange }
+        : {}),
       ...(options.onError ? { onError: options.onError } : {}),
     };
   }
@@ -244,6 +254,73 @@ export class ClassroomWebRtcController {
 
   getLocalMediaState(): PeerMediaState {
     return { ...this.localMedia };
+  }
+
+  isDataChannelOpen(): boolean {
+    return Boolean(!this.destroyed && this.collabChannel?.readyState === 'open');
+  }
+
+  sendDataChannelMessage(payload: string): boolean {
+    if (this.destroyed || !this.collabChannel || this.collabChannel.readyState !== 'open') {
+      return false;
+    }
+    try {
+      this.collabChannel.send(payload);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private clearDataChannel(closeChannel: boolean): void {
+    const channel = this.collabChannel;
+    if (!channel) return;
+    this.collabChannel = null;
+    channel.onopen = null;
+    channel.onclose = null;
+    channel.onerror = null;
+    channel.onmessage = null;
+    if (closeChannel) {
+      try {
+        channel.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+
+  private bindDataChannel(channel: RTCDataChannel): void {
+    if (this.collabChannel && this.collabChannel !== channel) {
+      this.clearDataChannel(false);
+    }
+    this.collabChannel = channel;
+    channel.onopen = () => {
+      if (!this.destroyed && this.collabChannel === channel) {
+        this.callbacks.onDataChannelStateChange?.(true);
+      }
+    };
+    channel.onclose = () => {
+      if (this.collabChannel === channel) {
+        this.collabChannel = null;
+      }
+      if (!this.destroyed) {
+        this.callbacks.onDataChannelStateChange?.(false);
+      }
+    };
+    channel.onerror = () => {
+      if (!this.destroyed && channel.readyState !== 'open') {
+        this.callbacks.onDataChannelStateChange?.(false);
+      }
+    };
+    channel.onmessage = (event) => {
+      if (this.destroyed) return;
+      if (typeof event.data === 'string') {
+        this.callbacks.onDataChannelMessage?.(event.data);
+      }
+    };
+    if (channel.readyState === 'open' && !this.destroyed) {
+      this.callbacks.onDataChannelStateChange?.(true);
+    }
   }
 
   private emitStatus(status: WebRtcConnectionStatus) {
@@ -354,6 +431,18 @@ export class ClassroomWebRtcController {
         });
       }
     };
+
+    pc.ondatachannel = (event) => {
+      if (this.destroyed || !event.channel) return;
+      if (event.channel.label === CLASSROOM_COLLAB_CHANNEL || !this.collabChannel) {
+        this.bindDataChannel(event.channel);
+      }
+    };
+
+    if (shouldInitiateOffer(this.role) && typeof pc.createDataChannel === 'function') {
+      const channel = pc.createDataChannel(CLASSROOM_COLLAB_CHANNEL, { ordered: true });
+      this.bindDataChannel(channel);
+    }
 
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) {
@@ -660,7 +749,7 @@ export class ClassroomWebRtcController {
       }
       await pc.addIceCandidate(candidate).catch(() => {
         if (!this.ignoreOffer) {
-          this.callbacks.onError?.('Không thể áp dụng đường truyền mạng P2P. Đang thử lại.');
+          this.callbacks.onError?.('Đường truyền đang bị gián đoạn. Đang thử kết nối lại.');
         }
       });
     }
@@ -764,9 +853,12 @@ export class ClassroomWebRtcController {
           () => undefined,
         );
       }
+      this.clearDataChannel(true);
+      this.callbacks.onDataChannelStateChange?.(false);
       if (this.pc) {
         this.pc.onicecandidate = null;
         this.pc.ontrack = null;
+        this.pc.ondatachannel = null;
         this.pc.onconnectionstatechange = null;
         this.pc.oniceconnectionstatechange = null;
         this.pc.close();

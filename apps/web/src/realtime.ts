@@ -8,7 +8,11 @@ export type RealtimeEventName =
   | 'ticket.updated'
   | 'classroom.signal'
   | 'classroom.peer'
-  | 'classroom.scratchpad';
+  | 'classroom.scratchpad'
+  | 'classroom.whiteboard'
+  | 'classroom.agenda'
+  | 'classroom.notes'
+  | 'classroom.assignment';
 
 export type RealtimeEventHandlers = Partial<
   Record<RealtimeEventName, (payload: Record<string, unknown>) => void>
@@ -23,6 +27,10 @@ const REALTIME_EVENTS: readonly RealtimeEventName[] = [
   'classroom.signal',
   'classroom.peer',
   'classroom.scratchpad',
+  'classroom.whiteboard',
+  'classroom.agenda',
+  'classroom.notes',
+  'classroom.assignment',
 ];
 
 export function nextReconnectDelayMs(attempt: number): number {

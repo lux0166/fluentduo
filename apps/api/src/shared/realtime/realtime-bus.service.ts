@@ -20,7 +20,11 @@ export type RealtimeEventName =
   | 'ticket.updated'
   | 'classroom.signal'
   | 'classroom.peer'
-  | 'classroom.scratchpad';
+  | 'classroom.scratchpad'
+  | 'classroom.whiteboard'
+  | 'classroom.agenda'
+  | 'classroom.notes'
+  | 'classroom.assignment';
 
 export interface RealtimeEnvelope {
   id: string;
@@ -68,6 +72,13 @@ export function buildCompactPayload(envelope: RealtimeEnvelope): string {
     'action_url',
     'entity_type',
     'entity_id',
+    'version',
+    'updated_by',
+    'updated_at',
+    'has_notes',
+    'enrollment_id',
+    'assignment_id',
+    'title',
   ]) {
     if (envelope.data[key] !== undefined) {
       compactData[key] = envelope.data[key];

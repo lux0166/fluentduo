@@ -391,6 +391,9 @@ function TimetableLessonBlock({
       {classroomHref && (
         <Link
           to={classroomHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-describedby={newTabHintId}
           className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-2 py-1.5 text-center text-[11px] font-semibold leading-tight text-[color:var(--learner-accent-ink)] transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <IconVideo size={13} stroke={2} aria-hidden="true" className="shrink-0" />
@@ -398,23 +401,23 @@ function TimetableLessonBlock({
         </Link>
       )}
       {meetingLink && meetLabel && (
-        <>
-          <a
-            href={meetingLink.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={meetingLink.href}
-            aria-label={`Vào ${meetLabel} lúc ${timeRange(lesson.starts_at, lesson.ends_at)}`}
-            aria-describedby={newTabHintId}
-            className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-status-info-border/70 bg-card/90 px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-status-info-fg transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <span>{meetLabel}</span>
-            <IconExternalLink size={12} stroke={1.9} aria-hidden="true" className="shrink-0" />
-          </a>
-          <span id={newTabHintId} className="sr-only">
-            Mở trong tab mới
-          </span>
-        </>
+        <a
+          href={meetingLink.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={meetingLink.href}
+          aria-label={`Vào ${meetLabel} lúc ${timeRange(lesson.starts_at, lesson.ends_at)}`}
+          aria-describedby={newTabHintId}
+          className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-status-info-border/70 bg-card/90 px-1.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-status-info-fg transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <span>{meetLabel}</span>
+          <IconExternalLink size={12} stroke={1.9} aria-hidden="true" className="shrink-0" />
+        </a>
+      )}
+      {(classroomHref || (meetingLink && meetLabel)) && (
+        <span id={newTabHintId} className="sr-only">
+          Mở trong tab mới
+        </span>
       )}
     </div>
   );
@@ -892,16 +895,24 @@ function MobileWeekStripTimetable({
                           />
                         </Link>
                         {lesson.status === 'scheduled' && (
-                          <Link
-                            to={buildWithEnrollment(
-                              '/student/lop-hoc/' + encodeURIComponent(lesson.id),
-                              enrollment,
-                            )}
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-3 py-2 text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                          >
-                            <IconVideo size={15} stroke={2} aria-hidden="true" />
-                            <span>Vào lớp học trực tiếp</span>
-                          </Link>
+                          <>
+                            <Link
+                              to={buildWithEnrollment(
+                                '/student/lop-hoc/' + encodeURIComponent(lesson.id),
+                                enrollment,
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-describedby={'mobile-classroom-new-tab-' + lesson.id}
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-3 py-2 text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            >
+                              <IconVideo size={15} stroke={2} aria-hidden="true" />
+                              <span>Vào lớp học trực tiếp</span>
+                            </Link>
+                            <span id={'mobile-classroom-new-tab-' + lesson.id} className="sr-only">
+                              Mở trong tab mới
+                            </span>
+                          </>
                         )}
                         {meetingLink && meetLabel && (
                           <>
@@ -1022,16 +1033,24 @@ function ScheduleAgendaList({
                       />
                       <LessonMetadataBadges lesson={lesson} />
                       {lesson.status === 'scheduled' && (
-                        <Link
-                          to={buildWithEnrollment(
-                            '/student/lop-hoc/' + encodeURIComponent(lesson.id),
-                            enrollment,
-                          )}
-                          className="fleet-pill-btn inline-flex min-h-11 items-center gap-1.5"
-                        >
-                          <IconVideo size={15} stroke={1.9} aria-hidden="true" />
-                          <span>Vào lớp học trực tiếp</span>
-                        </Link>
+                        <>
+                          <Link
+                            to={buildWithEnrollment(
+                              '/student/lop-hoc/' + encodeURIComponent(lesson.id),
+                              enrollment,
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-describedby={'agenda-classroom-new-tab-' + lesson.id}
+                            className="fleet-pill-btn inline-flex min-h-11 items-center gap-1.5"
+                          >
+                            <IconVideo size={15} stroke={1.9} aria-hidden="true" />
+                            <span>Vào lớp học trực tiếp</span>
+                          </Link>
+                          <span id={'agenda-classroom-new-tab-' + lesson.id} className="sr-only">
+                            Mở trong tab mới
+                          </span>
+                        </>
                       )}
                       {meetingLink && meetLabel && (
                         <>

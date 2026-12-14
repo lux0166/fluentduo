@@ -11,6 +11,7 @@ export default defineConfig(baseConfig, {
     '**/audit-regressions.spec.ts',
     '**/auth-layout.spec.ts',
     '**/classroom.spec.ts',
+    '**/classroom-meet-whiteboard.spec.ts',
     '**/first-purchase.spec.ts',
     '**/landing-motion.spec.ts',
     '**/landing.spec.ts',

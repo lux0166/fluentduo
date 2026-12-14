@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconAlertCircle,
@@ -663,6 +663,7 @@ export function LearnerDashboard({
   dashboardView?: 'overview' | 'throughput' | 'insights' | undefined;
   pceRoadmap?: PceRoadmapResponse | null | undefined;
 }) {
+  const classroomNewTabHintId = useId();
   const asideCtx = useLearnerAside();
   const [perfTab, setPerfTab] = useState<'skills' | 'schedule'>('skills');
   const [internalDashboardView, setInternalDashboardView] = useState<
@@ -1584,20 +1585,36 @@ export function LearnerDashboard({
                           </Button>
                         )}
                         {showBottomPrimaryAction && (
-                          <Button
-                            size="sm"
-                            className="min-h-11 rounded-full px-4 font-semibold"
-                            asChild
-                          >
-                            <Link to={scheduleActionHref}>
-                              <span>{scheduleActionText}</span>
-                              <IconArrowRight
-                                data-icon="inline-end"
-                                stroke={1.85}
-                                aria-hidden="true"
-                              />
-                            </Link>
-                          </Button>
+                          <>
+                            <Button
+                              size="sm"
+                              className="min-h-11 rounded-full px-4 font-semibold"
+                              asChild
+                            >
+                              <Link
+                                to={scheduleActionHref}
+                                {...(liveLessonState
+                                  ? {
+                                      target: '_blank',
+                                      rel: 'noopener noreferrer',
+                                      'aria-describedby': classroomNewTabHintId,
+                                    }
+                                  : {})}
+                              >
+                                <span>{scheduleActionText}</span>
+                                <IconArrowRight
+                                  data-icon="inline-end"
+                                  stroke={1.85}
+                                  aria-hidden="true"
+                                />
+                              </Link>
+                            </Button>
+                            {liveLessonState && (
+                              <span id={classroomNewTabHintId} className="sr-only">
+                                Mở trong tab mới
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>

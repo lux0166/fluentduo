@@ -356,11 +356,12 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
 
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // 1. Classroom scratchpad save (Bug #1) + non-overlapping AI dock (Bug #2)
+  // 1. Classroom scratchpad save (Bug #1) inside standalone Google Meet live stage (no LearnerShell AI dock)
   await page.goto(`/student/lop-hoc/${lessonId}?ho-so=${enrollmentId}`);
-  const scratchpadTab = page.getByRole('tab', { name: 'Bảng chung', exact: true });
-  await expect(scratchpadTab).toBeVisible();
-  await scratchpadTab.click();
+  await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+  await page.getByTestId('classroom-join-btn').click();
+  await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
+  await page.getByTestId('dock-scratchpad-btn').click();
 
   const scratchpad = page.getByTestId('classroom-scratchpad');
   await expect(scratchpad).toContainText('Phiên bản 0');
@@ -369,9 +370,8 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
   await scratchpad.getByLabel('Nghĩa tiếng Việt').fill('chia nhỏ vấn đề');
   await scratchpad.getByRole('button', { name: 'Thêm', exact: true }).click();
 
-  // Verify UAT-ISS-02: bottom AI dock is hidden inside live classroom (topbar toggle remains available)
+  // Standalone classroom renders outside LearnerShell with zero dashboard AI dock
   await expect(page.getByTestId('learner-ai-dock')).toHaveCount(0);
-  await expect(page.getByTestId('learner-ai-toggle')).toBeVisible();
 
   await scratchpad.getByRole('button', { name: 'Lưu bảng chung', exact: true }).click();
   await expect(scratchpad).toContainText('Đã lưu và đồng bộ bảng chung.');
@@ -418,6 +418,7 @@ test('Bug 1, 2, 5, 10: scratchpad save persists version across saves, AI dock ne
   ).toHaveCount(0);
 
   // 2. Schedule Google Meet non-truncation & rail tooltip dismissal (Bug #5)
+  await page.goto(`/student?ho-so=${enrollmentId}`);
   const scheduleRailLink = page
     .locator('.learner-fleet-rail nav.nav-dock')
     .getByRole('link', { name: 'Lịch học 1-1', exact: true });
@@ -632,13 +633,17 @@ test('Bug 6, 7, 9: teacher schedule fits 1280px without overflow, shows Đang di
   const agendaPanel = page.locator('.schedule-agenda-panel');
   await expect(agendaPanel).toContainText('Đang diễn ra');
 
-  // Bug #7: Teacher live classroom 5-tab bar stays on a single row at 1280px with zero horizontal clipping
+  // Bug #7: Teacher live classroom tools 3-tab bar stays on a single row at 1280px with zero horizontal clipping
   await page.goto(`/teacher/lop-hoc/${lessonId}`);
+  await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+  await page.getByTestId('classroom-join-btn').click();
+  await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
+  await page.getByTestId('dock-tools-btn').click();
   const sidebar = page.getByTestId('classroom-sidebar');
   await expect(sidebar).toBeVisible();
   const tabsList = sidebar.locator('[role="tablist"]');
   const tabs = sidebar.locator('[role="tab"]');
-  await expect(tabs).toHaveCount(5);
+  await expect(tabs).toHaveCount(3);
   const tabMetrics = await tabsList.evaluate((list) => {
     const listRect = list.getBoundingClientRect();
     const nodes = [...list.querySelectorAll('[role="tab"]')];
@@ -1028,7 +1033,9 @@ test('Bug 10 classroom direct logout (Student & Teacher): cleanly leaves room be
       try {
         await page.setViewportSize({ width: 1280, height: 720 });
         await page.goto(`${proxyOrigin}/${role}/lop-hoc/${lessonId}`);
-        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+        await page.getByTestId('classroom-join-btn').click();
+        await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
         await expect.poll(() => openStreams.size).toBe(1);
         await expect
           .poll(() =>
@@ -1043,11 +1050,7 @@ test('Bug 10 classroom direct logout (Student & Teacher): cleanly leaves room be
           Date.now = () => realNow() + 35_000;
         });
 
-        if (role === 'student') {
-          await page.locator('.account-trigger').click();
-        } else {
-          await page.locator('details.account summary').click();
-        }
+        await page.getByTestId('classroom-account-menu-btn').click();
         await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
         await expect(page).toHaveURL(/\/dang-nhap/);
         await expect.poll(() => openStreams.size).toBe(0);
@@ -1376,16 +1379,18 @@ test('Bug 10 adversarial classroom logout: drains in-flight chat/attendance requ
       try {
         await page.setViewportSize({ width: 1280, height: 720 });
         await page.goto(`${proxyOrigin}/student/lop-hoc/${lessonId}`);
-        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+        await page.getByTestId('classroom-join-btn').click();
+        await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
         await expect.poll(() => openStreams.size).toBe(1);
         await expect.poll(() => presenceActions.includes('join')).toBe(true);
 
-        // Open Chat tab with slow GET /chat/threads (140ms) and immediately click Đăng xuất
+        // Open Chat drawer with slow GET /chat/threads (140ms) and immediately click Đăng xuất
         // while /chat/threads is in flight; /chat/threads must drain as 200 and MUST NOT
         // cascade into GET /chat/threads/:id/messages or POST .../reads -> 401
         delayThreadsMs = 140;
-        await page.getByRole('tab', { name: 'Chat', exact: true }).click();
-        await page.locator('.account-trigger').click();
+        await page.getByTestId('dock-chat-btn').click();
+        await page.getByTestId('classroom-account-menu-btn').click();
         await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
 
         await expect(page).toHaveURL(/\/dang-nhap/);
@@ -1428,13 +1433,15 @@ test('Bug 10 adversarial classroom logout: drains in-flight chat/attendance requ
       try {
         await page.setViewportSize({ width: 1280, height: 720 });
         await page.goto(`${proxyOrigin}/student/lop-hoc/${lessonId}`);
-        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+        await page.getByTestId('classroom-join-btn').click();
+        await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
         await expect.poll(() => openStreams.size).toBe(1);
         await expect.poll(() => presenceActions.includes('join')).toBe(true);
 
         // First logout attempt fails with 503 -> stays in classroom, rolls back, SSE resumes
         failNextDeleteWith503 = true;
-        await page.locator('.account-trigger').click();
+        await page.getByTestId('classroom-account-menu-btn').click();
         await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/student/lop-hoc/${lessonId}`));
         await expect(page.getByRole('alert')).toBeVisible();
@@ -1456,12 +1463,14 @@ test('Bug 10 adversarial classroom logout: drains in-flight chat/attendance requ
         presenceActions.length = 0;
         postLogoutRequests.length = 0;
         await page.goto(`${proxyOrigin}/student/lop-hoc/${lessonId}`);
-        await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+        await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+        await page.getByTestId('classroom-join-btn').click();
+        await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
         await expect.poll(() => presenceActions.includes('join')).toBe(true);
 
         // Trigger genuine 401 inside Live Classroom via opening Bảng chung (GET /classroom/scratchpad)
         forceNextScratchpad401 = true;
-        await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
+        await page.getByTestId('dock-scratchpad-btn').click();
         await expect(page).toHaveURL(/\/dang-nhap/);
         await expect(
           page.getByText('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.', {
@@ -2101,9 +2110,11 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
 
   // 4. UAT-ISS-05 & UAT-ISS-06 #2/#3/#4: /student/lop-hoc/:id at 1280x720
   await page.goto(`/student/lop-hoc/${lessonId}?ho-so=${enrollmentId}`);
-  await expect(page.getByText('Đang chờ giáo viên vào lớp')).toBeVisible();
-  await expect(page.getByText('(Đang trong lớp)')).toBeVisible();
-  await expect(page.getByText(/\b[1-9]\d*\s*giây/)).toBeVisible();
+  await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+  await page.getByTestId('classroom-join-btn').click();
+  await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
+  await expect(page.getByText('Chờ giáo viên vào lớp')).toBeVisible();
+  await expect(page.getByLabel('Thời gian có mặt')).toContainText(/HV \d{2}:(?:0[1-9]|[1-5]\d)/);
   const micBox = await page
     .getByRole('button', { name: /Micro đang bật|Đã tắt micro/ })
     .boundingBox();
@@ -2111,7 +2122,7 @@ test('UAT-ISS-01, 04, 05, 06: live lesson status, PCE progress KPI, attendance l
   expect(micBox).not.toBeNull();
   expect(leaveBox).not.toBeNull();
   expect(Math.abs((micBox?.y ?? 0) - (leaveBox?.y ?? 0))).toBeLessThanOrEqual(8);
-  await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
+  await page.getByTestId('dock-scratchpad-btn').click();
   await expect(page.getByPlaceholder('Từ / cụm từ (vd: follow up)')).toBeVisible();
 
   // 5. Switch to teacher: UAT-ISS-01 on /teacher/buoi-hoc/:id (single live badge, zero duplicate pills) + AssignForm default deadline + Grading with error_tags
@@ -3329,7 +3340,10 @@ test('RETEST-ISS-01..05: booking confirmation scrolls into view, teacher timelin
 
   // 5. RETEST-ISS-04: Teacher classroom scratchpad stacks ALL 3 vocab inputs full-width at 1280x720 with zero placeholder clipping
   await page.goto(`/teacher/lop-hoc/${lessonId}`);
-  await page.getByRole('tab', { name: 'Bảng chung', exact: true }).click();
+  await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+  await page.getByTestId('classroom-join-btn').click();
+  await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
+  await page.getByTestId('dock-scratchpad-btn').click();
   const termInput = page.getByPlaceholder('Từ / cụm từ (vd: follow up)');
   const meaningInput = page.getByPlaceholder('Nghĩa (không bắt buộc)');
   const exampleInput = page.getByPlaceholder('Câu ví dụ ngắn (không bắt buộc)');

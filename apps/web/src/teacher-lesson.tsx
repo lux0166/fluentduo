@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
 import {
@@ -21,6 +21,9 @@ import { AssignForm } from './learning';
 import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
 import { LessonAttendanceLogCard } from './lesson-attendance-log';
 import { ClassroomScratchpad } from './classroom-scratchpad';
+const ClassroomWhiteboard = lazy(() =>
+  import('./classroom-whiteboard').then((m) => ({ default: m.ClassroomWhiteboard })),
+);
 import { TeacherDisputeAlert } from './lesson-dispute-modal';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm, resolveCompletionEligibility } from './lesson-completion';
@@ -299,6 +302,9 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                 <Link
                   className="button primary"
                   to={'/teacher/lop-hoc/' + encodeURIComponent(lesson.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-describedby={newTabHintId}
                 >
                   Vào lớp học trực tiếp
                 </Link>
@@ -515,6 +521,15 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             variant="archive"
             hideWhenEmpty
           />
+          <Suspense fallback={null}>
+            <ClassroomWhiteboard
+              lessonId={lesson.id}
+              userId={user.id}
+              readOnly
+              variant="archive"
+              hideWhenEmpty
+            />
+          </Suspense>
           <LessonPcePanel
             lessonId={lesson.id}
             role="teacher"

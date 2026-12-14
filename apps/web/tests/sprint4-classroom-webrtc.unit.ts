@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  CLASSROOM_COLLAB_CHANNEL,
   ClassroomWebRtcController,
   formatLessonTimer,
   normalizeIceServers,
@@ -262,6 +263,144 @@ test('ClassroomWebRtcController executes offer/answer signaling, ICE queueing, s
   assert.equal(presenceActions.at(-1), 'leave');
   assert.equal(activeTeacherPc.closed, true);
   await studentCtrl.disconnect();
+});
+
+test('ClassroomWebRtcController creates fluentduo-collab RTCDataChannel on offerer, accepts it on answerer, exchanges messages, and cleans up on disconnect', async () => {
+  class FakeDataChannel {
+    label: string;
+    readyState: RTCDataChannelState = 'connecting';
+    onopen: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    sent: string[] = [];
+    closed = false;
+
+    constructor(label: string) {
+      this.label = label;
+    }
+
+    send(data: string) {
+      this.sent.push(data);
+    }
+
+    close() {
+      this.closed = true;
+      this.readyState = 'closed';
+      this.onclose?.();
+    }
+  }
+
+  class FakeDcPeerConnection {
+    signalingState: RTCSignalingState = 'stable';
+    connectionState: RTCPeerConnectionState = 'connected';
+    iceConnectionState: RTCIceConnectionState = 'connected';
+    localDescription: RTCSessionDescriptionInit | null = null;
+    remoteDescription: RTCSessionDescriptionInit | null = null;
+    onicecandidate: (() => void) | null = null;
+    ontrack: (() => void) | null = null;
+    ondatachannel: ((event: { channel: FakeDataChannel }) => void) | null = null;
+    onconnectionstatechange: (() => void) | null = null;
+    oniceconnectionstatechange: (() => void) | null = null;
+    createdChannels: FakeDataChannel[] = [];
+
+    createDataChannel(label: string) {
+      const ch = new FakeDataChannel(label);
+      this.createdChannels.push(ch);
+      return ch as unknown as RTCDataChannel;
+    }
+    getSenders() {
+      return [];
+    }
+    async createOffer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'offer', sdp: 'v=0\r\nfake' };
+    }
+    async createAnswer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'answer', sdp: 'v=0\r\nfake' };
+    }
+    async setLocalDescription(desc: RTCSessionDescriptionInit) {
+      this.localDescription = desc;
+    }
+    async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+      this.remoteDescription = desc;
+    }
+    async addIceCandidate() {
+      return undefined;
+    }
+    close() {
+      return undefined;
+    }
+  }
+
+  let teacherPc: FakeDcPeerConnection | null = null;
+  let studentPc: FakeDcPeerConnection | null = null;
+  const teacherStates: boolean[] = [];
+  const studentReceived: string[] = [];
+
+  const teacherCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-dc',
+    role: 'teacher',
+    iceServers: [],
+    sendSignal: async () => undefined,
+    sendPresence: async () => undefined,
+    peerFactory: () => {
+      teacherPc = new FakeDcPeerConnection();
+      return teacherPc as unknown as RTCPeerConnection;
+    },
+    onDataChannelStateChange: (open) => teacherStates.push(open),
+  });
+
+  const studentCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-dc',
+    role: 'student',
+    iceServers: [],
+    sendSignal: async () => undefined,
+    sendPresence: async () => undefined,
+    peerFactory: () => {
+      studentPc = new FakeDcPeerConnection();
+      return studentPc as unknown as RTCPeerConnection;
+    },
+    onDataChannelMessage: (raw) => studentReceived.push(raw),
+  });
+
+  await teacherCtrl.connect();
+  await studentCtrl.connect();
+  assert.ok(teacherPc && studentPc);
+  const tPc: FakeDcPeerConnection = teacherPc;
+  const sPc: FakeDcPeerConnection = studentPc;
+
+  // Teacher (offerer) creates fluentduo-collab channel; student (answerer) waits for ondatachannel
+  assert.equal(tPc.createdChannels.length, 1);
+  assert.equal(tPc.createdChannels[0]?.label, CLASSROOM_COLLAB_CHANNEL);
+  assert.equal(sPc.createdChannels.length, 0);
+
+  // Sending before open returns false
+  assert.equal(teacherCtrl.isDataChannelOpen(), false);
+  assert.equal(teacherCtrl.sendDataChannelMessage('{"type":"wb:clear"}'), false);
+
+  const teacherCh = tPc.createdChannels[0];
+  assert.ok(teacherCh);
+  teacherCh.readyState = 'open';
+  teacherCh.onopen?.();
+  assert.equal(teacherCtrl.isDataChannelOpen(), true);
+  assert.deepEqual(teacherStates, [true]);
+
+  const studentCh = new FakeDataChannel(CLASSROOM_COLLAB_CHANNEL);
+  studentCh.readyState = 'open';
+  sPc.ondatachannel?.({ channel: studentCh });
+  assert.equal(studentCtrl.isDataChannelOpen(), true);
+
+  assert.equal(teacherCtrl.sendDataChannelMessage('{"type":"wb:stage","open":true}'), true);
+  assert.deepEqual(teacherCh.sent, ['{"type":"wb:stage","open":true}']);
+
+  studentCh.onmessage?.({ data: '{"type":"wb:stage","open":true}' });
+  assert.deepEqual(studentReceived, ['{"type":"wb:stage","open":true}']);
+
+  await teacherCtrl.disconnect();
+  assert.equal(teacherCh.closed, true);
+  assert.equal(teacherCtrl.isDataChannelOpen(), false);
+  await studentCtrl.disconnect();
+  assert.equal(studentCh.closed, true);
 });
 
 test('Classroom scratchpad merge applies newer remote updates cleanly and flags conflict if local edits are dirty', () => {

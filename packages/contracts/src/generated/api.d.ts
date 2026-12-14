@@ -2086,6 +2086,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{id}/classroom/whiteboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ClassroomController_getWhiteboard"];
+        put: operations["ClassroomController_putWhiteboard"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/classroom/{provider}": {
         parameters: {
             query?: never;
@@ -14705,6 +14721,149 @@ export interface operations {
                             meaning?: string;
                             example?: string;
                             note?: string;
+                        }[];
+                        version: number;
+                        /** Format: uuid */
+                        updated_by: string | null;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ClassroomController_getWhiteboard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        strokes: {
+                            id: string;
+                            /** @enum {string} */
+                            tool: "pen" | "highlighter" | "line" | "arrow" | "rect";
+                            color: string;
+                            width: number;
+                            points: {
+                                x: number;
+                                y: number;
+                            }[];
+                        }[];
+                        texts: {
+                            id: string;
+                            x: number;
+                            y: number;
+                            text: string;
+                            color: string;
+                            font_size: number;
+                        }[];
+                        version: number;
+                        /** Format: uuid */
+                        updated_by: string | null;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ClassroomController_putWhiteboard: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    strokes: {
+                        id: string;
+                        /** @enum {string} */
+                        tool: "pen" | "highlighter" | "line" | "arrow" | "rect";
+                        color: string;
+                        width: number;
+                        points: {
+                            x: number;
+                            y: number;
+                        }[];
+                    }[];
+                    texts: {
+                        id: string;
+                        x: number;
+                        y: number;
+                        text: string;
+                        color: string;
+                        font_size: number;
+                    }[];
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        lesson_id: string;
+                        strokes: {
+                            id: string;
+                            /** @enum {string} */
+                            tool: "pen" | "highlighter" | "line" | "arrow" | "rect";
+                            color: string;
+                            width: number;
+                            points: {
+                                x: number;
+                                y: number;
+                            }[];
+                        }[];
+                        texts: {
+                            id: string;
+                            x: number;
+                            y: number;
+                            text: string;
+                            color: string;
+                            font_size: number;
                         }[];
                         version: number;
                         /** Format: uuid */

@@ -97,7 +97,7 @@ test('student and teacher can enter embedded 1-1 classroom split-view and replay
     },
   ];
 
-  await page.route('**/api/v1/**', async (route) => {
+  await page.context().route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const method = route.request().method();
@@ -232,6 +232,18 @@ test('student and teacher can enter embedded 1-1 classroom split-view and replay
         },
       });
     }
+    if (path === '/lessons/' + lessonId + '/classroom/whiteboard' && method === 'GET') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          strokes: [],
+          texts: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
+        },
+      });
+    }
     if (path === '/lessons/' + lessonId + '/recording') {
       return route.fulfill({
         json: {
@@ -312,47 +324,63 @@ test('student and teacher can enter embedded 1-1 classroom split-view and replay
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
-  // 1. Student lesson detail shows "Vào lớp học trực tiếp" CTA and recording player
+  // 1. Student lesson detail shows "Vào lớp học trực tiếp" CTA (opens in new tab) and recording player
   await page.goto(`/student/lich-hoc/${lessonId}?ho-so=${enrollmentId}`);
   const joinCta = page.getByRole('link', { name: /Vào lớp học trực tiếp/i });
   await expect(joinCta).toBeVisible();
+  await expect(joinCta).toHaveAttribute('target', '_blank');
+  await expect(joinCta).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.getByTestId('lesson-recording-player')).toBeVisible();
 
-  // 2. Enter embedded classroom split-view
-  await joinCta.click();
-  await expect(page).toHaveURL(new RegExp(`/student/lop-hoc/${lessonId}`));
-  await expect(page.getByTestId('classroom-video-stage')).toBeVisible();
-  await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
+  // 2. Clicking CTA opens standalone classroom in a new tab -> Pre-Join Lobby -> Join Live Stage
+  const [roomPage] = await Promise.all([page.context().waitForEvent('page'), joinCta.click()]);
+  await expect(roomPage).toHaveURL(new RegExp(`/student/lop-hoc/${lessonId}`));
+  await expect(roomPage.getByTestId('classroom-lobby')).toBeVisible();
+  await expect(roomPage.getByRole('navigation', { name: 'Điều hướng chính' })).toHaveCount(0);
 
-  // No raw room_url or WebRTC provider tags leak to learners
-  await expect(page.getByText('wss://livekit.sandbox.fluentduo.invalid')).toHaveCount(0);
-  await expect(page.getByText(/LiveKit WebRTC|Daily WebRTC|\(LiveKit\)|\(Daily\)/)).toHaveCount(0);
+  await roomPage.getByTestId('classroom-join-btn').click();
+  await expect(roomPage.getByTestId('classroom-live-stage')).toBeVisible();
+  await expect(roomPage.getByTestId('classroom-video-stage')).toBeVisible();
+  await expect(roomPage.getByTestId('classroom-floating-dock')).toBeVisible();
+  await expect(roomPage.getByTestId('classroom-sidebar')).toHaveCount(0);
 
-  // Accessible shadcn Tabs with >=44px triggers and Vietnamese labels
-  const agendaTab = page.getByRole('tab', { name: 'Nội dung', exact: true });
+  // No raw room_url or technical provider tags leak to learners
+  await expect(roomPage.getByText('wss://livekit.sandbox.fluentduo.invalid')).toHaveCount(0);
+  await expect(roomPage.getByText(/LiveKit|Daily|WebRTC|P2P|DataChannel/i)).toHaveCount(0);
+
+  // Open Tools drawer via bottom dock -> accessible shadcn Tabs (>=44px) with Vietnamese labels
+  await roomPage.getByTestId('dock-tools-btn').click();
+  await expect(roomPage.getByTestId('classroom-sidebar')).toBeVisible();
+  const agendaTab = roomPage.getByRole('tab', { name: 'Nội dung', exact: true });
   await expect(agendaTab).toBeVisible();
   await expect(agendaTab).toHaveAttribute('aria-selected', 'true');
   const agendaTabBox = await agendaTab.boundingBox();
   expect(agendaTabBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await expect(page.getByRole('tab', { name: 'Agenda', exact: true })).toHaveCount(0);
+  await expect(roomPage.getByRole('tab', { name: 'Agenda', exact: true })).toHaveCount(0);
 
-  // Switch sidebar tabs: Nội dung -> Nhận xét -> Từ vựng -> Chat
-  await expect(page.getByText('Part 2 Cue Card: Describe a memorable trip')).toBeVisible();
-  await page.getByRole('tab', { name: 'Nhận xét', exact: true }).click();
-  await expect(page.getByText('Luyện tập Speaking Part 2 về du lịch.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Từ vựng', exact: true }).click();
-  await expect(page.getByText('off the beaten track', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).click();
-  await expect(page.getByText('Chào em, mình bắt đầu nhé!')).toBeVisible();
+  // Switch Tools tabs: Nội dung -> Nhận xét -> Từ vựng, then switch to Chat drawer
+  await expect(roomPage.getByText('Part 2 Cue Card: Describe a memorable trip')).toBeVisible();
+  await roomPage.getByRole('tab', { name: 'Nhận xét', exact: true }).click();
+  await expect(roomPage.getByText('Luyện tập Speaking Part 2 về du lịch.')).toBeVisible();
+  await roomPage.getByRole('tab', { name: 'Từ vựng', exact: true }).click();
+  await expect(roomPage.getByText('off the beaten track', { exact: true })).toBeVisible();
+  await roomPage.getByTestId('dock-chat-btn').click();
+  await expect(roomPage.getByText('Chào em, mình bắt đầu nhé!')).toBeVisible();
+  await roomPage.close();
 
-  // 3. Teacher route /teacher/lop-hoc/:id works identically with clean labels and accessible tabs
+  // 3. Teacher route /teacher/lop-hoc/:id opens standalone lobby -> live stage with clean labels and accessible tabs
   currentUser = teacherUser;
   await page.goto(`/teacher/lop-hoc/${lessonId}`);
+  await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+  await page.getByTestId('classroom-join-btn').click();
+  await expect(page.getByTestId('classroom-live-stage')).toBeVisible();
   await expect(page.getByTestId('classroom-video-stage')).toBeVisible();
+  await expect(page.getByTestId('classroom-floating-dock')).toBeVisible();
+  await page.getByTestId('dock-tools-btn').click();
   await expect(page.getByTestId('classroom-sidebar')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Nội dung', exact: true })).toBeVisible();
   await expect(page.getByText('wss://livekit.sandbox.fluentduo.invalid')).toHaveCount(0);
-  await expect(page.getByText(/LiveKit WebRTC|Daily WebRTC|\(LiveKit\)|\(Daily\)/)).toHaveCount(0);
+  await expect(page.getByText(/LiveKit|Daily|WebRTC|P2P|DataChannel/i)).toHaveCount(0);
 });
 
 test('classroom mic toggle mutates live audio tracks, acquires audio when camera started muted, and stops all tracks on unmount', async ({
@@ -519,10 +547,24 @@ test('classroom mic toggle mutates live audio tracks, acquires audio when camera
         },
       });
     }
+    if (path === '/lessons/' + lessonId + '/classroom/whiteboard' && method === 'GET') {
+      return route.fulfill({
+        json: {
+          lesson_id: lessonId,
+          strokes: [],
+          texts: [],
+          version: 0,
+          updated_by: null,
+          updated_at: null,
+        },
+      });
+    }
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
 
   await page.goto(`/student/lop-hoc/${lessonId}?ho-so=${enrollmentId}`);
+  await expect(page.getByTestId('classroom-lobby')).toBeVisible();
+  await page.getByTestId('classroom-join-btn').click();
   await expect(page.getByTestId('classroom-video-stage')).toBeVisible();
 
   // Mute mic first, then turn camera on -> requests video-only stream (no audio track yet)

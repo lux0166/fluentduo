@@ -161,6 +161,9 @@ function RequireAdminPermission({
 }) {
   return hasAnyAdminPermission(user, anyOf) ? <>{children}</> : <AdminForbiddenPage user={user} />;
 }
+const ClassroomRoomPage = lazy(() =>
+  import('./classroom-room').then((module) => ({ default: module.ClassroomRoomPage })),
+);
 const WorkspaceShell = lazy(() => import('./workspace-shell'));
 
 class ChunkErrorBoundary extends Component<
@@ -1034,6 +1037,32 @@ export function App() {
               onLogout={logout}
             />
           )}
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  }
+  const isStudentClassroom =
+    user.roles.includes('student') && /^\/student\/lop-hoc\/[^/]+\/?$/.test(pathname);
+  const isTeacherClassroom =
+    user.roles.includes('teacher') && /^\/teacher\/lop-hoc\/[^/]+\/?$/.test(pathname);
+  if (isStudentClassroom || isTeacherClassroom) {
+    return (
+      <ChunkErrorBoundary standalone="workspace">
+        <Suspense fallback={routeFallback}>
+          <Routes>
+            <Route
+              path="/student/lop-hoc/:id"
+              element={
+                <ClassroomRoomPage key={user.id} user={user} role="student" onLogout={logout} />
+              }
+            />
+            <Route
+              path="/teacher/lop-hoc/:id"
+              element={
+                <ClassroomRoomPage key={user.id} user={user} role="teacher" onLogout={logout} />
+              }
+            />
+          </Routes>
         </Suspense>
       </ChunkErrorBoundary>
     );

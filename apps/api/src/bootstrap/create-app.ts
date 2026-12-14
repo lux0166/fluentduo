@@ -17,6 +17,9 @@ import { requestContext } from '../shared/observability/request-context';
 
 export const TEACHER_EXAM_PAPER_ROUTE_PREFIX = '/api/v1/exams/teacher/papers';
 export const TEACHER_EXAM_PAPER_BODY_LIMIT = '512kb';
+export const CLASSROOM_WHITEBOARD_ROUTE_PATTERN =
+  /^\/api\/v1\/lessons\/[^/]+\/classroom\/whiteboard$/;
+export const CLASSROOM_WHITEBOARD_BODY_LIMIT = '512kb';
 export const GLOBAL_JSON_BODY_LIMIT = '64kb';
 
 export async function createApplication(
@@ -57,6 +60,10 @@ export async function createApplication(
   );
   app.use(cookieParser());
   app.use(TEACHER_EXAM_PAPER_ROUTE_PREFIX, express.json({ limit: TEACHER_EXAM_PAPER_BODY_LIMIT }));
+  app.use(
+    CLASSROOM_WHITEBOARD_ROUTE_PATTERN,
+    express.json({ limit: CLASSROOM_WHITEBOARD_BODY_LIMIT }),
+  );
   app.useBodyParser('json', { limit: GLOBAL_JSON_BODY_LIMIT });
   app.useGlobalFilters(new ProblemFilter());
   app.enableShutdownHooks();
