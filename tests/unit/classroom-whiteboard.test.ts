@@ -1,7 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import type { Server as HttpServer } from 'node:http';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import {
+  configureHttpServerTimeouts,
+  createApplication,
+  HTTP_HEADERS_TIMEOUT_MS,
+  HTTP_KEEP_ALIVE_TIMEOUT_MS,
+} from '../../apps/api/src/bootstrap/create-app';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import type { Actor } from '../../apps/api/src/shared/authorization/actor';
 import type { Clock } from '../../apps/api/src/shared/clock/clock';
@@ -777,4 +784,38 @@ test('LessonAgendaService, LessonNotesService, and AssignmentsService broadcast 
     emitted.filter((e) => e.event === 'classroom.assignment').length,
     countBeforeUnlinked,
   );
+});
+
+test('createApplication configures HTTP keepAliveTimeout >= 125s and headersTimeout > keepAliveTimeout to prevent Caddy 502 keepalive resets', async () => {
+  assert.ok(HTTP_KEEP_ALIVE_TIMEOUT_MS >= 125_000);
+  assert.ok(HTTP_HEADERS_TIMEOUT_MS > HTTP_KEEP_ALIVE_TIMEOUT_MS);
+
+  const stubServer = { keepAliveTimeout: 5_000, headersTimeout: 60_000 };
+  configureHttpServerTimeouts(stubServer);
+  assert.equal(stubServer.keepAliveTimeout, HTTP_KEEP_ALIVE_TIMEOUT_MS);
+  assert.equal(stubServer.headersTimeout, HTTP_HEADERS_TIMEOUT_MS);
+
+  const app = await createApplication(
+    new AppConfig({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://contract:unused@127.0.0.1:1/contract',
+      APP_ORIGIN: 'https://test.example.invalid',
+      CSRF_SECRET: 'test-csrf-secret-value-at-least-32-chars-long',
+      AI_EXECUTION_MODE: 'disabled',
+    }),
+  );
+  try {
+    await app.listen(0, '127.0.0.1');
+    const server = app.getHttpServer() as HttpServer;
+    assert.ok(
+      server.keepAliveTimeout >= 125_000,
+      `Expected keepAliveTimeout >= 125000, got ${server.keepAliveTimeout}`,
+    );
+    assert.ok(
+      server.headersTimeout > server.keepAliveTimeout,
+      `Expected headersTimeout (${server.headersTimeout}) > keepAliveTimeout (${server.keepAliveTimeout})`,
+    );
+  } finally {
+    await app.close();
+  }
 });

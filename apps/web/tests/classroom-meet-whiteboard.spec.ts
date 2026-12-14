@@ -300,21 +300,49 @@ test('Google Meet lobby -> full-viewport live stage -> interactive whiteboard ->
   // Check zero forbidden slop/jargon in lobby
   await expect(lobby).not.toContainText(FORBIDDEN_CLASSROOM_JARGON);
 
+  // Check 390px and 320px mobile Lobby: camera-off avatar/name never collides behind bottom preview buttons
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const identityBox = await lobby.getByTestId('lobby-camera-off-identity').boundingBox();
+    const controlsBox = await lobby.getByTestId('lobby-preview-controls').boundingBox();
+    expect(identityBox && controlsBox).toBeTruthy();
+    if (identityBox && controlsBox) {
+      const statusTextBox = await lobby.getByText('Camera đang tắt', { exact: true }).boundingBox();
+      expect(statusTextBox).toBeTruthy();
+      if (statusTextBox) {
+        expect(
+          statusTextBox.y + statusTextBox.height,
+          `Lobby status text sits above controls at ${width}px`,
+        ).toBeLessThanOrEqual(controlsBox.y);
+      }
+    }
+    const lobbyMobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+    expect(lobbyMobileOverflow, `Lobby has no horizontal overflow at ${width}px`).toBe(true);
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const lobbyDesktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  expect(lobbyDesktopOverflow, 'Lobby has no horizontal overflow at 1440px').toBe(true);
+
+  // Theme toggle works directly in standalone Lobby
+  const lobbyThemeBtn = page.getByTestId('classroom-theme-toggle');
+  await expect(lobbyThemeBtn).toBeVisible();
+  await expect(lobby).toHaveAttribute('data-theme', 'light');
+  await lobbyThemeBtn.click();
+  await expect(lobby).toHaveAttribute('data-theme', 'dark');
+  await expect(lobby).toHaveClass(/\bdark\b/);
+  await lobbyThemeBtn.click();
+  await expect(lobby).toHaveAttribute('data-theme', 'light');
+
   // Preview mic & camera toggles work in lobby
   await lobby.getByRole('button', { name: 'Micro đang bật', exact: true }).click();
   await expect(lobby.getByRole('button', { name: 'Đã tắt micro', exact: true })).toBeVisible();
   await lobby.getByRole('button', { name: 'Bật camera', exact: true }).click();
   await expect(lobby.getByRole('button', { name: 'Tắt camera', exact: true })).toBeVisible();
-
-  // Check zero overflow in Lobby at 1440px and 390px
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
-    const ok = await page.evaluate(
-      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-    );
-    expect(ok, `Lobby has no horizontal overflow at ${width}px`).toBe(true);
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
 
   // 2. Click "Tham gia ngay" -> Full-Viewport Live Stage + Floating Dock (drawer closed by default)
   await page.getByTestId('classroom-join-btn').click();
@@ -340,9 +368,19 @@ test('Google Meet lobby -> full-viewport live stage -> interactive whiteboard ->
   await expect(whiteboard).toBeVisible();
   await expect(whiteboard).not.toContainText(FORBIDDEN_CLASSROOM_JARGON);
 
-  // Floating PiP toggle collapses cleanly so video never obstructs whiteboard
+  // Floating PiP shows remote name pill when expanded, and collapses cleanly so video never obstructs whiteboard
+  await expect(page.getByTestId('classroom-remote-pip-name')).toContainText(
+    studentUser.display_name,
+  );
   await page.getByTestId('classroom-pip-toggle').click();
   await expect(page.getByTestId('classroom-pip-toggle')).toHaveAttribute('aria-expanded', 'false');
+
+  // Theme toggle works in Live Stage (adds .dark class and data-theme="dark")
+  await page.getByTestId('classroom-theme-toggle').click();
+  await expect(liveStage).toHaveAttribute('data-theme', 'dark');
+  await expect(liveStage).toHaveClass(/\bdark\b/);
+  await page.getByTestId('classroom-theme-toggle').click();
+  await expect(liveStage).toHaveAttribute('data-theme', 'light');
 
   const canvas = page.getByTestId('classroom-whiteboard-canvas');
   const box = await canvas.boundingBox();
@@ -368,8 +406,25 @@ test('Google Meet lobby -> full-viewport live stage -> interactive whiteboard ->
   await expect.poll(() => wbStrokes.length).toBeGreaterThanOrEqual(1);
   await expect.poll(() => wbTexts.some((item) => item.text === 'Present Perfect')).toBe(true);
 
-  // Check zero horizontal overflow in Live Stage (Whiteboard + open Drawer) at 1440px and 390px
-  for (const width of [1440, 390]) {
+  // Check zero horizontal overflow at 1440px and 390px + anchored Leave button & auto-collapsed mobile PiP
+  // First re-expand PiP on desktop so we genuinely prove switching to Whiteboard on < 768px auto-collapses it
+  await page.getByTestId('classroom-pip-toggle').click();
+  await expect(page.getByTestId('classroom-pip-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Toggle Video -> Whiteboard on mobile (< 768px) -> PiP auto-collapses to keep canvas unobstructed
+  await page.getByTestId('dock-whiteboard-btn').click();
+  await page.getByTestId('dock-whiteboard-btn').click();
+  await expect(page.getByTestId('classroom-pip-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('classroom-pip-toggle')).toContainText('Hiện video');
+
+  const mobileLeaveBox = await page.getByTestId('dock-leave-btn').boundingBox();
+  expect(mobileLeaveBox).toBeTruthy();
+  if (mobileLeaveBox) {
+    expect(mobileLeaveBox.x).toBeGreaterThanOrEqual(0);
+    expect(mobileLeaveBox.x + mobileLeaveBox.width).toBeLessThanOrEqual(390);
+    expect(mobileLeaveBox.height).toBeGreaterThanOrEqual(44);
+  }
+  for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
     const ok = await page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,

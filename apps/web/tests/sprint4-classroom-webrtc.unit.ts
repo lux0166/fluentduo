@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import {
   CLASSROOM_COLLAB_CHANNEL,
   ClassroomWebRtcController,
   formatLessonTimer,
+  isTransientSignalError,
   normalizeIceServers,
   resolveClassroomConnectionMode,
   resolveQuickChatThread,
@@ -401,6 +403,180 @@ test('ClassroomWebRtcController creates fluentduo-collab RTCDataChannel on offer
   assert.equal(teacherCtrl.isDataChannelOpen(), false);
   await studentCtrl.disconnect();
   assert.equal(studentCh.closed, true);
+});
+
+test('ClassroomWebRtcController retries transient 502/503 signaling failures without throwing unhandled rejections', async () => {
+  assert.equal(isTransientSignalError({ status: 502, code: 'BAD_GATEWAY' }), true);
+  assert.equal(isTransientSignalError({ status: 503, code: 'SERVICE_UNAVAILABLE' }), true);
+  assert.equal(isTransientSignalError(new TypeError('Failed to fetch')), true);
+  assert.equal(isTransientSignalError({ status: 403, code: 'FORBIDDEN' }), false);
+  assert.equal(isTransientSignalError({ status: 404, code: 'NOT_FOUND' }), false);
+
+  class MinimalPc {
+    signalingState: RTCSignalingState = 'stable';
+    connectionState: RTCPeerConnectionState = 'new';
+    iceConnectionState: RTCIceConnectionState = 'new';
+    localDescription: RTCSessionDescriptionInit | null = null;
+    remoteDescription: RTCSessionDescriptionInit | null = null;
+    getSenders() {
+      return [];
+    }
+    async createOffer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'offer', sdp: 'v=0\r\nfake-offer' };
+    }
+    async createAnswer(): Promise<RTCSessionDescriptionInit> {
+      return { type: 'answer', sdp: 'v=0\r\nfake-answer' };
+    }
+    async setLocalDescription(desc: RTCSessionDescriptionInit) {
+      this.localDescription = desc;
+      this.signalingState = desc.type === 'offer' ? 'have-local-offer' : 'stable';
+    }
+    async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+      this.remoteDescription = desc;
+      this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
+    }
+    async addIceCandidate() {
+      return undefined;
+    }
+    close() {
+      return undefined;
+    }
+  }
+
+  // 1. Transient 502 then 503 on answer retries twice and succeeds on 3rd attempt with zero errors
+  let answerAttempts = 0;
+  const studentErrors: string[] = [];
+  const studentCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-retry',
+    role: 'student',
+    iceServers: [],
+    signalRetryDelaysMs: [1, 1],
+    sendSignal: async (kind) => {
+      if (kind === 'answer') {
+        answerAttempts += 1;
+        if (answerAttempts === 1)
+          throw Object.assign(new Error('502 Bad Gateway'), { status: 502 });
+        if (answerAttempts === 2)
+          throw Object.assign(new Error('SERVICE_UNAVAILABLE'), {
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+          });
+      }
+    },
+    sendPresence: async () => undefined,
+    peerFactory: () => new MinimalPc() as unknown as RTCPeerConnection,
+    onError: (msg) => studentErrors.push(msg),
+  });
+
+  await studentCtrl.connect();
+  await studentCtrl.handleSignalEvent({
+    kind: 'offer',
+    payload: { sdp: { type: 'offer', sdp: 'v=0\r\nfake-offer' } },
+  });
+  assert.equal(answerAttempts, 3);
+  assert.deepEqual(studentErrors, []);
+  await studentCtrl.disconnect();
+
+  // 2. Persistent 503 on offer exhausts retries, notifies onError cleanly, and does NOT reject
+  let offerAttempts = 0;
+  const teacherErrors: string[] = [];
+  const teacherCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-retry-fail',
+    role: 'teacher',
+    iceServers: [],
+    initialPeerConnected: true,
+    signalRetryDelaysMs: [1, 1],
+    sendSignal: async (kind) => {
+      if (kind === 'offer') {
+        offerAttempts += 1;
+        throw Object.assign(new Error('SERVICE_UNAVAILABLE'), {
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+        });
+      }
+    },
+    sendPresence: async () => undefined,
+    peerFactory: () => new MinimalPc() as unknown as RTCPeerConnection,
+    onError: (msg) => teacherErrors.push(msg),
+  });
+
+  await teacherCtrl.connect();
+  assert.equal(offerAttempts, 3);
+  assert.equal(teacherErrors.length, 1);
+  assert.equal(/\b(P2P|WebRTC)\b/i.test(teacherErrors[0] ?? ''), false);
+
+  // 3. Non-transient 403 fails fast without extra retries and without throwing
+  let forbiddenAttempts = 0;
+  const fastFailCtrl = new ClassroomWebRtcController({
+    lessonId: 'lesson-403',
+    role: 'student',
+    iceServers: [],
+    signalRetryDelaysMs: [1, 1],
+    sendSignal: async (kind) => {
+      if (kind === 'renegotiate') {
+        forbiddenAttempts += 1;
+        throw Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN' });
+      }
+    },
+    sendPresence: async () => undefined,
+    peerFactory: () => new MinimalPc() as unknown as RTCPeerConnection,
+  });
+
+  await fastFailCtrl.connect();
+  await fastFailCtrl.reconnect();
+  assert.equal(forbiddenAttempts, 1);
+
+  await teacherCtrl.disconnect();
+  await fastFailCtrl.disconnect();
+});
+
+test('hasActiveRemoteVideo rejects muted, ended, or missing video tracks even when remoteMedia reports video=true', async () => {
+  registerHooks({
+    load(url, context, nextLoad) {
+      if (url.endsWith('.css')) {
+        return { format: 'module', source: 'export {};', shortCircuit: true };
+      }
+      return nextLoad(url, context);
+    },
+  });
+  const { hasActiveRemoteVideo } = await import('../src/classroom-room');
+
+  const mutedTrack = { readyState: 'live', enabled: true, muted: true } as MediaStreamTrack;
+  const endedTrack = { readyState: 'ended', enabled: true, muted: false } as MediaStreamTrack;
+  const liveTrack = { readyState: 'live', enabled: true, muted: false } as MediaStreamTrack;
+
+  assert.equal(
+    hasActiveRemoteVideo(
+      { getVideoTracks: () => [mutedTrack] },
+      { audio: true, video: true, screen: false },
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    hasActiveRemoteVideo(
+      { getVideoTracks: () => [endedTrack] },
+      { audio: true, video: true, screen: false },
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    hasActiveRemoteVideo(
+      { getVideoTracks: () => [] },
+      { audio: true, video: true, screen: false },
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    hasActiveRemoteVideo(
+      { getVideoTracks: () => [liveTrack] },
+      { audio: true, video: true, screen: false },
+      true,
+    ),
+    true,
+  );
 });
 
 test('Classroom scratchpad merge applies newer remote updates cleanly and flags conflict if local edits are dirty', () => {

@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import type { Server as HttpServer } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -21,6 +22,15 @@ export const CLASSROOM_WHITEBOARD_ROUTE_PATTERN =
   /^\/api\/v1\/lessons\/[^/]+\/classroom\/whiteboard$/;
 export const CLASSROOM_WHITEBOARD_BODY_LIMIT = '512kb';
 export const GLOBAL_JSON_BODY_LIMIT = '64kb';
+export const HTTP_KEEP_ALIVE_TIMEOUT_MS = 125_000;
+export const HTTP_HEADERS_TIMEOUT_MS = 126_000;
+
+export function configureHttpServerTimeouts(server: unknown): void {
+  if (!server || typeof server !== 'object') return;
+  const httpServer = server as Partial<Pick<HttpServer, 'keepAliveTimeout' | 'headersTimeout'>>;
+  httpServer.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
+  httpServer.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
+}
 
 export async function createApplication(
   config = new AppConfig(),
@@ -68,6 +78,7 @@ export async function createApplication(
   app.useGlobalFilters(new ProblemFilter());
   app.enableShutdownHooks();
   await app.init();
+  configureHttpServerTimeouts(app.getHttpServer());
   return app;
 }
 function normalizeNullableEnums(node: unknown): void {

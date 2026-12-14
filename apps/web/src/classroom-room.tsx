@@ -14,12 +14,14 @@ import {
   IconMessageCircle,
   IconMicrophone,
   IconMicrophoneOff,
+  IconMoon,
   IconNotes,
   IconPhoneOff,
   IconRefresh,
   IconScreenShare,
   IconScreenShareOff,
   IconSend,
+  IconSun,
   IconUser,
   IconVideo,
   IconVolume,
@@ -110,19 +112,26 @@ function formatCompactDuration(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function isNarrowViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < 768;
+}
+
 export function hasActiveRemoteVideo(
   remoteStream: Pick<MediaStream, 'getVideoTracks'> | null,
   remoteMedia: PeerMediaState,
   remoteMediaKnown = false,
 ): boolean {
   if (!remoteStream) return false;
+  const videoTracks =
+    typeof remoteStream.getVideoTracks === 'function' ? remoteStream.getVideoTracks() : [];
+  const hasLiveUnmutedVideo = videoTracks.some(
+    (track) => track.readyState === 'live' && track.enabled && !track.muted,
+  );
+  if (!hasLiveUnmutedVideo) return false;
   if (remoteMediaKnown) {
     return remoteMedia.video || remoteMedia.screen;
   }
-  if (remoteMedia.video || remoteMedia.screen) return true;
-  const videoTracks =
-    typeof remoteStream.getVideoTracks === 'function' ? remoteStream.getVideoTracks() : [];
-  return videoTracks.some((track) => track.readyState === 'live' && track.enabled && !track.muted);
+  return true;
 }
 
 export function ClassroomCameraOffOverlay({
@@ -567,16 +576,20 @@ export function ClassroomRoomPage({
       : `/student/lich-hoc/${encodeURIComponent(lessonId)}` +
         (enrollmentParam ? `?ho-so=${encodeURIComponent(enrollmentParam)}` : '');
 
-  const { theme: learnerTheme } = useLearnerTheme();
-  const { theme: teacherTheme } = useTeacherTheme();
+  const { theme: learnerTheme, toggleTheme: toggleLearnerTheme } = useLearnerTheme();
+  const { theme: teacherTheme, toggleTheme: toggleTeacherTheme } = useTeacherTheme();
   const activeTheme = role === 'teacher' ? teacherTheme : learnerTheme;
+  const workspaceShellName = role === 'teacher' ? 'teacher' : 'learner';
+  const toggleActiveTheme = role === 'teacher' ? toggleTeacherTheme : toggleLearnerTheme;
   useEffect(() => {
     document.title = 'Phòng học 1-1 · FluentDuo';
   }, []);
   useEffect(() => {
     if (role === 'student') {
+      applyTeacherThemeToDocument(null);
       applyLearnerThemeToDocument(learnerTheme);
     } else {
+      applyLearnerThemeToDocument(null);
       applyTeacherThemeToDocument(teacherTheme);
     }
   }, [role, learnerTheme, teacherTheme]);
@@ -601,7 +614,8 @@ export function ClassroomRoomPage({
 
   // Live stage & drawer state
   const [stageMode, setStageMode] = useState<StageMode>('video');
-  const [pipCollapsed, setPipCollapsed] = useState(false);
+  const [pipCollapsed, setPipCollapsed] = useState<boolean>(() => isNarrowViewport());
+  const [remoteTrackRev, setRemoteTrackRev] = useState(0);
   const [activeDrawer, setActiveDrawer] = useState<DrawerKind | null>(null);
   const [toolsTab, setToolsTab] = useState<ToolsTab>('content');
   const activeDrawerRef = useRef<DrawerKind | null>(null);
@@ -721,7 +735,7 @@ export function ClassroomRoomPage({
     setPreviewNotice('');
     setPreviewError('');
     setStageMode('video');
-    setPipCollapsed(false);
+    setPipCollapsed(isNarrowViewport());
     setActiveDrawer(null);
     setToolsTab('content');
     setAgendaRev(0);
@@ -911,11 +925,34 @@ export function ClassroomRoomPage({
     attachMediaStreamToVideoElement(remoteVideoRef.current, remoteStream);
   }, [remoteStream, stageMode, pipCollapsed]);
 
+  useEffect(() => {
+    if (!remoteStream || typeof remoteStream.getVideoTracks !== 'function') return;
+    const videoTracks = remoteStream.getVideoTracks();
+    if (videoTracks.length === 0) return;
+    const bump = () => setRemoteTrackRev((prev) => prev + 1);
+    for (const track of videoTracks) {
+      track.addEventListener?.('mute', bump);
+      track.addEventListener?.('unmute', bump);
+      track.addEventListener?.('ended', bump);
+    }
+    return () => {
+      for (const track of videoTracks) {
+        track.removeEventListener?.('mute', bump);
+        track.removeEventListener?.('unmute', bump);
+        track.removeEventListener?.('ended', bump);
+      }
+    };
+  }, [remoteStream]);
+
   const handleIncomingDataChannel = useCallback((raw: string) => {
     const parsed = parseWhiteboardDataChannelMessage(raw);
     if (!parsed) return;
     if (parsed.type === 'wb:stage') {
-      setStageMode(parsed.open ? 'whiteboard' : 'video');
+      const nextMode: StageMode = parsed.open ? 'whiteboard' : 'video';
+      setStageMode(nextMode);
+      if (nextMode === 'whiteboard' && isNarrowViewport()) {
+        setPipCollapsed(true);
+      }
       return;
     }
     setRemoteWhiteboardMessage({ ...parsed });
@@ -1480,6 +1517,9 @@ export function ClassroomRoomPage({
 
   function switchStageMode(nextMode: StageMode) {
     setStageMode(nextMode);
+    if (nextMode === 'whiteboard' && isNarrowViewport()) {
+      setPipCollapsed(true);
+    }
     handleBroadcastWhiteboard({ type: 'wb:stage', open: nextMode === 'whiteboard' });
   }
 
@@ -1505,12 +1545,36 @@ export function ClassroomRoomPage({
   if (lessonLoad.result.state !== 'ready') {
     return (
       <div
+        data-workspace-shell={workspaceShellName}
         data-theme={activeTheme}
-        className="flex min-h-dvh w-full flex-col bg-background text-foreground"
+        className={cn(
+          'flex min-h-dvh w-full flex-col bg-background text-foreground',
+          activeTheme === 'dark' && 'dark',
+        )}
       >
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4 sm:px-6">
-          <Brand />
-          <ClassroomAccountMenu user={user} role={role} onLogout={onLogout} />
+          <Brand dark={activeTheme === 'dark'} />
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-testid="classroom-theme-toggle"
+              aria-label={
+                activeTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+              }
+              title={activeTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+              className="rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={toggleActiveTheme}
+            >
+              {activeTheme === 'dark' ? (
+                <IconSun stroke={1.75} aria-hidden="true" />
+              ) : (
+                <IconMoon stroke={1.75} aria-hidden="true" />
+              )}
+            </Button>
+            <ClassroomAccountMenu user={user} role={role} onLogout={onLogout} />
+          </div>
         </header>
         <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-4 px-4 py-8">
           <LoadState
@@ -1561,6 +1625,7 @@ export function ClassroomRoomPage({
   const partnerActiveInLobby =
     role === 'teacher' ? studentLivePresence.active : teacherLivePresence.active;
   const timerState = formatLessonTimer(lesson.starts_at, lesson.ends_at, nowMs);
+  void remoteTrackRev;
   const showRemoteVideo = hasActiveRemoteVideo(remoteStream, remoteMedia, remoteMediaKnown);
   const lessonTitle = lesson.course_title_snapshot?.trim() || 'Phòng học 1-1';
   const peerDisplayName =
@@ -1581,12 +1646,36 @@ export function ClassroomRoomPage({
   ) {
     return (
       <div
+        data-workspace-shell={workspaceShellName}
         data-theme={activeTheme}
-        className="flex min-h-dvh w-full flex-col overflow-x-hidden bg-background text-foreground"
+        className={cn(
+          'flex min-h-dvh w-full flex-col overflow-x-hidden bg-background text-foreground',
+          activeTheme === 'dark' && 'dark',
+        )}
       >
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4 sm:px-6">
-          <Brand />
-          <ClassroomAccountMenu user={user} role={role} onLogout={onLogout} />
+          <Brand dark={activeTheme === 'dark'} />
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-testid="classroom-theme-toggle"
+              aria-label={
+                activeTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+              }
+              title={activeTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+              className="rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={toggleActiveTheme}
+            >
+              {activeTheme === 'dark' ? (
+                <IconSun stroke={1.75} aria-hidden="true" />
+              ) : (
+                <IconMoon stroke={1.75} aria-hidden="true" />
+              )}
+            </Button>
+            <ClassroomAccountMenu user={user} role={role} onLogout={onLogout} />
+          </div>
         </header>
         <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-6 px-4 py-8">
           <Card data-testid="classroom-waiting-card">
@@ -1615,7 +1704,7 @@ export function ClassroomRoomPage({
               )}
 
               {windowState.state === 'too_early' && (
-                <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100">
+                <div className="relative flex aspect-video min-h-56 w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 sm:min-h-0">
                   {previewCamEnabled && previewStream ? (
                     <video
                       ref={attachPreviewVideo}
@@ -1625,9 +1714,9 @@ export function ClassroomRoomPage({
                       className="h-full w-full -scale-x-100 object-cover"
                     />
                   ) : (
-                    <div className="flex flex-col items-center gap-2 text-center">
+                    <div className="flex flex-col items-center gap-2 px-4 pb-16 text-center sm:pb-14">
                       <span
-                        className="flex size-16 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-lg font-semibold text-zinc-100"
+                        className="flex size-14 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-base font-semibold text-zinc-100 sm:size-16 sm:text-lg"
                         aria-hidden="true"
                       >
                         {localInitials}
@@ -1732,16 +1821,38 @@ export function ClassroomRoomPage({
   if (!hasJoinedRoom) {
     return (
       <div
+        data-workspace-shell={workspaceShellName}
         data-theme={activeTheme}
-        className="flex min-h-dvh w-full flex-col overflow-x-hidden bg-background text-foreground"
+        className={cn(
+          'flex min-h-dvh w-full flex-col overflow-x-hidden bg-background text-foreground',
+          activeTheme === 'dark' && 'dark',
+        )}
         data-testid="classroom-lobby"
       >
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-border/70 px-4 sm:px-6">
-          <Brand />
-          <div className="flex items-center gap-2">
+          <Brand dark={activeTheme === 'dark'} />
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
               {user.display_name}
             </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-testid="classroom-theme-toggle"
+              aria-label={
+                activeTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+              }
+              title={activeTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+              className="rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={toggleActiveTheme}
+            >
+              {activeTheme === 'dark' ? (
+                <IconSun stroke={1.75} aria-hidden="true" />
+              ) : (
+                <IconMoon stroke={1.75} aria-hidden="true" />
+              )}
+            </Button>
             <ClassroomAccountMenu user={user} role={role} onLogout={onLogout} />
           </div>
         </header>
@@ -1750,7 +1861,7 @@ export function ClassroomRoomPage({
           <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(290px,0.85fr)]">
             {/* Left: 16:9 Live Preview */}
             <div className="flex min-w-0 flex-col gap-3">
-              <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-lg">
+              <div className="relative flex aspect-video min-h-56 w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-lg sm:min-h-0">
                 {previewCamEnabled && previewStream ? (
                   <video
                     ref={attachPreviewVideo}
@@ -1760,14 +1871,17 @@ export function ClassroomRoomPage({
                     className="h-full w-full -scale-x-100 object-cover"
                   />
                 ) : (
-                  <div className="flex flex-col items-center gap-3 px-4 text-center">
+                  <div
+                    className="flex flex-col items-center gap-2 px-4 pb-16 text-center sm:gap-3 sm:pb-14"
+                    data-testid="lobby-camera-off-identity"
+                  >
                     <div
-                      className="flex size-24 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-2xl font-semibold text-zinc-100"
+                      className="flex size-16 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-lg font-semibold text-zinc-100 sm:size-24 sm:text-2xl"
                       aria-hidden="true"
                     >
                       {localInitials}
                     </div>
-                    <div className="flex flex-col items-center gap-1">
+                    <div className="flex flex-col items-center gap-0.5 sm:gap-1">
                       <span className="text-sm font-semibold text-zinc-100">
                         {user.display_name}
                       </span>
@@ -1780,7 +1894,7 @@ export function ClassroomRoomPage({
                   previewStream &&
                   previewStream.getAudioTracks().length > 0 && (
                     <div
-                      className="absolute bottom-4 left-4 flex items-center gap-2 rounded-full bg-zinc-900/85 px-2.5 py-1.5 text-xs text-zinc-200"
+                      className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-zinc-900/85 px-2.5 py-1.5 text-xs text-zinc-200 sm:bottom-4 sm:left-4"
                       role="progressbar"
                       aria-label="Mức âm thanh micro"
                       aria-valuemin={0}
@@ -1797,13 +1911,16 @@ export function ClassroomRoomPage({
                     </div>
                   )}
 
-                <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3">
+                <div
+                  className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2.5 sm:bottom-4 sm:gap-3"
+                  data-testid="lobby-preview-controls"
+                >
                   <Button
                     type="button"
                     size="icon"
                     variant={previewMicEnabled ? 'secondary' : 'destructive'}
                     className={cn(
-                      'size-12 rounded-full',
+                      'size-11 rounded-full sm:size-12',
                       previewMicEnabled &&
                         'border border-zinc-700 bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700',
                     )}
@@ -1825,7 +1942,7 @@ export function ClassroomRoomPage({
                     size="icon"
                     variant={previewCamEnabled ? 'default' : 'secondary'}
                     className={cn(
-                      'size-12 rounded-full',
+                      'size-11 rounded-full sm:size-12',
                       !previewCamEnabled &&
                         'border border-zinc-700 bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700',
                     )}
@@ -1846,7 +1963,7 @@ export function ClassroomRoomPage({
                     type="button"
                     size="icon"
                     variant="secondary"
-                    className="size-12 rounded-full border border-zinc-700 bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700"
+                    className="size-11 rounded-full border border-zinc-700 bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700 sm:size-12"
                     aria-label="Thử loa"
                     title="Thử loa"
                     disabled={previewBusy}
@@ -1954,8 +2071,12 @@ export function ClassroomRoomPage({
 
   return (
     <div
+      data-workspace-shell={workspaceShellName}
       data-theme={activeTheme}
-      className="flex h-dvh w-full flex-col overflow-hidden bg-zinc-950 text-zinc-100"
+      className={cn(
+        'flex h-dvh w-full flex-col overflow-hidden bg-zinc-950 text-zinc-100',
+        activeTheme === 'dark' && 'dark',
+      )}
       data-testid="classroom-live-stage"
     >
       {/* Slim Top Bar (~52px) */}
@@ -2081,6 +2202,25 @@ export function ClassroomRoomPage({
             </Button>
           )}
 
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-testid="classroom-theme-toggle"
+            aria-label={
+              activeTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+            }
+            title={activeTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+            className="rounded-full text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+            onClick={toggleActiveTheme}
+          >
+            {activeTheme === 'dark' ? (
+              <IconSun stroke={1.75} aria-hidden="true" />
+            ) : (
+              <IconMoon stroke={1.75} aria-hidden="true" />
+            )}
+          </Button>
+
           <ClassroomAccountMenu user={user} role={role} onLogout={onLogout} darkSurface />
         </div>
       </header>
@@ -2205,18 +2345,19 @@ export function ClassroomRoomPage({
                             />
                           )}
                           {!showRemoteVideo && (
-                            <div className="flex flex-col items-center gap-1 text-center">
-                              <span
-                                className="flex size-10 items-center justify-center rounded-full bg-zinc-800 text-xs font-semibold text-zinc-100"
-                                aria-hidden="true"
-                              >
-                                {peerInitials}
-                              </span>
-                              <span className="max-w-32 truncate text-[11px] text-zinc-300">
-                                {peerDisplayName}
-                              </span>
-                            </div>
+                            <span
+                              className="mb-4 flex size-10 items-center justify-center rounded-full bg-zinc-800 text-xs font-semibold text-zinc-100"
+                              aria-hidden="true"
+                            >
+                              {peerInitials}
+                            </span>
                           )}
+                          <span
+                            data-testid="classroom-remote-pip-name"
+                            className="absolute bottom-1.5 left-1.5 max-w-[calc(100%-0.75rem)] truncate rounded-md bg-zinc-950/80 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100"
+                          >
+                            {peerDisplayName}
+                          </span>
                         </div>
 
                         {/* Local PiP Tile */}
@@ -2517,204 +2658,206 @@ export function ClassroomRoomPage({
           data-testid="classroom-floating-dock"
           role="toolbar"
           aria-label="Điều khiển phòng học"
-          className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-full border border-zinc-800 bg-zinc-900/95 px-2.5 py-1.5 shadow-xl [scrollbar-width:none] sm:gap-2"
+          className="flex max-w-full items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/95 px-2 py-1.5 shadow-xl sm:gap-2 sm:px-2.5"
         >
-          {/* 1. Micro */}
-          <Button
-            type="button"
-            size="icon"
-            variant={micEnabled ? 'secondary' : 'destructive'}
-            className={cn(
-              'shrink-0 rounded-full',
-              micEnabled && 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={micEnabled}
-            aria-label={micEnabled ? 'Micro đang bật' : 'Đã tắt micro'}
-            title={micEnabled ? 'Micro đang bật' : 'Đã tắt micro'}
-            disabled={mediaBusy || !readyToken || connectionMode !== 'webrtc_p2p'}
-            onClick={() => void toggleMic()}
-          >
-            {micEnabled ? (
-              <IconMicrophone stroke={1.75} aria-hidden="true" />
-            ) : (
-              <IconMicrophoneOff stroke={1.75} aria-hidden="true" />
-            )}
-          </Button>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] sm:flex-initial sm:gap-2">
+            {/* 1. Micro */}
+            <Button
+              type="button"
+              size="icon"
+              variant={micEnabled ? 'secondary' : 'destructive'}
+              className={cn(
+                'shrink-0 rounded-full',
+                micEnabled && 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={micEnabled}
+              aria-label={micEnabled ? 'Micro đang bật' : 'Đã tắt micro'}
+              title={micEnabled ? 'Micro đang bật' : 'Đã tắt micro'}
+              disabled={mediaBusy || !readyToken || connectionMode !== 'webrtc_p2p'}
+              onClick={() => void toggleMic()}
+            >
+              {micEnabled ? (
+                <IconMicrophone stroke={1.75} aria-hidden="true" />
+              ) : (
+                <IconMicrophoneOff stroke={1.75} aria-hidden="true" />
+              )}
+            </Button>
 
-          {/* 2. Camera */}
-          <Button
-            type="button"
-            size="icon"
-            variant={camEnabled ? 'default' : 'secondary'}
-            className={cn(
-              'shrink-0 rounded-full',
-              !camEnabled && 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={camEnabled}
-            aria-label={camEnabled ? 'Tắt camera' : 'Bật camera'}
-            title={camEnabled ? 'Tắt camera' : 'Bật camera'}
-            disabled={mediaBusy || !readyToken || connectionMode !== 'webrtc_p2p'}
-            onClick={() => void toggleCamera()}
-          >
-            {camEnabled ? (
-              <IconCamera stroke={1.75} aria-hidden="true" />
-            ) : (
-              <IconCameraOff stroke={1.75} aria-hidden="true" />
-            )}
-          </Button>
+            {/* 2. Camera */}
+            <Button
+              type="button"
+              size="icon"
+              variant={camEnabled ? 'default' : 'secondary'}
+              className={cn(
+                'shrink-0 rounded-full',
+                !camEnabled && 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={camEnabled}
+              aria-label={camEnabled ? 'Tắt camera' : 'Bật camera'}
+              title={camEnabled ? 'Tắt camera' : 'Bật camera'}
+              disabled={mediaBusy || !readyToken || connectionMode !== 'webrtc_p2p'}
+              onClick={() => void toggleCamera()}
+            >
+              {camEnabled ? (
+                <IconCamera stroke={1.75} aria-hidden="true" />
+              ) : (
+                <IconCameraOff stroke={1.75} aria-hidden="true" />
+              )}
+            </Button>
 
-          {/* 3. Chia sẻ màn hình */}
-          <Button
-            type="button"
-            size="icon"
-            variant={screenSharing ? 'default' : 'secondary'}
-            className={cn(
-              'shrink-0 rounded-full',
-              !screenSharing &&
-                'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={screenSharing}
-            aria-label={screenSharing ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'}
-            title={screenSharing ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'}
-            disabled={mediaBusy || !readyToken || connectionMode !== 'webrtc_p2p'}
-            onClick={() => void toggleScreenShare()}
-          >
-            {screenSharing ? (
-              <IconScreenShareOff stroke={1.75} aria-hidden="true" />
-            ) : (
-              <IconScreenShare stroke={1.75} aria-hidden="true" />
-            )}
-          </Button>
+            {/* 3. Chia sẻ màn hình */}
+            <Button
+              type="button"
+              size="icon"
+              variant={screenSharing ? 'default' : 'secondary'}
+              className={cn(
+                'shrink-0 rounded-full',
+                !screenSharing &&
+                  'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={screenSharing}
+              aria-label={screenSharing ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'}
+              title={screenSharing ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'}
+              disabled={mediaBusy || !readyToken || connectionMode !== 'webrtc_p2p'}
+              onClick={() => void toggleScreenShare()}
+            >
+              {screenSharing ? (
+                <IconScreenShareOff stroke={1.75} aria-hidden="true" />
+              ) : (
+                <IconScreenShare stroke={1.75} aria-hidden="true" />
+              )}
+            </Button>
 
-          <span className="hidden h-6 w-px shrink-0 bg-zinc-800 sm:block" aria-hidden="true" />
+            <span className="hidden h-6 w-px shrink-0 bg-zinc-800 sm:block" aria-hidden="true" />
 
-          {/* 4. Bảng trắng */}
-          <Button
-            type="button"
-            size="icon"
-            data-testid="dock-whiteboard-btn"
-            variant={stageMode === 'whiteboard' ? 'default' : 'secondary'}
-            className={cn(
-              'shrink-0 rounded-full',
-              stageMode === 'whiteboard'
-                ? 'bg-accent-brand text-accent-brand-foreground hover:bg-accent-brand/90'
-                : 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={stageMode === 'whiteboard'}
-            aria-label="Bảng trắng"
-            title="Bảng trắng"
-            disabled={!readyToken}
-            onClick={() => switchStageMode(stageMode === 'whiteboard' ? 'video' : 'whiteboard')}
-          >
-            <IconChalkboard stroke={1.75} aria-hidden="true" />
-          </Button>
+            {/* 4. Bảng trắng */}
+            <Button
+              type="button"
+              size="icon"
+              data-testid="dock-whiteboard-btn"
+              variant={stageMode === 'whiteboard' ? 'default' : 'secondary'}
+              className={cn(
+                'shrink-0 rounded-full',
+                stageMode === 'whiteboard'
+                  ? 'bg-accent-brand text-accent-brand-foreground hover:bg-accent-brand/90'
+                  : 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={stageMode === 'whiteboard'}
+              aria-label="Bảng trắng"
+              title="Bảng trắng"
+              disabled={!readyToken}
+              onClick={() => switchStageMode(stageMode === 'whiteboard' ? 'video' : 'whiteboard')}
+            >
+              <IconChalkboard stroke={1.75} aria-hidden="true" />
+            </Button>
 
-          {/* 5. Bài tập */}
-          <Button
-            type="button"
-            size="icon"
-            data-testid="dock-assignments-btn"
-            variant={activeDrawer === 'assignments' ? 'default' : 'secondary'}
-            className={cn(
-              'relative shrink-0 rounded-full',
-              activeDrawer !== 'assignments' &&
-                'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={activeDrawer === 'assignments'}
-            aria-label="Bài tập"
-            title="Bài tập"
-            onClick={() => toggleDrawer('assignments')}
-          >
-            <IconClipboardList stroke={1.75} aria-hidden="true" />
-            {assignmentBadgeCount > 0 && (
-              <span
-                data-testid="dock-assignments-badge"
-                className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-accent-brand px-1 text-[10px] font-semibold leading-5 text-accent-brand-foreground tabular-nums"
-              >
-                {assignmentBadgeCount > 9 ? '9+' : assignmentBadgeCount}
-              </span>
-            )}
-          </Button>
+            {/* 5. Bài tập */}
+            <Button
+              type="button"
+              size="icon"
+              data-testid="dock-assignments-btn"
+              variant={activeDrawer === 'assignments' ? 'default' : 'secondary'}
+              className={cn(
+                'relative shrink-0 rounded-full',
+                activeDrawer !== 'assignments' &&
+                  'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={activeDrawer === 'assignments'}
+              aria-label="Bài tập"
+              title="Bài tập"
+              onClick={() => toggleDrawer('assignments')}
+            >
+              <IconClipboardList stroke={1.75} aria-hidden="true" />
+              {assignmentBadgeCount > 0 && (
+                <span
+                  data-testid="dock-assignments-badge"
+                  className="absolute top-0 right-0 flex min-w-4.5 items-center justify-center rounded-full bg-accent-brand px-1 text-[10px] font-semibold leading-4.5 text-accent-brand-foreground tabular-nums"
+                >
+                  {assignmentBadgeCount > 9 ? '9+' : assignmentBadgeCount}
+                </span>
+              )}
+            </Button>
 
-          {/* 6. Bảng chung */}
-          <Button
-            type="button"
-            size="icon"
-            data-testid="dock-scratchpad-btn"
-            variant={activeDrawer === 'scratchpad' ? 'default' : 'secondary'}
-            className={cn(
-              'shrink-0 rounded-full',
-              activeDrawer !== 'scratchpad' &&
-                'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={activeDrawer === 'scratchpad'}
-            aria-label="Bảng chung"
-            title="Bảng chung"
-            onClick={() => toggleDrawer('scratchpad')}
-          >
-            <IconNotes stroke={1.75} aria-hidden="true" />
-          </Button>
+            {/* 6. Bảng chung */}
+            <Button
+              type="button"
+              size="icon"
+              data-testid="dock-scratchpad-btn"
+              variant={activeDrawer === 'scratchpad' ? 'default' : 'secondary'}
+              className={cn(
+                'shrink-0 rounded-full',
+                activeDrawer !== 'scratchpad' &&
+                  'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={activeDrawer === 'scratchpad'}
+              aria-label="Bảng chung"
+              title="Bảng chung"
+              onClick={() => toggleDrawer('scratchpad')}
+            >
+              <IconNotes stroke={1.75} aria-hidden="true" />
+            </Button>
 
-          {/* 7. Tài liệu & Nhận xét */}
-          <Button
-            type="button"
-            size="icon"
-            data-testid="dock-tools-btn"
-            variant={activeDrawer === 'tools' ? 'default' : 'secondary'}
-            className={cn(
-              'relative shrink-0 rounded-full',
-              activeDrawer !== 'tools' &&
-                'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={activeDrawer === 'tools'}
-            aria-label="Tài liệu & Nhận xét"
-            title="Tài liệu & Nhận xét"
-            onClick={() => toggleDrawer('tools')}
-          >
-            <IconBook stroke={1.75} aria-hidden="true" />
-            {unreadTools && (
-              <span
-                className="absolute top-1 right-1 size-2 rounded-full bg-accent-brand"
-                aria-hidden="true"
-              />
-            )}
-          </Button>
+            {/* 7. Tài liệu & Nhận xét */}
+            <Button
+              type="button"
+              size="icon"
+              data-testid="dock-tools-btn"
+              variant={activeDrawer === 'tools' ? 'default' : 'secondary'}
+              className={cn(
+                'relative shrink-0 rounded-full',
+                activeDrawer !== 'tools' &&
+                  'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={activeDrawer === 'tools'}
+              aria-label="Tài liệu & Nhận xét"
+              title="Tài liệu & Nhận xét"
+              onClick={() => toggleDrawer('tools')}
+            >
+              <IconBook stroke={1.75} aria-hidden="true" />
+              {unreadTools && (
+                <span
+                  className="absolute top-1 right-1 size-2 rounded-full bg-accent-brand"
+                  aria-hidden="true"
+                />
+              )}
+            </Button>
 
-          {/* 8. Chat */}
-          <Button
-            type="button"
-            size="icon"
-            data-testid="dock-chat-btn"
-            variant={activeDrawer === 'chat' ? 'default' : 'secondary'}
-            className={cn(
-              'relative shrink-0 rounded-full',
-              activeDrawer !== 'chat' &&
-                'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
-            )}
-            aria-pressed={activeDrawer === 'chat'}
-            aria-label="Chat"
-            title="Chat"
-            onClick={() => toggleDrawer('chat')}
-          >
-            <IconMessageCircle stroke={1.75} aria-hidden="true" />
-            {unreadChat > 0 && (
-              <span
-                data-testid="dock-chat-badge"
-                className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-accent-brand px-1 text-[10px] font-semibold leading-5 text-accent-brand-foreground tabular-nums"
-              >
-                {unreadChat > 9 ? '9+' : unreadChat}
-              </span>
-            )}
-          </Button>
+            {/* 8. Chat */}
+            <Button
+              type="button"
+              size="icon"
+              data-testid="dock-chat-btn"
+              variant={activeDrawer === 'chat' ? 'default' : 'secondary'}
+              className={cn(
+                'relative shrink-0 rounded-full',
+                activeDrawer !== 'chat' &&
+                  'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700',
+              )}
+              aria-pressed={activeDrawer === 'chat'}
+              aria-label="Chat"
+              title="Chat"
+              onClick={() => toggleDrawer('chat')}
+            >
+              <IconMessageCircle stroke={1.75} aria-hidden="true" />
+              {unreadChat > 0 && (
+                <span
+                  data-testid="dock-chat-badge"
+                  className="absolute top-0 right-0 flex min-w-4.5 items-center justify-center rounded-full bg-accent-brand px-1 text-[10px] font-semibold leading-4.5 text-accent-brand-foreground tabular-nums"
+                >
+                  {unreadChat > 9 ? '9+' : unreadChat}
+                </span>
+              )}
+            </Button>
+          </div>
 
-          <span className="hidden h-6 w-px shrink-0 bg-zinc-800 sm:block" aria-hidden="true" />
+          <span className="h-6 w-px shrink-0 bg-zinc-800" aria-hidden="true" />
 
-          {/* 9. Rời phòng */}
+          {/* 9. Rời phòng (always anchored on the right even on 390px/320px mobile) */}
           <Button
             type="button"
             data-testid="dock-leave-btn"
             variant="destructive"
-            className="min-h-11 min-w-11 shrink-0 rounded-full px-4"
+            className="min-h-11 min-w-11 shrink-0 rounded-full px-3 sm:px-4"
             aria-label="Rời phòng"
             title="Rời phòng"
             onClick={() => void handleLeaveRoom()}

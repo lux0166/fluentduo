@@ -160,12 +160,16 @@ function createElementId(prefix: string): string {
 
 function detectDarkSurface(element: HTMLElement | null): boolean {
   if (typeof document === 'undefined') return false;
-  if (element) {
-    return Boolean(
-      element.closest(
-        '[data-theme="dark"], [data-learner-theme="dark"], [data-admin-theme="dark"]',
-      ),
-    );
+  let node: HTMLElement | null = element;
+  while (node) {
+    const theme =
+      node.getAttribute('data-theme') ??
+      node.getAttribute('data-learner-theme') ??
+      node.getAttribute('data-admin-theme');
+    if (theme === 'dark') return true;
+    if (theme === 'light') return false;
+    if (node.classList.contains('dark')) return true;
+    node = node.parentElement;
   }
   const root = document.documentElement;
   const body = document.body;
@@ -173,9 +177,11 @@ function detectDarkSurface(element: HTMLElement | null): boolean {
     root.getAttribute('data-theme') === 'dark' ||
     root.getAttribute('data-learner-theme') === 'dark' ||
     root.getAttribute('data-admin-theme') === 'dark' ||
+    root.classList.contains('dark') ||
     body?.getAttribute('data-theme') === 'dark' ||
     body?.getAttribute('data-learner-theme') === 'dark' ||
-    body?.getAttribute('data-admin-theme') === 'dark'
+    body?.getAttribute('data-admin-theme') === 'dark' ||
+    Boolean(body?.classList.contains('dark'))
   );
 }
 
@@ -1281,7 +1287,12 @@ export function ClassroomWhiteboard({
           {empty ? (
             <p className="text-xs text-muted-foreground">Chưa có nội dung trên bảng trắng.</p>
           ) : (
-            <div className="overflow-hidden rounded-xl border border-border bg-white dark:bg-zinc-950">
+            <div
+              className={cn(
+                'overflow-hidden rounded-xl border',
+                isDarkSurface ? 'border-zinc-800 bg-zinc-950' : 'border-border bg-white',
+              )}
+            >
               <svg
                 viewBox={`0 0 ${ARCHIVE_VIEWBOX_WIDTH} ${ARCHIVE_VIEWBOX_HEIGHT}`}
                 role="img"
@@ -1336,7 +1347,10 @@ export function ClassroomWhiteboard({
       ref={setContainerEl}
       data-testid="classroom-whiteboard"
       className={cn(
-        'flex h-full min-h-[320px] w-full flex-col overflow-hidden rounded-2xl border border-border bg-white dark:bg-zinc-950',
+        'flex h-full min-h-[320px] w-full flex-col overflow-hidden rounded-2xl border',
+        isDarkSurface
+          ? 'border-zinc-800 bg-zinc-950 text-zinc-100'
+          : 'border-border bg-white text-foreground',
         className,
       )}
     >
@@ -1344,9 +1358,15 @@ export function ClassroomWhiteboard({
         <div
           role="toolbar"
           aria-label="Công cụ bảng trắng"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-2.5 py-2"
+          data-testid="classroom-whiteboard-toolbar"
+          className={cn(
+            'flex flex-nowrap items-center gap-2 overflow-x-auto border-b px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:justify-between',
+            isDarkSurface
+              ? 'border-zinc-800 bg-zinc-900 text-zinc-100'
+              : 'border-border bg-card text-foreground',
+          )}
         >
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             {TOOL_BUTTONS.map((tool) => {
               const selected = activeTool === tool.id;
               return (
@@ -1360,7 +1380,13 @@ export function ClassroomWhiteboard({
                   title={tool.label}
                   aria-pressed={selected}
                   data-testid={`wb-tool-${tool.id}`}
-                  className="min-h-11 min-w-11"
+                  className={cn(
+                    'min-h-11 min-w-11 shrink-0',
+                    isDarkSurface &&
+                      (selected
+                        ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-200'
+                        : 'text-zinc-200 hover:bg-zinc-800 hover:text-white'),
+                  )}
                   onClick={() => {
                     setActiveTool(tool.id);
                     if (tool.id !== 'text') setPendingText(null);
@@ -1372,8 +1398,15 @@ export function ClassroomWhiteboard({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="Màu nét" className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-2">
+            <div
+              role="group"
+              aria-label="Màu nét"
+              className={cn(
+                'flex shrink-0 items-center gap-1 border-l pl-2 lg:border-l-0 lg:pl-0',
+                isDarkSurface ? 'border-zinc-800' : 'border-border',
+              )}
+            >
               {WHITEBOARD_COLORS.map((color) => {
                 const selected = activeColor === color.hex;
                 const isDefaultInk = color.key === 'ink';
@@ -1389,16 +1422,21 @@ export function ClassroomWhiteboard({
                     aria-pressed={selected}
                     data-testid={`wb-color-${color.key}`}
                     className={cn(
-                      'min-h-11 min-w-11 rounded-full',
-                      selected && 'ring-2 ring-primary ring-offset-2 ring-offset-card',
+                      'min-h-11 min-w-11 shrink-0 rounded-full',
+                      isDarkSurface && 'hover:bg-zinc-800',
+                      selected &&
+                        (isDarkSurface
+                          ? 'ring-2 ring-zinc-100 ring-offset-2 ring-offset-zinc-900'
+                          : 'ring-2 ring-primary ring-offset-2 ring-offset-card'),
                     )}
                     onClick={() => setActiveColor(color.hex)}
                   >
                     <span
                       aria-hidden="true"
                       className={cn(
-                        'size-5 rounded-full border border-border',
-                        isDefaultInk && 'bg-zinc-900 dark:bg-zinc-100',
+                        'size-5 rounded-full border',
+                        isDarkSurface ? 'border-zinc-600' : 'border-border',
+                        isDefaultInk && (isDarkSurface ? 'bg-zinc-100' : 'bg-zinc-900'),
                       )}
                       style={isDefaultInk ? undefined : { backgroundColor: color.hex }}
                     />
@@ -1410,7 +1448,10 @@ export function ClassroomWhiteboard({
             <div
               role="group"
               aria-label="Độ dày nét"
-              className="flex items-center gap-1 border-l border-border pl-2"
+              className={cn(
+                'flex shrink-0 items-center gap-1 border-l pl-2',
+                isDarkSurface ? 'border-zinc-800' : 'border-border',
+              )}
             >
               {WHITEBOARD_WIDTHS.map((item) => {
                 const selected = activeWidth === item.width;
@@ -1431,12 +1472,22 @@ export function ClassroomWhiteboard({
                     title={item.label}
                     aria-pressed={selected}
                     data-testid={`wb-width-${item.key}`}
-                    className="min-h-11 min-w-11"
+                    className={cn(
+                      'min-h-11 min-w-11 shrink-0',
+                      isDarkSurface &&
+                        (selected
+                          ? 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+                          : 'text-zinc-200 hover:bg-zinc-800 hover:text-white'),
+                    )}
                     onClick={() => setActiveWidth(item.width)}
                   >
                     <span
                       aria-hidden="true"
-                      className={cn('rounded-full bg-foreground', dotClass)}
+                      className={cn(
+                        'rounded-full',
+                        isDarkSurface ? 'bg-zinc-100' : 'bg-foreground',
+                        dotClass,
+                      )}
                     />
                   </Button>
                 );
@@ -1446,7 +1497,10 @@ export function ClassroomWhiteboard({
             <div
               role="group"
               aria-label="Thao tác bảng trắng"
-              className="flex items-center gap-1 border-l border-border pl-2"
+              className={cn(
+                'flex shrink-0 items-center gap-1 border-l pl-2',
+                isDarkSurface ? 'border-zinc-800' : 'border-border',
+              )}
             >
               <Button
                 type="button"
@@ -1456,7 +1510,10 @@ export function ClassroomWhiteboard({
                 aria-label="Hoàn tác"
                 title="Hoàn tác"
                 data-testid="wb-undo-btn"
-                className="min-h-11 min-w-11"
+                className={cn(
+                  'min-h-11 min-w-11 shrink-0',
+                  isDarkSurface && 'text-zinc-200 hover:bg-zinc-800 hover:text-white',
+                )}
                 onClick={handleUndo}
               >
                 <IconArrowBackUp stroke={1.75} aria-hidden="true" />
@@ -1469,7 +1526,10 @@ export function ClassroomWhiteboard({
                 aria-label="Làm lại"
                 title="Làm lại"
                 data-testid="wb-redo-btn"
-                className="min-h-11 min-w-11"
+                className={cn(
+                  'min-h-11 min-w-11 shrink-0',
+                  isDarkSurface && 'text-zinc-200 hover:bg-zinc-800 hover:text-white',
+                )}
                 onClick={handleRedo}
               >
                 <IconArrowForwardUp stroke={1.75} aria-hidden="true" />
@@ -1482,7 +1542,10 @@ export function ClassroomWhiteboard({
                 aria-label="Xóa bảng"
                 title="Xóa bảng"
                 data-testid="wb-clear-btn"
-                className="min-h-11 min-w-11"
+                className={cn(
+                  'min-h-11 min-w-11 shrink-0',
+                  isDarkSurface && 'text-zinc-200 hover:bg-zinc-800 hover:text-white',
+                )}
                 onClick={handleClearBoard}
               >
                 <IconTrash stroke={1.75} aria-hidden="true" />
@@ -1494,13 +1557,22 @@ export function ClassroomWhiteboard({
                 aria-label="Tải ảnh PNG"
                 title="Tải ảnh PNG"
                 data-testid="wb-export-btn"
-                className="min-h-11 min-w-11"
+                className={cn(
+                  'min-h-11 min-w-11 shrink-0',
+                  isDarkSurface && 'text-zinc-200 hover:bg-zinc-800 hover:text-white',
+                )}
                 onClick={() => exportSnapshotAsPng(history.present, lessonId)}
               >
                 <IconDownload stroke={1.75} aria-hidden="true" />
               </Button>
               {saving && (
-                <span role="status" className="px-1.5 text-xs text-muted-foreground">
+                <span
+                  role="status"
+                  className={cn(
+                    'shrink-0 whitespace-nowrap px-1.5 text-xs',
+                    isDarkSurface ? 'text-zinc-400' : 'text-muted-foreground',
+                  )}
+                >
                   Đang lưu…
                 </span>
               )}
@@ -1510,7 +1582,12 @@ export function ClassroomWhiteboard({
       )}
 
       {saveError && (
-        <div className="border-b border-border bg-card px-3 py-2">
+        <div
+          className={cn(
+            'border-b px-3 py-2',
+            isDarkSurface ? 'border-zinc-800 bg-zinc-900' : 'border-border bg-card',
+          )}
+        >
           <Notice error>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>{saveError}</span>
@@ -1563,7 +1640,12 @@ export function ClassroomWhiteboard({
 
         {pendingText && !effectiveReadOnly && (
           <form
-            className="absolute z-10 flex w-64 max-w-[calc(100%-1rem)] flex-col gap-2 rounded-xl border border-border bg-card p-2.5 shadow-md"
+            className={cn(
+              'absolute z-10 flex w-64 max-w-[calc(100%-1rem)] flex-col gap-2 rounded-xl border p-2.5 shadow-md',
+              isDarkSurface
+                ? 'border-zinc-700 bg-zinc-900 text-zinc-100'
+                : 'border-border bg-card text-foreground',
+            )}
             style={{
               left: `${Math.min(68, Math.max(2, pendingText.x * 100))}%`,
               top: `${Math.min(72, Math.max(4, pendingText.y * 100))}%`,
@@ -1573,7 +1655,13 @@ export function ClassroomWhiteboard({
               handleCommitPendingText();
             }}
           >
-            <label htmlFor={textInputId} className="text-xs font-medium text-foreground">
+            <label
+              htmlFor={textInputId}
+              className={cn(
+                'text-xs font-medium',
+                isDarkSurface ? 'text-zinc-200' : 'text-foreground',
+              )}
+            >
               Nội dung chữ
             </label>
             <Input
@@ -1581,6 +1669,7 @@ export function ClassroomWhiteboard({
               data-testid="wb-text-input"
               autoFocus
               maxLength={WHITEBOARD_MAX_TEXT_LENGTH}
+              className={cn(isDarkSurface && 'border-zinc-700 bg-zinc-950 text-zinc-100')}
               value={pendingText.value}
               onChange={(event) =>
                 setPendingText((prev) => (prev ? { ...prev, value: event.target.value } : null))
@@ -1597,6 +1686,9 @@ export function ClassroomWhiteboard({
                 type="button"
                 variant="outline"
                 size="sm"
+                className={cn(
+                  isDarkSurface && 'border-zinc-700 bg-zinc-900 text-zinc-100 hover:bg-zinc-800',
+                )}
                 onClick={() => setPendingText(null)}
               >
                 Hủy
@@ -1606,6 +1698,7 @@ export function ClassroomWhiteboard({
                 size="sm"
                 data-testid="wb-text-commit"
                 disabled={!pendingText.value.trim()}
+                className={cn(isDarkSurface && 'bg-zinc-100 text-zinc-950 hover:bg-zinc-200')}
               >
                 Lưu
               </Button>

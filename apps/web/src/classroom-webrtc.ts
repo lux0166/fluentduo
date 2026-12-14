@@ -180,10 +180,47 @@ export interface ClassroomWebRtcOptions extends ClassroomWebRtcCallbacks {
   sendPresence: (action: ClassroomPresenceBody['action'], media?: PeerMediaState) => Promise<void>;
   peerFactory?: WebRtcPeerFactory;
   heartbeatIntervalMs?: number;
+  signalRetryDelaysMs?: readonly number[];
 }
 
 const DEFAULT_HEARTBEAT_MS = 30_000;
+const DEFAULT_SIGNAL_RETRY_DELAYS_MS: readonly number[] = [200, 500];
 export const CLASSROOM_COLLAB_CHANNEL = 'fluentduo-collab';
+
+const TRANSIENT_SIGNAL_CODES = new Set([
+  'SERVICE_UNAVAILABLE',
+  'BAD_GATEWAY',
+  'GATEWAY_TIMEOUT',
+  'NETWORK_ERROR',
+  'TIMEOUT',
+  'ECONNRESET',
+  'INTERNAL_ERROR',
+]);
+
+export function isTransientSignalError(error: unknown): boolean {
+  if (!error) return false;
+  if (error instanceof TypeError) return true;
+  if (typeof error === 'object') {
+    const rec = error as { status?: unknown; code?: unknown; name?: unknown; message?: unknown };
+    if (typeof rec.status === 'number') {
+      if (rec.status === 0 || rec.status === 429 || rec.status >= 500) return true;
+      if (rec.status >= 400 && rec.status < 500) return false;
+    }
+    if (typeof rec.code === 'string' && TRANSIENT_SIGNAL_CODES.has(rec.code.toUpperCase())) {
+      return true;
+    }
+    if (rec.name === 'AbortError' || rec.name === 'TimeoutError') return true;
+    if (
+      typeof rec.message === 'string' &&
+      /\b(500|502|503|504|429)\b|service_unavailable|bad gateway|gateway timeout|network|failed to fetch|connection reset|timeout/i.test(
+        rec.message,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export class ClassroomWebRtcController {
   private readonly lessonId: string;
@@ -193,6 +230,7 @@ export class ClassroomWebRtcController {
   private readonly sendPresence: ClassroomWebRtcOptions['sendPresence'];
   private readonly peerFactory: WebRtcPeerFactory;
   private readonly heartbeatIntervalMs: number;
+  private readonly signalRetryDelaysMs: readonly number[];
   private readonly callbacks: ClassroomWebRtcCallbacks;
 
   private pc: RTCPeerConnection | null = null;
@@ -229,6 +267,7 @@ export class ClassroomWebRtcController {
     this.peerFactory =
       options.peerFactory ?? ((config) => new globalThis.RTCPeerConnection(config));
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_MS;
+    this.signalRetryDelaysMs = options.signalRetryDelaysMs ?? DEFAULT_SIGNAL_RETRY_DELAYS_MS;
     this.peerConnected = Boolean(options.initialPeerConnected);
     this.callbacks = {
       ...(options.onStatusChange ? { onStatusChange: options.onStatusChange } : {}),
@@ -323,6 +362,42 @@ export class ClassroomWebRtcController {
     }
   }
 
+  private async sendSignalResilient(
+    kind: ClassroomSignalBody['kind'],
+    payload: Record<string, unknown>,
+    options?: { retries?: number; notifyOnFailure?: boolean },
+  ): Promise<boolean> {
+    if (this.destroyed) return false;
+    const maxRetries = Math.max(0, options?.retries ?? 2);
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      if (this.destroyed) return false;
+      try {
+        await this.sendSignal(kind, payload);
+        return true;
+      } catch (error) {
+        if (this.destroyed) return false;
+        const canRetry = attempt < maxRetries && isTransientSignalError(error);
+        if (!canRetry) {
+          if (options?.notifyOnFailure) {
+            this.callbacks.onError?.('Đường truyền đang tạm gián đoạn. Hãy thử kết nối lại.');
+          }
+          return false;
+        }
+        const delayMs =
+          this.signalRetryDelaysMs[attempt] ??
+          this.signalRetryDelaysMs[this.signalRetryDelaysMs.length - 1] ??
+          500;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.max(0, delayMs));
+          if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
+            (timer as { unref?: () => void }).unref?.();
+          }
+        });
+      }
+    }
+    return false;
+  }
+
   private emitStatus(status: WebRtcConnectionStatus) {
     this.callbacks.onStatusChange?.(status);
   }
@@ -368,7 +443,11 @@ export class ClassroomWebRtcController {
               sdpMid: event.candidate.sdpMid,
               sdpMLineIndex: event.candidate.sdpMLineIndex,
             };
-      void this.sendSignal('ice', { candidate: serialized }).catch(() => undefined);
+      void this.sendSignalResilient(
+        'ice',
+        { candidate: serialized },
+        { retries: 1, notifyOnFailure: false },
+      );
     };
 
     pc.ontrack = (event) => {
@@ -565,7 +644,11 @@ export class ClassroomWebRtcController {
 
   private async broadcastMediaState(): Promise<void> {
     if (this.destroyed) return;
-    await this.sendSignal('media_state', { ...this.localMedia }).catch(() => undefined);
+    await this.sendSignalResilient(
+      'media_state',
+      { ...this.localMedia },
+      { retries: 1, notifyOnFailure: false },
+    );
   }
 
   private async flushPendingOffer(): Promise<void> {
@@ -595,9 +678,17 @@ export class ClassroomWebRtcController {
       const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
       if (this.destroyed) return;
       await pc.setLocalDescription(offer);
-      await this.sendSignal('offer', {
-        sdp: { type: offer.type, sdp: offer.sdp ?? '' },
-      });
+      await this.sendSignalResilient(
+        'offer',
+        {
+          sdp: { type: offer.type, sdp: offer.sdp ?? '' },
+        },
+        { retries: 2, notifyOnFailure: true },
+      );
+    } catch {
+      if (!this.destroyed) {
+        this.callbacks.onError?.('Đường truyền đang tạm gián đoạn. Hãy thử kết nối lại.');
+      }
     } finally {
       this.makingOffer = false;
       if (this.pendingOffer && !this.destroyed && this.pc?.signalingState === 'stable') {
@@ -611,7 +702,11 @@ export class ClassroomWebRtcController {
     if (shouldInitiateOffer(this.role)) {
       await this.initiateOffer(false);
     } else {
-      await this.sendSignal('renegotiate', { reason: 'track_updated' }).catch(() => undefined);
+      await this.sendSignalResilient(
+        'renegotiate',
+        { reason: 'track_updated' },
+        { retries: 2, notifyOnFailure: false },
+      );
     }
   }
 
@@ -625,7 +720,11 @@ export class ClassroomWebRtcController {
     if (shouldInitiateOffer(this.role)) {
       await this.initiateOffer(true);
     } else {
-      await this.sendSignal('renegotiate', { reason: 'ice_restart' });
+      await this.sendSignalResilient(
+        'renegotiate',
+        { reason: 'ice_restart' },
+        { retries: 2, notifyOnFailure: true },
+      );
     }
   }
 
@@ -712,18 +811,28 @@ export class ClassroomWebRtcController {
       if (!this.isTransportConnected(pc)) {
         this.emitStatus('connecting');
       }
-      await pc.setRemoteDescription(sdp);
-      await this.flushPendingIce();
-      const answer = await pc.createAnswer();
-      if (this.destroyed) return;
-      await pc.setLocalDescription(answer);
-      await this.sendSignal('answer', {
-        sdp: { type: answer.type, sdp: answer.sdp ?? '' },
-      });
-      if (!this.destroyed && this.isTransportConnected(pc)) {
-        this.emitStatus('connected');
+      try {
+        await pc.setRemoteDescription(sdp);
+        await this.flushPendingIce();
+        const answer = await pc.createAnswer();
+        if (this.destroyed) return;
+        await pc.setLocalDescription(answer);
+        await this.sendSignalResilient(
+          'answer',
+          {
+            sdp: { type: answer.type, sdp: answer.sdp ?? '' },
+          },
+          { retries: 2, notifyOnFailure: true },
+        );
+        if (!this.destroyed && this.isTransportConnected(pc)) {
+          this.emitStatus('connected');
+        }
+        await this.flushPendingOffer();
+      } catch {
+        if (!this.destroyed) {
+          this.callbacks.onError?.('Đường truyền đang tạm gián đoạn. Hãy thử kết nối lại.');
+        }
       }
-      await this.flushPendingOffer();
       return;
     }
 

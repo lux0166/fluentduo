@@ -451,6 +451,8 @@ test('ClassroomWhiteboard and ClassroomAssignmentsPanel render cleanly in SSR', 
     }),
   );
   assert.match(liveHtml, /data-testid="classroom-whiteboard"/);
+  assert.match(liveHtml, /data-testid="classroom-whiteboard-toolbar"/);
+  assert.match(liveHtml, /flex-nowrap[^"]*overflow-x-auto/);
   assert.match(liveHtml, /data-testid="classroom-whiteboard-canvas"/);
   assert.match(liveHtml, /aria-label="Bút vẽ"/);
 
@@ -527,6 +529,21 @@ test('classroom-whiteboard.tsx and classroom-assignments-panel.tsx enforce anti-
       `${rel}: must use aria-describedby instead of inline new-tab text`,
     );
   }
+
+  // Verify whiteboard dark surface & single-row mobile toolbar rules
+  const whiteboardSource = readFileSync(path.join(srcDir, 'classroom-whiteboard.tsx'), 'utf8');
+  assert.ok(
+    whiteboardSource.includes('border-zinc-800 bg-zinc-950 text-zinc-100'),
+    'classroom-whiteboard.tsx outer container must apply explicit dark mode surface via isDarkSurface',
+  );
+  assert.ok(
+    whiteboardSource.includes('border-zinc-800 bg-zinc-900 text-zinc-100'),
+    'classroom-whiteboard.tsx toolbar must apply explicit dark mode surface via isDarkSurface',
+  );
+  assert.ok(
+    whiteboardSource.includes('flex-nowrap items-center gap-2 overflow-x-auto'),
+    'classroom-whiteboard.tsx toolbar must be a single horizontal scrollable strip on mobile',
+  );
 
   // Verify classroom-assignments-panel keeps useLoad key stable across SSE refreshToken bumps
   const assignmentsSource = readFileSync(
