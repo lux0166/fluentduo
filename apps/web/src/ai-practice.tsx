@@ -51,6 +51,11 @@ const PracticeConversationWorkspace = lazy(() =>
     default: m.PracticeConversationWorkspace,
   })),
 );
+const SentenceDrillStudio = lazy(() =>
+  import('./sentence-drill-studio').then((m) => ({
+    default: m.SentenceDrillStudio,
+  })),
+);
 
 type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
 type StudySummaryResponse = Output<'/api/v1/ai-practice/study-summary'>;
@@ -134,8 +139,10 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const sourceTakeawayIdParam = searchParams.get('ghi-nho') ?? undefined;
   const initialSkillParam = searchParams.get('ky-nang');
   const deepLinks = parsePracticeDeepLinks(searchParams);
-  const [workspaceTab, setWorkspaceTab] = useState<'practice' | 'conversation'>(
-    deepLinks.activeTab,
+  const sentenceDrillDeepLink =
+    searchParams.get('che-do') === 'luyen-cau' || searchParams.get('muc') === 'luyen-cau';
+  const [workspaceTab, setWorkspaceTab] = useState<'practice' | 'sentence-drills' | 'conversation'>(
+    sentenceDrillDeepLink ? 'sentence-drills' : deepLinks.activeTab,
   );
   const focusTabParam = searchParams.get('muc');
   const effectiveFocusParam = focusTabParam ?? (deepLinks.focusReviewDeck ? 'so-tu' : null);
@@ -237,7 +244,9 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   }, [focusGoalIdParam, sourceErrorIdParam, initialSkillParam]);
 
   useEffect(() => {
-    if (deepLinks.activeTab === 'conversation') {
+    if (sentenceDrillDeepLink) {
+      setWorkspaceTab('sentence-drills');
+    } else if (deepLinks.activeTab === 'conversation') {
       setWorkspaceTab('conversation');
     }
     if (deepLinks.topicHint) {
@@ -248,7 +257,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         document.getElementById('practice-review-deck')?.scrollIntoView({ behavior: 'smooth' });
       }, 120);
     }
-  }, [deepLinks.activeTab, deepLinks.topicHint, deepLinks.focusReviewDeck]);
+  }, [sentenceDrillDeepLink, deepLinks.activeTab, deepLinks.topicHint, deepLinks.focusReviewDeck]);
 
   useEffect(() => {
     setFocusTab(parseFocusTab(effectiveFocusParam));
@@ -819,7 +828,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           <Tabs
             value={workspaceTab}
             onValueChange={(next) => {
-              if (next === 'practice' || next === 'conversation') {
+              if (next === 'practice' || next === 'sentence-drills' || next === 'conversation') {
                 setWorkspaceTab(next);
               }
             }}
@@ -829,13 +838,20 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <TabsList
                   aria-label="Chế độ Tự luyện AI"
-                  className="w-full max-w-full flex-wrap sm:w-fit"
+                  className="w-full max-w-full flex-wrap rounded-2xl sm:w-fit sm:rounded-full"
                 >
                   <TabsTrigger
                     value="practice"
                     className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
                   >
                     Luyện {skillNames[skill]}
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="sentence-drills"
+                    data-testid="ai-practice-tab-sentence-drills"
+                    className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                  >
+                    Luyện câu 5 phút
                   </TabsTrigger>
                   <TabsTrigger
                     value="conversation"
@@ -909,6 +925,16 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                 </nav>
               )}
             </div>
+            <TabsContent value="sentence-drills" className="mt-0">
+              <Suspense fallback={<LoadState />}>
+                <SentenceDrillStudio
+                  enrollmentId={enrollment.id}
+                  canSaveVocab={enrollment.status === 'active'}
+                  onCardSaved={handleCardSaved}
+                />
+              </Suspense>
+            </TabsContent>
+
             <TabsContent value="conversation" className="mt-0">
               <Suspense fallback={<LoadState />}>
                 <PracticeConversationWorkspace

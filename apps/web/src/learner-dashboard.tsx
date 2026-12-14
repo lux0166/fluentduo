@@ -49,9 +49,16 @@ import {
   type LearnerDashboardAsideContext,
 } from './components/shell/learner-fleet-aside';
 import {
+  DashboardActivity14dCard,
+  DashboardInProgressCard,
   LearnerDashboardInsightsView,
   LearnerDashboardThroughputView,
 } from './learner-dashboard-analytics';
+import type {
+  DailyActivity14dEntry,
+  InProgressStudyItem,
+  VocabDeckKpiSource,
+} from './learner-dashboard-analytics-utils';
 import {
   assignmentProgressPercent,
   buildActivityHeatmapGrid,
@@ -62,7 +69,11 @@ import {
 import { HeatmapDayDrilldown } from './heatmap-day-drilldown';
 import { StudentDailyPlan } from './student-daily-plan';
 
-type StudySummary = Output<'/api/v1/ai-practice/study-summary'>;
+type StudySummary = Output<'/api/v1/ai-practice/study-summary'> & {
+  vocab_deck: Output<'/api/v1/ai-practice/study-summary'>['vocab_deck'] & VocabDeckKpiSource;
+  daily_activity_14d?: DailyActivity14dEntry[];
+  in_progress_items?: InProgressStudyItem[];
+};
 
 export type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
 
@@ -981,7 +992,7 @@ export function LearnerDashboard({
     : todayData.tasks[0] && nextLesson
       ? `Bạn có thể hoàn thành bài "${todayData.tasks[0].title}" trước buổi học ${dayWithWeekday(nextLesson.starts_at)} để nhận góp ý chi tiết từ giáo viên.`
       : dueReviewCount > 0
-        ? `Bạn có ${dueReviewCount} thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại để giữ nhịp học.`
+        ? `Bạn có ${dueReviewCount} thẻ từ đến hạn ôn tập. Dành vài phút ôn lại để giữ nhịp học.`
         : weakestEntry
           ? `Kỹ năng ${skillNames[weakestEntry.skill]} đang là trọng tâm ưu tiên. Bạn có thể luyện nhanh 1 bài Tự luyện AI hôm nay.`
           : null;
@@ -1638,6 +1649,8 @@ export function LearnerDashboard({
                 />
               )}
 
+            <DashboardInProgressCard items={studySummary?.in_progress_items} />
+
             {/* Bottom Row: Activity Tracker + Daily Study Plan side-by-side on desktop */}
             <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-12">
               <Card
@@ -2052,6 +2065,11 @@ export function LearnerDashboard({
                 />
               </div>
             </div>
+
+            <DashboardActivity14dCard
+              entries={studySummary?.daily_activity_14d}
+              asOfDate={studySummary?.as_of_date ?? dateKey()}
+            />
           </>
         )}
 

@@ -29,6 +29,8 @@ import type {
   CreatePracticeAttemptInput,
   CreatePracticeSessionInput,
   CreateReviewCardInput,
+  DictionaryLookupQuery,
+  DictionaryLookupView,
   LessonVocabListView,
   ListeningAudioSynthesisView,
   ListPracticeSessionsQuery,
@@ -47,6 +49,8 @@ import type {
   ReviewCardListView,
   ReviewCardMutationView,
   ReviewCardView,
+  SentenceDrillsQuery,
+  SentenceDrillsView,
   SpeakingPartKind,
   StudyActivitiesQuery,
   StudyActivitiesView,
@@ -63,8 +67,11 @@ import {
 import { scrubSensitiveText } from '../domain/context-sanitizer';
 import {
   buildDailyStudyPlan,
+  buildInProgressStudyItems,
   computeActivityHeatmap,
   computeActivityHeatmapWindow,
+  computeDailyActivity14d,
+  computeDailyActivity14dWindow,
   computePracticeSkillProgress,
   computeStudyStreak,
   computeWeeklyStudyWindow,
@@ -73,6 +80,15 @@ import {
   resolveStudyActivityWindow,
   toVietnamDateKey,
 } from '../domain/study-loop-policy';
+import {
+  buildDictionaryAiPrompt,
+  buildFallbackDictionaryEntry,
+  DICTIONARY_AI_JSON_SCHEMA,
+  lookupCuratedDictionary,
+  sanitizeDictionaryWord,
+  validateAiDictionaryPayload,
+} from '../domain/dictionary-policy';
+import { buildSentenceDrills } from '../domain/sentence-drill-policy';
 import {
   buildObjectiveAttemptErrorsForReviewCards,
   buildRecommendationsList,
@@ -217,11 +233,15 @@ function resolveWritingTaskCode(promptPayload: unknown): WritingTaskType | null 
 const TTS_USER_LIMIT_PER_HOUR = 15;
 const TTS_WINDOW_MS = 60 * 60 * 1000;
 const COACH_USER_LIMIT_PER_HOUR = 20;
+const DICTIONARY_USER_LIMIT_PER_HOUR = 120;
+const DICTIONARY_LIVE_AI_LIMIT_PER_HOUR = 40;
 
 @Injectable()
 export class AiPracticeService {
   private readonly ttsThrottle: Throttle;
   private readonly coachThrottle: Throttle;
+  private readonly dictionaryThrottle: Throttle;
+  private readonly dictionaryLiveAiThrottle: Throttle;
   private readonly inFlightAudio = new Map<string, Promise<ListeningAudioSynthesisView>>();
 
   constructor(
@@ -243,6 +263,16 @@ export class AiPracticeService {
   ) {
     this.ttsThrottle = new Throttle(throttleStore, TTS_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
     this.coachThrottle = new Throttle(throttleStore, COACH_USER_LIMIT_PER_HOUR, TTS_WINDOW_MS);
+    this.dictionaryThrottle = new Throttle(
+      throttleStore,
+      DICTIONARY_USER_LIMIT_PER_HOUR,
+      TTS_WINDOW_MS,
+    );
+    this.dictionaryLiveAiThrottle = new Throttle(
+      throttleStore,
+      DICTIONARY_LIVE_AI_LIMIT_PER_HOUR,
+      TTS_WINDOW_MS,
+    );
   }
 
   private currentConfig(): ResolvedAiConfig {
@@ -507,7 +537,10 @@ export class AiPracticeService {
       const now = this.clock.now();
       const nowIso = now.toISOString();
       const todayKey = toVietnamDateKey(now);
-      const recentSinceIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+      const activity14dWindow = computeDailyActivity14dWindow(now);
+      const recentSinceIso = new Date(
+        Math.min(Date.parse(activity14dWindow.sinceIso), now.getTime() - 14 * 86_400_000),
+      ).toISOString();
       const heatmapWindow = computeActivityHeatmapWindow(now, 36);
 
       const weeklyGoalDays = await this.repo.findStudentWeeklyGoalDays(tx, targetStudentId);
@@ -533,6 +566,10 @@ export class AiPracticeService {
         typeof this.repo.getAllTimeStudyTotals === 'function'
           ? await this.repo.getAllTimeStudyTotals(tx, enrollmentId)
           : { total_study_minutes: 0, total_lessons_completed: 0 };
+      const inProgressRaw =
+        typeof this.repo.listInProgressStudyItems === 'function'
+          ? await this.repo.listInProgressStudyItems(tx, enrollmentId, targetStudentId, nowIso)
+          : { examAttempts: [], practiceSessions: [] };
       const publishedPlan = await this.repo.findPublishedPlanWithStages(tx, enrollmentId);
       const openCheckpoint = await this.repo.findOpenReassessmentCheckpoint(tx, enrollmentId);
       const schedulingContext = await this.repo.findStudyPlanSchedulingContext(
@@ -565,6 +602,13 @@ export class AiPracticeService {
         now,
       );
       const activityHeatmap = computeActivityHeatmap(dailyActivityCounts, now, 36);
+      const dailyActivity14d = computeDailyActivity14d(activityRows, now);
+      const inProgressItems = buildInProgressStudyItems({
+        enrollmentId: enrollment.id,
+        examAttempts: inProgressRaw.examAttempts,
+        practiceSessions: inProgressRaw.practiceSessions,
+        limit: 4,
+      });
 
       let reviewedTodayCount = 0;
       const practiceSkillsTodaySet = new Set<PracticeSkill>();
@@ -639,12 +683,144 @@ export class AiPracticeService {
           mastered_count: cardSummary.mastered_count,
           learner_saved_count: learnerSavedCount,
           reviewed_today_count: reviewedTodayCount,
+          long_term_mastered_count: cardSummary.long_term_mastered_count ?? 0,
+          learning_count: cardSummary.learning_count ?? 0,
         },
         skill_progress: skillProgress,
         activity_heatmap: activityHeatmap,
+        daily_activity_14d: dailyActivity14d,
+        in_progress_items: inProgressItems,
         total_study_minutes: allTimeTotals.total_study_minutes,
         total_lessons_completed: allTimeTotals.total_lessons_completed,
         all_time_active_days: activeDateKeys.length,
+      };
+    });
+  }
+
+  async lookupDictionary(
+    actor: Actor,
+    input: DictionaryLookupQuery,
+  ): Promise<DictionaryLookupView> {
+    const allowedRole =
+      actor.roles.includes('student') ||
+      actor.roles.includes('teacher') ||
+      actor.roles.includes('admin');
+    if (!allowedRole) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+
+    const nowMs = this.clock.now().getTime();
+    await this.dictionaryThrottle.hit(`ai-dictionary:user:${actor.id}`, nowMs);
+
+    const sanitized = sanitizeDictionaryWord(input.word);
+    if (!sanitized) {
+      throw new AppError(422, 'VALIDATION_FAILED');
+    }
+
+    const curated = lookupCuratedDictionary(sanitized.display);
+    if (curated) {
+      return curated;
+    }
+
+    const fallback = buildFallbackDictionaryEntry(sanitized.display, sanitized.normalized);
+    const effective = await this.effectiveConfig();
+    if (
+      !effective.ai_enabled ||
+      effective.execution_mode !== 'live' ||
+      typeof this.providers.generateStructuredJson !== 'function'
+    ) {
+      return fallback;
+    }
+
+    try {
+      await this.dictionaryLiveAiThrottle.hit(`ai-dictionary-live:user:${actor.id}`, nowMs);
+      const prompt = buildDictionaryAiPrompt(sanitized.display);
+      const generated = await this.providers.generateStructuredJson<DictionaryLookupView>({
+        modelTier: 'fast',
+        routingHint: 'practice_light',
+        maxRetries: 0,
+        retryOnTimeout: false,
+        system: prompt.system,
+        user: prompt.user,
+        schemaName: 'dictionary_lookup_v1',
+        jsonSchema: DICTIONARY_AI_JSON_SCHEMA,
+        temperature: 0.2,
+        maxTokens: 700,
+        fixtureOutput: () => fallback,
+        validate: (raw) => {
+          const checked = validateAiDictionaryPayload(raw, sanitized.display, sanitized.normalized);
+          if (!checked.ok) {
+            return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: checked.reason };
+          }
+          return { ok: true, data: checked.data };
+        },
+      });
+      return generated.data;
+    } catch {
+      return fallback;
+    }
+  }
+
+  async getSentenceDrills(actor: Actor, input: SentenceDrillsQuery): Promise<SentenceDrillsView> {
+    const isAdmin = isAdminWithAnyPermission(actor, 'academics.view', 'academics.manage');
+    const isTeacher = actor.roles.includes('teacher');
+    const isStudent = actor.roles.includes('student');
+    if (!isAdmin && !isTeacher && !isStudent) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id);
+      if (!enrollment) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const isStudentOwner = isStudent && enrollment.student_id === actor.id;
+      const isMentorOwner =
+        isTeacher && enrollment.mentor_id === actor.id && enrollment.student_id !== actor.id;
+      let isLessonTeacher = false;
+      if (
+        !isAdmin &&
+        !isStudentOwner &&
+        !isMentorOwner &&
+        isTeacher &&
+        enrollment.student_id !== actor.id
+      ) {
+        const lessonMatch = (
+          await tx.query<{ has_lesson: boolean }>(
+            `SELECT EXISTS(
+               SELECT 1 FROM lesson_details l
+               WHERE l.enrollment_id = $1 AND l.teacher_id = $2 AND l.status <> 'cancelled'
+             ) AS has_lesson`,
+            [input.enrollment_id, actor.id],
+          )
+        ).rows[0];
+        isLessonTeacher = Boolean(lessonMatch?.has_lesson);
+      }
+      if (!isAdmin && !isStudentOwner && !isMentorOwner && !isLessonTeacher) {
+        if (isTeacher && !isStudent) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        throw new AppError(404, 'NOT_FOUND');
+      }
+
+      const sources = await this.repo.findSentenceDrillSources(
+        tx,
+        enrollment.id,
+        enrollment.student_id,
+      );
+      const items = buildSentenceDrills({
+        enrollmentId: enrollment.id,
+        lessonErrors: sources.lessonErrors,
+        reviewCards: sources.reviewCards,
+        goals: sources.goals,
+        cefrLevel: sources.cefrLevel,
+        limit: input.limit,
+      });
+
+      return {
+        enrollment_id: enrollment.id,
+        items,
       };
     });
   }

@@ -91,9 +91,9 @@ export function buildCommandAttentionItems(input: CommandAttentionInput): Comman
     items.push({
       id: 'attention-due-fsrs',
       kind: 'due_fsrs',
-      title: 'Thẻ ôn tập FSRS đến hạn',
+      title: 'Thẻ ôn tập đến hạn',
       subtitle: `${input.dueReviewCount} thẻ từ vựng và mẫu câu cần ôn hôm nay.`,
-      badge: `${input.dueReviewCount} thẻ FSRS`,
+      badge: `${input.dueReviewCount} thẻ cần ôn`,
       tone: 'warning',
       to: appendEnrollmentParam('/student/on-tap?den-han=1', input.enrollmentId),
     });

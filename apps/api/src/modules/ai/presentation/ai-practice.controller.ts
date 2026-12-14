@@ -42,6 +42,8 @@ import {
   createPracticeAttemptInput,
   createPracticeSessionInput,
   createReviewCardInput,
+  dictionaryLookupOutput,
+  dictionaryLookupQuery,
   listeningAudioSynthesisOutput,
   listPracticeSessionsQuery,
   listReviewCardsQuery,
@@ -55,6 +57,8 @@ import {
   reviewCardDecisionOutput,
   reviewCardListOutput,
   reviewCardMutationOutput,
+  sentenceDrillsOutput,
+  sentenceDrillsQuery,
   studyActivitiesOutput,
   studyActivitiesQuery,
   studySummaryOutput,
@@ -104,6 +108,20 @@ export class AiPracticeController {
   @ApiOutput(studyActivitiesOutput)
   studyActivities(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.practice.getStudyActivities(actorFrom(req), parse(studyActivitiesQuery, query));
+  }
+
+  @Get('dictionary')
+  @ApiQueryInput(dictionaryLookupQuery)
+  @ApiOutput(dictionaryLookupOutput)
+  lookupDictionary(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.practice.lookupDictionary(actorFrom(req), parse(dictionaryLookupQuery, query));
+  }
+
+  @Get('sentence-drills')
+  @ApiQueryInput(sentenceDrillsQuery)
+  @ApiOutput(sentenceDrillsOutput)
+  sentenceDrills(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.practice.getSentenceDrills(actorFrom(req), parse(sentenceDrillsQuery, query));
   }
 
   @Get('coach/threads')

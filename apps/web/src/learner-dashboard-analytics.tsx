@@ -9,8 +9,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
+  ACTIVITY_14D_CATEGORIES,
+  buildActivity14dModel,
   buildInsightSankey,
   buildSkillMix,
+  sanitizeInProgressItems,
+  type DailyActivity14dEntry,
+  type InProgressStudyItem,
   type SankeyFlow,
 } from './learner-dashboard-analytics-utils';
 
@@ -103,12 +108,14 @@ export function LearnerDashboardThroughputView({
         </Card>
 
         <Card className="gap-1.5 rounded-2xl bg-[color:var(--learner-surface-card)] p-4 shadow-none">
-          <span className="text-xs font-medium text-muted-foreground">Nhịp tự luyện AI & FSRS</span>
+          <span className="text-xs font-medium text-muted-foreground">
+            Nhịp tự luyện &amp; ôn thẻ
+          </span>
           <strong className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
             {dailyLimit !== null ? `${dailyUsed}/${dailyLimit} lượt` : `${dailyUsed} lượt hôm nay`}
           </strong>
           <span className="text-xs text-muted-foreground">
-            {dueReviewCount} thẻ FSRS đang chờ ôn
+            {dueReviewCount} thẻ ôn tập đang chờ
           </span>
         </Card>
 
@@ -235,8 +242,8 @@ export function LearnerDashboardInsightsView({
           Chưa phát hiện điểm nghẽn nào trên lộ trình hiện tại
         </h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Không có bài tập quá hạn, thẻ FSRS tồn đọng hay kỹ năng lệch mục tiêu. Bạn có thể luyện
-          thêm hội thoại Nói 1-1 để giữ phản xạ.
+          Không có bài tập quá hạn, thẻ ôn tập tồn đọng hay kỹ năng lệch mục tiêu. Bạn có thể luyện
+          thêm hội thoại Nói 1–1 để giữ phản xạ.
         </p>
         <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
           <Link to={`/student/tu-luyen?ho-so=${encodeURIComponent(enrollmentId)}`}>
@@ -257,8 +264,8 @@ export function LearnerDashboardInsightsView({
               Điểm cần ưu tiên theo 4 kỹ năng
             </h2>
             <p className="text-xs text-muted-foreground">
-              Theo dõi nguồn tác động (Bài tập, FSRS, Mục tiêu) đổ về từng kỹ năng để chọn việc cần
-              xử lý trước.
+              Theo dõi nguồn tác động (Bài tập, Ôn tập, Mục tiêu) đổ về từng kỹ năng để chọn việc
+              cần xử lý trước.
             </p>
           </div>
           <Badge variant="info">{totalIssues} điểm cần chú ý</Badge>
@@ -295,7 +302,7 @@ export function LearnerDashboardInsightsView({
                 sourceKind === 'assignments'
                   ? 'Bài tập cần xử lý'
                   : sourceKind === 'fsrs'
-                    ? 'Thẻ FSRS đến hạn'
+                    ? 'Thẻ ôn tập đến hạn'
                     : 'Khoảng cách mục tiêu';
               const y = SOURCE_Y[sourceKind];
               return (
@@ -459,5 +466,211 @@ export function LearnerDashboardInsightsView({
         </div>
       )}
     </div>
+  );
+}
+
+export function DashboardInProgressCard({
+  items,
+}: {
+  items?: readonly InProgressStudyItem[] | null | undefined;
+}) {
+  const safeItems = sanitizeInProgressItems(items);
+  if (safeItems.length === 0) return null;
+
+  return (
+    <Card
+      aria-label="Bài đang làm"
+      data-testid="dashboard-in-progress-card"
+      className="gap-3 rounded-2xl border-border bg-[color:var(--learner-surface-card)] px-4 py-3 shadow-none"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold tracking-tight text-foreground">Bài đang làm</h2>
+        <Badge variant="info" className="tabular-nums">
+          {safeItems.length} phiên chưa xong
+        </Badge>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+        {safeItems.map((item) => (
+          <div
+            key={`${item.kind}:${item.id}`}
+            className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-3.5 py-2.5"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge
+                  variant={item.kind === 'exam' ? 'warning' : 'secondary'}
+                  className="px-2 py-0 text-[11px]"
+                >
+                  {item.kind === 'exam' ? 'Luyện đề' : 'Tự luyện AI'}
+                </Badge>
+              </div>
+              <span className="truncate text-sm font-semibold text-foreground">{item.title}</span>
+              {item.subtitle && (
+                <span className="truncate text-xs text-muted-foreground">{item.subtitle}</span>
+              )}
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-11 shrink-0 rounded-full px-3.5 text-xs font-semibold"
+              asChild
+            >
+              <Link to={item.href}>
+                <span>Tiếp tục</span>
+                <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+export function DashboardActivity14dCard({
+  entries,
+  asOfDate,
+}: {
+  entries?: readonly DailyActivity14dEntry[] | null | undefined;
+  asOfDate?: string | null | undefined;
+}) {
+  const model = buildActivity14dModel({ entries, asOfDate });
+  const activeSummary =
+    model.grandTotal > 0
+      ? `${model.grandTotal} hoạt động trong ${model.activeDays}/14 ngày`
+      : 'Chưa có hoạt động trong 14 ngày qua';
+
+  return (
+    <Card
+      aria-label="Hoạt động 14 ngày qua"
+      data-testid="dashboard-activity-14d"
+      className="gap-3 rounded-2xl border-border bg-[color:var(--learner-surface-card)] px-4 py-3.5 shadow-none"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold tracking-tight text-foreground">14 ngày qua</h2>
+        <span className="text-xs font-medium text-muted-foreground tabular-nums">
+          {activeSummary}
+        </span>
+      </div>
+
+      <ul
+        className="m-0 flex list-none flex-wrap items-center gap-x-3.5 gap-y-1.5 p-0 text-xs text-muted-foreground"
+        aria-label="Phân loại hoạt động trong 14 ngày qua"
+      >
+        {ACTIVITY_14D_CATEGORIES.map((category) => {
+          const catTotal = model.categoryTotals[category.key];
+          return (
+            <li key={category.key} className="inline-flex items-center gap-1.5 tabular-nums">
+              <span
+                className="inline-block size-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: category.colorVar }}
+                aria-hidden="true"
+              />
+              <span className="font-medium text-foreground">{category.label}</span>
+              <span>({catTotal})</span>
+            </li>
+          );
+        })}
+      </ul>
+
+      <figure
+        className="m-0 flex min-w-0 flex-col gap-1.5 pt-1"
+        role="img"
+        aria-label={`Tổng hợp hoạt động học tập 14 ngày qua: ${activeSummary}`}
+      >
+        <div
+          className="grid min-w-0 items-end gap-1 border-b border-border/80 pb-1.5 sm:gap-2"
+          style={{ gridTemplateColumns: 'repeat(14, minmax(0, 1fr))' }}
+        >
+          {model.days.map((day) => {
+            const heightPct =
+              day.total > 0 ? Math.max(16, Math.round((day.total / model.maxTotal) * 100)) : 0;
+            const detailParts = ACTIVITY_14D_CATEGORIES.filter(
+              (cat) => day.segments[cat.key] > 0,
+            ).map((cat) => `${cat.label}: ${day.segments[cat.key]}`);
+            const tooltipText =
+              day.total > 0
+                ? `${day.shortLabel} (${day.weekdayLabel}): ${day.total} hoạt động (${detailParts.join(', ')})`
+                : `${day.shortLabel} (${day.weekdayLabel}): Chưa có hoạt động`;
+
+            return (
+              <div
+                key={day.date}
+                title={tooltipText}
+                data-activity-date={day.date}
+                data-activity-total={day.total}
+                className="flex min-w-0 flex-col items-center gap-1"
+              >
+                <span className="h-3.5 text-[10px] leading-none font-semibold text-foreground tabular-nums">
+                  {day.total > 0 ? day.total : ''}
+                </span>
+                <div className="flex h-24 w-full items-end justify-center">
+                  {day.total > 0 ? (
+                    <div
+                      className="flex w-full max-w-6 flex-col-reverse overflow-hidden rounded-t-[4px]"
+                      style={{ height: `${heightPct}%` }}
+                    >
+                      {ACTIVITY_14D_CATEGORIES.map((cat) => {
+                        const count = day.segments[cat.key];
+                        if (count <= 0) return null;
+                        return (
+                          <div
+                            key={cat.key}
+                            data-category={cat.key}
+                            style={{
+                              flexGrow: count,
+                              backgroundColor: cat.colorVar,
+                              minHeight: '3px',
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="h-[2px] w-full max-w-6 bg-border/80" aria-hidden="true" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div
+          className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums sm:hidden"
+          aria-hidden="true"
+        >
+          <span>{model.days[0]?.shortLabel}</span>
+          <span>{model.days[4]?.shortLabel}</span>
+          <span>{model.days[9]?.shortLabel}</span>
+          <span className="font-semibold text-foreground">Hôm nay</span>
+        </div>
+
+        <div
+          className="hidden min-w-0 gap-2 sm:grid"
+          style={{ gridTemplateColumns: 'repeat(14, minmax(0, 1fr))' }}
+          aria-hidden="true"
+        >
+          {model.days.map((day) => (
+            <span
+              key={`lbl-${day.date}`}
+              className={cn(
+                'truncate text-center text-[10px] leading-tight tabular-nums',
+                day.isToday ? 'font-semibold text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {day.isToday ? 'Nay' : day.shortLabel}
+            </span>
+          ))}
+        </div>
+
+        <figcaption className="sr-only">
+          {model.grandTotal > 0
+            ? `Trong 14 ngày gần nhất có ${model.grandTotal} lượt học trải đều trên ${model.activeDays} ngày.`
+            : 'Chưa có hoạt động học tập nào được ghi nhận trong 14 ngày qua.'}
+        </figcaption>
+      </figure>
+    </Card>
   );
 }

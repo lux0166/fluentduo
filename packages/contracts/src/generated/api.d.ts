@@ -3640,6 +3640,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-practice/dictionary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_lookupDictionary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/sentence-drills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_sentenceDrills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-practice/coach/threads": {
         parameters: {
             query?: never;
@@ -26002,6 +26034,8 @@ export interface operations {
                             mastered_count: number;
                             learner_saved_count: number;
                             reviewed_today_count: number;
+                            long_term_mastered_count?: number;
+                            learning_count?: number;
                         };
                         skill_progress: {
                             /** @enum {string} */
@@ -26025,6 +26059,26 @@ export interface operations {
                         activity_heatmap?: {
                             date: string;
                             activity_count: number;
+                        }[];
+                        daily_activity_14d?: {
+                            date: string;
+                            lesson_1v1: number;
+                            homework: number;
+                            vocab: number;
+                            ai_practice: number;
+                            exam: number;
+                            total: number;
+                        }[];
+                        in_progress_items?: {
+                            /** @enum {string} */
+                            kind: "exam" | "ai_practice";
+                            /** Format: uuid */
+                            id: string;
+                            title: string;
+                            subtitle: string;
+                            href: string;
+                            /** Format: date-time */
+                            started_at: string;
                         }[];
                         total_study_minutes?: number;
                         total_lessons_completed?: number;
@@ -26104,6 +26158,107 @@ export interface operations {
                             score_max: number | null;
                             unit_label: string | null;
                             status: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_lookupDictionary: {
+        parameters: {
+            query: {
+                word: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        word: string;
+                        normalized: string;
+                        ipa: string;
+                        audio_hint: {
+                            us: string;
+                            uk: string;
+                        };
+                        pos: string;
+                        primary_meaning_vi: string;
+                        meanings: {
+                            pos: string;
+                            definition_vi: string;
+                            example_en: string;
+                            example_vi: string;
+                        }[];
+                        collocations: {
+                            phrase: string;
+                            meaning_vi: string;
+                        }[];
+                        word_family: string[];
+                        vietnamese_pitfall: string | null;
+                        /** @enum {string} */
+                        source: "lexicon" | "ai_live" | "fallback";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_sentenceDrills: {
+        parameters: {
+            query: {
+                enrollment_id: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        items: {
+                            id: string;
+                            english: string;
+                            vietnamese: string;
+                            tokens: string[];
+                            focus_tag: string;
+                            /** @enum {string} */
+                            source_kind: "lesson_error" | "review_card" | "goal" | "starter";
+                            source_label: string;
+                            hint: string;
                         }[];
                     };
                 };
@@ -29070,6 +29225,8 @@ export interface operations {
                             active_count: number;
                             mastered_count: number;
                             archived_count: number;
+                            long_term_mastered_count?: number;
+                            learning_count?: number;
                             box_counts: {
                                 box_1: number;
                                 box_2: number;
@@ -29213,6 +29370,8 @@ export interface operations {
                             active_count: number;
                             mastered_count: number;
                             archived_count: number;
+                            long_term_mastered_count?: number;
+                            learning_count?: number;
                             box_counts: {
                                 box_1: number;
                                 box_2: number;
@@ -29358,6 +29517,8 @@ export interface operations {
                             active_count: number;
                             mastered_count: number;
                             archived_count: number;
+                            long_term_mastered_count?: number;
+                            learning_count?: number;
                             box_counts: {
                                 box_1: number;
                                 box_2: number;
@@ -29504,6 +29665,8 @@ export interface operations {
                             active_count: number;
                             mastered_count: number;
                             archived_count: number;
+                            long_term_mastered_count?: number;
+                            learning_count?: number;
                             box_counts: {
                                 box_1: number;
                                 box_2: number;

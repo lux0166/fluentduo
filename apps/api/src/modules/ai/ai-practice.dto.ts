@@ -804,6 +804,8 @@ export const reviewCardSummaryOutput = z
     active_count: z.number().int().nonnegative(),
     mastered_count: z.number().int().nonnegative(),
     archived_count: z.number().int().nonnegative(),
+    long_term_mastered_count: z.number().int().nonnegative().optional(),
+    learning_count: z.number().int().nonnegative().optional(),
     box_counts: reviewCardBoxCountsOutput,
     fsrs_counts: reviewCardFsrsCountsOutput,
   })
@@ -1033,8 +1035,40 @@ export const studySummaryVocabDeckOutput = z
     mastered_count: z.number().int().nonnegative(),
     learner_saved_count: z.number().int().nonnegative(),
     reviewed_today_count: z.number().int().nonnegative(),
+    long_term_mastered_count: z.number().int().nonnegative().optional(),
+    learning_count: z.number().int().nonnegative().optional(),
   })
   .strict();
+
+export const studySummaryDailyActivity14dItemOutput = z
+  .object({
+    date: z.string(),
+    lesson_1v1: z.number().int().nonnegative(),
+    homework: z.number().int().nonnegative(),
+    vocab: z.number().int().nonnegative(),
+    ai_practice: z.number().int().nonnegative(),
+    exam: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+  })
+  .strict();
+export type StudySummaryDailyActivity14dItem = z.infer<
+  typeof studySummaryDailyActivity14dItemOutput
+>;
+
+export const IN_PROGRESS_ITEM_KINDS = ['exam', 'ai_practice'] as const;
+export type InProgressItemKind = (typeof IN_PROGRESS_ITEM_KINDS)[number];
+
+export const studySummaryInProgressItemOutput = z
+  .object({
+    kind: z.enum(IN_PROGRESS_ITEM_KINDS),
+    id,
+    title: z.string(),
+    subtitle: z.string(),
+    href: z.string(),
+    started_at: instant,
+  })
+  .strict();
+export type StudySummaryInProgressItem = z.infer<typeof studySummaryInProgressItemOutput>;
 
 export const skillProgressPointOutput = z
   .object({
@@ -1073,12 +1107,105 @@ export const studySummaryOutput = z
     vocab_deck: studySummaryVocabDeckOutput,
     skill_progress: z.array(practiceSkillProgressItemOutput),
     activity_heatmap: z.array(activityHeatmapDayOutput).optional(),
+    daily_activity_14d: z.array(studySummaryDailyActivity14dItemOutput).optional(),
+    in_progress_items: z.array(studySummaryInProgressItemOutput).optional(),
     total_study_minutes: z.number().int().nonnegative().optional(),
     total_lessons_completed: z.number().int().nonnegative().optional(),
     all_time_active_days: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type StudySummaryView = z.infer<typeof studySummaryOutput>;
+
+export const DICTIONARY_SOURCES = ['lexicon', 'ai_live', 'fallback'] as const;
+export type DictionarySource = (typeof DICTIONARY_SOURCES)[number];
+
+export const dictionaryLookupQuery = z
+  .object({
+    word: z.string().trim().min(1).max(80),
+  })
+  .strict();
+export type DictionaryLookupQuery = z.infer<typeof dictionaryLookupQuery>;
+
+export const dictionaryAudioHintOutput = z
+  .object({
+    us: z.string(),
+    uk: z.string(),
+  })
+  .strict();
+export type DictionaryAudioHint = z.infer<typeof dictionaryAudioHintOutput>;
+
+export const dictionaryMeaningOutput = z
+  .object({
+    pos: z.string(),
+    definition_vi: z.string(),
+    example_en: z.string(),
+    example_vi: z.string(),
+  })
+  .strict();
+export type DictionaryMeaning = z.infer<typeof dictionaryMeaningOutput>;
+
+export const dictionaryCollocationOutput = z
+  .object({
+    phrase: z.string(),
+    meaning_vi: z.string(),
+  })
+  .strict();
+export type DictionaryCollocation = z.infer<typeof dictionaryCollocationOutput>;
+
+export const dictionaryLookupOutput = z
+  .object({
+    word: z.string(),
+    normalized: z.string(),
+    ipa: z.string(),
+    audio_hint: dictionaryAudioHintOutput,
+    pos: z.string(),
+    primary_meaning_vi: z.string(),
+    meanings: z.array(dictionaryMeaningOutput).min(1),
+    collocations: z.array(dictionaryCollocationOutput),
+    word_family: z.array(z.string()),
+    vietnamese_pitfall: z.string().nullable(),
+    source: z.enum(DICTIONARY_SOURCES),
+  })
+  .strict();
+export type DictionaryLookupView = z.infer<typeof dictionaryLookupOutput>;
+
+export const SENTENCE_DRILL_SOURCE_KINDS = [
+  'lesson_error',
+  'review_card',
+  'goal',
+  'starter',
+] as const;
+export type SentenceDrillSourceKind = (typeof SENTENCE_DRILL_SOURCE_KINDS)[number];
+
+export const sentenceDrillsQuery = z
+  .object({
+    enrollment_id: id,
+    limit: z.coerce.number().int().min(1).max(12).default(6),
+  })
+  .strict();
+export type SentenceDrillsQuery = z.infer<typeof sentenceDrillsQuery>;
+
+export const sentenceDrillItemOutput = z
+  .object({
+    id: z.string(),
+    english: z.string(),
+    vietnamese: z.string(),
+    tokens: z.array(z.string()).min(3),
+    focus_tag: z.string(),
+    source_kind: z.enum(SENTENCE_DRILL_SOURCE_KINDS),
+    source_label: z.string(),
+    hint: z.string(),
+  })
+  .strict();
+export type SentenceDrillItemView = z.infer<typeof sentenceDrillItemOutput>;
+
+export const sentenceDrillsOutput = z
+  .object({
+    enrollment_id: id,
+    items: z.array(sentenceDrillItemOutput),
+  })
+  .strict();
+export type SentenceDrillsView = z.infer<typeof sentenceDrillsOutput>;
 
 export const STUDY_ACTIVITY_KINDS = [
   'lesson',

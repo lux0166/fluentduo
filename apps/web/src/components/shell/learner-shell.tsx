@@ -100,10 +100,10 @@ const QUICK_DESTINATIONS = [
     keywords: 'tu luyen ai nghe noi doc viet listening speaking reading writing',
   },
   {
-    label: 'Ôn tập từ vựng (FSRS)',
+    label: 'Ôn tập & Sổ tay',
     tag: 'Ôn tập',
     to: '/student/on-tap',
-    keywords: 'on tap tu vung fsrs so tu the nho',
+    keywords: 'on tap tu vung fsrs so tu so tay the nho',
   },
   {
     label: 'Thi & Luyện đề',

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
+  IconArrowRight,
   IconBolt,
   IconClock,
-  IconFileCheck,
   IconPaperclip,
   IconPlayerPlay,
   IconRefresh,
@@ -33,13 +33,35 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { cn } from '@/lib/utils';
 import {
+  buildExamAttemptLaunchUrl,
+  canPracticeExamPaper,
+  countExamAttemptsByStatus,
+  derivePaperSkillShortcuts,
+  filterExamAttemptsByStatus,
   formatExamPaperDisplay,
-  resolveExamSkillLabel,
+  formatExamSkillListShort,
+  getResumableExamAttempts,
+  resolveExamAttemptModeLabel,
+  resolveExamAttemptModeMeta,
+  resolveExamAttemptResultSummary,
+  resolveExamAttemptSkills,
   resolveExamTrackLabel,
+  type ExamAttempt,
+  type ExamHistoryStatusFilter,
   type ExamHubResponse,
+  type ExamLaunchMode,
   type ExamPaperSummary,
   type ExamSkill,
   type ExamTrack,
@@ -47,30 +69,54 @@ import {
 
 type ExamHubTab = 'assigned' | 'ai' | 'bank' | 'history';
 
+interface ModePickerState {
+  paper: ExamPaperSummary;
+  focusSkill: ExamSkill | null;
+  mode: ExamLaunchMode;
+}
+
 function parseHubTab(raw: string | null): ExamHubTab {
   if (raw === 'ai' || raw === 'bank' || raw === 'history') return raw;
   return 'assigned';
 }
 
+function isExamLimitReached(paper: ExamPaperSummary): boolean {
+  const maxAttempts = paper.assignment?.max_attempts;
+  const latestResume =
+    paper.latest_attempt_status === 'in_progress' ? paper.latest_attempt_id : null;
+  return (
+    paper.visibility === 'assigned' &&
+    typeof maxAttempts === 'number' &&
+    paper.attempts_count >= maxAttempts &&
+    !latestResume
+  );
+}
+
 function PaperCard({
   paper,
+  recentAttempts,
   busy,
-  onStart,
+  onOpenModePicker,
+  onRetryWrong,
 }: {
   paper: ExamPaperSummary;
+  recentAttempts: readonly ExamAttempt[];
   busy: boolean;
-  onStart: (paperId: string, mode: 'exam' | 'practice' | 'retry_wrong') => void;
+  onOpenModePicker: (
+    paper: ExamPaperSummary,
+    focusSkill: ExamSkill | null,
+    defaultMode: ExamLaunchMode,
+  ) => void;
+  onRetryWrong: (paperId: string) => void;
 }) {
   const display = formatExamPaperDisplay(paper.title, paper.summary);
-  const canPractice = paper.source_type === 'bank' || paper.visibility === 'library';
+  const canPractice = canPracticeExamPaper(paper);
   const latestResume =
     paper.latest_attempt_status === 'in_progress' ? paper.latest_attempt_id : null;
   const maxAttempts = paper.assignment?.max_attempts;
-  const limitReached =
-    !canPractice &&
-    typeof maxAttempts === 'number' &&
-    paper.attempts_count >= maxAttempts &&
-    !latestResume;
+  const examLimitReached = isExamLimitReached(paper);
+  const fullyBlocked = examLimitReached && !canPractice;
+  const shortcuts = derivePaperSkillShortcuts(paper, recentAttempts);
 
   return (
     <Card className="justify-between">
@@ -78,12 +124,12 @@ function PaperCard({
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="secondary">{resolveExamTrackLabel(paper.exam_track)}</Badge>
           <Badge variant="outline">{paper.cefr_level}</Badge>
-          <Badge variant="outline">
+          <Badge variant="outline" className="tabular-nums">
             <IconClock data-icon="inline-start" aria-hidden="true" />
             {paper.duration_minutes} phút · {paper.question_count} câu
           </Badge>
           {paper.attachment_count > 0 && (
-            <Badge variant="outline">
+            <Badge variant="outline" className="tabular-nums">
               <IconPaperclip data-icon="inline-start" aria-hidden="true" />
               {paper.attachment_count} tài liệu
             </Badge>
@@ -95,12 +141,15 @@ function PaperCard({
               {paper.learning_package.provenance === 'retrieved'
                 ? 'Kho đề chuẩn hóa'
                 : paper.learning_package.provenance === 'hybrid'
-                  ? `Kết hợp kho chuẩn (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
+                  ? `Kho chuẩn (${paper.learning_package.retrieved_count}) + AI (${paper.learning_package.generated_count})`
                   : 'AI biên soạn'}
             </Badge>
           )}
           {paper.best_percent !== null && (
-            <Badge variant={paper.best_percent >= paper.pass_percent ? 'default' : 'secondary'}>
+            <Badge
+              variant={paper.best_percent >= paper.pass_percent ? 'success' : 'secondary'}
+              className="tabular-nums"
+            >
               Cao nhất {paper.best_percent}%
             </Badge>
           )}
@@ -109,22 +158,66 @@ function PaperCard({
         {display.summary && <CardDescription>{display.summary}</CardDescription>}
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-2 text-xs text-muted-foreground">
-        <div className="flex flex-wrap gap-1.5">
-          {paper.focus_skills.map((skill) => (
-            <span
-              key={skill}
-              className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground"
-            >
-              {resolveExamSkillLabel(skill)}
-            </span>
-          ))}
-        </div>
+      <CardContent className="flex flex-col gap-3 text-xs text-muted-foreground">
+        {shortcuts.length > 0 && (
+          <div
+            role="group"
+            aria-label={`Kỹ năng trong ${display.title}`}
+            data-testid="exam-card-skill-shortcuts"
+            className="grid grid-cols-2 gap-2"
+          >
+            {shortcuts.map((shortcut) => {
+              if (latestResume) {
+                return (
+                  <Link
+                    key={shortcut.skill}
+                    to={buildExamAttemptLaunchUrl(latestResume, shortcut.skill)}
+                    data-testid={`exam-skill-shortcut-${shortcut.code.toLowerCase()}`}
+                    className="inline-flex min-h-11 min-w-11 items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <span className="truncate">{shortcut.chipLabel}</span>
+                    <span
+                      className={cn(
+                        'shrink-0 font-semibold tabular-nums',
+                        shortcut.bestPercent !== null ? 'text-foreground' : 'text-muted-foreground',
+                      )}
+                    >
+                      {shortcut.scoreDisplay}
+                    </span>
+                  </Link>
+                );
+              }
+
+              return (
+                <button
+                  key={shortcut.skill}
+                  type="button"
+                  disabled={busy || fullyBlocked}
+                  data-testid={`exam-skill-shortcut-${shortcut.code.toLowerCase()}`}
+                  onClick={() =>
+                    onOpenModePicker(paper, shortcut.skill, canPractice ? 'practice' : 'exam')
+                  }
+                  className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="truncate">{shortcut.chipLabel}</span>
+                  <span
+                    className={cn(
+                      'shrink-0 font-semibold tabular-nums',
+                      shortcut.bestPercent !== null ? 'text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {shortcut.scoreDisplay}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {paper.learning_package?.validation.summary && (
           <p className="m-0 text-muted-foreground">{paper.learning_package.validation.summary}</p>
         )}
         {paper.assignment?.due_at && (
-          <p className="m-0">
+          <p className="m-0 tabular-nums">
             Hạn nộp: <strong className="text-foreground">{fullDay(paper.assignment.due_at)}</strong>
             {typeof maxAttempts === 'number' && ` · Lượt ${paper.attempts_count}/${maxAttempts}`}
           </p>
@@ -135,20 +228,20 @@ function PaperCard({
       <CardFooter className="flex flex-wrap gap-2 border-t border-border/60 pt-4">
         {latestResume ? (
           <Button asChild size="sm">
-            <Link to={`/student/de-thi/lam-bai/${latestResume}`}>
+            <Link to={buildExamAttemptLaunchUrl(latestResume)}>
               <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
-              Làm tiếp
+              Tiếp tục
             </Link>
           </Button>
         ) : (
           <Button
             type="button"
             size="sm"
-            disabled={busy || limitReached}
-            onClick={() => onStart(paper.id, 'exam')}
+            disabled={busy || fullyBlocked}
+            onClick={() => onOpenModePicker(paper, null, examLimitReached ? 'practice' : 'exam')}
           >
             <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
-            {limitReached ? 'Hết lượt thi' : canPractice ? 'Thi thử' : 'Bắt đầu làm'}
+            {fullyBlocked ? 'Hết lượt thi' : 'Làm đề'}
           </Button>
         )}
         {canPractice && !latestResume && (
@@ -157,10 +250,10 @@ function PaperCard({
             variant="outline"
             size="sm"
             disabled={busy}
-            onClick={() => onStart(paper.id, 'practice')}
+            onClick={() => onOpenModePicker(paper, null, 'practice')}
           >
             <IconBolt data-icon="inline-start" aria-hidden="true" />
-            Ôn luyện
+            Luyện tập
           </Button>
         )}
         {paper.wrong_question_count > 0 && !latestResume && (
@@ -169,7 +262,7 @@ function PaperCard({
             variant="secondary"
             size="sm"
             disabled={busy}
-            onClick={() => onStart(paper.id, 'retry_wrong')}
+            onClick={() => onRetryWrong(paper.id)}
           >
             <IconRefresh data-icon="inline-start" aria-hidden="true" />
             Ôn {paper.wrong_question_count} câu sai
@@ -186,6 +279,8 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   const activeTab = parseHubTab(params.get('tab'));
   const [trackFilter, setTrackFilter] = useState<'all' | ExamTrack>('all');
   const [skillFilter, setSkillFilter] = useState<'all' | ExamSkill>('all');
+  const [historyFilter, setHistoryFilter] = useState<ExamHistoryStatusFilter>('all');
+  const [modePicker, setModePicker] = useState<ModePickerState | null>(null);
 
   const [catDialogOpen, setCatDialogOpen] = useState(() => params.get('cat') === '1');
   const [catTrack, setCatTrack] = useState<ExamTrack>('ielts');
@@ -222,13 +317,28 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
     ),
   );
 
+  const data = result.state === 'ready' ? result.data : null;
+
+  const papersById = useMemo(() => {
+    const map = new Map<string, ExamPaperSummary>();
+    if (!data) return map;
+    for (const paper of [...data.assigned_exams, ...data.ai_exams, ...data.practice_bank]) {
+      map.set(paper.id, paper);
+    }
+    return map;
+  }, [data]);
+
   function setTab(nextTab: string) {
     const next = new URLSearchParams(params);
     next.set('tab', nextTab);
     setParams(next, { replace: true });
   }
 
-  function handleStartPaper(paperId: string, mode: 'exam' | 'practice' | 'retry_wrong') {
+  function handleStartPaper(
+    paperId: string,
+    mode: 'exam' | 'practice' | 'retry_wrong',
+    focusSkill?: ExamSkill | null,
+  ) {
     void action.run(async () => {
       const started = await action.send<{ attempt: { id: string } }>(
         `/exams/papers/${paperId}/attempts`,
@@ -240,8 +350,25 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
           },
         },
       );
-      void navigate(`/student/de-thi/lam-bai/${started.attempt.id}`);
+      setModePicker(null);
+      void navigate(buildExamAttemptLaunchUrl(started.attempt.id, focusSkill));
     });
+  }
+
+  function handleOpenModePicker(
+    paper: ExamPaperSummary,
+    focusSkill: ExamSkill | null,
+    defaultMode: ExamLaunchMode,
+  ) {
+    const practiceAllowed = canPracticeExamPaper(paper);
+    const examBlocked = isExamLimitReached(paper);
+    const resolvedMode: ExamLaunchMode =
+      defaultMode === 'practice' && !practiceAllowed
+        ? 'exam'
+        : defaultMode === 'exam' && examBlocked && practiceAllowed
+          ? 'practice'
+          : defaultMode;
+    setModePicker({ paper, focusSkill, mode: resolvedMode });
   }
 
   function handleStartAdaptiveCat() {
@@ -255,7 +382,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         },
       });
       setCatDialogOpen(false);
-      void navigate(`/student/de-thi/lam-bai/${started.attempt.id}`);
+      void navigate(buildExamAttemptLaunchUrl(started.attempt.id));
     });
   }
 
@@ -274,10 +401,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
     );
   }
 
-  if (result.state === 'error') {
+  if (result.state === 'error' || !data) {
     return (
       <Notice error>
-        {result.message}{' '}
+        {result.state === 'error' ? result.message : 'Không tải được dữ liệu đề thi.'}{' '}
         <Button type="button" variant="outline" size="sm" onClick={reload}>
           Thử lại
         </Button>
@@ -285,17 +412,30 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
     );
   }
 
-  const data = result.data;
   const filteredBank = data.practice_bank.filter((paper) => {
     if (trackFilter !== 'all' && paper.exam_track !== trackFilter) return false;
     if (skillFilter !== 'all' && !paper.focus_skills.includes(skillFilter)) return false;
     return true;
   });
 
+  const resumableAttempts = getResumableExamAttempts(data.recent_attempts, 3);
+  const attemptCounts = countExamAttemptsByStatus(data.recent_attempts);
+  const filteredAttempts = filterExamAttemptsByStatus(data.recent_attempts, historyFilter);
   const actionErrorText = action.error || undefined;
 
+  const pickerDisplay = modePicker
+    ? formatExamPaperDisplay(modePicker.paper.title, modePicker.paper.summary)
+    : null;
+  const pickerShortcuts = modePicker
+    ? derivePaperSkillShortcuts(modePicker.paper, data.recent_attempts)
+    : [];
+  const pickerPracticeAllowed = modePicker ? canPracticeExamPaper(modePicker.paper) : false;
+  const pickerExamBlocked = modePicker ? isExamLimitReached(modePicker.paper) : false;
+  const examModeMeta = resolveExamAttemptModeMeta('exam');
+  const practiceModeMeta = resolveExamAttemptModeMeta('practice');
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <Heading
         title="Thi & Luyện đề"
         description="Kiểm tra theo lộ trình giảng viên, đề AI bám điểm yếu và kho luyện đề có giải thích."
@@ -316,6 +456,56 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
       />
 
       {actionErrorText && <Notice error>{actionErrorText}</Notice>}
+
+      {resumableAttempts.length > 0 && (
+        <section
+          aria-label="Bài đang làm"
+          data-testid="exams-in-progress-strip"
+          className="flex flex-col gap-3 rounded-2xl border border-status-warning-border bg-card p-4 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="m-0 text-sm font-semibold text-foreground">Bài đang làm</h2>
+              <Badge variant="warning" className="tabular-nums">
+                {resumableAttempts.length}
+              </Badge>
+            </div>
+          </div>
+          <ol className="m-0 flex list-none flex-col divide-y divide-border/70 p-0">
+            {resumableAttempts.map((attempt) => {
+              const title = formatExamPaperDisplay(attempt.paper_title).title;
+              const skills = resolveExamAttemptSkills(attempt, papersById);
+              return (
+                <li
+                  key={attempt.id}
+                  className="flex min-w-0 flex-col gap-2.5 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="break-words text-sm font-semibold text-foreground">
+                        {title}
+                      </strong>
+                      <Badge variant="outline">
+                        {resolveExamAttemptModeLabel(attempt.attempt_mode)}
+                      </Badge>
+                    </div>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {fullDay(attempt.started_at)}
+                      {skills.length > 0 ? ` · ${formatExamSkillListShort(skills)}` : ''}
+                    </span>
+                  </div>
+                  <Button asChild size="sm" className="w-full shrink-0 sm:w-auto">
+                    <Link to={buildExamAttemptLaunchUrl(attempt.id)}>
+                      <span>Tiếp tục</span>
+                      <IconArrowRight data-icon="inline-end" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
@@ -346,17 +536,17 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
 
       <Tabs value={activeTab} onValueChange={setTab} className="gap-4">
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-2xl p-1 sm:inline-flex sm:w-fit sm:rounded-full">
-          <TabsTrigger value="assigned" className="w-full px-2.5 sm:w-auto sm:px-3.5">
+          <TabsTrigger value="assigned" className="min-h-11 w-full px-2.5 sm:w-auto sm:px-3.5">
             Giảng viên giao ({data.assigned_exams.length})
           </TabsTrigger>
-          <TabsTrigger value="ai" className="w-full px-2.5 sm:w-auto sm:px-3.5">
+          <TabsTrigger value="ai" className="min-h-11 w-full px-2.5 sm:w-auto sm:px-3.5">
             AI ra đề ({data.ai_exams.length})
           </TabsTrigger>
-          <TabsTrigger value="bank" className="w-full px-2.5 sm:w-auto sm:px-3.5">
+          <TabsTrigger value="bank" className="min-h-11 w-full px-2.5 sm:w-auto sm:px-3.5">
             Kho luyện đề ({data.practice_bank.length})
           </TabsTrigger>
-          <TabsTrigger value="history" className="w-full px-2.5 sm:w-auto sm:px-3.5">
-            Lịch sử ({data.recent_attempts.length})
+          <TabsTrigger value="history" className="min-h-11 w-full px-2.5 sm:w-auto sm:px-3.5">
+            Lịch sử làm bài ({data.recent_attempts.length})
           </TabsTrigger>
         </TabsList>
 
@@ -372,8 +562,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <PaperCard
                   key={paper.id}
                   paper={paper}
+                  recentAttempts={data.recent_attempts}
                   busy={action.busy}
-                  onStart={handleStartPaper}
+                  onOpenModePicker={handleOpenModePicker}
+                  onRetryWrong={(id) => handleStartPaper(id, 'retry_wrong')}
                 />
               ))}
             </div>
@@ -413,8 +605,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <PaperCard
                   key={paper.id}
                   paper={paper}
+                  recentAttempts={data.recent_attempts}
                   busy={action.busy}
-                  onStart={handleStartPaper}
+                  onOpenModePicker={handleOpenModePicker}
+                  onRetryWrong={(id) => handleStartPaper(id, 'retry_wrong')}
                 />
               ))}
             </div>
@@ -430,12 +624,23 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 if (val) setTrackFilter(val as 'all' | ExamTrack);
               }}
               aria-label="Lọc theo kỳ thi"
+              className="flex-wrap"
             >
-              <ToggleGroupItem value="all">Tất cả</ToggleGroupItem>
-              <ToggleGroupItem value="ielts">IELTS</ToggleGroupItem>
-              <ToggleGroupItem value="toeic">TOEIC</ToggleGroupItem>
-              <ToggleGroupItem value="general">Giao tiếp</ToggleGroupItem>
-              <ToggleGroupItem value="cefr">CEFR</ToggleGroupItem>
+              <ToggleGroupItem value="all" className="min-h-11">
+                Tất cả
+              </ToggleGroupItem>
+              <ToggleGroupItem value="ielts" className="min-h-11">
+                IELTS
+              </ToggleGroupItem>
+              <ToggleGroupItem value="toeic" className="min-h-11">
+                TOEIC
+              </ToggleGroupItem>
+              <ToggleGroupItem value="general" className="min-h-11">
+                Giao tiếp
+              </ToggleGroupItem>
+              <ToggleGroupItem value="cefr" className="min-h-11">
+                CEFR
+              </ToggleGroupItem>
             </ToggleGroup>
 
             <ToggleGroup
@@ -445,12 +650,23 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 if (val) setSkillFilter(val as 'all' | ExamSkill);
               }}
               aria-label="Lọc theo kỹ năng"
+              className="flex-wrap"
             >
-              <ToggleGroupItem value="all">Mọi kỹ năng</ToggleGroupItem>
-              <ToggleGroupItem value="listening">Nghe</ToggleGroupItem>
-              <ToggleGroupItem value="reading">Đọc &amp; Từ vựng</ToggleGroupItem>
-              <ToggleGroupItem value="writing">Viết</ToggleGroupItem>
-              <ToggleGroupItem value="speaking">Nói</ToggleGroupItem>
+              <ToggleGroupItem value="all" className="min-h-11">
+                Mọi kỹ năng
+              </ToggleGroupItem>
+              <ToggleGroupItem value="listening" className="min-h-11">
+                Nghe (L)
+              </ToggleGroupItem>
+              <ToggleGroupItem value="reading" className="min-h-11">
+                Đọc (R)
+              </ToggleGroupItem>
+              <ToggleGroupItem value="writing" className="min-h-11">
+                Viết (W)
+              </ToggleGroupItem>
+              <ToggleGroupItem value="speaking" className="min-h-11">
+                Nói (S)
+              </ToggleGroupItem>
             </ToggleGroup>
           </div>
 
@@ -462,8 +678,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <PaperCard
                   key={paper.id}
                   paper={paper}
+                  recentAttempts={data.recent_attempts}
                   busy={action.busy}
-                  onStart={handleStartPaper}
+                  onOpenModePicker={handleOpenModePicker}
+                  onRetryWrong={(id) => handleStartPaper(id, 'retry_wrong')}
                 />
               ))}
             </div>
@@ -471,51 +689,389 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         </TabsContent>
 
         <TabsContent value="history">
-          {data.recent_attempts.length === 0 ? (
-            <Empty>Bạn chưa có lượt làm bài kiểm tra hoặc luyện đề nào.</Empty>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {data.recent_attempts.map((attempt) => (
-                <div
-                  key={attempt.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-xs"
-                >
-                  <div className="flex flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <IconFileCheck className="size-4 text-primary" aria-hidden="true" />
-                      <strong className="text-sm text-foreground">{attempt.paper_title}</strong>
-                      <Badge variant="outline">
-                        {attempt.attempt_mode === 'practice'
-                          ? 'Ôn luyện'
-                          : attempt.attempt_mode === 'retry_wrong'
-                            ? 'Ôn câu sai'
-                            : 'Thi bấm giờ'}
-                      </Badge>
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {fullDay(attempt.started_at)} ·{' '}
-                      {attempt.status === 'in_progress'
-                        ? 'Đang làm dở'
-                        : attempt.needs_teacher_review
-                          ? `Điểm tự động ${attempt.auto_score}/${attempt.max_score} · Chờ chấm tự luận`
-                          : `${attempt.total_score}/${attempt.max_score} điểm (${attempt.percent_score}%)`}
-                    </span>
-                  </div>
-                  <Button
-                    asChild
-                    variant={attempt.status === 'in_progress' ? 'default' : 'outline'}
-                    size="sm"
-                  >
-                    <Link to={`/student/de-thi/lam-bai/${attempt.id}`}>
-                      {attempt.status === 'in_progress' ? 'Làm tiếp' : 'Xem chi tiết'}
-                    </Link>
-                  </Button>
-                </div>
-              ))}
+          <div data-testid="exams-attempt-history" className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="group"
+                aria-label="Lọc trạng thái bài làm"
+                className="flex flex-wrap items-center gap-2"
+              >
+                {(
+                  [
+                    ['all', `Tất cả (${attemptCounts.all})`, 'exams-history-filter-all'],
+                    [
+                      'submitted',
+                      `Đã nộp (${attemptCounts.submitted})`,
+                      'exams-history-filter-submitted',
+                    ],
+                    [
+                      'in_progress',
+                      `Đang làm (${attemptCounts.inProgress})`,
+                      'exams-history-filter-in-progress',
+                    ],
+                  ] as const
+                ).map(([filterKey, label, testId]) => {
+                  const active = historyFilter === filterKey;
+                  return (
+                    <button
+                      key={filterKey}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={testId}
+                      onClick={() => setHistoryFilter(filterKey)}
+                      className={cn(
+                        'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                        active
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-card text-foreground hover:bg-muted',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          )}
+
+            {data.recent_attempts.length === 0 ? (
+              <Empty>Bạn chưa có lượt làm bài kiểm tra hoặc luyện đề nào.</Empty>
+            ) : filteredAttempts.length === 0 ? (
+              <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border bg-muted/25 p-5">
+                <p className="m-0 text-sm text-muted-foreground">
+                  Không có lượt làm bài nào thuộc trạng thái đang chọn.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setHistoryFilter('all')}
+                >
+                  Xem tất cả
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="hidden overflow-hidden rounded-2xl border border-border bg-card shadow-xs md:block">
+                  <Table aria-label="Lịch sử làm bài">
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead>Bài làm</TableHead>
+                        <TableHead>Kỹ năng</TableHead>
+                        <TableHead>Chế độ</TableHead>
+                        <TableHead>Thời gian</TableHead>
+                        <TableHead>Kết quả</TableHead>
+                        <TableHead className="text-right">
+                          <span className="sr-only">Thao tác</span>
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredAttempts.map((attempt) => {
+                        const title = formatExamPaperDisplay(attempt.paper_title).title;
+                        const skills = resolveExamAttemptSkills(attempt, papersById);
+                        const resultSummary = resolveExamAttemptResultSummary(attempt);
+                        const isResume = attempt.status === 'in_progress';
+                        return (
+                          <TableRow key={attempt.id} data-testid="exams-history-row">
+                            <TableCell className="max-w-xs">
+                              <div className="flex flex-col gap-0.5">
+                                <span className="font-semibold text-foreground">{title}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  {resolveExamTrackLabel(attempt.exam_track)} · {attempt.cefr_level}
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-xs text-foreground">
+                              {formatExamSkillListShort(skills)}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={
+                                  attempt.attempt_mode === 'exam' ||
+                                  attempt.attempt_mode === 'adaptive'
+                                    ? 'secondary'
+                                    : 'outline'
+                                }
+                              >
+                                {resolveExamAttemptModeLabel(attempt.attempt_mode)}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground tabular-nums">
+                              <div className="flex flex-col gap-0.5">
+                                <span className="text-foreground">
+                                  {fullDay(attempt.started_at)}
+                                </span>
+                                <span>{attempt.duration_minutes} phút</span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              <div className="flex flex-col items-start gap-1">
+                                <Badge variant={resultSummary.badgeVariant}>
+                                  {resultSummary.label}
+                                </Badge>
+                                {resultSummary.detail && (
+                                  <span className="text-xs text-muted-foreground">
+                                    {resultSummary.detail}
+                                  </span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button asChild variant={isResume ? 'default' : 'outline'} size="sm">
+                                <Link to={buildExamAttemptLaunchUrl(attempt.id)}>
+                                  {isResume ? 'Tiếp tục' : 'Xem lại'}
+                                </Link>
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <ol className="m-0 flex list-none flex-col gap-3 p-0 md:hidden">
+                  {filteredAttempts.map((attempt) => {
+                    const title = formatExamPaperDisplay(attempt.paper_title).title;
+                    const skills = resolveExamAttemptSkills(attempt, papersById);
+                    const resultSummary = resolveExamAttemptResultSummary(attempt);
+                    const isResume = attempt.status === 'in_progress';
+                    return (
+                      <li
+                        key={attempt.id}
+                        data-testid="exams-history-mobile-card"
+                        className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-xs"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <strong className="break-words text-sm font-semibold text-foreground">
+                              {title}
+                            </strong>
+                            <span className="text-xs text-muted-foreground">
+                              {resolveExamTrackLabel(attempt.exam_track)} · {attempt.cefr_level}
+                            </span>
+                          </div>
+                          <Badge variant={resultSummary.badgeVariant} className="shrink-0">
+                            {resultSummary.label}
+                          </Badge>
+                        </div>
+
+                        <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                          <div className="flex flex-col gap-0.5">
+                            <dt className="text-muted-foreground">Kỹ năng</dt>
+                            <dd className="m-0 font-medium text-foreground">
+                              {formatExamSkillListShort(skills)}
+                            </dd>
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <dt className="text-muted-foreground">Chế độ</dt>
+                            <dd className="m-0 font-medium text-foreground">
+                              {resolveExamAttemptModeLabel(attempt.attempt_mode)}
+                            </dd>
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <dt className="text-muted-foreground">Thời gian</dt>
+                            <dd className="m-0 font-medium text-foreground tabular-nums">
+                              {fullDay(attempt.started_at)}
+                            </dd>
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <dt className="text-muted-foreground">Kết quả</dt>
+                            <dd className="m-0 font-medium text-foreground tabular-nums">
+                              {resultSummary.detail ?? resultSummary.label}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        <Button
+                          asChild
+                          variant={isResume ? 'default' : 'outline'}
+                          size="sm"
+                          className="w-full"
+                        >
+                          <Link to={buildExamAttemptLaunchUrl(attempt.id)}>
+                            {isResume ? 'Tiếp tục' : 'Xem lại'}
+                          </Link>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            )}
+          </div>
         </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={Boolean(modePicker)}
+        onOpenChange={(open) => {
+          if (!open && !action.busy) setModePicker(null);
+        }}
+      >
+        <DialogContent
+          workspaceShell="learner"
+          data-testid="exam-mode-selector-dialog"
+          className="sm:max-w-md"
+        >
+          <DialogHeader>
+            <DialogTitle>Chọn chế độ làm bài</DialogTitle>
+            {modePicker && pickerDisplay && (
+              <DialogDescription className="tabular-nums">
+                {pickerDisplay.title} ({modePicker.paper.question_count} câu,{' '}
+                {modePicker.paper.duration_minutes} phút)
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          {modePicker && (
+            <div className="flex flex-col gap-4">
+              {actionErrorText && <Notice error>{actionErrorText}</Notice>}
+              {pickerShortcuts.length > 1 && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-semibold text-foreground">Bắt đầu từ kỹ năng</span>
+                  <div
+                    role="group"
+                    aria-label="Chọn phạm vi bắt đầu"
+                    className="flex flex-wrap gap-2"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={modePicker.focusSkill === null}
+                      onClick={() =>
+                        setModePicker((prev) => (prev ? { ...prev, focusSkill: null } : null))
+                      }
+                      className={cn(
+                        'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        modePicker.focusSkill === null
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-card text-foreground hover:bg-muted',
+                      )}
+                    >
+                      Toàn bộ đề
+                    </button>
+                    {pickerShortcuts.map((shortcut) => {
+                      const selected = modePicker.focusSkill === shortcut.skill;
+                      return (
+                        <button
+                          key={shortcut.skill}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setModePicker((prev) =>
+                              prev ? { ...prev, focusSkill: shortcut.skill } : null,
+                            )
+                          }
+                          className={cn(
+                            'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                            selected
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-card text-foreground hover:bg-muted',
+                          )}
+                        >
+                          {shortcut.chipLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div role="group" aria-label="Chế độ làm bài" className="grid gap-2.5">
+                <button
+                  type="button"
+                  disabled={pickerExamBlocked}
+                  aria-pressed={modePicker.mode === 'exam'}
+                  data-testid="exam-mode-option-exam"
+                  onClick={() => setModePicker((prev) => (prev ? { ...prev, mode: 'exam' } : null))}
+                  className={cn(
+                    'flex min-h-11 cursor-pointer flex-col gap-1 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                    modePicker.mode === 'exam'
+                      ? 'border-primary bg-learner-teal-soft/50'
+                      : 'border-border bg-card hover:bg-muted/50',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-foreground">
+                      {examModeMeta.label}
+                    </span>
+                    <Badge variant="secondary" className="tabular-nums">
+                      {modePicker.paper.is_timed
+                        ? `Bấm giờ ${modePicker.paper.duration_minutes} phút`
+                        : 'Không bấm giờ'}
+                    </Badge>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {pickerExamBlocked
+                      ? 'Đã hết lượt thi thử cho đề giảng viên giao.'
+                      : examModeMeta.shortDescription}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!pickerPracticeAllowed}
+                  aria-pressed={modePicker.mode === 'practice'}
+                  data-testid="exam-mode-option-practice"
+                  onClick={() =>
+                    setModePicker((prev) => (prev ? { ...prev, mode: 'practice' } : null))
+                  }
+                  className={cn(
+                    'flex min-h-11 cursor-pointer flex-col gap-1 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                    modePicker.mode === 'practice'
+                      ? 'border-primary bg-learner-teal-soft/50'
+                      : 'border-border bg-card hover:bg-muted/50',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-foreground">
+                      {practiceModeMeta.label}
+                    </span>
+                    <Badge variant="outline">Tự do tốc độ</Badge>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {!pickerPracticeAllowed
+                      ? 'Hoàn thành 1 lượt thi thử trước khi mở chế độ luyện tập.'
+                      : practiceModeMeta.shortDescription}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={action.busy}
+              onClick={() => setModePicker(null)}
+            >
+              Hủy
+            </Button>
+            {modePicker && (
+              <Button
+                type="button"
+                disabled={
+                  action.busy ||
+                  (modePicker.mode === 'exam' && pickerExamBlocked) ||
+                  (modePicker.mode === 'practice' && !pickerPracticeAllowed)
+                }
+                data-testid="exam-mode-confirm-btn"
+                onClick={() =>
+                  handleStartPaper(modePicker.paper.id, modePicker.mode, modePicker.focusSkill)
+                }
+              >
+                <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
+                {action.busy
+                  ? 'Đang khởi tạo…'
+                  : modePicker.mode === 'exam'
+                    ? 'Bắt đầu Thi thử'
+                    : 'Bắt đầu Luyện tập'}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={catDialogOpen} onOpenChange={handleCatDialogOpenChange}>
         <DialogContent workspaceShell="learner" className="sm:max-w-md">

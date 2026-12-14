@@ -25,6 +25,7 @@ export default defineConfig(baseConfig, {
     '**/public-catalog.spec.ts',
     '**/learner-kanban.spec.ts',
     '**/learner-study-loop.spec.ts',
+    '**/learning-loop-3-sprints.spec.ts',
     '**/messaging-support.spec.ts',
     '**/public-design.spec.ts',
     '**/quality-period.spec.ts',

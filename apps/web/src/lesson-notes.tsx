@@ -26,6 +26,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { ClickableTextWithLookup } from '@/components/word-lookup-popover';
 import { Input as TextInput } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
@@ -260,12 +261,48 @@ export function StructuredNoteDetails({
                     )}
                   </div>
                   <p>
-                    <strong>Nói/viết chưa chuẩn:</strong> <span>{item.learner_expression}</span>
+                    <strong>Nói/viết chưa chuẩn:</strong>{' '}
+                    {studentEnrollmentId ? (
+                      <ClickableTextWithLookup
+                        text={item.learner_expression}
+                        enrollmentId={studentEnrollmentId}
+                        skill={skill}
+                        sourceLabel="Lỗi buổi học 1–1"
+                        onWordSaved={() => setSavedNotice('Đã lưu từ vào sổ tay ôn tập.')}
+                      />
+                    ) : (
+                      <span>{item.learner_expression}</span>
+                    )}
                   </p>
                   <p>
-                    <strong>Diễn đạt đúng:</strong> <span>{item.corrected_expression}</span>
+                    <strong>Diễn đạt đúng:</strong>{' '}
+                    {studentEnrollmentId ? (
+                      <ClickableTextWithLookup
+                        text={item.corrected_expression}
+                        enrollmentId={studentEnrollmentId}
+                        skill={skill}
+                        sourceLabel="Diễn đạt chuẩn buổi 1–1"
+                        onWordSaved={() => setSavedNotice('Đã lưu từ vào sổ tay ôn tập.')}
+                      />
+                    ) : (
+                      <span>{item.corrected_expression}</span>
+                    )}
                   </p>
-                  {item.explanation && <p className="muted">{item.explanation}</p>}
+                  {item.explanation && (
+                    <p className="muted">
+                      {studentEnrollmentId ? (
+                        <ClickableTextWithLookup
+                          text={item.explanation}
+                          enrollmentId={studentEnrollmentId}
+                          skill={skill}
+                          sourceLabel="Nhận xét buổi học 1–1"
+                          onWordSaved={() => setSavedNotice('Đã lưu từ vào sổ tay ôn tập.')}
+                        />
+                      ) : (
+                        item.explanation
+                      )}
+                    </p>
+                  )}
                 </li>
               );
             })}
@@ -280,7 +317,19 @@ export function StructuredNoteDetails({
               <li key={item.id}>
                 <div className="lesson-structured-head">
                   <p style={{ margin: 0 }}>
-                    <strong>{item.phrase}</strong>
+                    <strong>
+                      {studentEnrollmentId ? (
+                        <ClickableTextWithLookup
+                          text={item.phrase}
+                          enrollmentId={studentEnrollmentId}
+                          skill="speaking"
+                          sourceLabel="Ghi nhớ buổi học 1–1"
+                          onWordSaved={() => setSavedNotice('Đã lưu từ vào sổ tay ôn tập.')}
+                        />
+                      ) : (
+                        item.phrase
+                      )}
+                    </strong>
                   </p>
                   {studentEnrollmentId && (
                     <button
@@ -302,7 +351,21 @@ export function StructuredNoteDetails({
                     </button>
                   )}
                 </div>
-                {item.usage_note && <p className="muted">{item.usage_note}</p>}
+                {item.usage_note && (
+                  <p className="muted">
+                    {studentEnrollmentId ? (
+                      <ClickableTextWithLookup
+                        text={item.usage_note}
+                        enrollmentId={studentEnrollmentId}
+                        skill="speaking"
+                        sourceLabel="Ghi nhớ buổi học 1–1"
+                        onWordSaved={() => setSavedNotice('Đã lưu từ vào sổ tay ôn tập.')}
+                      />
+                    ) : (
+                      item.usage_note
+                    )}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
@@ -331,13 +394,24 @@ function NoteContent({
   studentEnrollmentId?: string | undefined;
 }) {
   return (
-    <div className="lesson-note-content">
+    <div className="lesson-note-content" data-testid="lesson-note-content">
       {(['summary', 'strengths', 'improvements'] as const).map(
         (name) =>
           note[name] && (
             <div key={name}>
               <h3>{labels[name]}</h3>
-              <p>{note[name]}</p>
+              <p>
+                {studentEnrollmentId ? (
+                  <ClickableTextWithLookup
+                    text={note[name]}
+                    enrollmentId={studentEnrollmentId}
+                    skill="speaking"
+                    sourceLabel="Nhận xét buổi học 1–1"
+                  />
+                ) : (
+                  note[name]
+                )}
+              </p>
             </div>
           ),
       )}

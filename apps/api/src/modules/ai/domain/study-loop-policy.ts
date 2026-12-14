@@ -11,6 +11,8 @@ import type {
   StudyActivityCountsByKind,
   StudyActivityItemView,
   StudyActivityKind,
+  StudySummaryDailyActivity14dItem,
+  StudySummaryInProgressItem,
 } from '../ai-practice.dto';
 
 export type RoadmapPhase =
@@ -309,6 +311,193 @@ export function computeActivityHeatmapWindow(now: Date, weeks = 36): ActivityHea
     untilExclusiveIso: new Date(`${nextDayKey}T00:00:00+07:00`).toISOString(),
     weeks: safeWeeks,
   };
+}
+
+export const LONG_TERM_STABILITY_DAYS = 21;
+
+export interface VocabStabilityBuckets {
+  long_term_mastered_count: number;
+  learning_count: number;
+}
+
+export function computeVocabStabilityBuckets(
+  cards: ReadonlyArray<{ status: string; fsrs_stability: number }>,
+  thresholdDays = LONG_TERM_STABILITY_DAYS,
+): VocabStabilityBuckets {
+  let longTermMastered = 0;
+  let learning = 0;
+  for (const card of cards) {
+    if (card.status === 'archived') continue;
+    const stability = Number.isFinite(card.fsrs_stability) ? card.fsrs_stability : 0;
+    if (stability >= thresholdDays) {
+      longTermMastered += 1;
+    } else if (card.status === 'active') {
+      learning += 1;
+    }
+  }
+  return {
+    long_term_mastered_count: longTermMastered,
+    learning_count: learning,
+  };
+}
+
+export interface DailyActivity14dWindow {
+  startDate: string;
+  endDate: string;
+  sinceIso: string;
+  untilExclusiveIso: string;
+}
+
+export function computeDailyActivity14dWindow(now: Date): DailyActivity14dWindow {
+  const endDate = toVietnamDateKey(now);
+  const startDate = shiftCalendarDate(endDate, -13);
+  const nextDayKey = shiftCalendarDate(endDate, 1);
+  return {
+    startDate,
+    endDate,
+    sinceIso: new Date(`${startDate}T00:00:00+07:00`).toISOString(),
+    untilExclusiveIso: new Date(`${nextDayKey}T00:00:00+07:00`).toISOString(),
+  };
+}
+
+export interface RawDailyActivityEvent {
+  occurred_at: Date | string;
+  kind:
+    | 'lesson'
+    | 'assignment'
+    | 'ai_practice'
+    | 'review_log'
+    | 'exam'
+    | 'ai_conversation'
+    | 'pce_evaluation';
+}
+
+export function computeDailyActivity14d(
+  events: readonly RawDailyActivityEvent[],
+  now: Date,
+): StudySummaryDailyActivity14dItem[] {
+  const { startDate, endDate } = computeDailyActivity14dWindow(now);
+  const buckets = new Map<string, StudySummaryDailyActivity14dItem>();
+
+  for (let i = 0; i < 14; i += 1) {
+    const date = shiftCalendarDate(startDate, i);
+    buckets.set(date, {
+      date,
+      lesson_1v1: 0,
+      homework: 0,
+      vocab: 0,
+      ai_practice: 0,
+      exam: 0,
+      total: 0,
+    });
+  }
+
+  for (const ev of events) {
+    let key: string;
+    try {
+      key = toVietnamDateKey(ev.occurred_at);
+    } catch {
+      continue;
+    }
+    if (key < startDate || key > endDate) continue;
+    const day = buckets.get(key);
+    if (!day) continue;
+    switch (ev.kind) {
+      case 'lesson':
+        day.lesson_1v1 += 1;
+        break;
+      case 'assignment':
+        day.homework += 1;
+        break;
+      case 'review_log':
+        day.vocab += 1;
+        break;
+      case 'ai_practice':
+      case 'ai_conversation':
+        day.ai_practice += 1;
+        break;
+      case 'exam':
+      case 'pce_evaluation':
+        day.exam += 1;
+        break;
+    }
+    day.total += 1;
+  }
+
+  return [...buckets.values()];
+}
+
+export interface RawInProgressExamAttempt {
+  id: string;
+  paper_title: string;
+  attempt_mode: string;
+  answered_count: number;
+  total_questions: number;
+  started_at: string;
+}
+
+export interface RawInProgressPracticeSession {
+  id: string;
+  enrollment_id: string;
+  skill: PracticeSkill;
+  topic_title: string;
+  status: string;
+  created_at: string;
+}
+
+const EXAM_MODE_LABELS_VI: Readonly<Record<string, string>> = {
+  exam: 'Thi thử',
+  practice: 'Luyện tập',
+  retry_wrong: 'Làm lại câu sai',
+  adaptive: 'Đề thích ứng',
+};
+
+export function buildInProgressStudyItems(input: {
+  enrollmentId: string;
+  examAttempts: readonly RawInProgressExamAttempt[];
+  practiceSessions: readonly RawInProgressPracticeSession[];
+  limit?: number;
+}): StudySummaryInProgressItem[] {
+  const maxItems = Math.max(0, Math.min(10, Math.trunc(input.limit ?? 4)));
+  const items: StudySummaryInProgressItem[] = [];
+
+  for (const attempt of input.examAttempts) {
+    const modeLabel = EXAM_MODE_LABELS_VI[attempt.attempt_mode] ?? 'Luyện đề';
+    const progressPart =
+      attempt.total_questions > 0
+        ? `Đã làm ${Math.max(0, Math.min(attempt.answered_count, attempt.total_questions))}/${attempt.total_questions} câu`
+        : 'Đang làm dở';
+    items.push({
+      kind: 'exam',
+      id: attempt.id,
+      title: attempt.paper_title.trim() || 'Bài luyện đề',
+      subtitle: `${modeLabel} · ${progressPart}`,
+      href: `/student/de-thi/lam-bai/${attempt.id}`,
+      started_at: attempt.started_at,
+    });
+  }
+
+  for (const session of input.practiceSessions) {
+    const skillLabel = SKILL_NAMES_VI[session.skill];
+    const cleanTitle = session.topic_title.trim() || `Tự luyện ${skillLabel}`;
+    const stateLabel = session.status === 'in_progress' ? 'Đang làm dở' : 'Chưa hoàn thành';
+    items.push({
+      kind: 'ai_practice',
+      id: session.id,
+      title: cleanTitle,
+      subtitle: `Tự luyện ${skillLabel} · ${stateLabel}`,
+      href: `/student/tu-luyen?ho-so=${encodeURIComponent(input.enrollmentId)}&phien=${encodeURIComponent(session.id)}`,
+      started_at: session.created_at,
+    });
+  }
+
+  items.sort((a, b) => {
+    const timeDiff = Date.parse(b.started_at) - Date.parse(a.started_at);
+    if (Number.isFinite(timeDiff) && timeDiff !== 0) return timeDiff;
+    return b.id.localeCompare(a.id);
+  });
+
+  return items.slice(0, maxItems);
 }
 
 export function computeActivityHeatmap(

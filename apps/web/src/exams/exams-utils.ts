@@ -781,3 +781,276 @@ export function formatExamPaperDisplay(
 
   return { title, summary, attribution };
 }
+
+export const EXAM_SHORTCUT_SKILL_ORDER: readonly ExamSkill[] = [
+  'listening',
+  'reading',
+  'writing',
+  'speaking',
+];
+
+export const EXAM_SKILL_SHORT_CODES: Readonly<Record<ExamSkill, 'L' | 'R' | 'W' | 'S'>> = {
+  listening: 'L',
+  reading: 'R',
+  writing: 'W',
+  speaking: 'S',
+};
+
+export const EXAM_SKILL_SHORT_LABELS: Readonly<Record<ExamSkill, string>> = {
+  listening: 'Nghe',
+  reading: 'Đọc',
+  writing: 'Viết',
+  speaking: 'Nói',
+};
+
+export type ExamLaunchMode = 'exam' | 'practice';
+
+export type ExamHistoryStatusFilter = 'all' | 'submitted' | 'in_progress';
+
+export interface ExamSkillShortcut {
+  skill: ExamSkill;
+  code: 'L' | 'R' | 'W' | 'S';
+  label: string;
+  chipLabel: string;
+  bestPercent: number | null;
+  scoreDisplay: string;
+}
+
+export interface ExamAttemptModeMeta {
+  mode: ExamAttempt['attempt_mode'];
+  label: string;
+  shortDescription: string;
+  countsTowardProgress: boolean;
+}
+
+const ATTEMPT_MODE_META: Readonly<Record<ExamAttempt['attempt_mode'], ExamAttemptModeMeta>> = {
+  exam: {
+    mode: 'exam',
+    label: 'Thi thử',
+    shortDescription: 'Bấm giờ làm bài và tính vào xu hướng tiến bộ.',
+    countsTowardProgress: true,
+  },
+  practice: {
+    mode: 'practice',
+    label: 'Luyện tập',
+    shortDescription: 'Không giới hạn thời gian, thoải mái ôn từng kỹ năng.',
+    countsTowardProgress: false,
+  },
+  retry_wrong: {
+    mode: 'retry_wrong',
+    label: 'Ôn câu sai',
+    shortDescription: 'Làm lại các câu từng trả lời chưa đúng.',
+    countsTowardProgress: false,
+  },
+  adaptive: {
+    mode: 'adaptive',
+    label: 'Thích ứng',
+    shortDescription: 'Độ khó tự điều chỉnh theo từng câu trả lời.',
+    countsTowardProgress: true,
+  },
+};
+
+export function resolveExamAttemptModeMeta(mode: ExamAttempt['attempt_mode']): ExamAttemptModeMeta {
+  return ATTEMPT_MODE_META[mode];
+}
+
+export function resolveExamAttemptModeLabel(mode: ExamAttempt['attempt_mode']): string {
+  return ATTEMPT_MODE_META[mode].label;
+}
+
+export function isSubmittedExamAttemptStatus(status: ExamAttempt['status']): boolean {
+  return status === 'submitted' || status === 'graded' || status === 'expired';
+}
+
+export function filterExamAttemptsByStatus<T extends Pick<ExamAttempt, 'status'>>(
+  attempts: readonly T[],
+  filter: ExamHistoryStatusFilter,
+): T[] {
+  if (filter === 'all') return [...attempts];
+  if (filter === 'in_progress') {
+    return attempts.filter((attempt) => attempt.status === 'in_progress');
+  }
+  return attempts.filter((attempt) => isSubmittedExamAttemptStatus(attempt.status));
+}
+
+export function countExamAttemptsByStatus(attempts: readonly Pick<ExamAttempt, 'status'>[]): {
+  all: number;
+  submitted: number;
+  inProgress: number;
+} {
+  let submitted = 0;
+  let inProgress = 0;
+  for (const attempt of attempts) {
+    if (attempt.status === 'in_progress') {
+      inProgress += 1;
+    } else if (isSubmittedExamAttemptStatus(attempt.status)) {
+      submitted += 1;
+    }
+  }
+  return {
+    all: attempts.length,
+    submitted,
+    inProgress,
+  };
+}
+
+export function getResumableExamAttempts<
+  T extends Pick<ExamAttempt, 'id' | 'status' | 'started_at'>,
+>(attempts: readonly T[], limit = 3): T[] {
+  const maxItems = Math.max(0, Math.trunc(limit));
+  if (maxItems === 0) return [];
+  return [...attempts]
+    .filter((attempt) => attempt.status === 'in_progress')
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+    .slice(0, maxItems);
+}
+
+function isExamSkill(value: string): value is ExamSkill {
+  return (
+    value === 'listening' || value === 'reading' || value === 'writing' || value === 'speaking'
+  );
+}
+
+export function derivePaperSkillShortcuts(
+  paper: Pick<ExamPaperSummary, 'id' | 'focus_skills' | 'best_percent'>,
+  attempts: readonly Pick<
+    ExamAttempt,
+    'paper_id' | 'status' | 'percent_score' | 'post_submit_summary'
+  >[],
+): ExamSkillShortcut[] {
+  const orderedSkills = EXAM_SHORTCUT_SKILL_ORDER.filter((skill) =>
+    paper.focus_skills.includes(skill),
+  );
+  if (orderedSkills.length === 0) return [];
+
+  const finishedPaperAttempts = attempts.filter(
+    (attempt) => attempt.paper_id === paper.id && isSubmittedExamAttemptStatus(attempt.status),
+  );
+  const isSingleSkillPaper = orderedSkills.length === 1;
+
+  return orderedSkills.map((skill) => {
+    const perSkillScores: number[] = [];
+    for (const attempt of finishedPaperAttempts) {
+      const raw = attempt.post_submit_summary?.skill_percents?.[skill];
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        perSkillScores.push(Math.min(100, Math.max(0, Math.round(raw))));
+      }
+    }
+
+    let bestPercent: number | null = null;
+    if (perSkillScores.length > 0) {
+      bestPercent = Math.max(...perSkillScores);
+    } else if (isSingleSkillPaper) {
+      const attemptScores = finishedPaperAttempts
+        .map((attempt) => attempt.percent_score)
+        .filter((score) => typeof score === 'number' && Number.isFinite(score))
+        .map((score) => Math.min(100, Math.max(0, Math.round(score))));
+      if (attemptScores.length > 0) {
+        bestPercent = Math.max(...attemptScores);
+      } else if (typeof paper.best_percent === 'number' && Number.isFinite(paper.best_percent)) {
+        bestPercent = Math.min(100, Math.max(0, Math.round(paper.best_percent)));
+      }
+    }
+
+    const code = EXAM_SKILL_SHORT_CODES[skill];
+    const label = EXAM_SKILL_SHORT_LABELS[skill];
+    return {
+      skill,
+      code,
+      label,
+      chipLabel: `${label} (${code})`,
+      bestPercent,
+      scoreDisplay: bestPercent !== null ? `${bestPercent}%` : '—',
+    };
+  });
+}
+
+export function resolveExamAttemptSkills(
+  attempt: Pick<ExamAttempt, 'paper_id' | 'adaptive_summary' | 'post_submit_summary'>,
+  papersById?: ReadonlyMap<string, Pick<ExamPaperSummary, 'focus_skills'>>,
+): ExamSkill[] {
+  const adaptiveSkills = attempt.adaptive_summary?.focus_skills;
+  if (adaptiveSkills && adaptiveSkills.length > 0) {
+    return EXAM_SHORTCUT_SKILL_ORDER.filter((skill) =>
+      (adaptiveSkills as readonly string[]).includes(skill),
+    );
+  }
+
+  const summaryKeys = Object.keys(attempt.post_submit_summary?.skill_percents ?? {}).filter(
+    isExamSkill,
+  );
+  if (summaryKeys.length > 0) {
+    return EXAM_SHORTCUT_SKILL_ORDER.filter((skill) => summaryKeys.includes(skill));
+  }
+
+  const paperSkills = papersById?.get(attempt.paper_id)?.focus_skills ?? [];
+  if (paperSkills.length > 0) {
+    return EXAM_SHORTCUT_SKILL_ORDER.filter((skill) => paperSkills.includes(skill));
+  }
+
+  return [];
+}
+
+export function formatExamSkillListShort(skills: readonly ExamSkill[]): string {
+  if (skills.length === 0) return '—';
+  return skills
+    .map((skill) => `${EXAM_SKILL_SHORT_LABELS[skill]} (${EXAM_SKILL_SHORT_CODES[skill]})`)
+    .join(', ');
+}
+
+export function canPracticeExamPaper(
+  paper: Pick<ExamPaperSummary, 'visibility' | 'source_type' | 'attempts_count'>,
+): boolean {
+  return paper.visibility !== 'assigned' || paper.attempts_count > 0;
+}
+
+export function buildExamAttemptLaunchUrl(
+  attemptId: string,
+  focusSkill?: ExamSkill | null,
+): string {
+  const base = `/student/de-thi/lam-bai/${encodeURIComponent(attemptId)}`;
+  return focusSkill ? `${base}?ky-nang=${encodeURIComponent(focusSkill)}` : base;
+}
+
+export function parseFocusSkillParam(raw: string | null | undefined): ExamSkill | null {
+  if (!raw) return null;
+  const clean = raw.trim().toLowerCase();
+  return isExamSkill(clean) ? clean : null;
+}
+
+export function resolveExamAttemptResultSummary(
+  attempt: Pick<
+    ExamAttempt,
+    | 'status'
+    | 'needs_teacher_review'
+    | 'auto_score'
+    | 'total_score'
+    | 'max_score'
+    | 'percent_score'
+    | 'passed'
+  >,
+): {
+  label: string;
+  detail: string | null;
+  badgeVariant: 'warning' | 'info' | 'success' | 'secondary';
+} {
+  if (attempt.status === 'in_progress') {
+    return {
+      label: 'Đang làm',
+      detail: null,
+      badgeVariant: 'warning',
+    };
+  }
+  if (attempt.needs_teacher_review) {
+    return {
+      label: `${attempt.auto_score}/${attempt.max_score} điểm`,
+      detail: 'Chờ chấm tự luận',
+      badgeVariant: 'info',
+    };
+  }
+  return {
+    label: `${attempt.percent_score}%`,
+    detail: `${attempt.total_score}/${attempt.max_score} điểm`,
+    badgeVariant: attempt.passed ? 'success' : 'secondary',
+  };
+}

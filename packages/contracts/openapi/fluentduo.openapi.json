@@ -71223,6 +71223,16 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "long_term_mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "learning_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -71351,6 +71361,100 @@
                         "required": [
                           "date",
                           "activity_count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "daily_activity_14d": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string"
+                          },
+                          "lesson_1v1": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "homework": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "vocab": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "ai_practice": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "exam": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "total": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "lesson_1v1",
+                          "homework",
+                          "vocab",
+                          "ai_practice",
+                          "exam",
+                          "total"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "in_progress_items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "exam",
+                              "ai_practice"
+                            ]
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": "string"
+                          },
+                          "href": {
+                            "type": "string"
+                          },
+                          "started_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "title",
+                          "subtitle",
+                          "href",
+                          "started_at"
                         ],
                         "additionalProperties": false
                       }
@@ -71709,6 +71813,328 @@
                     "to",
                     "total_count",
                     "counts_by_kind",
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AI self-practice"
+        ]
+      }
+    },
+    "/api/v1/ai-practice/dictionary": {
+      "get": {
+        "operationId": "AiPracticeController_lookupDictionary",
+        "parameters": [
+          {
+            "name": "word",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "word": {
+                      "type": "string"
+                    },
+                    "normalized": {
+                      "type": "string"
+                    },
+                    "ipa": {
+                      "type": "string"
+                    },
+                    "audio_hint": {
+                      "type": "object",
+                      "properties": {
+                        "us": {
+                          "type": "string"
+                        },
+                        "uk": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "us",
+                        "uk"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pos": {
+                      "type": "string"
+                    },
+                    "primary_meaning_vi": {
+                      "type": "string"
+                    },
+                    "meanings": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pos": {
+                            "type": "string"
+                          },
+                          "definition_vi": {
+                            "type": "string"
+                          },
+                          "example_en": {
+                            "type": "string"
+                          },
+                          "example_vi": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pos",
+                          "definition_vi",
+                          "example_en",
+                          "example_vi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "collocations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "phrase": {
+                            "type": "string"
+                          },
+                          "meaning_vi": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "phrase",
+                          "meaning_vi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "word_family": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "vietnamese_pitfall": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "lexicon",
+                        "ai_live",
+                        "fallback"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "word",
+                    "normalized",
+                    "ipa",
+                    "audio_hint",
+                    "pos",
+                    "primary_meaning_vi",
+                    "meanings",
+                    "collocations",
+                    "word_family",
+                    "vietnamese_pitfall",
+                    "source"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "AI self-practice"
+        ]
+      }
+    },
+    "/api/v1/ai-practice/sentence-drills": {
+      "get": {
+        "operationId": "AiPracticeController_sentenceDrills",
+        "parameters": [
+          {
+            "name": "enrollment_id",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 6,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enrollment_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "english": {
+                            "type": "string"
+                          },
+                          "vietnamese": {
+                            "type": "string"
+                          },
+                          "tokens": {
+                            "minItems": 3,
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "focus_tag": {
+                            "type": "string"
+                          },
+                          "source_kind": {
+                            "type": "string",
+                            "enum": [
+                              "lesson_error",
+                              "review_card",
+                              "goal",
+                              "starter"
+                            ]
+                          },
+                          "source_label": {
+                            "type": "string"
+                          },
+                          "hint": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "english",
+                          "vietnamese",
+                          "tokens",
+                          "focus_tag",
+                          "source_kind",
+                          "source_label",
+                          "hint"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "enrollment_id",
                     "items"
                   ],
                   "additionalProperties": false
@@ -85396,6 +85822,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "long_term_mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "learning_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "box_counts": {
                           "type": "object",
                           "properties": {
@@ -85981,6 +86417,16 @@
                           "maximum": 9007199254740991
                         },
                         "archived_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "long_term_mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "learning_count": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -86574,6 +87020,16 @@
                           "maximum": 9007199254740991
                         },
                         "archived_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "long_term_mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "learning_count": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -87179,6 +87635,16 @@
                           "maximum": 9007199254740991
                         },
                         "archived_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "long_term_mastered_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "learning_count": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991

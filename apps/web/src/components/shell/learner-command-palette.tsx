@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import {
   IconAlertTriangle,
   IconArrowRight,
+  IconBook2,
   IconCalendarEvent,
   IconCards,
   IconCommand,
@@ -18,6 +19,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { WordLookupCard } from '@/components/word-lookup-popover';
+import { isEnglishLookupQuery, normalizeLookupTerm } from '@/lib/dictionary-api';
 import { cn } from '@/lib/utils';
 import { allPendingAssignments } from '@/today-tasks';
 import { buildCommandAttentionItems, type CommandAttentionItem } from './learner-command-utils';
@@ -105,9 +108,18 @@ export function LearnerCommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const [attentionItems, setAttentionItems] = useState<CommandAttentionItem[]>([]);
   const [attentionLoaded, setAttentionLoaded] = useState(false);
+  const [resolvedEnrollmentId, setResolvedEnrollmentId] = useState<string | null>(enrollmentId);
+  const [activeLookupWord, setActiveLookupWord] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    setResolvedEnrollmentId(enrollmentId);
+  }, [enrollmentId]);
+
+  useEffect(() => {
+    if (!open) {
+      setActiveLookupWord(null);
+      return;
+    }
     const ac = new AbortController();
     let active = true;
 
@@ -122,6 +134,10 @@ export function LearnerCommandPalette({
         } catch {
           if (ac.signal.aborted) return;
         }
+      }
+
+      if (active) {
+        setResolvedEnrollmentId(targetEnrollment);
       }
 
       if (!targetEnrollment) {
@@ -193,6 +209,18 @@ export function LearnerCommandPalette({
 
   const qLower = query.trim().toLowerCase();
   const qFolded = normalizeSearchText(qLower);
+  const lookupCandidate = isEnglishLookupQuery(query) ? normalizeLookupTerm(query) : '';
+  const effectiveEnrollmentId = enrollmentId ?? resolvedEnrollmentId;
+
+  useEffect(() => {
+    if (
+      activeLookupWord &&
+      (!lookupCandidate || activeLookupWord.toLowerCase() !== lookupCandidate.toLowerCase())
+    ) {
+      setActiveLookupWord(null);
+    }
+  }, [activeLookupWord, lookupCandidate]);
+
   const matchesQuery = (text: string | undefined) => {
     if (!text) return false;
     return text.toLowerCase().includes(qLower) || normalizeSearchText(text).includes(qFolded);
@@ -237,7 +265,7 @@ export function LearnerCommandPalette({
             </span>
           </div>
           <DialogDescription className="text-xs text-muted-foreground">
-            Ưu tiên việc cần xử lý ngay hoặc nhảy nhanh tới màn hình học bất kỳ.
+            Nhảy nhanh tới màn hình học hoặc gõ từ tiếng Anh để tra nghĩa và lưu vào sổ từ.
           </DialogDescription>
         </DialogHeader>
 
@@ -255,13 +283,55 @@ export function LearnerCommandPalette({
               type="text"
               value={query}
               onChange={(ev) => onQueryChange(ev.target.value)}
-              placeholder="Gõ Kanban, Nghe, Đề thi, Năng lực..."
-              aria-label="Tìm nhanh bài học và màn hình"
+              onKeyDown={(ev) => {
+                if (ev.key === 'Enter' && lookupCandidate) {
+                  ev.preventDefault();
+                  setActiveLookupWord(lookupCandidate);
+                }
+              }}
+              placeholder="Tìm tính năng hoặc tra từ tiếng Anh…"
+              aria-label="Tìm tính năng hoặc tra từ tiếng Anh"
               className="min-h-11 pl-9"
             />
           </div>
 
           <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-0.5">
+            {lookupCandidate && (
+              <section
+                aria-label="Tra từ tiếng Anh nhanh"
+                data-testid="command-palette-dictionary-section"
+                className="flex flex-col gap-2"
+              >
+                <p className="text-xs font-semibold text-muted-foreground">Tra từ nhanh</p>
+                {activeLookupWord &&
+                activeLookupWord.toLowerCase() === lookupCandidate.toLowerCase() ? (
+                  <div className="rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4">
+                    <WordLookupCard
+                      word={activeLookupWord}
+                      enrollmentId={effectiveEnrollmentId}
+                      skill="reading"
+                      sourceLabel="Tra nhanh Ctrl+K"
+                      onClose={() => setActiveLookupWord(null)}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="command-palette-lookup-btn"
+                    onClick={() => setActiveLookupWord(lookupCandidate)}
+                    className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-[10px] border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-3.5 py-2.5 text-left text-sm font-semibold text-[color:var(--learner-accent-ink)] transition-colors hover:bg-learner-teal-soft focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <IconBook2 size={17} stroke={1.8} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">Tra từ “{lookupCandidate}”</span>
+                    </span>
+                    <span className="shrink-0 rounded-md border border-current/25 px-2 py-0.5 text-[11px] font-medium">
+                      Enter
+                    </span>
+                  </button>
+                )}
+              </section>
+            )}
             {filteredAttention.length > 0 && (
               <section aria-label="Cần chú ý ngay" className="flex flex-col gap-2">
                 <p className="text-xs font-semibold text-muted-foreground">Cần chú ý ngay</p>
@@ -314,40 +384,42 @@ export function LearnerCommandPalette({
               </section>
             )}
 
-            <section aria-label="Đi nhanh tới màn hình học" className="flex flex-col gap-2">
-              <p className="text-xs font-semibold text-muted-foreground">
-                Đi nhanh tới màn hình học
-              </p>
-              {filteredDestinations.length > 0 ? (
-                <div className="flex flex-col gap-1">
-                  {filteredDestinations.map((dest) => (
-                    <Link
-                      key={dest.to}
-                      to={appendEnrollmentQuery(dest.to, enrollmentId)}
-                      onClick={() => onOpenChange(false)}
-                      className="flex min-h-11 items-center justify-between gap-2 rounded-[10px] p-4 text-[14px] leading-[16px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <span className="truncate">{dest.label}</span>
-                      <span className="inline-flex shrink-0 items-center gap-1.5">
-                        <span className="rounded-full bg-learner-accent-soft px-2.5 py-0.5 text-[0.6875rem] font-semibold text-[color:var(--learner-accent-ink)]">
-                          {dest.tag}
-                        </span>
-                        <IconArrowRight
-                          size={14}
-                          stroke={1.75}
-                          className="text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <p className="rounded-xl border border-border bg-muted/35 px-3 py-3 text-xs text-muted-foreground">
-                  Không tìm thấy màn hình phù hợp với từ khóa "{query.trim()}".
+            {(filteredDestinations.length > 0 || !lookupCandidate) && (
+              <section aria-label="Đi nhanh tới màn hình học" className="flex flex-col gap-2">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Đi nhanh tới màn hình học
                 </p>
-              )}
-            </section>
+                {filteredDestinations.length > 0 ? (
+                  <div className="flex flex-col gap-1">
+                    {filteredDestinations.map((dest) => (
+                      <Link
+                        key={dest.to}
+                        to={appendEnrollmentQuery(dest.to, enrollmentId)}
+                        onClick={() => onOpenChange(false)}
+                        className="flex min-h-11 items-center justify-between gap-2 rounded-[10px] p-4 text-[14px] leading-[16px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <span className="truncate">{dest.label}</span>
+                        <span className="inline-flex shrink-0 items-center gap-1.5">
+                          <span className="rounded-full bg-learner-accent-soft px-2.5 py-0.5 text-[0.6875rem] font-semibold text-[color:var(--learner-accent-ink)]">
+                            {dest.tag}
+                          </span>
+                          <IconArrowRight
+                            size={14}
+                            stroke={1.75}
+                            className="text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-border bg-muted/35 px-3 py-3 text-xs text-muted-foreground">
+                    Không tìm thấy màn hình phù hợp với từ khóa "{query.trim()}".
+                  </p>
+                )}
+              </section>
+            )}
           </div>
         </div>
       </DialogContent>

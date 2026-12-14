@@ -28,6 +28,7 @@ import {
 import type { JournalStatusFilter } from './learner-journal-utils';
 import { formatStudyDuration } from './learner-schedule-utils';
 import { LearningLinks } from './learning-links';
+import { errorCategoryLabels, getLessonNote } from './lesson-notes';
 import { LessonRecordingPlayer } from './lesson-recording-player';
 import {
   filterStudyActivitiesByKind,
@@ -44,6 +45,7 @@ import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
 import { InfoTip } from './components/ui/info-tip';
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group';
+import { ClickableTextWithLookup } from './components/word-lookup-popover';
 import { cn } from './lib/utils';
 import {
   Empty,
@@ -55,6 +57,166 @@ import {
 } from './ui';
 import './learning-history.css';
 
+function JournalLessonNotesPreview({
+  lessonId,
+  enrollmentId,
+}: {
+  lessonId: string;
+  enrollmentId: string;
+}) {
+  const { result, reload } = useLoad(`journal-lesson-note:${lessonId}`, (signal) =>
+    getLessonNote(lessonId, signal),
+  );
+
+  if (result.state !== 'ready') {
+    return (
+      <div
+        data-testid="journal-lesson-notes-preview"
+        className="rounded-2xl border border-border/80 bg-muted/25 p-4"
+      >
+        <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+      </div>
+    );
+  }
+
+  const note = result.data;
+  if (!note) {
+    return (
+      <div
+        data-testid="journal-lesson-notes-preview"
+        className="rounded-2xl border border-border/80 bg-muted/25 p-4 text-xs text-muted-foreground"
+      >
+        Chưa có nội dung nhận xét cho buổi học này.
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid="journal-lesson-notes-preview"
+      className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-muted/25 p-4 text-sm text-foreground"
+    >
+      {note.summary && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-muted-foreground">Tổng kết buổi học</span>
+          <p className="m-0 leading-relaxed text-foreground">
+            <ClickableTextWithLookup
+              text={note.summary}
+              enrollmentId={enrollmentId}
+              skill="speaking"
+              sourceLabel="Nhật ký buổi học 1–1"
+            />
+          </p>
+        </div>
+      )}
+
+      {note.strengths && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-muted-foreground">Điểm làm tốt</span>
+          <p className="m-0 leading-relaxed text-foreground">
+            <ClickableTextWithLookup
+              text={note.strengths}
+              enrollmentId={enrollmentId}
+              skill="speaking"
+              sourceLabel="Nhật ký buổi học 1–1"
+            />
+          </p>
+        </div>
+      )}
+
+      {note.improvements && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-muted-foreground">Phần cần luyện thêm</span>
+          <p className="m-0 leading-relaxed text-foreground">
+            <ClickableTextWithLookup
+              text={note.improvements}
+              enrollmentId={enrollmentId}
+              skill="speaking"
+              sourceLabel="Nhật ký buổi học 1–1"
+            />
+          </p>
+        </div>
+      )}
+
+      {note.takeaways.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-semibold text-muted-foreground">Cụm từ cần ghi nhớ</span>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {note.takeaways.map((item) => (
+              <li
+                key={item.id}
+                className="flex flex-col gap-0.5 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
+              >
+                <span className="font-semibold text-foreground">
+                  <ClickableTextWithLookup
+                    text={item.phrase}
+                    enrollmentId={enrollmentId}
+                    skill="speaking"
+                    sourceLabel="Ghi nhớ buổi học 1–1"
+                  />
+                </span>
+                {item.usage_note && (
+                  <span className="text-muted-foreground">
+                    <ClickableTextWithLookup
+                      text={item.usage_note}
+                      enrollmentId={enrollmentId}
+                      skill="speaking"
+                      sourceLabel="Ghi nhớ buổi học 1–1"
+                    />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {note.error_items.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-semibold text-muted-foreground">Lỗi cần sửa</span>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {note.error_items.map((item) => {
+              const skill =
+                item.category === 'pronunciation' || item.category === 'fluency'
+                  ? 'speaking'
+                  : 'writing';
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-col gap-1 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline" className="text-[11px]">
+                      {errorCategoryLabels[item.category]}
+                    </Badge>
+                    <span className="text-muted-foreground">
+                      <ClickableTextWithLookup
+                        text={item.learner_expression}
+                        enrollmentId={enrollmentId}
+                        skill={skill}
+                        sourceLabel="Lỗi buổi học 1–1"
+                      />
+                    </span>
+                  </div>
+                  <p className="m-0 font-medium text-foreground">
+                    Diễn đạt đúng:{' '}
+                    <ClickableTextWithLookup
+                      text={item.corrected_expression}
+                      enrollmentId={enrollmentId}
+                      skill={skill}
+                      sourceLabel="Diễn đạt chuẩn buổi 1–1"
+                    />
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function JournalLessonCard({
   lesson,
   courseTitle,
@@ -65,6 +227,7 @@ function JournalLessonCard({
   enrollmentId: string;
 }) {
   const [showRecording, setShowRecording] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   const dayKey = dateKey(lesson.starts_at);
   const durationMinutes = lessonDurationMinutes(lesson);
   const hasNotes = lesson.status === 'completed' && Boolean(lesson.has_notes);
@@ -83,100 +246,120 @@ function JournalLessonCard({
     (lesson.status === 'cancelled' && Boolean(lesson.cancellation_reason));
 
   return (
-    <article className="flex flex-col gap-3 py-3.5 transition-colors first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <div
-          aria-hidden="true"
-          className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl bg-muted/60 text-foreground"
-        >
-          <strong className="text-sm font-bold leading-none tabular-nums">{dayKey.slice(8)}</strong>
-          <span className="mt-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-            {shortDay(lesson.starts_at)}
-          </span>
-        </div>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">{courseTitle}</span>
-            {lesson.lesson_kind === 'diagnostic' && (
-              <Badge
-                variant="info"
-                className="text-[11px]"
-                icon={<IconStethoscope stroke={2} aria-hidden="true" />}
-              >
-                <span>Đánh giá đầu vào</span>
-              </Badge>
-            )}
+    <article className="flex flex-col gap-3 py-3.5 transition-colors first:pt-1 last:pb-1">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <div
+            aria-hidden="true"
+            className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl bg-muted/60 text-foreground"
+          >
+            <strong className="text-sm font-bold leading-none tabular-nums">
+              {dayKey.slice(8)}
+            </strong>
+            <span className="mt-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+              {shortDay(lesson.starts_at)}
+            </span>
           </div>
 
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
-            {durationMinutes > 0 ? ` · ${formatStudyDuration(durationMinutes)}` : ''}
-          </p>
-
-          {hasSignals && (
-            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-              {hasNotes && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-status-success-border bg-status-success-bg/70 px-2 py-0.5 text-[11px] font-medium text-status-success-fg">
-                  <IconNotes size={12} stroke={2} aria-hidden="true" />
-                  <span>Có nhận xét</span>
-                </span>
-              )}
-              {hasFeedback && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
-                  <IconMessageCheck size={12} stroke={2} aria-hidden="true" />
-                  <span>Đã gửi phản hồi</span>
-                </span>
-              )}
-              {cancellationCue && (
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                    lesson.cancellation_policy === 'refundable'
-                      ? 'border-status-info-border bg-status-info-bg text-status-info-fg'
-                      : 'border-status-warning-border bg-status-warning-bg text-status-warning-fg',
-                  )}
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-sm font-semibold text-foreground">{courseTitle}</span>
+              {lesson.lesson_kind === 'diagnostic' && (
+                <Badge
+                  variant="info"
+                  className="text-[11px]"
+                  icon={<IconStethoscope stroke={2} aria-hidden="true" />}
                 >
-                  {cancellationCue}
-                </span>
-              )}
-              {lesson.reschedule_count > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                  <IconRefresh size={12} stroke={2} aria-hidden="true" />
-                  <span>Đổi lịch ({lesson.reschedule_count})</span>
-                </span>
-              )}
-              {lesson.status === 'cancelled' && lesson.cancellation_reason && (
-                <span className="line-clamp-1 text-xs text-muted-foreground">
-                  {lesson.cancellation_reason}
-                </span>
+                  <span>Đánh giá đầu vào</span>
+                </Badge>
               )}
             </div>
+
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {fullDay(lesson.starts_at)} · {timeRange(lesson.starts_at, lesson.ends_at)}
+              {durationMinutes > 0 ? ` · ${formatStudyDuration(durationMinutes)}` : ''}
+            </p>
+
+            {hasSignals && (
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                {hasNotes && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-status-success-border bg-status-success-bg/70 px-2 py-0.5 text-[11px] font-medium text-status-success-fg">
+                    <IconNotes size={12} stroke={2} aria-hidden="true" />
+                    <span>Có nhận xét</span>
+                  </span>
+                )}
+                {hasFeedback && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                    <IconMessageCheck size={12} stroke={2} aria-hidden="true" />
+                    <span>Đã gửi phản hồi</span>
+                  </span>
+                )}
+                {cancellationCue && (
+                  <span
+                    className={cn(
+                      'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                      lesson.cancellation_policy === 'refundable'
+                        ? 'border-status-info-border bg-status-info-bg text-status-info-fg'
+                        : 'border-status-warning-border bg-status-warning-bg text-status-warning-fg',
+                    )}
+                  >
+                    {cancellationCue}
+                  </span>
+                )}
+                {lesson.reschedule_count > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <IconRefresh size={12} stroke={2} aria-hidden="true" />
+                    <span>Đổi lịch ({lesson.reschedule_count})</span>
+                  </span>
+                )}
+                {lesson.status === 'cancelled' && lesson.cancellation_reason && (
+                  <span className="line-clamp-1 text-xs text-muted-foreground">
+                    {lesson.cancellation_reason}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <LessonStatusBadge status={lesson.status} />
+          {hasNotes && (
+            <button
+              type="button"
+              aria-expanded={showNotes}
+              data-testid="journal-lesson-notes-toggle"
+              onClick={() => setShowNotes((prev) => !prev)}
+              className="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <span>{showNotes ? 'Ẩn nhận xét' : 'Xem nhận xét'}</span>
+            </button>
           )}
+          {lesson.status === 'completed' && (
+            <button
+              type="button"
+              onClick={() => setShowRecording((prev) => !prev)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <span>{showRecording ? 'Ẩn bản ghi' : 'Xem lại bản ghi'}</span>
+            </button>
+          )}
+          <Link
+            to={'/student/lich-hoc/' + lesson.id + '?ho-so=' + encodeURIComponent(enrollmentId)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span>Xem buổi học</span>
+            <IconArrowRight size={14} stroke={2} aria-hidden="true" />
+          </Link>
         </div>
       </div>
-
-      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-        <LessonStatusBadge status={lesson.status} />
-        {lesson.status === 'completed' && (
-          <button
-            type="button"
-            onClick={() => setShowRecording((prev) => !prev)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <span>{showRecording ? 'Ẩn bản ghi' : 'Xem lại bản ghi'}</span>
-          </button>
-        )}
-        <Link
-          to={'/student/lich-hoc/' + lesson.id + '?ho-so=' + encodeURIComponent(enrollmentId)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <span>Xem buổi học</span>
-          <IconArrowRight size={14} stroke={2} aria-hidden="true" />
-        </Link>
-      </div>
+      {showNotes && hasNotes && (
+        <div className="w-full pt-1">
+          <JournalLessonNotesPreview lessonId={lesson.id} enrollmentId={enrollmentId} />
+        </div>
+      )}
       {showRecording && (
-        <div className="w-full basis-full pt-2">
+        <div className="w-full pt-1">
           <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} compact />
         </div>
       )}
@@ -676,7 +859,12 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
                             </time>
                           </div>
                           <p className="m-0 break-words text-sm font-semibold text-foreground">
-                            {item.title}
+                            <ClickableTextWithLookup
+                              text={item.title}
+                              enrollmentId={enrollment.id}
+                              skill={item.skill ?? 'reading'}
+                              sourceLabel={STUDY_ACTIVITY_KIND_LABELS[item.kind]}
+                            />
                           </p>
                           {item.result_label && (
                             <p className="m-0 text-xs font-medium text-muted-foreground tabular-nums">

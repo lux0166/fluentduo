@@ -1,8 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
-import { IconBook2, IconBookmarkPlus, IconCheck, IconMessageChatbot } from '@tabler/icons-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  IconBook2,
+  IconBookmarkPlus,
+  IconCheck,
+  IconMessageChatbot,
+  IconPlayerStop,
+  IconVolume,
+} from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Output } from './api';
+import { WordLookupPopover, ClickableTextWithLookup } from './components/word-lookup-popover';
 import { errorMessage } from './copy';
+import {
+  alignBilingualParagraphs,
+  extractKeyVocabulary,
+  findParagraphIndexForSnippet,
+  mapHighlightKeywordsByParagraph,
+  pickVoiceForAccent,
+  type SpeechAccent,
+} from './lib/bilingual-reading-utils';
+import { lookupDictionaryWord, type DictionaryEntry } from './lib/dictionary-api';
 import { PracticeCardEditor } from './practice-card-editor';
 import type { CardEditorInitial, PlanGoalOption } from './practice-card-editor';
 import { Empty, Notice } from './ui';
@@ -62,19 +79,6 @@ function findEvidenceSnippet(passageText: string, queryText: string): string | n
   return sentences.find((s) => s.trim().length > 0)?.trim() ?? null;
 }
 
-function renderPassageWithHighlight(text: string, snippet: string | null) {
-  if (!snippet) return text;
-  const idx = text.indexOf(snippet);
-  if (idx === -1) return text;
-  return (
-    <>
-      {text.slice(0, idx)}
-      <mark className="learner-evidence-span">{snippet}</mark>
-      {text.slice(idx + snippet.length)}
-    </>
-  );
-}
-
 export function PracticeReadingWorkspace({
   session,
   onSessionUpdated,
@@ -104,15 +108,59 @@ export function PracticeReadingWorkspace({
   const [highlightedSnippet, setHighlightedSnippet] = useState<string | null>(null);
   const [quickSelection, setQuickSelection] = useState<string | null>(null);
 
+  // Sprint 3: Bilingual paragraph reading controls
+  const [readingMode, setReadingMode] = useState<'en' | 'bilingual'>('en');
+  const [accent, setAccent] = useState<SpeechAccent>('en-US');
+  const [passageTab, setPassageTab] = useState<'passage' | 'vocab'>('passage');
+  const [playingParagraph, setPlayingParagraph] = useState<number | null>(null);
+  const [focusedParagraph, setFocusedParagraph] = useState<number | null>(null);
+  const [openVocabWord, setOpenVocabWord] = useState<string | null>(null);
+  const [vocabGlosses, setVocabGlosses] = useState<Record<string, DictionaryEntry>>({});
+  const [glossesLoading, setGlossesLoading] = useState(false);
+
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
   const submitAction = useAction();
   const completeAction = useAction();
 
+  const ttsSupported =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance === 'function';
+
+  const paragraphs = useMemo(
+    () => (prompt ? alignBilingualParagraphs(prompt.passage_text) : []),
+    [prompt?.passage_text],
+  );
+
+  const keyVocab = useMemo(() => extractKeyVocabulary(paragraphs, 8), [paragraphs]);
+  const highlightByParagraph = useMemo(() => mapHighlightKeywordsByParagraph(keyVocab), [keyVocab]);
+
+  function stopParagraphAudio() {
+    utteranceRef.current = null;
+    setPlayingParagraph(null);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore browser speechSynthesis errors
+      }
+    }
+  }
+
   useEffect(() => {
+    stopParagraphAudio();
     setAnswers({});
     setLocalNotice('');
     setHighlightedSnippet(null);
     setQuickSelection(null);
+    setFocusedParagraph(null);
+    setOpenVocabWord(null);
+    setPassageTab('passage');
     setViewedAttemptNum(latestAttempt?.attempt_number ?? null);
+    return () => {
+      stopParagraphAudio();
+    };
   }, [session.id]);
 
   useEffect(() => {
@@ -120,6 +168,67 @@ export function PracticeReadingWorkspace({
       setViewedAttemptNum(latestAttempt.attempt_number);
     }
   }, [latestAttempt?.id]);
+
+  // Fetch real dictionary meanings for key passage terms when bilingual mode or vocab tab is opened.
+  useEffect(() => {
+    if (readingMode !== 'bilingual' && passageTab !== 'vocab') return;
+    const missing = keyVocab.filter((item) => !vocabGlosses[item.normalized]);
+    if (missing.length === 0) return;
+
+    const controller = new AbortController();
+    setGlossesLoading(true);
+
+    void Promise.allSettled(
+      missing.map(async (item) => {
+        const entry = await lookupDictionaryWord(item.word, controller.signal);
+        return { key: item.normalized, entry };
+      }),
+    ).then((settled) => {
+      if (controller.signal.aborted) return;
+      const updates: Record<string, DictionaryEntry> = {};
+      for (const result of settled) {
+        if (result.status === 'fulfilled') {
+          updates[result.value.key] = result.value.entry;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setVocabGlosses((prev) => ({ ...prev, ...updates }));
+      }
+      setGlossesLoading(false);
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [readingMode, passageTab, keyVocab]);
+
+  const viewedAttempt: PracticeAttempt | undefined =
+    attempts.find((a) => a.attempt_number === viewedAttemptNum) ?? latestAttempt;
+  const viewedFeedback =
+    viewedAttempt?.ai_feedback_payload?.kind === 'reading_feedback'
+      ? viewedAttempt.ai_feedback_payload
+      : null;
+
+  const paragraphExplanations = useMemo(() => {
+    const map: Record<number, string[]> = {};
+    if (!prompt) return map;
+    for (const q of prompt.questions) {
+      const resultForQ = viewedFeedback?.question_results.find(
+        (r) => r.question_id === q.question_id,
+      );
+      const explanation = q.explanation ?? resultForQ?.explanation;
+      if (!explanation) continue;
+      const snippet = findEvidenceSnippet(prompt.passage_text, explanation);
+      const targetIdx = findParagraphIndexForSnippet(paragraphs, snippet ?? q.prompt);
+      if (!targetIdx) continue;
+      const existing = map[targetIdx] ?? [];
+      if (!existing.includes(explanation)) {
+        existing.push(explanation);
+      }
+      map[targetIdx] = existing;
+    }
+    return map;
+  }, [prompt, viewedFeedback, paragraphs]);
 
   if (!prompt) {
     return (
@@ -133,13 +242,6 @@ export function PracticeReadingWorkspace({
     );
   }
 
-  const viewedAttempt: PracticeAttempt | undefined =
-    attempts.find((a) => a.attempt_number === viewedAttemptNum) ?? latestAttempt;
-  const viewedFeedback =
-    viewedAttempt?.ai_feedback_payload?.kind === 'reading_feedback'
-      ? viewedAttempt.ai_feedback_payload
-      : null;
-
   const hasSucceededAttempt = attempts.some((a) => a.status === 'succeeded');
   const canSubmitAttempt =
     (session.status === 'ready' || session.status === 'in_progress') && attempts.length < 3;
@@ -150,6 +252,118 @@ export function PracticeReadingWorkspace({
 
   function handleSelect(questionId: string, key: OptionKey) {
     setAnswers((prev) => ({ ...prev, [questionId]: key }));
+  }
+
+  function handleToggleParagraphAudio(paragraphIndex: number, text: string) {
+    if (!ttsSupported) return;
+    if (playingParagraph === paragraphIndex) {
+      stopParagraphAudio();
+      return;
+    }
+    stopParagraphAudio();
+    try {
+      const utterance = new window.SpeechSynthesisUtterance(text);
+      utterance.lang = accent;
+      utterance.rate = 0.94;
+      const voices =
+        typeof window.speechSynthesis.getVoices === 'function'
+          ? window.speechSynthesis.getVoices()
+          : [];
+      const chosenVoice = pickVoiceForAccent(voices, accent);
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+      }
+      utterance.onend = () => {
+        if (utteranceRef.current === utterance) {
+          utteranceRef.current = null;
+          setPlayingParagraph(null);
+        }
+      };
+      utterance.onerror = () => {
+        if (utteranceRef.current === utterance) {
+          utteranceRef.current = null;
+          setPlayingParagraph(null);
+        }
+      };
+      utteranceRef.current = utterance;
+      setPlayingParagraph(paragraphIndex);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setPlayingParagraph(null);
+    }
+  }
+
+  function jumpToParagraph(paragraphIndex: number) {
+    setPassageTab('passage');
+    setFocusedParagraph(paragraphIndex);
+    window.setTimeout(() => {
+      document
+        .getElementById(`reading-paragraph-${session.id}-${paragraphIndex}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+  }
+
+  function renderParagraphBody(paragraphText: string, paragraphIndex: number) {
+    const enrollmentForLookup = canSaveVocab ? session.enrollment_id : null;
+    const highlightWords = highlightByParagraph[paragraphIndex];
+    const onWordSaved = () => {
+      setLocalNotice('Đã lưu từ vào sổ tay kèm câu ngữ cảnh.');
+      onCardSaved?.();
+    };
+
+    if (highlightedSnippet) {
+      const idx = paragraphText.indexOf(highlightedSnippet);
+      if (idx !== -1) {
+        const before = paragraphText.slice(0, idx);
+        const match = paragraphText.slice(idx, idx + highlightedSnippet.length);
+        const after = paragraphText.slice(idx + highlightedSnippet.length);
+        return (
+          <>
+            {before && (
+              <ClickableTextWithLookup
+                text={before}
+                enrollmentId={enrollmentForLookup}
+                skill="reading"
+                sourceLabel={prompt?.passage_title}
+                highlightWords={highlightWords}
+                onWordSaved={onWordSaved}
+              />
+            )}
+            <mark className="learner-evidence-span">
+              <ClickableTextWithLookup
+                text={match}
+                enrollmentId={enrollmentForLookup}
+                skill="reading"
+                sourceLabel={prompt?.passage_title}
+                highlightWords={highlightWords}
+                onWordSaved={onWordSaved}
+              />
+            </mark>
+            {after && (
+              <ClickableTextWithLookup
+                text={after}
+                enrollmentId={enrollmentForLookup}
+                skill="reading"
+                sourceLabel={prompt?.passage_title}
+                highlightWords={highlightWords}
+                onWordSaved={onWordSaved}
+              />
+            )}
+          </>
+        );
+      }
+    }
+
+    return (
+      <ClickableTextWithLookup
+        text={paragraphText}
+        enrollmentId={enrollmentForLookup}
+        skill="reading"
+        sourceLabel={prompt?.passage_title}
+        highlightWords={highlightWords}
+        onWordSaved={onWordSaved}
+      />
+    );
   }
 
   function handleSubmit(event: React.FormEvent) {
@@ -216,21 +430,22 @@ export function PracticeReadingWorkspace({
 
       <div className="practice-reading-grid">
         <article
-          className="practice-passage-card practice-passage-sticky fleet-canvas-card"
+          className="practice-passage-card practice-passage-sticky fleet-canvas-card min-w-0"
           aria-label="Đoạn văn luyện đọc"
           onMouseUp={() => {
             if (!canSaveVocab || typeof window === 'undefined') return;
             const picked = window.getSelection()?.toString().trim().slice(0, 120) ?? '';
-            if (picked.length >= 2) {
+            if (picked.length >= 2 && picked.includes(' ')) {
               setQuickSelection(picked);
             }
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="practice-badge-row">
+            <div className="practice-badge-row min-w-0">
               <IconBook2 size={18} aria-hidden="true" />
-              <strong>{prompt.passage_title}</strong>
+              <strong className="min-w-0 break-words">{prompt.passage_title}</strong>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <div className="fleet-segmented" role="group" aria-label="Cỡ chữ bài đọc">
                 {(
@@ -244,7 +459,7 @@ export function PracticeReadingWorkspace({
                     key={scale}
                     type="button"
                     aria-pressed={folioScale === scale}
-                    className="fleet-segmented-btn min-w-11 px-2.5"
+                    className="fleet-segmented-btn min-h-11 min-w-11 px-2.5"
                     onClick={() => setFolioScale(scale)}
                   >
                     {label}
@@ -252,9 +467,11 @@ export function PracticeReadingWorkspace({
                 ))}
               </div>
               {canSaveVocab && (
-                <button
+                <Button
                   type="button"
-                  className="fleet-pill-btn"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
                   onClick={() => {
                     const selectedText =
                       quickSelection ??
@@ -269,61 +486,299 @@ export function PracticeReadingWorkspace({
                     });
                   }}
                 >
-                  <IconBookmarkPlus size={15} stroke={1.75} aria-hidden="true" />
+                  <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
                   <span>Lưu vào sổ từ</span>
-                </button>
+                </Button>
               )}
             </div>
           </div>
-          {(() => {
-            const paragraphs = prompt.passage_text
-              .split(/\n{2,}/)
-              .map((p) => p.trim())
-              .filter(Boolean);
-            if (paragraphs.length > 1) {
-              return (
-                <div className="learner-folio flex flex-col gap-3" data-scale={folioScale}>
-                  {paragraphs.map((para, pIdx) => (
-                    <p key={pIdx} className="m-0 flex items-start gap-2.5">
-                      <span className="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[color:var(--learner-teal-soft)] text-xs font-bold text-[color:var(--learner-accent-ink)]">
-                        {String.fromCharCode(65 + (pIdx % 26))}
-                      </span>
-                      <span className="min-w-0 flex-1 whitespace-pre-wrap">
-                        {renderPassageWithHighlight(para, highlightedSnippet)}
-                      </span>
-                    </p>
-                  ))}
-                </div>
-              );
-            }
-            return (
-              <div className="learner-folio" data-scale={folioScale}>
-                <p className="practice-passage-text">
-                  {renderPassageWithHighlight(prompt.passage_text, highlightedSnippet)}
-                </p>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border/70 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="fleet-segmented"
+                role="group"
+                aria-label="Chế độ đọc song ngữ"
+                data-testid="reading-bilingual-toggle"
+              >
+                <button
+                  type="button"
+                  aria-pressed={readingMode === 'en'}
+                  data-testid="reading-mode-en"
+                  className="fleet-segmented-btn min-h-11 px-3 text-xs font-semibold"
+                  onClick={() => setReadingMode('en')}
+                >
+                  Chỉ tiếng Anh
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={readingMode === 'bilingual'}
+                  data-testid="reading-mode-bilingual"
+                  className="fleet-segmented-btn min-h-11 px-3 text-xs font-semibold"
+                  onClick={() => setReadingMode('bilingual')}
+                >
+                  Song ngữ
+                </button>
               </div>
-            );
-          })()}
+
+              {ttsSupported && (
+                <div
+                  className="fleet-segmented"
+                  role="group"
+                  aria-label="Chọn giọng đọc đoạn văn"
+                  data-testid="reading-accent-toggle"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={accent === 'en-US'}
+                    data-testid="reading-accent-us"
+                    className="fleet-segmented-btn min-h-11 min-w-11 px-2.5 text-xs font-semibold"
+                    onClick={() => {
+                      stopParagraphAudio();
+                      setAccent('en-US');
+                    }}
+                  >
+                    US
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={accent === 'en-GB'}
+                    data-testid="reading-accent-uk"
+                    className="fleet-segmented-btn min-h-11 min-w-11 px-2.5 text-xs font-semibold"
+                    onClick={() => {
+                      stopParagraphAudio();
+                      setAccent('en-GB');
+                    }}
+                  >
+                    UK
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="fleet-segmented" role="group" aria-label="Xem bài đọc hoặc từ vựng">
+              <button
+                type="button"
+                aria-pressed={passageTab === 'passage'}
+                data-testid="reading-tab-passage"
+                className="fleet-segmented-btn min-h-11 px-3 text-xs font-semibold"
+                onClick={() => setPassageTab('passage')}
+              >
+                Bài đọc
+              </button>
+              <button
+                type="button"
+                aria-pressed={passageTab === 'vocab'}
+                data-testid="reading-tab-vocab"
+                className="fleet-segmented-btn min-h-11 px-3 text-xs font-semibold tabular-nums"
+                onClick={() => setPassageTab('vocab')}
+              >
+                Từ vựng ({keyVocab.length})
+              </button>
+            </div>
+          </div>
+
+          {passageTab === 'passage' ? (
+            <div className="learner-folio flex flex-col gap-3.5" data-scale={folioScale}>
+              {paragraphs.map((para) => {
+                const isPlaying = playingParagraph === para.index;
+                const isFocused = focusedParagraph === para.index;
+                const paraVocab = keyVocab.filter((item) => item.paragraphIndex === para.index);
+                const paraNotes = paragraphExplanations[para.index] ?? [];
+
+                return (
+                  <div
+                    key={para.index}
+                    id={`reading-paragraph-${session.id}-${para.index}`}
+                    data-testid={`reading-paragraph-${para.index}`}
+                    className={cn(
+                      'flex flex-col gap-2 rounded-2xl border p-3.5 transition-colors duration-150',
+                      isFocused ? 'border-primary bg-muted/35' : 'border-border/75 bg-card/60',
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className="inline-flex min-h-7 items-center justify-center rounded-full border border-border bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground tabular-nums"
+                        aria-label={`Đoạn ${para.index}`}
+                      >
+                        [{para.index}]
+                      </span>
+
+                      {ttsSupported && (
+                        <Button
+                          type="button"
+                          variant={isPlaying ? 'default' : 'outline'}
+                          size="sm"
+                          className="rounded-full"
+                          aria-pressed={isPlaying}
+                          data-testid={`reading-paragraph-audio-${para.index}`}
+                          onClick={() => handleToggleParagraphAudio(para.index, para.english)}
+                        >
+                          {isPlaying ? (
+                            <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
+                          ) : (
+                            <IconVolume data-icon="inline-start" aria-hidden="true" />
+                          )}
+                          <span>
+                            {isPlaying ? `Dừng đoạn [${para.index}]` : `Nghe đoạn [${para.index}]`}
+                          </span>
+                        </Button>
+                      )}
+                    </div>
+
+                    <p className="m-0 min-w-0 whitespace-pre-wrap leading-relaxed text-foreground">
+                      {renderParagraphBody(para.english, para.index)}
+                    </p>
+
+                    {readingMode === 'bilingual' && (
+                      <div
+                        className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
+                        data-testid={`reading-bilingual-support-${para.index}`}
+                      >
+                        {para.vietnamese ? (
+                          <p className="m-0 text-foreground">{para.vietnamese}</p>
+                        ) : (
+                          <>
+                            {paraVocab.length > 0 ? (
+                              <div className="flex flex-col gap-1">
+                                <span className="font-semibold text-foreground">
+                                  Nghĩa từ khóa đoạn [{para.index}]
+                                </span>
+                                <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                                  {paraVocab.map((item) => {
+                                    const entry = vocabGlosses[item.normalized];
+                                    return (
+                                      <li key={item.normalized} className="flex flex-wrap gap-1">
+                                        <span className="font-semibold text-foreground">
+                                          {item.word}
+                                          {entry?.ipa ? ` ${entry.ipa}` : ''}:
+                                        </span>
+                                        <span>
+                                          {entry
+                                            ? entry.primary_meaning_vi
+                                            : glossesLoading
+                                              ? 'Đang tra nghĩa…'
+                                              : 'Chạm vào từ để tra chi tiết.'}
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            ) : (
+                              <span>
+                                Chạm bất kỳ từ nào trong đoạn [{para.index}] để tra nghĩa.
+                              </span>
+                            )}
+                            {paraNotes.length > 0 && (
+                              <div className="border-t border-border/60 pt-1.5 text-foreground">
+                                {paraNotes.map((note) => (
+                                  <p key={note} className="m-0">
+                                    {note}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5" data-testid="reading-vocab-panel">
+              {keyVocab.length === 0 ? (
+                <Empty>Chưa trích xuất được từ khóa riêng cho bài đọc này.</Empty>
+              ) : (
+                keyVocab.map((item) => {
+                  const entry = vocabGlosses[item.normalized];
+                  const isOpen = openVocabWord === item.normalized;
+                  return (
+                    <div
+                      key={item.normalized}
+                      className="flex flex-col gap-2 rounded-2xl border border-border/80 bg-card/70 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <WordLookupPopover
+                          word={item.word}
+                          contextSentence={item.contextSentence}
+                          enrollmentId={canSaveVocab ? session.enrollment_id : null}
+                          skill="reading"
+                          sourceLabel={prompt.passage_title}
+                          open={isOpen}
+                          onOpenChange={(nextOpen) =>
+                            setOpenVocabWord(nextOpen ? item.normalized : null)
+                          }
+                          onSaved={() => {
+                            setLocalNotice('Đã lưu từ vào sổ tay kèm câu ngữ cảnh.');
+                            onCardSaved?.();
+                          }}
+                          trigger={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-auto min-h-11 justify-start px-2 text-left font-semibold text-foreground"
+                            >
+                              <span>{item.word}</span>
+                              {entry?.ipa && (
+                                <span className="font-mono text-xs font-normal text-muted-foreground">
+                                  {entry.ipa}
+                                </span>
+                              )}
+                            </Button>
+                          }
+                        />
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-full tabular-nums"
+                          aria-label={`Xem từ ${item.word} trong đoạn ${item.paragraphIndex}`}
+                          onClick={() => jumpToParagraph(item.paragraphIndex)}
+                        >
+                          Đoạn [{item.paragraphIndex}]
+                        </Button>
+                      </div>
+
+                      {entry && (
+                        <p className="m-0 text-xs leading-relaxed text-foreground">
+                          {entry.primary_meaning_vi}
+                        </p>
+                      )}
+                      <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                        “{item.contextSentence}”
+                      </p>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
 
           {quickSelection && canSaveVocab && (
             <div className="fleet-row-wrap flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <strong className="block truncate text-sm text-foreground">{quickSelection}</strong>
-                <span className="text-xs text-muted-foreground">
-                  Cụm từ đang chọn trong bài đọc
-                </span>
+                <span className="text-xs text-muted-foreground">Cụm từ đang chọn</span>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className="fleet-pill-btn"
-                  onClick={() => setQuickSelection(null)}
-                >
-                  Đóng
-                </button>
                 <Button
                   type="button"
                   variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setQuickSelection(null)}
+                >
+                  Đóng
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   className="rounded-full"
                   onClick={() =>
                     setSaveCardInitial({
@@ -352,13 +807,18 @@ export function PracticeReadingWorkspace({
                 <span className="pill positive">Đã hoàn thành</span>
               )}
               {highlightedSnippet && (
-                <button
+                <Button
                   type="button"
-                  className="fleet-pill-btn"
-                  onClick={() => setHighlightedSnippet(null)}
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => {
+                    setHighlightedSnippet(null);
+                    setFocusedParagraph(null);
+                  }}
                 >
                   Bỏ tô dẫn chứng
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -413,25 +873,30 @@ export function PracticeReadingWorkspace({
                 </div>
 
                 <div>
-                  <button
+                  <Button
                     type="button"
-                    className="fleet-pill-btn"
-                    onClick={() =>
-                      setHighlightedSnippet(
-                        findEvidenceSnippet(
-                          prompt.passage_text,
-                          question.explanation ?? resultForQuestion?.explanation ?? question.prompt,
-                        ),
-                      )
-                    }
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => {
+                      const snippet = findEvidenceSnippet(
+                        prompt.passage_text,
+                        question.explanation ?? resultForQuestion?.explanation ?? question.prompt,
+                      );
+                      setHighlightedSnippet(snippet);
+                      const paraIdx = findParagraphIndexForSnippet(paragraphs, snippet);
+                      if (paraIdx) {
+                        jumpToParagraph(paraIdx);
+                      }
+                    }}
                   >
                     Soi dẫn chứng
-                  </button>
+                  </Button>
                 </div>
 
                 {resultForQuestion && (
                   <div className="practice-question-explanation">
-                    <div className="practice-badge-row" style={{ marginBottom: 4 }}>
+                    <div className="practice-badge-row mb-1">
                       <span
                         className={cn('pill', resultForQuestion.is_correct ? 'positive' : 'danger')}
                       >
@@ -443,9 +908,11 @@ export function PracticeReadingWorkspace({
                         <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
                       )}
                       {canSaveVocab && (
-                        <button
+                        <Button
                           type="button"
-                          className="fleet-pill-btn"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-full"
                           onClick={() =>
                             setSaveCardInitial({
                               skill: 'reading',
@@ -458,25 +925,25 @@ export function PracticeReadingWorkspace({
                             })
                           }
                         >
-                          <IconBookmarkPlus size={16} aria-hidden="true" />
+                          <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
                           <span>Lưu vào sổ từ</span>
-                        </button>
+                        </Button>
                       )}
                     </div>
-                    <p style={{ margin: 0 }}>
-                      {question.explanation ?? resultForQuestion.explanation}
-                    </p>
+                    <p className="m-0">{question.explanation ?? resultForQuestion.explanation}</p>
                   </div>
                 )}
 
                 {!resultForQuestion && revealedCorrectOption && question.explanation && (
                   <div className="practice-question-explanation">
-                    <div className="practice-badge-row" style={{ marginBottom: 4 }}>
+                    <div className="practice-badge-row mb-1">
                       <span className="pill positive">Đáp án: {revealedCorrectOption}</span>
                       {canSaveVocab && (
-                        <button
+                        <Button
                           type="button"
-                          className="fleet-pill-btn"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-full"
                           onClick={() =>
                             setSaveCardInitial({
                               skill: 'reading',
@@ -487,12 +954,12 @@ export function PracticeReadingWorkspace({
                             })
                           }
                         >
-                          <IconBookmarkPlus size={16} aria-hidden="true" />
+                          <IconBookmarkPlus data-icon="inline-start" aria-hidden="true" />
                           <span>Lưu vào sổ từ</span>
-                        </button>
+                        </Button>
                       )}
                     </div>
-                    <p style={{ margin: 0 }}>{question.explanation}</p>
+                    <p className="m-0">{question.explanation}</p>
                   </div>
                 )}
               </fieldset>
@@ -579,7 +1046,7 @@ export function PracticeReadingWorkspace({
                       {deltaBadge.text}
                     </span>
                   )}
-                  <p style={{ margin: 0, width: '100%' }}>{viewedFeedback.summary}</p>
+                  <p className="m-0 w-full">{viewedFeedback.summary}</p>
                 </section>
               )}
             </TabsContent>

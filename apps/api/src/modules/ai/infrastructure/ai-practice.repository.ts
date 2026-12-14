@@ -26,7 +26,17 @@ import type {
   StudyActivityCountsByKind,
   StudyActivityKind,
 } from '../ai-practice.dto';
-import { emptyStudyActivityCounts, type RawStudyActivityRecord } from '../domain/study-loop-policy';
+import {
+  emptyStudyActivityCounts,
+  type RawInProgressExamAttempt,
+  type RawInProgressPracticeSession,
+  type RawStudyActivityRecord,
+} from '../domain/study-loop-policy';
+import type {
+  SentenceDrillGoalSource,
+  SentenceDrillLessonErrorSource,
+  SentenceDrillReviewCardSource,
+} from '../domain/sentence-drill-policy';
 import type { FsrsState } from '../domain/fsrs-policy';
 import {
   buildObjectiveAttemptErrorsForReviewCards,
@@ -545,6 +555,8 @@ export class AiPracticeRepository {
         active_count: number;
         mastered_count: number;
         archived_count: number;
+        long_term_mastered_count: number;
+        active_learning_count: number;
         box_1: number;
         box_2: number;
         box_3: number;
@@ -560,6 +572,8 @@ export class AiPracticeRepository {
            COUNT(*) FILTER (WHERE status='active')::int AS active_count,
            COUNT(*) FILTER (WHERE status='mastered')::int AS mastered_count,
            COUNT(*) FILTER (WHERE status='archived')::int AS archived_count,
+           COUNT(*) FILTER (WHERE status<>'archived' AND fsrs_stability>=21)::int AS long_term_mastered_count,
+           COUNT(*) FILTER (WHERE status='active' AND fsrs_stability<21)::int AS active_learning_count,
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=1)::int AS box_1,
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=2)::int AS box_2,
            COUNT(*) FILTER (WHERE status='active' AND leitner_box=3)::int AS box_3,
@@ -580,6 +594,8 @@ export class AiPracticeRepository {
       active_count: row?.active_count ?? 0,
       mastered_count: row?.mastered_count ?? 0,
       archived_count: row?.archived_count ?? 0,
+      long_term_mastered_count: row?.long_term_mastered_count ?? 0,
+      learning_count: row?.active_learning_count ?? 0,
       box_counts: {
         box_1: row?.box_1 ?? 0,
         box_2: row?.box_2 ?? 0,
@@ -2976,5 +2992,142 @@ export class AiPracticeRepository {
 
     const totalCount = params.kind ? counts[params.kind] : allCount;
     return { rows, counts_by_kind: counts, total_count: totalCount };
+  }
+
+  async listInProgressStudyItems(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+    asOfIso: string,
+  ): Promise<{
+    examAttempts: RawInProgressExamAttempt[];
+    practiceSessions: RawInProgressPracticeSession[];
+  }> {
+    const examAttempts = (
+      await sql.query<RawInProgressExamAttempt>(
+        `SELECT ea.id,
+                ep.title AS paper_title,
+                ea.attempt_mode,
+                CASE
+                  WHEN jsonb_typeof(ea.answers) = 'object'
+                  THEN (SELECT COUNT(*)::int FROM jsonb_object_keys(ea.answers))
+                  ELSE 0
+                END AS answered_count,
+                COALESCE(array_length(ea.question_ids, 1), 0)::int AS total_questions,
+                ${TS('ea.started_at', 'started_at')}
+         FROM exam_attempts ea
+         JOIN exam_papers ep ON ep.id = ea.paper_id
+         WHERE ea.enrollment_id = $1
+           AND ea.student_id = $2
+           AND ea.status = 'in_progress'
+           AND (ea.expires_at IS NULL OR ea.expires_at > $3::timestamptz)
+         ORDER BY ea.started_at DESC, ea.id DESC
+         LIMIT 4`,
+        [enrollmentId, studentId, asOfIso],
+      )
+    ).rows;
+
+    const practiceSessions = (
+      await sql.query<RawInProgressPracticeSession>(
+        `SELECT s.id,
+                s.enrollment_id,
+                s.skill,
+                s.topic_title,
+                s.status,
+                ${TS('s.created_at', 'created_at')}
+         FROM ai_practice_sessions s
+         WHERE s.enrollment_id = $1
+           AND s.student_id = $2
+           AND s.status IN ('ready', 'in_progress')
+           AND (s.expires_at IS NULL OR s.expires_at > $3::timestamptz)
+         ORDER BY s.created_at DESC, s.id DESC
+         LIMIT 4`,
+        [enrollmentId, studentId, asOfIso],
+      )
+    ).rows;
+
+    return { examAttempts, practiceSessions };
+  }
+
+  async findSentenceDrillSources(
+    sql: SqlClient,
+    enrollmentId: string,
+    studentId: string,
+  ): Promise<{
+    lessonErrors: SentenceDrillLessonErrorSource[];
+    reviewCards: SentenceDrillReviewCardSource[];
+    goals: SentenceDrillGoalSource[];
+    cefrLevel: string | null;
+  }> {
+    const lessonErrors = (
+      await sql.query<SentenceDrillLessonErrorSource>(
+        `SELECT ei.id,
+                ei.category,
+                ei.learner_expression,
+                ei.corrected_expression,
+                ei.explanation,
+                to_char(COALESCE(l.ended_at, l.starts_at) AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS lesson_date
+         FROM lesson_error_items ei
+         JOIN lesson_notes ln ON ln.lesson_id = ei.lesson_id
+         JOIN lessons l ON l.id = ln.lesson_id
+         WHERE l.enrollment_id = $1
+         ORDER BY ln.updated_at DESC, ei.sequence_no ASC
+         LIMIT 15`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    const reviewCards = (
+      await sql.query<SentenceDrillReviewCardSource>(
+        `SELECT id,
+                source_type,
+                skill,
+                category,
+                prompt_front,
+                answer_back,
+                example_sentence
+         FROM ai_practice_review_cards
+         WHERE enrollment_id = $1
+           AND student_id = $2
+           AND status <> 'archived'
+           AND example_sentence IS NOT NULL
+           AND length(btrim(example_sentence)) >= 14
+         ORDER BY (status = 'active') DESC, due_at ASC, created_at DESC, id DESC
+         LIMIT 20`,
+        [enrollmentId, studentId],
+      )
+    ).rows;
+
+    const goals = (
+      await sql.query<SentenceDrillGoalSource>(
+        `SELECT i.id,
+                i.skill,
+                i.objective,
+                i.sequence_no
+         FROM learning_plan_items i
+         JOIN learning_plans p ON p.id = i.plan_id
+         LEFT JOIN learning_stage_progress sp ON sp.item_id = i.id
+         WHERE p.enrollment_id = $1
+           AND p.status = 'published'
+           AND COALESCE(sp.status, 'not_started') <> 'completed'
+         ORDER BY i.sequence_no ASC
+         LIMIT 8`,
+        [enrollmentId],
+      )
+    ).rows;
+
+    const profileRow = (
+      await sql.query<{ cefr_target: string | null }>(
+        `SELECT cefr_target FROM student_profiles WHERE user_id = $1`,
+        [studentId],
+      )
+    ).rows[0];
+
+    return {
+      lessonErrors,
+      reviewCards,
+      goals,
+      cefrLevel: profileRow?.cefr_target ?? null,
+    };
   }
 }

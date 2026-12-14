@@ -1749,8 +1749,8 @@ export function StudentArea({ user }: { user: User }) {
             <EnrollmentArea
               scope="student:review"
               heading={{
-                title: 'Ôn tập FSRS',
-                description: 'Ôn tập từ vựng và sửa lỗi lặp lại theo lịch FSRS.',
+                title: 'Ôn tập & Sổ tay',
+                description: 'Ôn từ vựng theo lịch nhắc thông minh và xem lại lỗi từ buổi học 1–1.',
               }}
               resetParamsOnEnrollmentChange={['ky-nang', 'muc-tieu', 'den-han', 'xem']}
             >

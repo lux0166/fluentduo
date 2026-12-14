@@ -1,10 +1,15 @@
 import { useSearchParams } from 'react-router';
-import { ApiError, collectPages, useLoad } from './api';
-import type { Enrollment, Plan } from './api';
+import { ApiError, collectPages, request, useLoad } from './api';
+import type { Enrollment, Output, Plan } from './api';
 import type { Skill } from './assessment-data';
+import type { VocabDeckKpiSource } from './learner-dashboard-analytics-utils';
 import type { PlanGoalOption } from './practice-card-editor';
 import { PracticeReviewDeck } from './practice-review-deck';
 import './ai-practice.css';
+
+type StudySummaryPayload = Output<'/api/v1/ai-practice/study-summary'> & {
+  vocab_deck?: VocabDeckKpiSource;
+};
 
 function parseSkillFilter(value: string | null): Skill | '' {
   if (value === 'listening' || value === 'speaking' || value === 'reading' || value === 'writing') {
@@ -61,6 +66,25 @@ export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment 
     }
   });
 
+  const studySummaryLoad = useLoad<StudySummaryPayload | null>(
+    `learner-review-summary:${enrollment.id}`,
+    async (signal) => {
+      try {
+        return await request<StudySummaryPayload>(
+          `/ai-practice/study-summary?enrollment_id=${encodeURIComponent(enrollment.id)}`,
+          { signal },
+        );
+      } catch (caught) {
+        if (signal.aborted) throw caught;
+        return null;
+      }
+    },
+    { retainOnReload: true },
+  );
+
+  const vocabDeck =
+    studySummaryLoad.result.state === 'ready' ? studySummaryLoad.result.data?.vocab_deck : null;
+
   const planGoals: PlanGoalOption[] =
     plansLoad.result.state === 'ready'
       ? plansLoad.result.data.flatMap((plan) =>
@@ -76,7 +100,7 @@ export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment 
   return (
     <div className="flex flex-col gap-5 practice-shell">
       <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-        Ôn tập FSRS
+        Ôn tập &amp; Sổ tay
       </h1>
       <PracticeReviewDeck
         enrollmentId={enrollment.id}
@@ -86,6 +110,8 @@ export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment 
         initialGoalId={initialGoalId}
         initialViewMode={initialViewMode}
         planGoals={planGoals}
+        vocabDeck={vocabDeck}
+        onReviewed={studySummaryLoad.reload}
         canMutate={enrollment.status === 'active'}
       />
     </div>

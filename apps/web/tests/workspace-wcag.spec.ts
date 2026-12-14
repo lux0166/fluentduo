@@ -907,11 +907,9 @@ test('secondary workspace routes satisfy WCAG 2.0 AA touch targets, valid markup
     {
       role: 'student',
       path: '/student/on-tap',
-      heading: 'Ôn tập FSRS',
+      heading: 'Ôn tập & Sổ tay',
       ready: async (p) => {
-        await expect(
-          p.getByRole('heading', { name: 'Thẻ ôn tập FSRS', exact: true }),
-        ).toBeVisible();
+        await expect(p.getByRole('heading', { name: 'Sổ tay học tập', exact: true })).toBeVisible();
       },
     },
     {
@@ -5564,7 +5562,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
 
   // Verify quick search popover filters destinations
   await page.getByTestId('learner-quick-search').click();
-  await page.getByPlaceholder(/Gõ Kanban/).fill('Giáo trình');
+  await page.getByPlaceholder(/Tìm tính năng hoặc tra từ tiếng Anh/).fill('Giáo trình');
   await expect(page.getByRole('link', { name: /Lộ trình & Giáo trình/ }).first()).toBeVisible();
   await page.keyboard.press('Escape');
 

@@ -906,7 +906,7 @@ test('roadmap goal links directly to goal-filtered vocab notebook on Tự luyệ
     new RegExp(`/student/tu-luyen\\?ho-so=${enrollment.id}&muc=so-tu&muc-tieu=${goalTwoId}`),
   );
   await expect(page.getByTestId('practice-review-deck')).toBeVisible();
-  await expect(page.getByText('mitigate environmental impact')).toBeVisible();
+  await expect(page.getByText('mitigate environmental impact', { exact: true })).toBeVisible();
   await expect(page.getByText('discuss about the issue')).toHaveCount(0);
   expect(deckQueries).toContain(goalTwoId);
 });
@@ -954,7 +954,7 @@ test('vocab notebook supports create with 409 error feedback, filters, cloze/typ
   await dialog.getByRole('button', { name: 'Lưu vào sổ từ' }).click();
 
   await expect(dialog).toHaveCount(0);
-  await expect(deck.getByText('sustainable urbanism')).toBeVisible();
+  await expect(deck.getByText('sustainable urbanism', { exact: true })).toBeVisible();
 
   // Search + source filter queries
   await deck.getByLabel('Nguồn thẻ').selectOption('learner_saved');

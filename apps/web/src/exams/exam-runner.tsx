@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -66,6 +66,8 @@ import {
   formatExamPaperDisplay,
   getRemainingSeconds,
   groupExamQuestionsBySkill,
+  parseFocusSkillParam,
+  resolveExamAttemptModeLabel,
   resolveExamQuestionTip,
   resolveExamSkillLabel,
   resolveGlobalPaperAttachments,
@@ -750,9 +752,11 @@ function QuestionAttachmentsBlock({ attachments }: { attachments: readonly ExamA
 
 export function ExamRunner() {
   const { attemptId } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const aside = useLearnerAside();
   const action = useAction();
+  const requestedFocusSkill = parseFocusSkillParam(searchParams.get('ky-nang'));
 
   const { result, reload } = useLoad(`exam-runner:${attemptId ?? ''}`, (signal) =>
     request<ExamAttemptRunnerData>(`/exams/attempts/${attemptId ?? ''}`, { signal }),
@@ -796,10 +800,13 @@ export function ExamRunner() {
     if (initializedRef.current !== runnerData.attempt.id) {
       initializedRef.current = runnerData.attempt.id;
       setAnswers(runnerData.attempt.answers ?? {});
-      setCurrentIndex(orderedGlobalIndices[0] ?? 0);
+      const targetSection = requestedFocusSkill
+        ? sections.find((sec) => sec.skill === requestedFocusSkill)
+        : undefined;
+      setCurrentIndex(targetSection?.items[0]?.globalIndex ?? orderedGlobalIndices[0] ?? 0);
       autoSubmittedRef.current = false;
     }
-  }, [orderedGlobalIndices, runnerData]);
+  }, [orderedGlobalIndices, requestedFocusSkill, runnerData, sections]);
 
   useEffect(() => {
     if (
@@ -1015,15 +1022,7 @@ export function ExamRunner() {
               Về danh sách đề
             </Link>
           </Button>
-          <Badge variant="outline">
-            {attempt.attempt_mode === 'adaptive'
-              ? 'Kiểm tra thích ứng'
-              : attempt.attempt_mode === 'practice'
-                ? 'Ôn luyện'
-                : attempt.attempt_mode === 'retry_wrong'
-                  ? 'Ôn câu sai'
-                  : 'Thi bấm giờ'}
-          </Badge>
+          <Badge variant="outline">{resolveExamAttemptModeLabel(attempt.attempt_mode)}</Badge>
         </div>
 
         <Card className="border-border bg-card shadow-xs">
@@ -1366,6 +1365,7 @@ export function ExamRunner() {
                   ? `Ước lượng ${catProgress.estimatedCefr}`
                   : paper.cefr_level}
               </Badge>
+              <Badge variant="outline">{resolveExamAttemptModeLabel(attempt.attempt_mode)}</Badge>
             </div>
             <p className="m-0 mt-1 text-xs text-muted-foreground sm:text-sm">
               {isAdaptiveInProgress && adaptiveSummary

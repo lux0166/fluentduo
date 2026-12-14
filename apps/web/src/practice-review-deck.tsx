@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import {
   IconArchive,
+  IconBook2,
   IconCards,
   IconCheck,
   IconChevronLeft,
@@ -29,7 +30,20 @@ import {
   normalizeReviewCard,
 } from './learner-fsrs-utils';
 import type { FsrsRating, StudyMode } from './learner-fsrs-utils';
+import {
+  computeReviewDeckKpis,
+  filterNotebookCards,
+  formatNotebookSourceBadge,
+  type NotebookFilter,
+  type VocabDeckKpiSource,
+} from './learner-dashboard-analytics-utils';
 import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
+import { GrammarGuideSheet } from '@/components/grammar-guide-sheet';
+import {
+  findGrammarGuideForTag,
+  getGrammarGuideById,
+  type GrammarGuide,
+} from '@/lib/grammar-guide-catalog';
 import { cn } from './lib/utils';
 import { PracticeActiveRecall } from './practice-recall-panel';
 import type { RecallMode } from './practice-active-recall';
@@ -54,15 +68,15 @@ type ReviewCardDecisionResponse = Output<
 >;
 type ReviewCardMutationResponse = Output<'/api/v1/ai-practice/review-cards', 'post', 201>;
 
-const SOURCE_LABELS: Record<ReviewCard['source_type'], string> = {
-  lesson_error: 'Lỗi buổi học',
-  lesson_takeaway: 'Cụm từ buổi học',
-  ai_practice_error: 'Lỗi tự luyện AI',
-  learner_saved: 'Tự lưu',
-  teacher_pushed: 'Giảng viên gửi',
-  exam_error: 'Lỗi bài thi thử',
-  homework_error: 'Lỗi bài tập về nhà',
-};
+const NOTEBOOK_FILTER_OPTIONS: ReadonlyArray<{
+  value: NotebookFilter;
+  label: string;
+}> = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'vocabulary', label: 'Từ vựng' },
+  { value: 'errors_grammar', label: 'Lỗi & Ngữ pháp' },
+  { value: 'with_notes', label: 'Có ghi chú' },
+];
 
 const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
   pronunciation: 'Phát âm',
@@ -72,6 +86,55 @@ const CATEGORY_LABELS: Record<ReviewCard['category'], string> = {
   comprehension: 'Hiểu nội dung',
   coherence: 'Mạch lạc',
 };
+
+function resolveGrammarGuideForCard(card: ReviewCard): GrammarGuide | null {
+  const isGrammarOrError =
+    card.category === 'grammar' ||
+    card.category === 'pronunciation' ||
+    card.category === 'coherence' ||
+    card.category === 'fluency' ||
+    card.source_type === 'lesson_error' ||
+    card.source_type === 'exam_error' ||
+    card.source_type === 'homework_error' ||
+    card.source_type === 'ai_practice_error';
+  if (!isGrammarOrError) return null;
+
+  return (
+    findGrammarGuideForTag(card.prompt_front) ??
+    findGrammarGuideForTag(card.answer_back) ??
+    findGrammarGuideForTag(CATEGORY_LABELS[card.category]) ??
+    (card.category === 'grammar' ? getGrammarGuideById('verb-tenses') : null) ??
+    (card.category === 'fluency' ? getGrammarGuideById('coherence-linking') : null)
+  );
+}
+
+function CardCategoryControl({
+  card,
+  onOpenGuide,
+}: {
+  card: ReviewCard;
+  onOpenGuide: (guide: GrammarGuide, sourceTag: string) => void;
+}) {
+  const label = CATEGORY_LABELS[card.category];
+  const guide = resolveGrammarGuideForCard(card);
+  if (!guide) {
+    return <Badge variant="outline">{label}</Badge>;
+  }
+  return (
+    <button
+      type="button"
+      data-testid="notebook-grammar-tag-btn"
+      aria-label={`Mở cẩm nang ngữ pháp: ${guide.shortLabel}`}
+      onClick={() => onOpenGuide(guide, label)}
+      className="group -my-2 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full bg-transparent px-0.5 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="inline-flex items-center gap-1 rounded-full border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-2.5 py-0.5 text-xs font-medium text-[color:var(--learner-accent-ink)] transition-colors group-hover:bg-learner-teal-soft">
+        <IconBook2 size={13} stroke={1.8} aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    </button>
+  );
+}
 
 const RATING_CONFIG: ReadonlyArray<{
   rating: FsrsRating;
@@ -191,6 +254,7 @@ export function PracticeReviewDeck({
   initialDueOnly = false,
   initialGoalId = '',
   planGoals = [],
+  vocabDeck = null,
   canMutate = true,
   initialViewMode = 'focus',
 }: {
@@ -201,6 +265,7 @@ export function PracticeReviewDeck({
   initialDueOnly?: boolean;
   initialGoalId?: string | undefined;
   planGoals?: readonly PlanGoalOption[];
+  vocabDeck?: VocabDeckKpiSource | null | undefined;
   canMutate?: boolean;
   initialViewMode?: 'focus' | 'list';
 }) {
@@ -209,11 +274,16 @@ export function PracticeReviewDeck({
   const [status, setStatus] = useState<ReviewCard['status'] | ''>('');
   const [sourceType, setSourceType] = useState<ReviewCard['source_type'] | ''>(initialSourceType);
   const [goalId, setGoalId] = useState<string>(initialGoalId);
+  const [notebookFilter, setNotebookFilter] = useState<NotebookFilter>('all');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'focus' | 'list'>(initialViewMode);
   const [studyMode, setStudyMode] = useState<StudyMode>('flashcard');
   const [focusIndex, setFocusIndex] = useState(0);
+  const [activeGrammarGuide, setActiveGrammarGuide] = useState<{
+    guide: GrammarGuide;
+    sourceTag: string;
+  } | null>(null);
 
   useEffect(() => {
     if (initialSkill) {
@@ -280,7 +350,8 @@ export function PracticeReviewDeck({
     request<ReviewCardListResponse>(path, { signal }),
   );
   const nextCursor = result.state === 'ready' ? result.data.next_cursor : null;
-  const items = result.state === 'ready' ? result.data.items : [];
+  const rawItems = result.state === 'ready' ? result.data.items : [];
+  const items = filterNotebookCards(rawItems, notebookFilter);
   const safeIndex = items.length > 0 ? Math.min(focusIndex, items.length - 1) : 0;
   const activeCard = items[safeIndex];
   const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -317,7 +388,7 @@ export function PracticeReviewDeck({
         setLastFeedback(
           res.card.status === 'mastered'
             ? `Đã đạt mức Thành thạo (Độ bền ${formatNumberVi(res.fsrs_stability ?? 30)} ngày, hẹn sau ${intervalLabel}).`
-            : `Đã cập nhật FSRS (Mức ${res.previous_box} → ${res.next_box}) · Hẹn ôn lại sau ${intervalLabel}.`,
+            : `Đã cập nhật lịch ôn (Mức ${res.previous_box} → ${res.next_box}). Hẹn ôn lại sau ${intervalLabel}.`,
         );
         setRevealedIds((prev) => {
           const copy = { ...prev };
@@ -422,18 +493,26 @@ export function PracticeReviewDeck({
     }
   }
 
-  const hasFilters = Boolean(skill || status || sourceType || goalId || searchQuery);
+  const hasFilters = Boolean(
+    skill || status || sourceType || goalId || searchQuery || notebookFilter !== 'all',
+  );
 
   const summary = result.state === 'ready' ? result.data.summary : undefined;
-  const fsrsLearningCount = summary
-    ? (summary.fsrs_counts?.new_count ?? 0) +
-      (summary.fsrs_counts?.learning_count ?? 0) +
-      (summary.fsrs_counts?.relearning_count ?? summary.box_counts.box_1)
-    : 0;
-  const fsrsReviewCount = summary
-    ? (summary.fsrs_counts?.review_count ??
-      summary.box_counts.box_2 + summary.box_counts.box_3 + summary.box_counts.box_4)
-    : 0;
+  const kpis = computeReviewDeckKpis({
+    summary,
+    vocabDeck,
+    cards: rawItems,
+  });
+
+  function openGrammarGuide(guide: GrammarGuide, sourceTag: string) {
+    setActiveGrammarGuide({ guide, sourceTag });
+  }
+
+  function handleGrammarCardSaved() {
+    setLastFeedback('Đã lưu điểm ngữ pháp vào sổ tay học tập.');
+    reload();
+    onReviewed?.();
+  }
 
   return (
     <Card
@@ -441,19 +520,24 @@ export function PracticeReviewDeck({
       id="practice-review-deck"
       role="region"
       tabIndex={-1}
-      aria-label="Bộ thẻ ôn tập FSRS"
+      aria-label="Sổ tay học tập và bộ thẻ ôn tập"
       data-testid="practice-review-deck"
     >
       <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold tracking-tight text-foreground">
-              Thẻ ôn tập FSRS
-            </h2>
-            <InfoTip label="Giải thích lịch ôn tập ngắt quãng">
-              Hệ thống ước tính độ nhớ của từng thẻ để xếp thẻ sắp quên lên trước và giảm lượt ôn dư
-              thừa.
-            </InfoTip>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                Sổ tay học tập
+              </h2>
+              <InfoTip label="Giải thích lịch ôn tập ngắt quãng">
+                Hệ thống ước tính độ nhớ của từng thẻ để xếp thẻ sắp quên lên trước và giảm lượt ôn
+                dư thừa.
+              </InfoTip>
+            </div>
+            <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+              Từ sắp quên được nhắc trước, từ đã chắc sẽ giãn dần khoảng cách ôn.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -563,12 +647,12 @@ export function PracticeReviewDeck({
             >
               <option value="">Tất cả nguồn</option>
               <option value="learner_saved">Tự lưu</option>
-              <option value="exam_error">Lỗi bài thi thử</option>
-              <option value="homework_error">Lỗi bài tập về nhà</option>
-              <option value="lesson_error">Lỗi buổi học</option>
-              <option value="lesson_takeaway">Cụm từ buổi học</option>
-              <option value="ai_practice_error">Lỗi tự luyện AI</option>
+              <option value="lesson_error">Buổi 1–1 (lỗi)</option>
+              <option value="lesson_takeaway">Buổi 1–1 (cụm từ)</option>
+              <option value="homework_error">Bài tập GV</option>
               <option value="teacher_pushed">Giảng viên gửi</option>
+              <option value="exam_error">Luyện đề</option>
+              <option value="ai_practice_error">Tự luyện AI &amp; Bài đọc</option>
             </NativeSelect>
           </Field>
 
@@ -617,34 +701,74 @@ export function PracticeReviewDeck({
           />
         ) : (
           <>
-            <div className="flex flex-col gap-3 border-b border-border/70 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 border-b border-border/70 pb-4">
               <div
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums"
+                className="grid grid-cols-2 gap-2.5 lg:grid-cols-4"
                 data-testid="fsrs-summary"
                 role="group"
-                aria-label="Tóm tắt bộ thẻ FSRS"
+                aria-label="Tổng quan tiến độ ôn tập"
               >
-                <span>
-                  <strong className="font-semibold text-primary">{summary.due_count}</strong> đến
-                  hạn
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="font-semibold text-foreground">{fsrsLearningCount}</strong>{' '}
-                  đang học
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="font-semibold text-foreground">{fsrsReviewCount}</strong> củng
-                  cố
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="font-semibold text-status-success-fg">
-                    {summary.mastered_count}
-                  </strong>{' '}
-                  thành thạo
-                </span>
+                <div className="flex flex-col gap-0.5 rounded-2xl border border-border/80 bg-[color:var(--learner-surface-card)] px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-muted-foreground">Đến hạn hôm nay</span>
+                  <strong className="text-xl font-bold tracking-tight text-primary tabular-nums">
+                    {kpis.dueToday}
+                    <span className="sr-only"> đến hạn</span>
+                  </strong>
+                </div>
+                <div className="flex flex-col gap-0.5 rounded-2xl border border-border/80 bg-[color:var(--learner-surface-card)] px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-muted-foreground">Đã ôn hôm nay</span>
+                  <strong className="text-xl font-bold tracking-tight text-foreground tabular-nums">
+                    {kpis.reviewedToday}
+                  </strong>
+                </div>
+                <div className="flex flex-col gap-0.5 rounded-2xl border border-border/80 bg-[color:var(--learner-surface-card)] px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-muted-foreground">Đang học</span>
+                  <strong className="text-xl font-bold tracking-tight text-foreground tabular-nums">
+                    {kpis.learningCount}
+                  </strong>
+                </div>
+                <div
+                  className="flex flex-col gap-0.5 rounded-2xl border border-border/80 bg-[color:var(--learner-surface-card)] px-3.5 py-2.5"
+                  data-testid="kpi-long-term-mastered"
+                >
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Đã thuộc lâu (≥ 21 ngày)
+                  </span>
+                  <strong className="text-xl font-bold tracking-tight text-status-success-fg tabular-nums">
+                    {kpis.longTermMasteredCount}
+                  </strong>
+                </div>
+              </div>
+
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Lọc sổ tay học tập"
+                data-testid="notebook-filter-pills"
+              >
+                {NOTEBOOK_FILTER_OPTIONS.map((opt) => {
+                  const active = notebookFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`notebook-filter-${opt.value}`}
+                      onClick={() => {
+                        setNotebookFilter(opt.value);
+                        setFocusIndex(0);
+                      }}
+                      className={cn(
+                        'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        active
+                          ? 'border-[color:var(--learner-accent-border)] bg-learner-accent-soft font-semibold text-[color:var(--learner-accent-ink)]'
+                          : 'border-border bg-card text-foreground hover:bg-muted',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -763,8 +887,8 @@ export function PracticeReviewDeck({
                           >
                             <span>{skillNames[activeCard.skill]}</span>
                           </Badge>
-                          <Badge variant="outline">{CATEGORY_LABELS[activeCard.category]}</Badge>
-                          <Badge variant="secondary">{SOURCE_LABELS[activeCard.source_type]}</Badge>
+                          <CardCategoryControl card={activeCard} onOpenGuide={openGrammarGuide} />
+                          <Badge variant="secondary">{formatNotebookSourceBadge(activeCard)}</Badge>
                           <CardStatusBadge card={activeCard} />
                         </div>
 
@@ -1036,8 +1160,8 @@ export function PracticeReviewDeck({
                           >
                             <span>{skillNames[card.skill]}</span>
                           </Badge>
-                          <Badge variant="outline">{CATEGORY_LABELS[card.category]}</Badge>
-                          <Badge variant="secondary">{SOURCE_LABELS[card.source_type]}</Badge>
+                          <CardCategoryControl card={card} onOpenGuide={openGrammarGuide} />
+                          <Badge variant="secondary">{formatNotebookSourceBadge(card)}</Badge>
                           {linkedGoal && (
                             <Badge variant="outline">Mục tiêu {linkedGoal.sequence_no}</Badge>
                           )}
@@ -1052,6 +1176,16 @@ export function PracticeReviewDeck({
                             {card.prompt_front}
                           </p>
                         </div>
+
+                        {card.example_sentence && (
+                          <div
+                            className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+                            data-testid="notebook-card-context"
+                          >
+                            <span className="font-medium text-foreground">Câu gốc: </span>
+                            <span>“{card.example_sentence}”</span>
+                          </div>
+                        )}
 
                         {isRevealed && (
                           <div
@@ -1138,6 +1272,16 @@ export function PracticeReviewDeck({
           }}
         />
       )}
+
+      <GrammarGuideSheet
+        guide={activeGrammarGuide?.guide ?? null}
+        sourceTag={activeGrammarGuide?.sourceTag ?? null}
+        open={Boolean(activeGrammarGuide)}
+        onClose={() => setActiveGrammarGuide(null)}
+        enrollmentId={enrollmentId}
+        workspaceShell="learner"
+        onSaved={handleGrammarCardSaved}
+      />
     </Card>
   );
 }

@@ -1982,10 +1982,10 @@ test('Wave 3: mobile 390px skill switching on /student/tu-luyen, humanized FSRS 
   expect(mobileMetrics.yellowButtons).toBe(0);
   expect(mobileMetrics.sub44).toEqual([]);
 
-  // 3. /student/on-tap: visible <h1> and humanized Vietnamese FSRS recall label
+  // 3. /student/on-tap: visible <h1> and humanized Vietnamese spaced-review recall label
   await page.goto('/student/on-tap?ho-so=' + enrollment.id);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Ôn tập FSRS', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Ôn tập & Sổ tay', exact: true }),
   ).toBeVisible();
   const focusCard = page.getByTestId('fsrs-focus-card');
   await expect(focusCard).toContainText('Độ nhớ 94% · Ôn lại sau 3 ngày');
