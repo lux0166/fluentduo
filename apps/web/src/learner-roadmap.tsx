@@ -1083,13 +1083,19 @@ export function LearnerRoadmap({
                           ? 45
                           : 8;
 
+                const isActiveSpotlight = isSpotlight && state?.status !== 'completed';
+
                 return (
                   <li
                     key={item.id}
                     id={'roadmap-item-' + item.id}
                     aria-label={'Mục tiêu ' + item.sequence_no}
+                    aria-current={isActiveSpotlight ? 'step' : undefined}
                     className={cn(
                       'flex flex-col gap-2.5 py-4 first:pt-1 last:pb-1 transition-colors',
+                      isActiveSpotlight &&
+                        !isSelected &&
+                        'my-1 rounded-xl border border-accent-brand/45 bg-accent-brand/5 px-3.5',
                       isSelected &&
                         'rounded-xl bg-learner-accent-soft/60 px-3 ring-1 ring-inset ring-primary/30',
                     )}
@@ -1097,7 +1103,14 @@ export function LearnerRoadmap({
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center rounded-full border border-border bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums">
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums',
+                              isActiveSpotlight
+                                ? 'border-[color:var(--brand-coral)]/40 bg-card text-[color:var(--brand-coral)]'
+                                : 'border-border bg-secondary text-muted-foreground',
+                            )}
+                          >
                             Chặng {item.sequence_no}
                           </span>
                           <span
@@ -1109,19 +1122,25 @@ export function LearnerRoadmap({
                             {renderSkillIcon(item.skill, 14)}
                             <span>{formatSkillLabel(item.skill)}</span>
                           </span>
-                          {state && (
-                            <Badge
-                              variant={
-                                state.status === 'completed'
-                                  ? 'success'
-                                  : state.status === 'in_progress'
-                                    ? 'info'
-                                    : 'secondary'
-                              }
-                              className={cn('pill', state.status === 'completed' && 'positive')}
-                            >
-                              {stageNames[state.status]}
-                            </Badge>
+                          {isActiveSpotlight ? (
+                            <span className="inline-flex items-center rounded-full bg-[color:var(--brand-coral)] px-2.5 py-0.5 text-xs font-semibold text-[color:var(--fd-color-on-ink)] whitespace-nowrap">
+                              Đang học
+                            </span>
+                          ) : (
+                            state && (
+                              <Badge
+                                variant={
+                                  state.status === 'completed'
+                                    ? 'success'
+                                    : state.status === 'in_progress'
+                                      ? 'info'
+                                      : 'secondary'
+                                }
+                                className={cn('pill', state.status === 'completed' && 'positive')}
+                              >
+                                {stageNames[state.status]}
+                              </Badge>
+                            )
                           )}
                           {state?.overdue && (
                             <Badge

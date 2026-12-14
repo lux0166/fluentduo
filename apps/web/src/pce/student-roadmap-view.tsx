@@ -39,6 +39,7 @@ import {
   resolvePackageItemMime,
   resolvePackageItemStreamUrl,
   resolvePackageItemTitle,
+  sanitizePceDisplayText,
   stripModulePrefix,
   studentFrameworkStatusLabel,
   type PceLearningPackageView,
@@ -118,10 +119,53 @@ function ApprovedPackageBlock({
   );
 }
 
+export function PceRadarModalContent({ roadmap }: { roadmap: PceRoadmapResponse }) {
+  const framework = roadmap.framework;
+  if (!framework) return null;
+
+  const profile = extractFrameworkProfile(framework);
+  const hasEstimatedSkills = resolveEstimatedSkills(profile).size > 0;
+  const hasLevelSpread = hasSkillLevelSpread(profile, framework.entry_cefr);
+
+  return (
+    <div
+      className="pce-roadmap flex flex-col gap-4! [&_.pce-radar-panel]:border-e-0! [&_.pce-radar-panel]:pe-0! [&_.pce-viz-stage]:grid-cols-1!"
+      data-variant="bento"
+      data-testid="pce-radar-modal-content"
+    >
+      <PceCompetencyVisualizer
+        profile={profile}
+        entryCefr={framework.entry_cefr}
+        targetCefr={framework.target_cefr}
+        compact
+        hideFootnote
+      />
+      {(hasEstimatedSkills || hasLevelSpread) && (
+        <div className="pce-diagnostic-notes">
+          {hasEstimatedSkills && (
+            <p className="pce-note-item">
+              Kỹ năng chưa đo trực tiếp trong bài đánh giá đầu vào sẽ được giáo viên xác nhận ở buổi
+              học thử 1–1.
+            </p>
+          )}
+          {hasLevelSpread && (
+            <p className="pce-note-item">
+              Trình độ chung {framework.entry_cefr} tính trên toàn bài; từng kỹ năng có thể cao hoặc
+              thấp hơn.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StudentRoadmapContent({
   roadmap,
   aiProfileSummary,
   variant = 'workspace',
+  mode = 'full',
+  embedded = false,
   detailHref,
   leadSlot,
   footerSlot,
@@ -135,6 +179,8 @@ export function StudentRoadmapContent({
   roadmap: PceRoadmapResponse;
   aiProfileSummary?: AiProfileSummary | null | undefined;
   variant?: 'proposal' | 'workspace' | 'bento' | 'assessment' | undefined;
+  mode?: 'full' | 'lessons-only' | undefined;
+  embedded?: boolean | undefined;
   detailHref?: string | undefined;
   leadSlot?: ReactNode | undefined;
   footerSlot?: ReactNode | undefined;
@@ -464,6 +510,169 @@ export function StudentRoadmapContent({
     );
   }
 
+  function renderApprovedModulesBlock(showHeading = true) {
+    if (approvedModules.length === 0) return null;
+    return (
+      <div className="pce-plan-sheet">
+        {showHeading && (
+          <div className="pce-sheet-head">
+            <h3 className="pce-sheet-title">Bài học đã sẵn sàng</h3>
+          </div>
+        )}
+        <ol className="pce-module-list">
+          {approvedModules.map((mod) => {
+            const modBadge = studentFrameworkStatusLabel(mod.status);
+            const moduleContexts = [...mod.learning_objectives, ...mod.topics];
+            const objectives = mod.learning_objectives
+              .slice(0, 3)
+              .map((objective) => sanitizePceDisplayText(objective, moduleContexts))
+              .filter(Boolean);
+            const modPackages = releasedPackages.filter((pkg) => pkg.module_id === mod.id);
+            const lessons = mod.lessons;
+            const cleanTitle = stripModulePrefix(mod.title, moduleContexts);
+            return (
+              <li key={mod.id} className="pce-module-card">
+                <div className="pce-module-top">
+                  <div className="pce-module-heading">
+                    <span className="pce-module-code">Chặng {mod.module_index}</span>
+                    <h4 className="pce-module-name">{cleanTitle}</h4>
+                  </div>
+                  <div className="pce-badge-row">
+                    <span className="pce-module-meta">{mod.target_cefr}</span>
+                    <span className="pce-status-pill" data-tone={modBadge.tone}>
+                      <span className="pce-status-dot" aria-hidden="true" />
+                      <span>{modBadge.label}</span>
+                    </span>
+                    {mod.adapted_from_evaluation_id && (
+                      <span className="pce-badge" data-tone="info">
+                        Điều chỉnh theo đánh giá
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {objectives.length > 0 && (
+                  <ul className="pce-plain-list">
+                    {objectives.map((objective) => (
+                      <li key={objective}>{objective}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {lessons.length > 0 && (
+                  <ol className="pce-lesson-list">
+                    {lessons.map((lesson) => {
+                      const lessonPlan = extractLessonPlan(lesson);
+                      const cleanLessonTitle =
+                        sanitizePceDisplayText(lesson.title, moduleContexts) || lesson.title;
+                      return (
+                        <li key={lesson.id} className="pce-lesson-row">
+                          <span className="font-medium text-foreground">
+                            Buổi {lesson.lesson_index}: {cleanLessonTitle}
+                          </span>
+                          {lessonPlan.duration_minutes ? (
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {lessonPlan.duration_minutes} phút
+                            </span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+
+                {modPackages.map((pkg) => (
+                  <ApprovedPackageBlock key={pkg.id} pkg={pkg} newTabHintId={newTabHintId} />
+                ))}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    );
+  }
+
+  function renderOrphanPackagesBlock() {
+    if (orphanPackages.length === 0) return null;
+    return (
+      <div className="pce-plan-sheet">
+        <div className="pce-sheet-head">
+          <h3 className="pce-sheet-title">Học liệu</h3>
+        </div>
+        {orphanPackages.map((pkg) => (
+          <ApprovedPackageBlock key={pkg.id} pkg={pkg} newTabHintId={newTabHintId} />
+        ))}
+      </div>
+    );
+  }
+
+  if (mode === 'lessons-only') {
+    const hasReadyMaterials = approvedModules.length > 0 || orphanPackages.length > 0;
+
+    if (embedded) {
+      if (!hasReadyMaterials) return null;
+      return (
+        <div
+          className="pce-roadmap"
+          data-variant={variant}
+          data-mode="lessons-only"
+          aria-label="Bài học và học liệu lộ trình"
+        >
+          <span id={newTabHintId} className="sr-only">
+            Mở trong tab mới
+          </span>
+          {renderApprovedModulesBlock()}
+          {renderOrphanPackagesBlock()}
+        </div>
+      );
+    }
+
+    return (
+      <section
+        className="pce-roadmap"
+        data-variant={variant}
+        data-mode="lessons-only"
+        data-testid="pce-student-roadmap"
+        aria-label="Bài học và học liệu lộ trình"
+      >
+        <span id={newTabHintId} className="sr-only">
+          Mở trong tab mới
+        </span>
+
+        <div className="pce-roadmap-topbar">
+          <div className="pce-roadmap-identity">
+            <h3 className="pce-sheet-title">
+              {approvedModules.length > 0 ? 'Bài học đã sẵn sàng' : 'Bài học theo lộ trình'}
+            </h3>
+            <div className="pce-meta-line">
+              <span className="pce-cefr-badge">
+                {framework.entry_cefr} → {framework.target_cefr}
+              </span>
+              {plan?.total_weeks ? (
+                <span className="pce-meta-item">Dự kiến {plan.total_weeks} tuần</span>
+              ) : null}
+            </div>
+          </div>
+          <span className="pce-status-pill" data-tone={statusBadge.tone}>
+            <span className="pce-status-dot" aria-hidden="true" />
+            <span>{statusBadge.label}</span>
+          </span>
+        </div>
+
+        {renderApprovedModulesBlock(false)}
+        {renderOrphanPackagesBlock()}
+
+        {!hasReadyMaterials && (
+          <p className="m-0 text-sm text-muted-foreground">
+            Giáo viên đang chuẩn bị bài học đầu tiên cho lộ trình của bạn.
+          </p>
+        )}
+
+        {footerNotice && <p className="pce-disclaimer">{footerNotice}</p>}
+      </section>
+    );
+  }
+
   return (
     <section
       className="pce-roadmap"
@@ -555,87 +764,8 @@ export function StudentRoadmapContent({
         )}
       </div>
 
-      {approvedModules.length > 0 && (
-        <div className="pce-plan-sheet">
-          <div className="pce-sheet-head">
-            <h3 className="pce-sheet-title">Bài học đã sẵn sàng</h3>
-          </div>
-          <ol className="pce-module-list">
-            {approvedModules.map((mod) => {
-              const modBadge = studentFrameworkStatusLabel(mod.status);
-              const objectives = mod.learning_objectives.slice(0, 3);
-              const modPackages = releasedPackages.filter((pkg) => pkg.module_id === mod.id);
-              const lessons = mod.lessons;
-              const cleanTitle = stripModulePrefix(mod.title);
-              return (
-                <li key={mod.id} className="pce-module-card">
-                  <div className="pce-module-top">
-                    <div className="pce-module-heading">
-                      <span className="pce-module-code">Chặng {mod.module_index}</span>
-                      <h4 className="pce-module-name">{cleanTitle}</h4>
-                    </div>
-                    <div className="pce-badge-row">
-                      <span className="pce-module-meta">{mod.target_cefr}</span>
-                      <span className="pce-status-pill" data-tone={modBadge.tone}>
-                        <span className="pce-status-dot" aria-hidden="true" />
-                        <span>{modBadge.label}</span>
-                      </span>
-                      {mod.adapted_from_evaluation_id && (
-                        <span className="pce-badge" data-tone="info">
-                          Điều chỉnh theo đánh giá
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {objectives.length > 0 && (
-                    <ul className="pce-plain-list">
-                      {objectives.map((objective) => (
-                        <li key={objective}>{objective}</li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {lessons.length > 0 && (
-                    <ol className="pce-lesson-list">
-                      {lessons.map((lesson) => {
-                        const lessonPlan = extractLessonPlan(lesson);
-                        return (
-                          <li key={lesson.id} className="pce-lesson-row">
-                            <span className="font-medium text-foreground">
-                              Buổi {lesson.lesson_index}: {lesson.title}
-                            </span>
-                            {lessonPlan.duration_minutes ? (
-                              <span className="text-xs text-muted-foreground tabular-nums">
-                                {lessonPlan.duration_minutes} phút
-                              </span>
-                            ) : null}
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
-
-                  {modPackages.map((pkg) => (
-                    <ApprovedPackageBlock key={pkg.id} pkg={pkg} newTabHintId={newTabHintId} />
-                  ))}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      )}
-
-      {orphanPackages.length > 0 && (
-        <div className="pce-plan-sheet">
-          <div className="pce-sheet-head">
-            <h3 className="pce-sheet-title">Học liệu</h3>
-          </div>
-          {orphanPackages.map((pkg) => (
-            <ApprovedPackageBlock key={pkg.id} pkg={pkg} newTabHintId={newTabHintId} />
-          ))}
-        </div>
-      )}
+      {renderApprovedModulesBlock()}
+      {renderOrphanPackagesBlock()}
 
       {outlinedModules.length > 0 && (
         <div className="pce-plan-sheet">
@@ -665,13 +795,19 @@ export function StudentRoadmapView({
   enrollmentId,
   aiProfileSummary,
   variant = 'workspace',
+  mode = 'full',
+  embedded = false,
   onFrameworkChange,
+  onRoadmapChange,
 }: {
   scopeKey: string;
   enrollmentId?: string | undefined;
   aiProfileSummary?: AiProfileSummary | null | undefined;
   variant?: 'proposal' | 'workspace' | undefined;
+  mode?: 'full' | 'lessons-only' | undefined;
+  embedded?: boolean | undefined;
   onFrameworkChange?: ((hasFramework: boolean) => void) | undefined;
+  onRoadmapChange?: ((roadmap: PceRoadmapResponse | null) => void) | undefined;
 }) {
   const { result } = useLoad(
     'student-pce-roadmap:' + scopeKey + (enrollmentId ? ':' + enrollmentId : ''),
@@ -680,13 +816,24 @@ export function StudentRoadmapView({
   );
 
   const hasFramework = Boolean(result.state === 'ready' && result.data && result.data.framework);
+  const loadedRoadmap = result.state === 'ready' ? (result.data ?? null) : null;
   useEffect(() => {
     if (result.state === 'ready') {
       onFrameworkChange?.(hasFramework);
+      onRoadmapChange?.(hasFramework ? loadedRoadmap : null);
     } else if (result.state === 'error') {
       onFrameworkChange?.(false);
+      onRoadmapChange?.(null);
     }
-  }, [scopeKey, enrollmentId, result.state, hasFramework, onFrameworkChange]);
+  }, [
+    scopeKey,
+    enrollmentId,
+    result.state,
+    hasFramework,
+    loadedRoadmap,
+    onFrameworkChange,
+    onRoadmapChange,
+  ]);
 
   if (!hasFramework || result.state !== 'ready' || !result.data) {
     return null;
@@ -697,6 +844,8 @@ export function StudentRoadmapView({
       roadmap={result.data}
       aiProfileSummary={aiProfileSummary}
       variant={variant}
+      mode={mode}
+      embedded={embedded}
     />
   );
 }

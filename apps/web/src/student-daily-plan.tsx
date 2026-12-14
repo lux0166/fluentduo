@@ -289,7 +289,7 @@ function StudentDailyPlanContent({
   const candidateTip =
     dailyTip ??
     (vocab.due_count > 0
-      ? `Bạn có ${vocab.due_count} thẻ từ đến hạn ôn tập FSRS. Dành vài phút ôn lại để giữ chuỗi học tập.`
+      ? `Bạn có ${vocab.due_count} thẻ từ đến hạn ôn tập. Dành vài phút ôn lại để giữ chuỗi học tập.`
       : roadmap.focus_goal
         ? `Tập trung vào kỹ năng ${skillNames[roadmap.focus_goal.skill]} (${roadmap.focus_goal.objective}) để đẩy nhanh tiến độ lộ trình.`
         : null);

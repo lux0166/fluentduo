@@ -1485,25 +1485,35 @@ test('enrolled 1-unit trial learner sees trial stepper + full 6-item nav without
 
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/student/lo-trinh');
+  const scoreboard = page.getByTestId('roadmap-scoreboard');
+  const stagesSection = page.getByTestId('roadmap-stages-section');
   const roadmap = page.getByTestId('pce-student-roadmap');
+  await expect(scoreboard).toBeVisible();
   await expect(roadmap).toBeVisible();
   expect(
     requestedRoadmapUrls.some((item) => item.includes(`enrollment_id=${trialEnrollmentId}`)),
   ).toBe(true);
-  await expect(roadmap.getByText('Giáo viên đang xem xét', { exact: true })).toBeVisible();
-  await expect(roadmap.getByText('Dự kiến 12 tuần', { exact: true })).toBeVisible();
-  await expect(roadmap.getByText('Chặng 1', { exact: true })).toBeVisible();
+  await expect(scoreboard.getByText('Giáo viên đang xem xét', { exact: true })).toBeVisible();
+  await expect(scoreboard.getByText('Dự kiến 12 tuần', { exact: true })).toBeVisible();
+  await expect(stagesSection.getByText('Chặng 1', { exact: true })).toBeVisible();
   await expect(
-    roadmap.getByText(
+    scoreboard.getByText(
       'Trình độ chung A2 tính trên toàn bài; từng kỹ năng có thể cao hoặc thấp hơn.',
     ),
   ).toBeVisible();
   await expect(roadmap.getByText('Bản dự phòng')).toHaveCount(0);
   await expect(roadmap.getByRole('button', { name: 'Tạo lại' })).toHaveCount(0);
   await expect(page.getByTestId('pce-ai-summary')).toHaveCount(0);
+  await expect(scoreboard.getByText('Chưa đo', { exact: true }).first()).toBeVisible();
+  await expect(scoreboard.getByText('Xác nhận ở buổi 1–1', { exact: true }).first()).toBeVisible();
+  await page.getByTestId('roadmap-radar-toggle-btn').click();
+  const radarDialog = page.getByRole('dialog', { name: 'Hồ sơ năng lực', exact: true });
+  await expect(radarDialog).toBeVisible();
   await expect(
-    roadmap.getByText('Chưa đo · GV xác nhận buổi 1', { exact: true }).first(),
+    radarDialog.getByText('Chưa đo · GV xác nhận buổi 1', { exact: true }).first(),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(radarDialog).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Tiến độ lộ trình', exact: true })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))

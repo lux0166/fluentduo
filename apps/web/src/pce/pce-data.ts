@@ -420,6 +420,104 @@ export const PCE_SKILL_LABELS: Readonly<Record<string, string>> = {
 
 const MODULE_PREFIX_RE = /^(?:module|chặng|m)\s*\d+\s*[:·\u2013\u2014-]\s*/i;
 
+const PCE_GOAL_LABELS_VI: Readonly<Record<string, string>> = {
+  general_english: 'Tiếng Anh giao tiếp',
+  communication: 'Tiếng Anh giao tiếp',
+  daily_communication: 'Tiếng Anh giao tiếp',
+  explore: 'Tiếng Anh giao tiếp',
+  work: 'Tiếng Anh công việc',
+  career: 'Tiếng Anh công việc',
+  business: 'Tiếng Anh công việc',
+  business_english: 'Tiếng Anh công việc',
+  study: 'Tiếng Anh học thuật',
+  academic: 'Tiếng Anh học thuật',
+  ielts: 'luyện thi IELTS',
+  toeic: 'luyện thi TOEIC',
+  toefl: 'luyện thi TOEFL',
+  exam: 'luyện thi chứng chỉ',
+  exam_prep: 'luyện thi chứng chỉ',
+  study_abroad: 'du học',
+  travel: 'du lịch',
+  interview: 'phỏng vấn',
+  work_interview: 'phỏng vấn công việc',
+};
+
+const PCE_SNAKE_PHRASE_LABELS_VI: Readonly<Record<string, string>> = {
+  general_english: 'Tiếng Anh giao tiếp',
+  study_abroad: 'du học',
+  work_interview: 'phỏng vấn công việc',
+  work_meeting: 'họp nhóm công sở',
+  work_presentation: 'thuyết trình báo cáo',
+  work_email: 'viết email công việc',
+  work_customer: 'trao đổi khách hàng',
+  communication_introduction: 'làm quen giao tiếp',
+  communication_small_talk: 'trò chuyện ngắn',
+  study_classroom: 'hỏi đáp trên lớp',
+  study_materials: 'đọc tài liệu học thuật',
+  ielts_speaking: 'IELTS Nói',
+  ielts_listening: 'IELTS Nghe',
+  ielts_reading: 'IELTS Đọc',
+  ielts_writing: 'IELTS Viết',
+  travel_directions: 'hỏi đường du lịch',
+  travel_check_in: 'nhận phòng & lễ tân',
+};
+
+const GOAL_AFTER_PREFIX_RE =
+  /(mục\s+tiêu\s*:?\s+)(general_english|study_abroad|work_interview|work|communication|study|ielts|toeic|toefl|travel|interview|explore|career|exam)\b/giu;
+const RAW_SNAKE_TOKEN_RE =
+  /\b(general_english|study_abroad|work_interview|work_meeting|work_presentation|work_email|work_customer|communication_introduction|communication_small_talk|study_classroom|study_materials|ielts_speaking|ielts_listening|ielts_reading|ielts_writing|travel_directions|travel_check_in)\b/giu;
+const DANGLING_PART_RE = /(?:\s*[·•—–\-:]\s*|\s+)Part\s*$/iu;
+const FSRS_TOKEN_RE = /\s*\bFSRS\b/gi;
+
+function findPartNumberFromContexts(
+  contextTexts?: readonly (string | null | undefined)[],
+): string | null {
+  if (!contextTexts) return null;
+  for (const ctx of contextTexts) {
+    if (!ctx) continue;
+    const match = /\bPart\s*(\d+)\b/i.exec(ctx) ?? /\bpart_(\d+)\b/i.exec(ctx);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+export function sanitizePceDisplayText(
+  raw: string,
+  contextTexts?: readonly (string | null | undefined)[],
+): string {
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  if (!collapsed) return '';
+
+  let result = collapsed.replace(
+    GOAL_AFTER_PREFIX_RE,
+    (_matched, prefix: string, key: string) =>
+      `${prefix}${PCE_GOAL_LABELS_VI[key.toLowerCase()] ?? 'Tiếng Anh giao tiếp'}`,
+  );
+
+  result = result.replace(
+    RAW_SNAKE_TOKEN_RE,
+    (key) => PCE_SNAKE_PHRASE_LABELS_VI[key.toLowerCase()] ?? key,
+  );
+
+  result = result.replace(FSRS_TOKEN_RE, '');
+
+  if (DANGLING_PART_RE.test(result)) {
+    const partNum = findPartNumberFromContexts(contextTexts);
+    const base = result
+      .replace(DANGLING_PART_RE, '')
+      .replace(/[\s·•—–\-:,;]+$/u, '')
+      .trim();
+    if (base) {
+      result = partNum ? `${base} · Part ${partNum}` : base;
+    }
+  }
+
+  return result
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -437,9 +535,12 @@ function asStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
-export function stripModulePrefix(title: string): string {
+export function stripModulePrefix(
+  title: string,
+  contextTexts?: readonly (string | null | undefined)[],
+): string {
   const cleaned = title.trim().replace(MODULE_PREFIX_RE, '').trim();
-  return cleaned || title.trim();
+  return sanitizePceDisplayText(cleaned || title.trim(), contextTexts);
 }
 
 export function compactChipLabel(label: string): string {
@@ -562,14 +663,22 @@ export function extractFrameworkProfile(
   const rawGaps = Array.isArray(raw.priority_gaps) ? raw.priority_gaps : [];
   const priority_gaps: PcePriorityGap[] = rawGaps.flatMap((entry) => {
     if (!isRecord(entry)) return [];
-    const label = asString(entry.label);
+    const rawLabel = asString(entry.label);
+    if (!rawLabel) return [];
+    const label = sanitizePceDisplayText(rawLabel);
     if (!label) return [];
+    const rawSeverity = asString(entry.severity);
+    const severity: PcePriorityGap['severity'] =
+      rawSeverity === 'high' || rawSeverity === 'medium' || rawSeverity === 'low'
+        ? rawSeverity
+        : undefined;
     return [
       {
         label,
         ...(asString(entry.id) ? { id: asString(entry.id) } : {}),
         ...(asString(entry.skill) ? { skill: asString(entry.skill) } : {}),
         ...(asString(entry.topic) ? { topic: asString(entry.topic) } : {}),
+        ...(severity ? { severity } : {}),
         ...(asNumber(entry.score) !== undefined ? { score: asNumber(entry.score) } : {}),
       },
     ];
@@ -637,7 +746,7 @@ export function extractFrameworkProfile(
     return [
       {
         node_key: nodeKey,
-        label,
+        label: sanitizePceDisplayText(label),
         mastery_state,
         mastery_score: Math.max(0, Math.min(100, Math.round(score))),
         ...(asString(entry.skill) ? { skill: asString(entry.skill) } : {}),
@@ -659,6 +768,9 @@ export function extractFrameworkProfile(
         )
     : undefined;
 
+  const rawEvidenceSummary = asString(raw.evidence_summary);
+  const evidenceSummary = rawEvidenceSummary ? sanitizePceDisplayText(rawEvidenceSummary) : '';
+
   return {
     ...(asString(raw.entry_cefr) && CEFR_SCALE_ORDER.includes(raw.entry_cefr as PceCefrBand)
       ? { entry_cefr: raw.entry_cefr as PceCefrBand }
@@ -669,12 +781,14 @@ export function extractFrameworkProfile(
     ...(skill_scores ? { skill_scores } : {}),
     ...(skill_cefr ? { skill_cefr } : {}),
     ...(estimated_skills !== undefined ? { estimated_skills } : {}),
-    strengths: asStringArray(raw.strengths),
+    strengths: asStringArray(raw.strengths)
+      .map((item) => sanitizePceDisplayText(item))
+      .filter(Boolean),
     priority_gaps,
     weak_topics: asStringArray(raw.weak_topics),
     ...(kg_seed_nodes.length > 0 ? { kg_seed_nodes } : {}),
     ...(goal_synthesis ? { goal_synthesis } : {}),
-    ...(asString(raw.evidence_summary) ? { evidence_summary: asString(raw.evidence_summary) } : {}),
+    ...(evidenceSummary ? { evidence_summary: evidenceSummary } : {}),
   };
 }
 
@@ -848,13 +962,16 @@ export function extractOutlineGapScore(
   outline: PceRoadmapModuleOutline,
   profile: PceLearnerProfile | null | undefined,
 ): number | null {
-  const partMatch = /\bPart\s*(\d+)\b/i.exec(outline.title);
-  if (partMatch?.[1]) {
-    const partNum = Number.parseInt(partMatch[1], 10);
-    const node = profile?.kg_seed_nodes?.find(
-      (item) => item.node_key.toLowerCase() === `seed:deep:part_${partNum}`,
-    );
-    if (node) return node.mastery_score;
+  const partSources = [outline.title, ...(outline.learning_objectives ?? [])];
+  for (const src of partSources) {
+    const partMatch = /\bPart\s*(\d+)\b/i.exec(src);
+    if (partMatch?.[1]) {
+      const partNum = Number.parseInt(partMatch[1], 10);
+      const node = profile?.kg_seed_nodes?.find(
+        (item) => item.node_key.toLowerCase() === `seed:deep:part_${partNum}`,
+      );
+      if (node) return node.mastery_score;
+    }
   }
   const primarySkill = outline.focus_skills?.[0]?.toLowerCase() as PceCoreSkill | undefined;
   if (
@@ -874,39 +991,70 @@ export function extractFrameworkRoadmap(
   const raw = framework.roadmap;
   const rawCadence = isRecord(raw.weekly_cadence) ? raw.weekly_cadence : undefined;
   const rawMilestones = Array.isArray(raw.milestones) ? raw.milestones : [];
+  const rawOutlines = Array.isArray(raw.module_outlines) ? raw.module_outlines : [];
+
+  const outlineObjectivesByIndex = new Map<number, string[]>();
+  for (const entry of rawOutlines) {
+    if (!isRecord(entry)) continue;
+    const moduleIndex = asNumber(entry.module_index);
+    if (!moduleIndex) continue;
+    outlineObjectivesByIndex.set(moduleIndex, [
+      ...asStringArray(entry.learning_objectives),
+      ...asStringArray(entry.topics),
+    ]);
+  }
+
+  const milestoneOutcomeByIndex = new Map<number, string>();
+  for (const entry of rawMilestones) {
+    if (!isRecord(entry)) continue;
+    const moduleIndex = asNumber(entry.module_index);
+    const outcome = asString(entry.key_outcome);
+    if (moduleIndex && outcome) milestoneOutcomeByIndex.set(moduleIndex, outcome);
+  }
+
   const milestones: PceRoadmapMilestone[] = rawMilestones.flatMap((entry) => {
     if (!isRecord(entry)) return [];
     const moduleIndex = asNumber(entry.module_index);
-    const title = asString(entry.title);
+    const rawTitle = asString(entry.title);
     const targetCefr = asString(entry.target_cefr) as PceCefrBand | undefined;
-    if (!moduleIndex || !title || !targetCefr) return [];
+    if (!moduleIndex || !rawTitle || !targetCefr) return [];
+    const rawOutcome = asString(entry.key_outcome);
+    const contexts = [rawOutcome, ...(outlineObjectivesByIndex.get(moduleIndex) ?? [])];
+    const title = stripModulePrefix(rawTitle, contexts);
+    const keyOutcome = rawOutcome ? sanitizePceDisplayText(rawOutcome, contexts) : undefined;
     return [
       {
         module_index: moduleIndex,
         title,
         target_cefr: targetCefr,
         focus_skills: asStringArray(entry.focus_skills),
-        ...(asString(entry.key_outcome) ? { key_outcome: asString(entry.key_outcome) } : {}),
+        ...(keyOutcome ? { key_outcome: keyOutcome } : {}),
         ...(asNumber(entry.estimated_weeks) !== undefined
           ? { estimated_weeks: asNumber(entry.estimated_weeks) }
           : {}),
       },
     ];
   });
-  const rawOutlines = Array.isArray(raw.module_outlines) ? raw.module_outlines : [];
   const module_outlines: PceRoadmapModuleOutline[] = rawOutlines.flatMap((entry) => {
     if (!isRecord(entry)) return [];
     const moduleIndex = asNumber(entry.module_index);
-    const title = asString(entry.title);
+    const rawTitle = asString(entry.title);
     const targetCefr = asString(entry.target_cefr) as PceCefrBand | undefined;
-    if (!moduleIndex || !title || !targetCefr) return [];
+    if (!moduleIndex || !rawTitle || !targetCefr) return [];
+    const rawObjectives = asStringArray(entry.learning_objectives);
+    const topics = asStringArray(entry.topics);
+    const contexts = [...rawObjectives, milestoneOutcomeByIndex.get(moduleIndex), ...topics];
+    const title = stripModulePrefix(rawTitle, contexts);
+    const learning_objectives = rawObjectives
+      .map((line) => sanitizePceDisplayText(line, contexts))
+      .filter(Boolean);
     return [
       {
         module_index: moduleIndex,
         title,
         target_cefr: targetCefr,
-        learning_objectives: asStringArray(entry.learning_objectives),
-        topics: asStringArray(entry.topics),
+        learning_objectives,
+        topics,
         focus_skills: asStringArray(entry.focus_skills),
         ...(asNumber(entry.estimated_lessons) !== undefined
           ? { estimated_lessons: asNumber(entry.estimated_lessons) }
@@ -915,9 +1063,14 @@ export function extractFrameworkRoadmap(
     ];
   });
 
+  const rawTitle = asString(raw.title);
+  const cleanTitle = rawTitle ? sanitizePceDisplayText(rawTitle) : undefined;
+  const rawSummary = asString(raw.summary);
+  const cleanSummary = rawSummary ? sanitizePceDisplayText(rawSummary) : undefined;
+
   return {
-    ...(asString(raw.title) ? { title: asString(raw.title) } : {}),
-    ...(asString(raw.summary) ? { summary: asString(raw.summary) } : {}),
+    ...(cleanTitle ? { title: cleanTitle } : {}),
+    ...(cleanSummary ? { summary: cleanSummary } : {}),
     ...(asNumber(raw.total_weeks) !== undefined ? { total_weeks: asNumber(raw.total_weeks) } : {}),
     ...(rawCadence
       ? {
@@ -973,11 +1126,15 @@ export function extractRoadmapAiProfileSummary(
       ? candidate.provenance
       : 'deterministic_fallback';
   return {
-    headline,
-    ...(commentary ? { assessment_commentary: commentary } : {}),
-    goals: asStringArray(candidate.goals),
-    barriers: asStringArray(candidate.barriers),
-    recommended_focus: recommendedFocus,
+    headline: sanitizePceDisplayText(headline),
+    ...(commentary ? { assessment_commentary: sanitizePceDisplayText(commentary) } : {}),
+    goals: asStringArray(candidate.goals)
+      .map((item) => sanitizePceDisplayText(item))
+      .filter(Boolean),
+    barriers: asStringArray(candidate.barriers)
+      .map((item) => sanitizePceDisplayText(item))
+      .filter(Boolean),
+    recommended_focus: sanitizePceDisplayText(recommendedFocus),
     provenance,
   };
 }

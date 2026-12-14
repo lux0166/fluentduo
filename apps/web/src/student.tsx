@@ -32,17 +32,27 @@ import {
 import {
   collectPages,
   isSessionLogoutInProgress,
+  readStudentProfile,
   request,
   safeHttpsUrl,
   useAction,
   useLoad,
 } from './api';
-import type { Assignment, Enrollment, Input, Lesson, Output, Plan, User } from './api';
+import type {
+  Assignment,
+  Enrollment,
+  Input,
+  Lesson,
+  Output,
+  Plan,
+  StudentProfile,
+  User,
+} from './api';
 import { useRealtimeStream } from './realtime';
 import { copy, errorCode, errorMessage } from './copy';
 import { fullDay, midnight, shiftDay, timeLabel, timeRange, weekStart } from './dates';
 import { EnrollmentArea, loadTeachers } from './enrollments';
-import { loadScheduleLimits } from './availability-data';
+import { loadScheduleLimits, resolveSlotQueryRangeMs } from './availability-data';
 import { latestAssessment, loadAssessments, skillNames } from './assessment-data';
 import { assignmentDeadline, AssignmentState } from './assignment-state';
 import { preserveLessonFlags } from './lesson-flags';
@@ -50,7 +60,7 @@ import { LessonDisputeActions } from './lesson-dispute-modal';
 import { LessonAttachmentsPanel } from './lesson-attachments-panel';
 import { StudentLessonVocabList } from './lesson-vocab-push';
 import { LessonPcePanel } from './pce/lesson-pce-panel';
-import { loadStudentPceRoadmap } from './pce/pce-data';
+import { loadStudentPceRoadmap, type PceRoadmapResponse } from './pce/pce-data';
 import { LearningLinks } from './learning-links';
 import { LearnerAssignmentsView } from './learner-assignments';
 import { loadFirstPurchase } from './first-purchase';
@@ -72,7 +82,15 @@ import { Button } from './components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from './components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
 import { Textarea } from './components/ui/textarea';
-import { resolveRoadmapTabState, type RoadmapTabId } from './progress-timeline-api';
+import {
+  isValidProgressTimeline,
+  loadEnrollmentStudySummary,
+  loadProgressTimeline,
+  resolveRoadmapTabState,
+  type ProgressTimelineOutput,
+  type RoadmapTabId,
+  type StudySummaryOutput,
+} from './progress-timeline-api';
 import { cn } from './lib/utils';
 import './scheduling.css';
 import {
@@ -170,6 +188,9 @@ const ClassroomScratchpad = lazy(() =>
 );
 const ClassroomWhiteboard = lazy(() =>
   import('./classroom-whiteboard').then((m) => ({ default: m.ClassroomWhiteboard })),
+);
+const StudentRoadmapHub = lazy(() =>
+  import('./student-roadmap-hub').then((m) => ({ default: m.StudentRoadmapHub })),
 );
 const StudentRoadmapView = lazy(() =>
   import('./pce/student-roadmap-view').then((m) => ({ default: m.StudentRoadmapView })),
@@ -1171,23 +1192,68 @@ function LessonCredits({ enrollmentId, revision }: { enrollmentId: string; revis
   );
 }
 
+function isValidStudySummary(value: unknown): value is StudySummaryOutput {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<StudySummaryOutput>;
+  return (
+    typeof candidate.as_of_date === 'string' &&
+    typeof candidate.daily_plan === 'object' &&
+    candidate.daily_plan !== null
+  );
+}
+
+function isValidStudentProfile(value: unknown): value is StudentProfile {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    typeof (value as Partial<StudentProfile>).user_id === 'string'
+  );
+}
+
 function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   const [params, setParams] = useSearchParams();
   const roadmapScopeKey = enrollment.id + ':' + enrollment.version;
-  const [pceFrameworkState, setPceFrameworkState] = useState<{
+  const [pceState, setPceState] = useState<{
     scopeKey: string;
     hasFramework: boolean;
+    roadmap: PceRoadmapResponse | null;
   } | null>(null);
-  const [roadmapTab, setRoadmapTab] = useState<RoadmapTabId>('pce');
-  const hasPceFramework =
-    pceFrameworkState?.scopeKey === roadmapScopeKey ? pceFrameworkState.hasFramework : null;
+  const [roadmapTabState, setRoadmapTabState] = useState<{
+    scopeKey: string;
+    tab: RoadmapTabId;
+  }>(() => ({ scopeKey: roadmapScopeKey, tab: 'pce' }));
+  const [updatedProfileState, setUpdatedProfileState] = useState<{
+    studentId: string;
+    profile: StudentProfile;
+  } | null>(null);
+
+  const hasPceFramework = pceState?.scopeKey === roadmapScopeKey ? pceState.hasFramework : null;
+  const pceRoadmap = pceState?.scopeKey === roadmapScopeKey ? pceState.roadmap : null;
+  const roadmapTab: RoadmapTabId =
+    roadmapTabState.scopeKey === roadmapScopeKey ? roadmapTabState.tab : 'pce';
   const tabState = resolveRoadmapTabState(hasPceFramework, roadmapTab);
+
   const handleFrameworkChange = useCallback(
     (hasFramework: boolean) => {
-      setPceFrameworkState({ scopeKey: roadmapScopeKey, hasFramework });
+      setPceState((prev) => ({
+        scopeKey: roadmapScopeKey,
+        hasFramework,
+        roadmap: prev?.scopeKey === roadmapScopeKey && hasFramework ? prev.roadmap : null,
+      }));
     },
     [roadmapScopeKey],
   );
+  const handleRoadmapChange = useCallback(
+    (roadmap: PceRoadmapResponse | null) => {
+      setPceState({
+        scopeKey: roadmapScopeKey,
+        hasFramework: Boolean(roadmap?.framework),
+        roadmap: roadmap?.framework ? roadmap : null,
+      });
+    },
+    [roadmapScopeKey],
+  );
+
   const { result, reload } = useLoad(
     enrollment.id + ':' + enrollment.onboarding_status,
     async (signal) => {
@@ -1227,6 +1293,81 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
       };
     },
   );
+
+  const hubData = useLoad(
+    hasPceFramework === true ? enrollment.id + ':roadmap-hub-context' : 'roadmap-hub-context:idle',
+    async (signal) => {
+      if (hasPceFramework !== true) {
+        return {
+          studySummary: null as StudySummaryOutput | null,
+          progressTimeline: null as ProgressTimelineOutput | null,
+          studentProfile: null as StudentProfile | null,
+          upcomingLesson: null as Lesson | null,
+          pendingAssignments: [] as Assignment[],
+          weakestSkills: null as RecommendationsResponse['weakest_skills'] | null,
+        };
+      }
+      const now = new Date();
+      const [
+        rawStudySummary,
+        rawTimeline,
+        rawProfile,
+        scheduledLessons,
+        assignments,
+        recommendations,
+      ] = await Promise.all([
+        loadEnrollmentStudySummary(enrollment.id, signal).catch(() => null),
+        loadProgressTimeline(enrollment.id, signal).catch(() => null),
+        readStudentProfile(enrollment.student_id, signal).catch(() => null),
+        loadScheduleLimits(signal)
+          .catch(() => null)
+          .then((limits) =>
+            lessonList(
+              signal,
+              now.toISOString(),
+              new Date(now.getTime() + resolveSlotQueryRangeMs(limits)).toISOString(),
+              'scheduled',
+            ),
+          )
+          .catch(() => [] as Lesson[]),
+        collectPages<Assignment>('/assignments', { enrollment_id: enrollment.id }, signal, 3).catch(
+          () => [] as Assignment[],
+        ),
+        request<RecommendationsResponse>(
+          '/ai-practice/recommendations?enrollment_id=' + encodeURIComponent(enrollment.id),
+          { signal },
+        ).catch(() => null),
+      ]);
+
+      const upcomingLessons = scheduledLessons
+        .filter(
+          (lesson) =>
+            lesson &&
+            typeof lesson.id === 'string' &&
+            lesson.enrollment_id === enrollment.id &&
+            lesson.status === 'scheduled' &&
+            Date.parse(lesson.ends_at) > now.getTime(),
+        )
+        .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+
+      const validAssignments = assignments.filter(
+        (row) => row && typeof row.id === 'string' && typeof row.submission_state === 'string',
+      );
+
+      return {
+        studySummary: isValidStudySummary(rawStudySummary) ? rawStudySummary : null,
+        progressTimeline: isValidProgressTimeline(rawTimeline) ? rawTimeline : null,
+        studentProfile: isValidStudentProfile(rawProfile) ? rawProfile : null,
+        upcomingLesson: upcomingLessons[0] ?? null,
+        pendingAssignments: allPendingAssignments(validAssignments),
+        weakestSkills: Array.isArray(recommendations?.weakest_skills)
+          ? recommendations.weakest_skills
+          : null,
+      };
+    },
+    { retainOnReload: true },
+  );
+
   const selected = params.get('lo-trinh');
   const plans = result.state === 'ready' ? result.data.plans : [];
   const rubric = result.state === 'ready' ? result.data.rubric : undefined;
@@ -1241,12 +1382,73 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         : (plans.find((row) => row.status === 'published') ?? plans[0])
       : undefined;
 
+  const hubContext = hubData.result.state === 'ready' ? hubData.result.data : null;
+  const studentProfile =
+    updatedProfileState?.studentId === enrollment.student_id
+      ? updatedProfileState.profile
+      : (hubContext?.studentProfile ?? null);
+  const showCourseTabs = tabState.showTabs && plans.length > 0;
+
   function handleSelectPlan(planId: string) {
     const next = new URLSearchParams(params);
     next.set('ho-so', enrollment.id);
     next.set('lo-trinh', planId);
     setParams(next);
   }
+
+  const pceUnifiedFlow = (
+    <Suspense fallback={null}>
+      {hasPceFramework === true && pceRoadmap && (
+        <StudentRoadmapHub
+          enrollment={enrollment}
+          roadmap={pceRoadmap}
+          plan={current}
+          latestAssessment={latestPublished}
+          rubric={rubric}
+          studentProfile={studentProfile}
+          onProfileUpdated={(updated) => {
+            if (updated) {
+              setUpdatedProfileState({ studentId: enrollment.student_id, profile: updated });
+            }
+            hubData.reload();
+          }}
+          studySummary={hubContext?.studySummary}
+          upcomingLesson={hubContext?.upcomingLesson}
+          pendingAssignments={hubContext?.pendingAssignments}
+          progressTimeline={hubContext?.progressTimeline}
+          weakestSkills={hubContext?.weakestSkills}
+        />
+      )}
+      <StudentRoadmapView
+        scopeKey={roadmapScopeKey}
+        enrollmentId={enrollment.id}
+        variant="workspace"
+        mode="lessons-only"
+        onFrameworkChange={handleFrameworkChange}
+        onRoadmapChange={handleRoadmapChange}
+      />
+      {hasPceFramework !== false && <StudentPceProgressionSection enrollmentId={enrollment.id} />}
+    </Suspense>
+  );
+
+  const legacyCourseRoadmap =
+    result.state !== 'ready' ? (
+      <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
+    ) : (
+      <Suspense fallback={<LoadState />}>
+        <LearnerRoadmap
+          enrollment={enrollment}
+          plans={plans}
+          current={current}
+          rubric={rubric}
+          latestAssessment={latestPublished}
+          baselineAssessment={baselinePublished}
+          checkpoints={checkpoints}
+          availableCredits={availableCredits}
+          onSelectPlan={handleSelectPlan}
+        />
+      </Suspense>
+    );
 
   return (
     <>
@@ -1262,82 +1464,29 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
         }
       />
       <LearningLinks role="student" enrollment={enrollment} />
-      {tabState.showTabs ? (
+      {showCourseTabs ? (
         <Tabs
           value={roadmapTab}
-          onValueChange={(next) => setRoadmapTab(next as RoadmapTabId)}
+          onValueChange={(next) =>
+            setRoadmapTabState({ scopeKey: roadmapScopeKey, tab: next as RoadmapTabId })
+          }
           className="mb-4"
         >
           <TabsList className="mb-3">
             <TabsTrigger value="pce">Lộ trình cá nhân</TabsTrigger>
-            <TabsTrigger value="course">Mục tiêu & minh chứng khóa học</TabsTrigger>
+            <TabsTrigger value="course">Mục tiêu &amp; minh chứng khóa học</TabsTrigger>
           </TabsList>
           <TabsContent value="pce" className="flex flex-col gap-4">
-            <Suspense fallback={null}>
-              <StudentRoadmapView
-                scopeKey={roadmapScopeKey}
-                enrollmentId={enrollment.id}
-                variant="workspace"
-                onFrameworkChange={handleFrameworkChange}
-              />
-              <StudentPceProgressionSection enrollmentId={enrollment.id} />
-            </Suspense>
+            {pceUnifiedFlow}
           </TabsContent>
-          <TabsContent value="course">
-            {result.state !== 'ready' ? (
-              <LoadState
-                {...(result.state === 'error' && { message: result.message, retry: reload })}
-              />
-            ) : (
-              <Suspense fallback={<LoadState />}>
-                <LearnerRoadmap
-                  enrollment={enrollment}
-                  plans={plans}
-                  current={current}
-                  rubric={rubric}
-                  latestAssessment={latestPublished}
-                  baselineAssessment={baselinePublished}
-                  checkpoints={checkpoints}
-                  availableCredits={availableCredits}
-                  onSelectPlan={handleSelectPlan}
-                />
-              </Suspense>
-            )}
-          </TabsContent>
+          <TabsContent value="course">{legacyCourseRoadmap}</TabsContent>
         </Tabs>
       ) : (
         <>
-          <div className="mb-4 flex flex-col gap-4">
-            <Suspense fallback={null}>
-              <StudentRoadmapView
-                scopeKey={roadmapScopeKey}
-                enrollmentId={enrollment.id}
-                variant="workspace"
-                onFrameworkChange={handleFrameworkChange}
-              />
-              <StudentPceProgressionSection enrollmentId={enrollment.id} />
-            </Suspense>
+          <div className={cn('flex flex-col gap-4', hasPceFramework === true && 'mb-4')}>
+            {pceUnifiedFlow}
           </div>
-          {tabState.showLegacy &&
-            (result.state !== 'ready' ? (
-              <LoadState
-                {...(result.state === 'error' && { message: result.message, retry: reload })}
-              />
-            ) : (
-              <Suspense fallback={<LoadState />}>
-                <LearnerRoadmap
-                  enrollment={enrollment}
-                  plans={plans}
-                  current={current}
-                  rubric={rubric}
-                  latestAssessment={latestPublished}
-                  baselineAssessment={baselinePublished}
-                  checkpoints={checkpoints}
-                  availableCredits={availableCredits}
-                  onSelectPlan={handleSelectPlan}
-                />
-              </Suspense>
-            ))}
+          {tabState.showLegacy && legacyCourseRoadmap}
         </>
       )}
     </>

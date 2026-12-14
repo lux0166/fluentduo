@@ -97,6 +97,40 @@ const SKILL_LABEL_VI: Readonly<Record<Skill, string>> = {
   writing: 'Viết',
 };
 
+const GOAL_LABEL_VI: Readonly<Record<string, string>> = {
+  general_english: 'Tiếng Anh giao tiếp',
+  communication: 'Tiếng Anh giao tiếp',
+  daily_communication: 'Tiếng Anh giao tiếp',
+  explore: 'Tiếng Anh giao tiếp',
+  work: 'Tiếng Anh công việc',
+  career: 'Tiếng Anh công việc',
+  business: 'Tiếng Anh công việc',
+  business_english: 'Tiếng Anh công việc',
+  study: 'Tiếng Anh học thuật',
+  academic: 'Tiếng Anh học thuật',
+  ielts: 'luyện thi IELTS',
+  toeic: 'luyện thi TOEIC',
+  toefl: 'luyện thi TOEFL',
+  exam: 'luyện thi chứng chỉ',
+  exam_prep: 'luyện thi chứng chỉ',
+  study_abroad: 'du học',
+  travel: 'du lịch',
+  interview: 'phỏng vấn',
+  work_interview: 'phỏng vấn công việc',
+};
+
+export function formatGoalLabelVi(rawGoal: string | null | undefined): string {
+  const trimmed = rawGoal?.trim() ?? '';
+  if (!trimmed) return 'Tiếng Anh giao tiếp';
+  const normalized = trimmed.toLowerCase();
+  const mapped = GOAL_LABEL_VI[normalized];
+  if (mapped) return mapped;
+  if (/^[a-z0-9_]+$/i.test(trimmed)) {
+    return 'Tiếng Anh giao tiếp';
+  }
+  return trimmed;
+}
+
 const SEVERITY_ORDER: Readonly<Record<LearnerPriorityGap['severity'], number>> = {
   high: 0,
   medium: 1,
@@ -1018,14 +1052,15 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
   // Ensure policy_skip or minimal inputs always have at least one constructive starter gap
   if (gaps.length === 0) {
     const goalFocus = deriveFocusSkills(interview, skillScores)[0] ?? 'speaking';
-    const goalLabel = interview?.goal ?? 'general_english';
+    const goalKey = interview?.goal?.trim().toLowerCase() || 'general_english';
+    const goalLabelVi = formatGoalLabelVi(goalKey);
     const starterSeverity: LearnerPriorityGap['severity'] =
       CEFR_BAND_RANK[entryCefr] >= 5 ? 'low' : 'medium';
     gaps.push({
-      id: `starter_${goalFocus}_${goalLabel}`,
+      id: `starter_${goalFocus}_${goalKey}`,
       skill: goalFocus,
-      topic: `${goalLabel}_${goalFocus}_calibration`,
-      label: `Hiệu chỉnh kỹ năng ${SKILL_LABEL_VI[goalFocus]} theo mục tiêu ${goalLabel} (${entryCefr})`,
+      topic: `${goalKey}_${goalFocus}_calibration`,
+      label: `Hiệu chỉnh kỹ năng ${SKILL_LABEL_VI[goalFocus]} theo mục tiêu ${goalLabelVi} (${entryCefr})`,
       severity: starterSeverity,
       score: skillScores[goalFocus] ?? UNMEASURED_FOCUS_BASELINE,
       source: 'policy_skip',

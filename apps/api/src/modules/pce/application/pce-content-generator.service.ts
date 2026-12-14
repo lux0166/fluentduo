@@ -18,6 +18,7 @@ import {
 import type { Skill } from '../../learning/learning.public';
 import {
   buildStage6CompetencyDelta,
+  formatGoalLabelVi,
   type RemedialTargetPlan,
   type Stage6ModuleEvalEvidence,
 } from '../domain/knowledge-gap-analyzer.policy';
@@ -178,9 +179,12 @@ const GOAL_SHORT_VI: Readonly<Record<string, string>> = {
   communication: 'Giao tiếp phản xạ',
   study: 'Tiếng Anh học thuật',
   ielts: 'Luyện thi IELTS',
+  toeic: 'Luyện thi TOEIC',
+  study_abroad: 'Tiếng Anh du học',
   travel: 'Tiếng Anh du lịch',
-  explore: 'Tiếng Anh 1-1',
-  general_english: 'Tiếng Anh 1-1',
+  interview: 'Tiếng Anh phỏng vấn',
+  explore: 'Tiếng Anh giao tiếp',
+  general_english: 'Tiếng Anh giao tiếp',
 };
 
 const BARRIER_SHORT_VI: Readonly<Record<string, string>> = {
@@ -322,6 +326,54 @@ const ERROR_CATEGORY_VI: Readonly<Record<PceErrorCategory, string>> = {
   coherence: 'Mạch lạc',
 };
 
+const PUNCTUATION_TOKEN_RE = /^[·•—–\-:,;/&→]+$/u;
+const NUMBER_PREFIX_WORD_RE = /^(?:part|phần|task|band|chặng|module)$/iu;
+const DANGLING_PART_SUFFIX_RE = /(?:\s*[·•—–\-:]\s*|\s+)Part\s*$/iu;
+const RAW_GOAL_AFTER_LABEL_RE =
+  /(mục\s+tiêu\s+)(general_english|study_abroad|work_interview|work|communication|study|ielts|toeic|toefl|travel|interview|explore|career|exam)\b/giu;
+const RAW_SNAKE_GOAL_KEY_RE = /\b(general_english|study_abroad|work_interview)\b/giu;
+
+function findPartNumberInContexts(
+  contexts?: readonly (string | null | undefined)[],
+): string | null {
+  if (!contexts) return null;
+  for (const ctx of contexts) {
+    if (!ctx) continue;
+    const match = /\bPart\s*(\d+)\b/i.exec(ctx) ?? /\bpart_(\d+)\b/i.exec(ctx);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+function repairDanglingPartSuffix(
+  raw: string,
+  contexts?: readonly (string | null | undefined)[],
+): string {
+  if (!DANGLING_PART_SUFFIX_RE.test(raw)) return raw;
+  const partNum = findPartNumberInContexts(contexts);
+  const base = raw
+    .replace(DANGLING_PART_SUFFIX_RE, '')
+    .replace(/[\s·•—–\-:,;]+$/u, '')
+    .trim();
+  if (!base) return raw.trim();
+  return partNum ? `${base} · Part ${partNum}` : base;
+}
+
+function sanitizeBackendCopy(
+  raw: string,
+  contexts?: readonly (string | null | undefined)[],
+): string {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  if (!trimmed) return '';
+  let result = trimmed.replace(
+    RAW_GOAL_AFTER_LABEL_RE,
+    (_m, prefix: string, key: string) => `${prefix}${formatGoalLabelVi(key)}`,
+  );
+  result = result.replace(RAW_SNAKE_GOAL_KEY_RE, (key) => formatGoalLabelVi(key));
+  result = repairDanglingPartSuffix(result, contexts);
+  return result.replace(/\s+/g, ' ').trim();
+}
+
 export function stripLeadingModulePrefix(raw: string): string {
   const cleaned = raw
     .trim()
@@ -331,8 +383,32 @@ export function stripLeadingModulePrefix(raw: string): string {
 }
 
 function clampWords(raw: string, maxWords: number): string {
-  const words = raw.trim().split(/\s+/).filter(Boolean);
-  const sliced = words.length <= maxWords ? words.join(' ') : words.slice(0, maxWords).join(' ');
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return '';
+  const kept: string[] = [];
+  let wordCount = 0;
+  let nextIdx = 0;
+  for (let idx = 0; idx < tokens.length; idx += 1) {
+    const token = tokens[idx];
+    if (!token) continue;
+    const isPunct = PUNCTUATION_TOKEN_RE.test(token);
+    if (!isPunct) {
+      if (wordCount >= maxWords) break;
+      wordCount += 1;
+    }
+    kept.push(token);
+    nextIdx = idx + 1;
+  }
+  const lastKept = kept.at(-1);
+  const nextToken = tokens[nextIdx];
+  if (lastKept && NUMBER_PREFIX_WORD_RE.test(lastKept)) {
+    if (nextToken && /^\d/.test(nextToken)) {
+      kept.push(nextToken);
+    } else if (!nextToken) {
+      kept.pop();
+    }
+  }
+  const sliced = kept.join(' ');
   return sliced.replace(/[\s·•—–\-:,;/&]+$/u, '').trim() || raw.trim();
 }
 
@@ -538,7 +614,9 @@ function buildDynamicFallbackRoadmap(params: {
     let candidateTitle = '';
     if (weakPart) {
       const partMeta = cleanGapTitle(weakPart.label);
-      candidateTitle = clampWords(`${partMeta.shortTitle} · Part ${weakPart.part}`, 6);
+      const isBarePart = /^Part\s*\d+$/iu.test(partMeta.shortTitle);
+      const prefix = isBarePart ? SKILL_VI[weakPart.skill] : clampWords(partMeta.shortTitle, 4);
+      candidateTitle = `${prefix} · Part ${weakPart.part}`;
     } else if (i === 0 && scenarioLabel) {
       candidateTitle = clampWords(`${SKILL_VI[primarySkill]} · ${scenarioLabel}`, 6);
     } else if (matchedMaterial) {
@@ -814,18 +892,32 @@ function buildDynamicFallbackModule1(params: {
 }
 
 function normalizeLiveRoadmap(roadmap: RoadmapDraft): RoadmapDraft {
+  const outlineByIdx = new Map(roadmap.module_outlines.map((o) => [o.module_index, o]));
+  const milestoneByIdx = new Map(roadmap.milestones.map((m) => [m.module_index, m]));
   return {
     ...roadmap,
-    title: stripLeadingModulePrefix(roadmap.title),
-    milestones: roadmap.milestones.map((m) => ({
-      ...m,
-      title: stripLeadingModulePrefix(m.title),
-    })),
-    module_outlines: roadmap.module_outlines.map((o) => ({
-      ...o,
-      title: stripLeadingModulePrefix(o.title),
-      learning_objectives: o.learning_objectives.slice(0, 2),
-    })),
+    title: sanitizeBackendCopy(stripLeadingModulePrefix(roadmap.title)),
+    summary: sanitizeBackendCopy(roadmap.summary),
+    milestones: roadmap.milestones.map((m) => {
+      const outline = outlineByIdx.get(m.module_index);
+      const contexts = [m.key_outcome, ...(outline?.learning_objectives ?? [])];
+      return {
+        ...m,
+        title: sanitizeBackendCopy(stripLeadingModulePrefix(m.title), contexts),
+        key_outcome: sanitizeBackendCopy(m.key_outcome, contexts),
+      };
+    }),
+    module_outlines: roadmap.module_outlines.map((o) => {
+      const milestone = milestoneByIdx.get(o.module_index);
+      const contexts = [...o.learning_objectives, milestone?.key_outcome];
+      return {
+        ...o,
+        title: sanitizeBackendCopy(stripLeadingModulePrefix(o.title), contexts),
+        learning_objectives: o.learning_objectives
+          .slice(0, 2)
+          .map((lo) => sanitizeBackendCopy(lo, contexts)),
+      };
+    }),
     disclaimer: STAGE1_PREVIEW_DISCLAIMER,
   };
 }
@@ -1485,6 +1577,17 @@ export class PceContentGeneratorService {
 
       const liveSummary = aiProfileSummarySchema.parse({
         ...result.data.profile_summary,
+        headline: sanitizeBackendCopy(result.data.profile_summary.headline),
+        ...(result.data.profile_summary.assessment_commentary
+          ? {
+              assessment_commentary: sanitizeBackendCopy(
+                result.data.profile_summary.assessment_commentary,
+              ),
+            }
+          : {}),
+        goals: result.data.profile_summary.goals.map((g) => sanitizeBackendCopy(g)),
+        barriers: result.data.profile_summary.barriers.map((b) => sanitizeBackendCopy(b)),
+        recommended_focus: sanitizeBackendCopy(result.data.profile_summary.recommended_focus),
         provenance: 'ai_live',
       });
 
