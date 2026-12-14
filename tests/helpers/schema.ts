@@ -108,6 +108,7 @@ export const expectedPublicTables = [
   'learning_plans',
   'learning_stage_progress',
   'lesson_classroom_scratchpads',
+  'lesson_classroom_whiteboards',
   'lesson_disputes',
   'lesson_feedback',
   'lesson_notes',

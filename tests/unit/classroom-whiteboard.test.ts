@@ -28,6 +28,7 @@ import type { NotesRepository } from '../../apps/api/src/modules/learning/infras
 import type { AssignmentsRepository } from '../../apps/api/src/modules/learning/infrastructure/assignments.repository';
 import type { SubmissionCyclesRepository } from '../../apps/api/src/modules/learning/infrastructure/submission-cycles.repository';
 import { ADMIN_PERMISSIONS } from '../../apps/api/src/shared/authorization/permissions';
+import { expectedPublicTables } from '../helpers/schema';
 
 const MIGRATION_0092_PATH = resolve('database/migrations/0092_classroom_whiteboard.sql');
 
@@ -78,6 +79,10 @@ test('0092 migration creates idempotent lesson_classroom_whiteboards table with 
   assert.match(sql, /updated_by UUID NULL REFERENCES users\(id\) ON DELETE SET NULL/i);
   assert.match(sql, /GRANT SELECT ON lesson_classroom_whiteboards TO app_reader/i);
   assert.match(sql, /GRANT SELECT, INSERT, UPDATE ON lesson_classroom_whiteboards TO app_writer/i);
+  assert.ok(
+    expectedPublicTables.includes('lesson_classroom_whiteboards'),
+    'expectedPublicTables in tests/helpers/schema.ts must include lesson_classroom_whiteboards',
+  );
 });
 
 test('Whiteboard DTO schemas enforce strict bounds on tools, hex colors, coordinates, widths, font sizes, and array caps', () => {
