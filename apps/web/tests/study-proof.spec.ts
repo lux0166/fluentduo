@@ -617,6 +617,10 @@ test('A2: 36-week activity heatmap day drilldown shows concrete itemized activit
 
   const heatmap = page.getByTestId('learner-activity-heatmap');
   await expect(heatmap).toBeVisible();
+  const kpiCard = page.locator('[aria-label="Số buổi học"]');
+  const kpiBoxBefore = await kpiCard.boundingBox();
+  expect(kpiBoxBefore).not.toBeNull();
+
   const activeCell = heatmap.locator('[role="gridcell"][data-heatmap-date="2026-11-24"]');
   await activeCell.click();
 
@@ -628,6 +632,13 @@ test('A2: 36-week activity heatmap day drilldown shows concrete itemized activit
   await expect(drilldown).toContainText('Band 6,5/9');
   await expect(drilldown).toContainText('IELTS Mini Mock Test · Đọc & Viết');
   await expect(drilldown).toContainText('80% (8/10)');
+
+  // Opening the heatmap day drilldown must NOT vertically stretch the 2x2 KPI bento cards
+  const kpiBoxAfter = await kpiCard.boundingBox();
+  if (!kpiBoxBefore || !kpiBoxAfter) {
+    throw new Error('Expected KPI card bounding box before and after opening drilldown');
+  }
+  expect(Math.abs(kpiBoxAfter.height - kpiBoxBefore.height)).toBeLessThanOrEqual(2);
   await expect(drilldown.getByRole('link', { name: /Xem toàn bộ 7 hoạt động/ })).toHaveAttribute(
     'href',
     `/student/lich-su-hoc?ho-so=${ENROLLMENT_ID}&tu=2026-11-24&den=2026-11-24`,

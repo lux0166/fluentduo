@@ -1603,21 +1603,23 @@ export function LearnerDashboard({
                     </div>
                   </div>
                 )}
-                {perfTab === 'skills' &&
-                  selectedHeatmapCell &&
-                  !selectedHeatmapCell.isFuture &&
-                  selectedHeatmapCell.count > 0 && (
-                    <HeatmapDayDrilldown
-                      enrollmentId={enrollment.id}
-                      date={selectedHeatmapCell.date}
-                      labelVi={selectedHeatmapCell.labelVi}
-                      expectedCount={selectedHeatmapCell.count}
-                      role="student"
-                      onClose={() => setSelectedHeatmapDate(null)}
-                    />
-                  )}
               </Card>
             </div>
+
+            {perfTab === 'skills' &&
+              selectedHeatmapCell &&
+              !selectedHeatmapCell.isFuture &&
+              selectedHeatmapCell.count > 0 && (
+                <HeatmapDayDrilldown
+                  enrollmentId={enrollment.id}
+                  date={selectedHeatmapCell.date}
+                  labelVi={selectedHeatmapCell.labelVi}
+                  expectedCount={selectedHeatmapCell.count}
+                  role="student"
+                  variant="panel"
+                  onClose={() => setSelectedHeatmapDate(null)}
+                />
+              )}
 
             {/* Bottom Row: Activity Tracker + Daily Study Plan side-by-side on desktop */}
             <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-12">

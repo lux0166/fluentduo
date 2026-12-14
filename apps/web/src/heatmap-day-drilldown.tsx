@@ -22,6 +22,7 @@ export function HeatmapDayDrilldown({
   role,
   onClose,
   onOpenConversations,
+  variant = 'inline',
 }: {
   enrollmentId: string;
   date: string;
@@ -30,6 +31,7 @@ export function HeatmapDayDrilldown({
   role: 'student' | 'teacher';
   onClose: () => void;
   onOpenConversations?: (() => void) | undefined;
+  variant?: 'inline' | 'panel' | undefined;
 }) {
   const { result, reload } = useLoad(`heatmap-day-drilldown:${enrollmentId}:${date}`, (signal) =>
     loadStudyActivities(
@@ -51,11 +53,17 @@ export function HeatmapDayDrilldown({
       ? `/student/lich-su-hoc?ho-so=${encodeURIComponent(enrollmentId)}&tu=${encodeURIComponent(date)}&den=${encodeURIComponent(date)}`
       : `/teacher/hoc-vien/lich-su?ho-so=${encodeURIComponent(enrollmentId)}&tu=${encodeURIComponent(date)}&den=${encodeURIComponent(date)}`;
 
+  const isPanel = variant === 'panel';
+
   return (
     <section
       aria-label={`Hoạt động ngày ${labelVi}`}
       data-testid="heatmap-day-drilldown"
-      className="mt-1 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/80 bg-muted/25 p-3"
+      className={
+        isPanel
+          ? 'flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] px-4 py-3'
+          : 'mt-1 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/80 bg-muted/25 p-3'
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -96,7 +104,13 @@ export function HeatmapDayDrilldown({
             : 'Chưa có hoạt động học tập nào được ghi nhận trong ngày này.'}
         </p>
       ) : (
-        <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
+        <ol
+          className={
+            isPanel
+              ? 'm-0 grid list-none grid-cols-1 gap-2 p-0 md:grid-cols-2'
+              : 'm-0 flex list-none flex-col gap-1.5 p-0'
+          }
+        >
           {visibleItems.map((item) => {
             const href = resolveStudyActivityHref(item, enrollmentId, role);
             const openConversationTab =
@@ -104,7 +118,11 @@ export function HeatmapDayDrilldown({
             return (
               <li
                 key={item.id}
-                className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 text-xs"
+                className={
+                  isPanel
+                    ? 'flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 px-3 py-2 text-xs'
+                    : 'flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 text-xs'
+                }
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-1.5">
