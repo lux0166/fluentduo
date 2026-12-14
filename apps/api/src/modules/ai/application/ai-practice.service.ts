@@ -48,6 +48,8 @@ import type {
   ReviewCardMutationView,
   ReviewCardView,
   SpeakingPartKind,
+  StudyActivitiesQuery,
+  StudyActivitiesView,
   StudySummaryView,
   TeacherVocabCardView,
 } from '../ai-practice.dto';
@@ -66,7 +68,9 @@ import {
   computePracticeSkillProgress,
   computeStudyStreak,
   computeWeeklyStudyWindow,
+  formatStudyActivityRecord,
   resolveRoadmapFocus,
+  resolveStudyActivityWindow,
   toVietnamDateKey,
 } from '../domain/study-loop-policy';
 import {
@@ -641,6 +645,85 @@ export class AiPracticeService {
         total_study_minutes: allTimeTotals.total_study_minutes,
         total_lessons_completed: allTimeTotals.total_lessons_completed,
         all_time_active_days: activeDateKeys.length,
+      };
+    });
+  }
+
+  async getStudyActivities(
+    actor: Actor,
+    input: StudyActivitiesQuery,
+  ): Promise<StudyActivitiesView> {
+    const isAdmin = isAdminWithAnyPermission(
+      actor,
+      'academics.view',
+      'academics.manage',
+      'audit.view',
+    );
+    const isTeacher = actor.roles.includes('teacher');
+    const isStudent = actor.roles.includes('student');
+    if (!isAdmin && !isTeacher && !isStudent) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+
+    return this.db.transaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const enrollment = await this.repo.findEnrollment(tx, input.enrollment_id);
+      if (!enrollment) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const isStudentOwner = isStudent && enrollment.student_id === actor.id;
+      const isMentorOwner =
+        isTeacher && enrollment.mentor_id === actor.id && enrollment.student_id !== actor.id;
+      let isLessonTeacher = false;
+      if (
+        !isAdmin &&
+        !isStudentOwner &&
+        !isMentorOwner &&
+        isTeacher &&
+        enrollment.student_id !== actor.id
+      ) {
+        const lessonMatch = (
+          await tx.query<{ has_lesson: boolean }>(
+            `SELECT EXISTS(
+               SELECT 1 FROM lesson_details l
+               WHERE l.enrollment_id = $1 AND l.teacher_id = $2 AND l.status <> 'cancelled'
+             ) AS has_lesson`,
+            [input.enrollment_id, actor.id],
+          )
+        ).rows[0];
+        isLessonTeacher = Boolean(lessonMatch?.has_lesson);
+      }
+      if (!isAdmin && !isStudentOwner && !isMentorOwner && !isLessonTeacher) {
+        if (isTeacher && !isStudent) {
+          throw new AppError(403, 'FORBIDDEN');
+        }
+        throw new AppError(404, 'NOT_FOUND');
+      }
+
+      const now = this.clock.now();
+      const window = resolveStudyActivityWindow(
+        { date: input.date, from: input.from, to: input.to },
+        now,
+      );
+
+      const result = await this.repo.listEnrollmentStudyActivities(tx, {
+        enrollmentId: enrollment.id,
+        studentId: enrollment.student_id,
+        fromIso: window.fromIso,
+        toExclusiveIso: window.toExclusiveIso,
+        kind: input.kind,
+        includeMilestones: Boolean(input.include_milestones),
+        limit: input.limit,
+      });
+
+      return {
+        enrollment_id: enrollment.id,
+        date: window.date,
+        from: window.fromIso,
+        to: window.toExclusiveIso,
+        total_count: result.total_count,
+        counts_by_kind: result.counts_by_kind,
+        items: result.rows.map((row) => formatStudyActivityRecord(row)),
       };
     });
   }

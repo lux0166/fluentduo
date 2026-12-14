@@ -5,7 +5,13 @@ import { shiftCalendarDate, vietnamDate } from '../../learning/domain/adaptive-p
 export type StageStatus = StageProgress['status'];
 import { SKILLS } from '../../learning/learning.public';
 import type { Skill } from '../../learning/learning.public';
-import type { PracticeRecommendationItem, PracticeSkill } from '../ai-practice.dto';
+import type {
+  PracticeRecommendationItem,
+  PracticeSkill,
+  StudyActivityCountsByKind,
+  StudyActivityItemView,
+  StudyActivityKind,
+} from '../ai-practice.dto';
 
 export type RoadmapPhase =
   | 'awaiting_diagnostic'
@@ -717,4 +723,294 @@ export function computePracticeSkillProgress(
       points,
     };
   });
+}
+
+export interface RawStudyActivityRecord {
+  id: string;
+  kind: StudyActivityKind;
+  entity_id: string;
+  occurred_at: string;
+  title: string | null;
+  skill: Skill | null;
+  score: number | null;
+  score_max: number | null;
+  unit_label: string | null;
+  status: string | null;
+  duration_minutes: number | null;
+  has_notes: boolean | null;
+  attempt_no: number | null;
+  extra_score: number | null;
+  extra_max: number | null;
+  turn_count: number | null;
+  achieved_cefr: string | null;
+  mastery_decision: string | null;
+  summary_payload: unknown;
+}
+
+export function emptyStudyActivityCounts(): StudyActivityCountsByKind {
+  return {
+    lesson: 0,
+    assignment: 0,
+    ai_practice: 0,
+    review_log: 0,
+    exam: 0,
+    ai_conversation: 0,
+    pce_evaluation: 0,
+    assessment: 0,
+    learning_plan: 0,
+    goal_evidence: 0,
+  };
+}
+
+export function resolveStudyActivityWindow(
+  input: { date?: string | undefined; from?: string | undefined; to?: string | undefined },
+  now: Date,
+): { date: string | null; fromIso: string; toExclusiveIso: string } {
+  if (input.date) {
+    const nextDay = shiftCalendarDate(input.date, 1);
+    return {
+      date: input.date,
+      fromIso: new Date(`${input.date}T00:00:00+07:00`).toISOString(),
+      toExclusiveIso: new Date(`${nextDay}T00:00:00+07:00`).toISOString(),
+    };
+  }
+  if (input.from && input.to) {
+    return {
+      date: null,
+      fromIso: new Date(input.from).toISOString(),
+      toExclusiveIso: new Date(input.to).toISOString(),
+    };
+  }
+  const todayKey = toVietnamDateKey(now);
+  const startKey = shiftCalendarDate(todayKey, -29);
+  const nextDayKey = shiftCalendarDate(todayKey, 1);
+  return {
+    date: null,
+    fromIso: new Date(`${startKey}T00:00:00+07:00`).toISOString(),
+    toExclusiveIso: new Date(`${nextDayKey}T00:00:00+07:00`).toISOString(),
+  };
+}
+
+function formatNumberVi(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',');
+}
+
+function formatScoreWithUnitVi(
+  score: number,
+  scoreMax: number | null,
+  unitLabel: string | null,
+): string {
+  const unit = (unitLabel ?? '').trim().toLowerCase();
+  if (unit === 'band') {
+    return scoreMax
+      ? `Band ${formatNumberVi(score)}/${formatNumberVi(scoreMax)}`
+      : `Band ${formatNumberVi(score)}`;
+  }
+  if (unit === '%') {
+    return `${Math.round(score)}%`;
+  }
+  if (scoreMax && scoreMax > 0) {
+    return `${formatNumberVi(score)}/${formatNumberVi(scoreMax)}`;
+  }
+  return unitLabel ? `${formatNumberVi(score)} ${unitLabel}` : formatNumberVi(score);
+}
+
+const REVIEW_RATING_LABELS_VI: Readonly<Record<string, string>> = {
+  again: 'Cần ôn lại',
+  hard: 'Hơi khó',
+  good: 'Nhớ tốt',
+  easy: 'Rất chắc',
+};
+
+const MASTERY_DECISION_LABELS_VI: Readonly<Record<string, string>> = {
+  advance: 'Đạt yêu cầu chặng',
+  reinforce: 'Cần củng cố thêm',
+  accelerate: 'Vượt mục tiêu chặng',
+};
+
+const ATTAINMENT_LABELS_VI: Readonly<Record<string, string>> = {
+  independent: 'Đạt độc lập',
+  with_support: 'Đạt có hỗ trợ',
+  needs_practice: 'Cần luyện thêm',
+};
+
+export function formatStudyActivityRecord(row: RawStudyActivityRecord): StudyActivityItemView {
+  const cleanTitle = (row.title ?? '').trim();
+  const safeScore =
+    typeof row.score === 'number' && Number.isFinite(row.score)
+      ? Math.round(row.score * 100) / 100
+      : null;
+  const safeMax =
+    typeof row.score_max === 'number' && Number.isFinite(row.score_max) && row.score_max > 0
+      ? Math.round(row.score_max * 100) / 100
+      : null;
+
+  let title = cleanTitle;
+  let resultLabel: string | null = null;
+  let score = safeScore;
+  let scoreMax = safeMax;
+  let unitLabel = row.unit_label;
+
+  switch (row.kind) {
+    case 'lesson': {
+      title = cleanTitle || 'Buổi học 1–1';
+      const parts: string[] = [];
+      if (typeof row.duration_minutes === 'number' && row.duration_minutes > 0) {
+        parts.push(`${Math.round(row.duration_minutes)} phút`);
+      }
+      parts.push(row.has_notes ? 'Có nhận xét' : 'Đã hoàn thành');
+      resultLabel = parts.join(' · ');
+      break;
+    }
+    case 'assignment': {
+      title = cleanTitle || 'Bài tập';
+      if (safeScore !== null) {
+        resultLabel = `Đã chấm · ${formatNumberVi(safeScore)}/100`;
+        scoreMax = 100;
+        unitLabel = 'điểm';
+      } else if (typeof row.attempt_no === 'number' && row.attempt_no > 1) {
+        resultLabel = `Đã nộp lại (lần ${row.attempt_no})`;
+      } else {
+        resultLabel = 'Đã nộp bài';
+      }
+      break;
+    }
+    case 'ai_practice': {
+      const skillPrefix = row.skill ? `Tự luyện ${SKILL_NAMES_VI[row.skill]}` : 'Tự luyện AI';
+      title = cleanTitle || skillPrefix;
+      resultLabel =
+        safeScore !== null
+          ? formatScoreWithUnitVi(safeScore, safeMax, row.unit_label)
+          : 'Đã hoàn thành';
+      break;
+    }
+    case 'review_log': {
+      title = cleanTitle || 'Thẻ ghi nhớ';
+      resultLabel = (row.status && REVIEW_RATING_LABELS_VI[row.status]) || 'Đã ôn thẻ';
+      break;
+    }
+    case 'exam': {
+      title = cleanTitle || 'Bài kiểm tra';
+      const extraScore =
+        typeof row.extra_score === 'number' && Number.isFinite(row.extra_score)
+          ? row.extra_score
+          : null;
+      const extraMax =
+        typeof row.extra_max === 'number' && Number.isFinite(row.extra_max) && row.extra_max > 0
+          ? row.extra_max
+          : null;
+      if (safeScore !== null && extraScore !== null && extraMax !== null) {
+        resultLabel = `${Math.round(safeScore)}% (${formatNumberVi(extraScore)}/${formatNumberVi(extraMax)})`;
+      } else if (safeScore !== null) {
+        resultLabel = `${Math.round(safeScore)}%`;
+      } else if (row.status === 'submitted') {
+        resultLabel = 'Đã nộp · Chờ chấm điểm';
+      } else {
+        resultLabel = 'Đã nộp bài';
+      }
+      break;
+    }
+    case 'ai_conversation': {
+      title = cleanTitle || 'Hội thoại AI';
+      const summary =
+        row.summary_payload &&
+        typeof row.summary_payload === 'object' &&
+        !Array.isArray(row.summary_payload)
+          ? (row.summary_payload as Record<string, unknown>)
+          : null;
+      const estScore =
+        summary &&
+        typeof summary.estimated_score === 'number' &&
+        Number.isFinite(summary.estimated_score)
+          ? Math.round(summary.estimated_score * 100) / 100
+          : null;
+      const summaryUnit =
+        summary && typeof summary.unit_label === 'string' && summary.unit_label.trim()
+          ? summary.unit_label.trim()
+          : null;
+      const summaryCefr =
+        summary && typeof summary.cefr_level === 'string' && summary.cefr_level.trim()
+          ? summary.cefr_level.trim()
+          : null;
+      if (estScore !== null) {
+        score = estScore;
+        unitLabel = summaryUnit;
+      }
+      const parts: string[] = [];
+      if (estScore !== null) {
+        parts.push(formatScoreWithUnitVi(estScore, null, summaryUnit));
+      }
+      if (summaryCefr) parts.push(summaryCefr);
+      if (typeof row.turn_count === 'number' && row.turn_count > 0) {
+        parts.push(`${row.turn_count} lượt thoại`);
+      }
+      if (parts.length === 0) {
+        parts.push(row.status === 'completed' ? 'Đã hoàn thành' : 'Đang luyện tập');
+      }
+      resultLabel = parts.join(' · ');
+      break;
+    }
+    case 'pce_evaluation': {
+      title = cleanTitle || 'Đánh giá cuối chặng';
+      const parts: string[] = [];
+      if (safeScore !== null) {
+        parts.push(`${formatNumberVi(safeScore)}/100`);
+        scoreMax = 100;
+        unitLabel = 'điểm';
+      }
+      if (row.achieved_cefr) parts.push(`Đạt ${row.achieved_cefr}`);
+      const decisionLabel = row.mastery_decision
+        ? MASTERY_DECISION_LABELS_VI[row.mastery_decision]
+        : undefined;
+      if (decisionLabel) {
+        parts.push(decisionLabel);
+      }
+      resultLabel = parts.length > 0 ? parts.join(' · ') : 'Đã nộp bài';
+      break;
+    }
+    case 'assessment': {
+      title = cleanTitle || 'Đánh giá năng lực';
+      resultLabel =
+        safeScore !== null
+          ? formatScoreWithUnitVi(safeScore, safeMax, row.unit_label)
+          : 'Đã công bố kết quả';
+      break;
+    }
+    case 'learning_plan': {
+      title = cleanTitle || 'Lộ trình học tập';
+      resultLabel =
+        typeof row.attempt_no === 'number' && row.attempt_no > 0
+          ? `Lộ trình phiên bản ${row.attempt_no}`
+          : 'Đã công bố lộ trình';
+      break;
+    }
+    case 'goal_evidence': {
+      title = cleanTitle || 'Mục tiêu học tập';
+      const parts: string[] = [];
+      const attainmentLabel = row.status ? ATTAINMENT_LABELS_VI[row.status] : undefined;
+      if (attainmentLabel) {
+        parts.push(attainmentLabel);
+      }
+      if (safeScore !== null) {
+        parts.push(`${formatNumberVi(safeScore)}/100`);
+      }
+      resultLabel = parts.length > 0 ? parts.join(' · ') : 'Đã ghi minh chứng';
+      break;
+    }
+  }
+
+  return {
+    id: row.id,
+    kind: row.kind,
+    entity_id: row.entity_id,
+    occurred_at: row.occurred_at,
+    title,
+    skill: row.skill,
+    result_label: resultLabel,
+    score,
+    score_max: scoreMax,
+    unit_label: unitLabel,
+    status: row.status,
+  };
 }

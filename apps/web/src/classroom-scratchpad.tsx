@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { IconCheck, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { IconCheck, IconNotes, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { useAction, useLoad } from './api';
 import {
   getClassroomScratchpad,
@@ -7,10 +7,11 @@ import {
   type ClassroomScratchpadResponse,
 } from './classroom-booking-api';
 import { errorCode, errorMessage } from './copy';
-import { timeLabel } from './dates';
+import { calendarDate, timeLabel } from './dates';
 import { useRealtimeStream } from './realtime';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, LoadState, Notice } from './ui';
@@ -42,12 +43,14 @@ export function validateScratchpadVocabItem(item: ScratchpadVocabItem): string |
 export function mergeScratchpadRemoteUpdate(
   current: ScratchpadState,
   remote: {
-    shared_notes: string;
-    vocab_items: readonly ScratchpadVocabItem[];
-    version: number;
+    shared_notes?: string;
+    vocab_items?: readonly ScratchpadVocabItem[];
+    version?: number;
   },
 ): { state: ScratchpadState; conflict: boolean } {
-  if (remote.version <= current.version) {
+  const remoteVersion =
+    typeof remote.version === 'number' && Number.isFinite(remote.version) ? remote.version : 0;
+  if (remoteVersion <= current.version) {
     return { state: current, conflict: false };
   }
   if (current.dirty) {
@@ -56,9 +59,11 @@ export function mergeScratchpadRemoteUpdate(
   return {
     conflict: false,
     state: {
-      shared_notes: remote.shared_notes,
-      vocab_items: remote.vocab_items.map((item) => ({ ...item })),
-      version: remote.version,
+      shared_notes: typeof remote.shared_notes === 'string' ? remote.shared_notes : '',
+      vocab_items: Array.isArray(remote.vocab_items)
+        ? remote.vocab_items.map((item) => ({ ...item }))
+        : [],
+      version: remoteVersion,
       dirty: false,
     },
   };
@@ -73,27 +78,39 @@ export function reconcileScratchpadLoad(
   conflict: ClassroomScratchpadResponse | null;
   adopted: boolean;
 } {
+  const safeNotes = typeof loaded.shared_notes === 'string' ? loaded.shared_notes : '';
+  const safeVocab = Array.isArray(loaded.vocab_items)
+    ? loaded.vocab_items.map((item) => ({ ...item }))
+    : [];
+  const safeVersion =
+    typeof loaded.version === 'number' && Number.isFinite(loaded.version) ? loaded.version : 0;
+  const normalizedLoaded: ClassroomScratchpadResponse = {
+    ...loaded,
+    shared_notes: safeNotes,
+    vocab_items: safeVocab,
+    version: safeVersion,
+  };
   if (options.lessonChanged || options.forceReload) {
     return {
       state: {
-        shared_notes: loaded.shared_notes,
-        vocab_items: loaded.vocab_items.map((item) => ({ ...item })),
-        version: loaded.version,
+        shared_notes: safeNotes,
+        vocab_items: safeVocab,
+        version: safeVersion,
         dirty: false,
       },
       conflict: null,
       adopted: true,
     };
   }
-  const merged = mergeScratchpadRemoteUpdate(current, loaded);
+  const merged = mergeScratchpadRemoteUpdate(current, normalizedLoaded);
   if (merged.conflict) {
     return {
       state: merged.state,
-      conflict: loaded,
+      conflict: normalizedLoaded,
       adopted: false,
     };
   }
-  if (loaded.version > current.version) {
+  if (safeVersion > current.version) {
     return {
       state: merged.state,
       conflict: null,
@@ -104,6 +121,27 @@ export function reconcileScratchpadLoad(
     state: current,
     conflict: null,
     adopted: false,
+  };
+}
+
+export function parseScratchpadResponse(raw: unknown): ClassroomScratchpadResponse | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  if (
+    typeof rec.shared_notes !== 'string' ||
+    !Array.isArray(rec.vocab_items) ||
+    typeof rec.version !== 'number' ||
+    !Number.isFinite(rec.version)
+  ) {
+    return null;
+  }
+  return {
+    lesson_id: typeof rec.lesson_id === 'string' ? rec.lesson_id : '',
+    shared_notes: rec.shared_notes,
+    vocab_items: normalizeRemoteVocab(rec.vocab_items),
+    version: rec.version,
+    updated_by: typeof rec.updated_by === 'string' ? rec.updated_by : null,
+    updated_at: typeof rec.updated_at === 'string' ? rec.updated_at : null,
   };
 }
 
@@ -132,14 +170,27 @@ export function ClassroomScratchpad({
   lessonId,
   userId,
   readOnly = false,
+  variant = 'live',
+  hideWhenEmpty = false,
 }: {
   lessonId: string;
   userId: string;
   readOnly?: boolean;
+  variant?: 'live' | 'archive';
+  hideWhenEmpty?: boolean;
 }) {
   const load = useLoad(
     `classroom-scratchpad:${lessonId}`,
-    (signal) => getClassroomScratchpad(lessonId, signal),
+    async (signal) => {
+      try {
+        const res = await getClassroomScratchpad(lessonId, signal);
+        return parseScratchpadResponse(res);
+      } catch (caught) {
+        if (signal.aborted) throw caught;
+        if (variant === 'archive' && hideWhenEmpty) return null;
+        throw caught;
+      }
+    },
     { retainOnReload: true },
   );
 
@@ -178,6 +229,23 @@ export function ClassroomScratchpad({
     if (load.result.state !== 'ready') return;
     const data = load.result.data;
     const lessonChanged = initializedLesson !== lessonId;
+    if (!data) {
+      forceReloadRef.current = false;
+      if (lessonChanged) {
+        const emptyState: ScratchpadState = {
+          shared_notes: '',
+          vocab_items: [],
+          version: 0,
+          dirty: false,
+        };
+        stateRef.current = emptyState;
+        setState(emptyState);
+        setUpdatedAt(null);
+        setRemoteConflict(null);
+        setInitializedLesson(lessonId);
+      }
+      return;
+    }
     if (!lessonChanged && appliedLoadDataRef.current === data) return;
     appliedLoadDataRef.current = data;
     const forceReload = forceReloadRef.current;
@@ -235,7 +303,7 @@ export function ClassroomScratchpad({
         }
       },
     },
-    { userId },
+    { enabled: !readOnly, userId },
   );
 
   function handleAddVocab(event: React.FormEvent) {
@@ -314,6 +382,88 @@ export function ClassroomScratchpad({
         }
         return errorMessage(caught);
       },
+    );
+  }
+
+  if (variant === 'archive') {
+    if (load.result.state === 'error' && initializedLesson !== lessonId) {
+      return hideWhenEmpty ? null : <LoadState message={load.result.message} retry={load.reload} />;
+    }
+    if (initializedLesson !== lessonId) {
+      return hideWhenEmpty ? null : <LoadState />;
+    }
+    const trimmedNotes = state.shared_notes.trim();
+    const hasContent = trimmedNotes.length > 0 || state.vocab_items.length > 0;
+    if (hideWhenEmpty && !hasContent) {
+      return null;
+    }
+    return (
+      <Card className="my-3" data-testid="lesson-scratchpad-archive">
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pb-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <IconNotes size={17} stroke={1.75} className="text-primary" aria-hidden="true" />
+              <CardTitle className="text-sm">Bảng ghi chú chung trong buổi học</CardTitle>
+            </div>
+            <CardDescription className="text-xs">
+              Nội dung ghi chú và từ vựng đã lưu trong phòng học.
+            </CardDescription>
+          </div>
+          {updatedAt && (
+            <Badge variant="secondary" className="tabular-nums">
+              {calendarDate(updatedAt)} · {timeLabel(updatedAt)}
+            </Badge>
+          )}
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {!hasContent ? (
+            <p className="text-xs text-muted-foreground">
+              Chưa có ghi chú hoặc từ vựng nào được lưu trên bảng chung của buổi học này.
+            </p>
+          ) : (
+            <>
+              {trimmedNotes && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Ghi chú buổi học
+                  </span>
+                  <div className="rounded-lg border border-border bg-muted/35 p-3 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground">
+                    {trimmedNotes}
+                  </div>
+                </div>
+              )}
+              {state.vocab_items.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Từ vựng ghi nhanh ({state.vocab_items.length})
+                  </span>
+                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                    {state.vocab_items.map((item, idx) => (
+                      <li
+                        key={`${item.term}-${idx}`}
+                        className="rounded-lg border border-border bg-muted/35 p-2.5 text-xs"
+                      >
+                        <p className="font-semibold break-words text-foreground">{item.term}</p>
+                        {item.meaning && (
+                          <p className="mt-0.5 break-words text-muted-foreground">{item.meaning}</p>
+                        )}
+                        {item.example && (
+                          <p className="mt-0.5 italic break-words text-muted-foreground">
+                            “{item.example}”
+                          </p>
+                        )}
+                        {item.note && (
+                          <p className="mt-0.5 break-words text-muted-foreground">{item.note}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
     );
   }
 

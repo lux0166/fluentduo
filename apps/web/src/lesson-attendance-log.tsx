@@ -65,9 +65,11 @@ function ParticipantSummary({
 export function LessonAttendanceLogCard({
   lessonId,
   compact = false,
+  hideWhenUnavailable = false,
 }: {
   lessonId: string;
   compact?: boolean;
+  hideWhenUnavailable?: boolean;
 }) {
   const logLoad = useLoad(
     `lesson-attendance-log:${lessonId}`,
@@ -106,6 +108,14 @@ export function LessonAttendanceLogCard({
       (teacherSummary?.total_present_seconds ?? 0) > 0 ||
       (studentSummary?.total_present_seconds ?? 0) > 0),
   );
+
+  if (hideWhenUnavailable && logLoad.result.state === 'ready' && !data) {
+    return null;
+  }
+
+  if (compact && logLoad.result.state === 'loading' && !data) {
+    return null;
+  }
 
   if (compact && logLoad.result.state === 'ready' && !hasAnyRecord) {
     return null;

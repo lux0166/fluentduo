@@ -12,7 +12,8 @@ import {
 } from '@tabler/icons-react';
 import { collectPages, useLoad } from './api';
 import type { Enrollment, Lesson } from './api';
-import { dateKey, fullDay, shortDay, timeRange } from './dates';
+import { skillNames } from './assessment-data';
+import { calendarDate, dateKey, fullDay, shortDay, timeLabel, timeRange } from './dates';
 import { defaultHistoryRange, historyRange } from './history-data';
 import { HistoryFilters } from './history-filters';
 import {
@@ -28,6 +29,16 @@ import type { JournalStatusFilter } from './learner-journal-utils';
 import { formatStudyDuration } from './learner-schedule-utils';
 import { LearningLinks } from './learning-links';
 import { LessonRecordingPlayer } from './lesson-recording-player';
+import {
+  filterStudyActivitiesByKind,
+  loadStudyActivities,
+  resolveStudyActivityHref,
+  STUDY_ACTIVITY_BADGE_VARIANTS,
+  STUDY_ACTIVITY_KIND_LABELS,
+  STUDY_ACTIVITY_KIND_ORDER,
+  type StudyActivityCountsByKind,
+  type StudyActivityKind,
+} from './study-activity-utils';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
@@ -193,6 +204,16 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
     setFilterState({ key: filterKey, value: next });
   };
 
+  const [activityKindState, setActivityKindState] = useState<{
+    key: string;
+    value: StudyActivityKind | 'all';
+  }>({ key: filterKey, value: 'all' });
+  const activityKindFilter: StudyActivityKind | 'all' =
+    activityKindState.key === filterKey ? activityKindState.value : 'all';
+  const setActivityKindFilter = (next: StudyActivityKind | 'all') => {
+    setActivityKindState({ key: filterKey, value: next });
+  };
+
   const { result, reload } = useLoad(JSON.stringify([enrollment.id, from, to]), async (signal) => {
     if (range.error || !range.from || !range.to) return [];
     const rows = await collectPages<Lesson>('/lessons', { from: range.from, to: range.to }, signal);
@@ -200,6 +221,39 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
       .filter((row) => row.enrollment_id === enrollment.id && row.status !== 'scheduled')
       .sort((a, b) => b.starts_at.localeCompare(a.starts_at));
   });
+
+  const [rangeCountsState, setRangeCountsState] = useState<{
+    key: string;
+    counts: StudyActivityCountsByKind;
+  } | null>(null);
+
+  const activitiesLoad = useLoad(
+    `student-study-activities:${enrollment.id}:${from}:${to}:${activityKindFilter}`,
+    async (signal) => {
+      if (range.error || !range.from || !range.to) return null;
+      return loadStudyActivities(
+        {
+          enrollmentId: enrollment.id,
+          from: range.from,
+          to: range.to,
+          ...(activityKindFilter !== 'all' && { kind: activityKindFilter }),
+          includeMilestones: true,
+          limit: 100,
+        },
+        signal,
+      );
+    },
+    { retainOnReload: true },
+  );
+
+  useEffect(() => {
+    if (activitiesLoad.result.state === 'ready' && activitiesLoad.result.data) {
+      setRangeCountsState({
+        key: filterKey,
+        counts: activitiesLoad.result.data.counts_by_kind,
+      });
+    }
+  }, [activitiesLoad.result, filterKey]);
 
   useEffect(() => {
     if (focusResults.current && result.state !== 'loading') {
@@ -220,7 +274,27 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
     focusResults.current = true;
     setParams({ 'ho-so': enrollment.id, tu: start, den: end });
     reload();
+    activitiesLoad.reload();
   };
+
+  const activitiesData =
+    activitiesLoad.result.state === 'ready' ? activitiesLoad.result.data : null;
+  const effectiveCounts =
+    activitiesData?.counts_by_kind ??
+    (rangeCountsState?.key === filterKey ? rangeCountsState.counts : null);
+  const allActivities = activitiesData?.items ?? [];
+  const filteredActivities = filterStudyActivitiesByKind(allActivities, activityKindFilter);
+  const allKindsTotal = effectiveCounts
+    ? STUDY_ACTIVITY_KIND_ORDER.reduce((sum, kind) => sum + (effectiveCounts[kind] ?? 0), 0)
+    : 0;
+  const activeKinds = STUDY_ACTIVITY_KIND_ORDER.filter(
+    (kind) => (effectiveCounts?.[kind] ?? 0) > 0,
+  );
+  const activeFilterTotal = activitiesData
+    ? activitiesData.total_count
+    : activityKindFilter === 'all'
+      ? allKindsTotal
+      : (effectiveCounts?.[activityKindFilter] ?? 0);
 
   const completedPct =
     summary.total > 0 ? Math.round((summary.completed / summary.total) * 1000) / 10 : 0;
@@ -489,6 +563,154 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
           )}
         </CardContent>
       </Card>
+
+      {!range.error && (
+        <Card
+          aria-label="Nhật ký hoạt động học tập"
+          data-testid="student-unified-activity-timeline"
+          className="overflow-hidden rounded-3xl border-border/80 bg-card shadow-xs"
+        >
+          <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold tracking-tight text-foreground">
+                    Toàn bộ hoạt động học tập đã ghi nhận
+                  </h2>
+                  {effectiveCounts && allKindsTotal > 0 && (
+                    <Badge variant="secondary" className="tabular-nums">
+                      {allKindsTotal} hoạt động
+                    </Badge>
+                  )}
+                </div>
+                <p className="m-0 text-xs text-muted-foreground">
+                  Tổng hợp buổi học 1–1, bài tập, tự luyện AI, hội thoại AI, ôn thẻ từ, bài kiểm tra
+                  và đánh giá trong khoảng đã chọn.
+                </p>
+              </div>
+            </div>
+
+            {activeKinds.length > 0 && (
+              <div
+                role="group"
+                aria-label="Lọc loại hoạt động học tập"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={activityKindFilter === 'all'}
+                  onClick={() => setActivityKindFilter('all')}
+                  className={cn(
+                    'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                    activityKindFilter === 'all'
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-foreground hover:bg-muted',
+                  )}
+                >
+                  Tất cả ({allKindsTotal || allActivities.length})
+                </button>
+                {activeKinds.map((kind) => {
+                  const count = effectiveCounts?.[kind] ?? 0;
+                  const active = activityKindFilter === kind;
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setActivityKindFilter(kind)}
+                      className={cn(
+                        'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        active
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-card text-foreground hover:bg-muted',
+                      )}
+                    >
+                      {STUDY_ACTIVITY_KIND_LABELS[kind]} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {activitiesLoad.result.state === 'loading' ? (
+              <LoadState />
+            ) : activitiesLoad.result.state === 'error' ? (
+              <LoadState
+                message={activitiesLoad.result.message}
+                retry={() => activitiesLoad.reload()}
+              />
+            ) : filteredActivities.length === 0 ? (
+              <Empty>
+                {activityKindFilter === 'all'
+                  ? 'Chưa có hoạt động tự học, bài tập hoặc đánh giá nào được ghi nhận trong khoảng này.'
+                  : 'Không có hoạt động nào thuộc nhóm đã chọn trong khoảng này.'}
+              </Empty>
+            ) : (
+              <>
+                <ol className="m-0 flex list-none flex-col divide-y divide-border/70 p-0">
+                  {filteredActivities.map((item) => {
+                    const href = resolveStudyActivityHref(item, enrollment.id, 'student');
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex min-w-0 flex-col gap-2.5 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant={STUDY_ACTIVITY_BADGE_VARIANTS[item.kind]}
+                              className="text-[11px]"
+                            >
+                              {STUDY_ACTIVITY_KIND_LABELS[item.kind]}
+                            </Badge>
+                            {item.skill && (
+                              <Badge variant="outline" className="text-[11px]">
+                                {skillNames[item.skill]}
+                              </Badge>
+                            )}
+                            <time
+                              dateTime={item.occurred_at}
+                              className="text-xs text-muted-foreground tabular-nums"
+                            >
+                              {calendarDate(item.occurred_at)} · {timeLabel(item.occurred_at)}
+                            </time>
+                          </div>
+                          <p className="m-0 break-words text-sm font-semibold text-foreground">
+                            {item.title}
+                          </p>
+                          {item.result_label && (
+                            <p className="m-0 text-xs font-medium text-muted-foreground tabular-nums">
+                              {item.result_label}
+                            </p>
+                          )}
+                        </div>
+
+                        {href && (
+                          <div className="flex shrink-0 items-center">
+                            <Link
+                              to={href}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            >
+                              <span>Xem chi tiết</span>
+                              <IconArrowRight size={14} stroke={2} aria-hidden="true" />
+                            </Link>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+                {activeFilterTotal > filteredActivities.length && (
+                  <p className="m-0 border-t border-border/60 pt-2.5 text-xs text-muted-foreground tabular-nums">
+                    Đang hiển thị {filteredActivities.length}/{activeFilterTotal} hoạt động gần
+                    nhất. Chọn nhóm hoạt động hoặc thu hẹp khoảng ngày để xem đầy đủ.
+                  </p>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { fullDay, getUserTimezone, timeLabel, timeRange, timezoneDisplayLabel } 
 import { AssignForm } from './learning';
 import { LessonAgendaPanel, PreCompletionGoalPrompt } from './lesson-agenda';
 import { LessonAttendanceLogCard } from './lesson-attendance-log';
+import { ClassroomScratchpad } from './classroom-scratchpad';
 import { TeacherDisputeAlert } from './lesson-dispute-modal';
 import { MeetingForm } from './lesson-meeting';
 import { CompletionForm, resolveCompletionEligibility } from './lesson-completion';
@@ -506,6 +507,13 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             revision={lesson.version}
             hasNotes={notesSaved || lesson.has_notes}
             onSaved={() => setNotesSaved(true)}
+          />
+          <ClassroomScratchpad
+            lessonId={lesson.id}
+            userId={user.id}
+            readOnly
+            variant="archive"
+            hideWhenEmpty
           />
           <LessonPcePanel
             lessonId={lesson.id}

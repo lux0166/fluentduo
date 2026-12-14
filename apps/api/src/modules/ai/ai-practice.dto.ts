@@ -1080,6 +1080,130 @@ export const studySummaryOutput = z
   .strict();
 export type StudySummaryView = z.infer<typeof studySummaryOutput>;
 
+export const STUDY_ACTIVITY_KINDS = [
+  'lesson',
+  'assignment',
+  'ai_practice',
+  'review_log',
+  'exam',
+  'ai_conversation',
+  'pce_evaluation',
+  'assessment',
+  'learning_plan',
+  'goal_evidence',
+] as const;
+export type StudyActivityKind = (typeof STUDY_ACTIVITY_KINDS)[number];
+
+const CALENDAR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function isRealCalendarDate(day: string): boolean {
+  if (!CALENDAR_DATE_REGEX.test(day) || day.startsWith('0000')) return false;
+  const parsed = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === day;
+}
+
+export const studyActivitiesQuery = z
+  .object({
+    enrollment_id: id,
+    date: z.string().regex(CALENDAR_DATE_REGEX).optional(),
+    from: instant.optional(),
+    to: instant.optional(),
+    kind: z.enum(STUDY_ACTIVITY_KINDS).optional(),
+    include_milestones: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.date && (value.from !== undefined || value.to !== undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['date'],
+        message: 'date cannot be combined with from or to',
+      });
+    }
+    if (value.date && !isRealCalendarDate(value.date)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['date'],
+        message: 'date must be a valid calendar date (YYYY-MM-DD)',
+      });
+    }
+    if ((value.from !== undefined) !== (value.to !== undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['from'],
+        message: 'Provide both from and to when filtering by range',
+      });
+    }
+    if (value.from !== undefined && value.to !== undefined) {
+      const fromMs = Date.parse(value.from);
+      const toMs = Date.parse(value.to);
+      if (!(toMs > fromMs)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['to'],
+          message: 'to must be after from',
+        });
+      } else if (toMs - fromMs > 91 * 86_400_000) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['to'],
+          message: 'Date range cannot exceed 90 days',
+        });
+      }
+    }
+  });
+export type StudyActivitiesQuery = z.infer<typeof studyActivitiesQuery>;
+
+export const studyActivityCountsByKindOutput = z
+  .object({
+    lesson: z.number().int().nonnegative(),
+    assignment: z.number().int().nonnegative(),
+    ai_practice: z.number().int().nonnegative(),
+    review_log: z.number().int().nonnegative(),
+    exam: z.number().int().nonnegative(),
+    ai_conversation: z.number().int().nonnegative(),
+    pce_evaluation: z.number().int().nonnegative(),
+    assessment: z.number().int().nonnegative(),
+    learning_plan: z.number().int().nonnegative(),
+    goal_evidence: z.number().int().nonnegative(),
+  })
+  .strict();
+export type StudyActivityCountsByKind = z.infer<typeof studyActivityCountsByKindOutput>;
+
+export const studyActivityItemOutput = z
+  .object({
+    id,
+    kind: z.enum(STUDY_ACTIVITY_KINDS),
+    entity_id: id,
+    occurred_at: instant,
+    title: z.string(),
+    skill: z.enum(ALL_PRACTICE_SKILLS).nullable(),
+    result_label: z.string().nullable(),
+    score: z.number().nullable(),
+    score_max: z.number().nullable(),
+    unit_label: z.string().nullable(),
+    status: z.string().nullable(),
+  })
+  .strict();
+export type StudyActivityItemView = z.infer<typeof studyActivityItemOutput>;
+
+export const studyActivitiesOutput = z
+  .object({
+    enrollment_id: id,
+    date: z.string().nullable(),
+    from: instant,
+    to: instant,
+    total_count: z.number().int().nonnegative(),
+    counts_by_kind: studyActivityCountsByKindOutput,
+    items: z.array(studyActivityItemOutput),
+  })
+  .strict();
+export type StudyActivitiesView = z.infer<typeof studyActivitiesOutput>;
+
 export const pushLessonVocabCardInput = z
   .object({
     prompt_front: text(500),

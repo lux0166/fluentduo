@@ -8,7 +8,30 @@ export const historyTypes = {
   lesson: 'Buổi học',
   assignment: 'Bài tập',
   submission: 'Bài nộp',
+  ai_practice: 'Tự luyện AI',
+  ai_conversation: 'Hội thoại AI',
+  review_log: 'Ôn thẻ từ',
+  exam: 'Bài kiểm tra',
+  pce_evaluation: 'Đánh giá cuối chặng',
 } as const;
+export const HISTORY_MODAL_TYPES: ReadonlySet<string> = new Set([
+  'learning_plan',
+  'assessment',
+  'lesson',
+  'assignment',
+  'submission',
+]);
+export const historyReviewRatingLabels: Readonly<Record<string, string>> = {
+  again: 'Cần ôn lại',
+  hard: 'Hơi khó',
+  good: 'Nhớ tốt',
+  easy: 'Rất chắc',
+};
+export const historyMasteryDecisionLabels: Readonly<Record<string, string>> = {
+  advance: 'Đạt yêu cầu chặng',
+  reinforce: 'Cần củng cố thêm',
+  accelerate: 'Vượt mục tiêu chặng',
+};
 export const historyActions: Record<HistoryEvent['action'], string> = {
   'learning_goal.links_updated': 'Cập nhật mục tiêu học tập',
   'learning_goal.evidence_recorded': 'Ghi bằng chứng học tập',
@@ -38,6 +61,12 @@ export const historyActions: Record<HistoryEvent['action'], string> = {
   'lesson_agenda.updated': 'Cập nhật chuẩn bị trước buổi học',
   'lesson_note.updated': 'Lưu nhận xét buổi học',
   'lesson_note.completed': 'Lưu tổng kết buổi học',
+  'ai_practice.attempt_completed': 'Hoàn thành bài tự luyện AI',
+  'ai_conversation.completed': 'Hoàn thành hội thoại AI',
+  'ai_conversation.practiced': 'Luyện hội thoại AI',
+  'review_card.reviewed': 'Ôn thẻ ghi nhớ',
+  'exam_attempt.submitted': 'Nộp bài kiểm tra',
+  'pce_evaluation.recorded': 'Ghi nhận đánh giá cuối chặng',
 };
 export function defaultHistoryRange() {
   const to = dateKey();

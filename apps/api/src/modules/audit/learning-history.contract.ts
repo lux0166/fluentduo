@@ -31,8 +31,25 @@ export const LEARNING_HISTORY_ACTIONS = [
   'lesson_agenda.updated',
   'lesson_note.updated',
   'lesson_note.completed',
+  'ai_practice.attempt_completed',
+  'ai_conversation.completed',
+  'ai_conversation.practiced',
+  'review_card.reviewed',
+  'exam_attempt.submitted',
+  'pce_evaluation.recorded',
 ] as const;
-const entityType = z.enum(['lesson', 'learning_plan', 'assessment', 'assignment', 'submission']);
+const entityType = z.enum([
+  'lesson',
+  'learning_plan',
+  'assessment',
+  'assignment',
+  'submission',
+  'ai_practice',
+  'ai_conversation',
+  'review_log',
+  'exam',
+  'pce_evaluation',
+]);
 export const learningHistoryQuery = pageInput
   .extend({
     entity_type: entityType.optional(),
@@ -59,6 +76,16 @@ export const learningHistoryMetadata = z
     focus_skill: z.enum(['listening', 'speaking', 'reading', 'writing']).optional(),
     status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
     previous_status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
+    title: z.string().max(500).optional(),
+    skill: z.enum(['listening', 'speaking', 'reading', 'writing']).optional(),
+    score_percent: z.number().min(0).max(100).optional(),
+    score_value: z.number().min(0).max(1000).optional(),
+    score_max: z.number().positive().max(1000).optional(),
+    unit_label: z.string().max(40).optional(),
+    rating: z.enum(['again', 'hard', 'good', 'easy']).optional(),
+    turn_count: z.number().int().min(0).max(100).optional(),
+    achieved_cefr: z.enum(['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']).optional(),
+    mastery_decision: z.enum(['advance', 'reinforce', 'accelerate']).optional(),
   })
   .strict();
 export const learningHistoryEvent = z

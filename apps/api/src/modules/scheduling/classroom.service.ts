@@ -405,18 +405,19 @@ export class ClassroomService {
     lessonId: string,
   ): Promise<z.infer<typeof classroomScratchpadOutput>> {
     return this.db.transaction(async (tx) => {
-      await this.authorizeParticipant(tx, actor, lessonId);
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const lesson = await lessonFor(tx, actor, lessonId, 'read');
       const row = (
         await tx.query<ScratchpadRow>(
           `SELECT lesson_id, shared_notes, vocab_items_json, version, updated_by, updated_at
            FROM lesson_classroom_scratchpads
            WHERE lesson_id = $1`,
-          [lessonId],
+          [lesson.id],
         )
       ).rows[0];
       if (!row) {
         return {
-          lesson_id: lessonId,
+          lesson_id: lesson.id,
           shared_notes: '',
           vocab_items: [],
           version: 0,
@@ -444,8 +445,14 @@ export class ClassroomService {
     const vocabJson = JSON.stringify(input.vocab_items);
     const saved = await this.db.transaction(async (tx) => {
       const lesson = await this.authorizeParticipant(tx, actor, lessonId);
-      if (lesson.status === 'cancelled') {
-        throw new AppError(409, 'INVALID_STATE', 'Cancelled lessons cannot edit scratchpad');
+      if (lesson.status !== 'scheduled') {
+        throw new AppError(
+          409,
+          'INVALID_STATE',
+          lesson.status === 'cancelled'
+            ? 'Cancelled lessons cannot edit scratchpad'
+            : 'Completed or closed lessons cannot edit scratchpad',
+        );
       }
       const existing = (
         await tx.query<ScratchpadRow>(

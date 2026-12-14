@@ -165,6 +165,12 @@ const ClassroomRoomPage = lazy(() =>
 const LessonRecordingPlayer = lazy(() =>
   import('./lesson-recording-player').then((m) => ({ default: m.LessonRecordingPlayer })),
 );
+const LessonAttendanceLogCard = lazy(() =>
+  import('./lesson-attendance-log').then((m) => ({ default: m.LessonAttendanceLogCard })),
+);
+const ClassroomScratchpad = lazy(() =>
+  import('./classroom-scratchpad').then((m) => ({ default: m.ClassroomScratchpad })),
+);
 const StudentRoadmapView = lazy(() =>
   import('./pce/student-roadmap-view').then((m) => ({ default: m.StudentRoadmapView })),
 );
@@ -938,6 +944,13 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
             </CardContent>
           </Card>
           <LessonRecordingPlayer lessonId={lesson.id} status={lesson.status} />
+          <Suspense fallback={null}>
+            <LessonAttendanceLogCard
+              lessonId={lesson.id}
+              compact={lesson.status === 'scheduled'}
+              hideWhenUnavailable
+            />
+          </Suspense>
         </>
       )}
       {(activeTab === 'all' || activeTab === 'notes') && (
@@ -957,6 +970,15 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                 : undefined
             }
           />
+          <Suspense fallback={null}>
+            <ClassroomScratchpad
+              lessonId={lesson.id}
+              userId={user.id}
+              readOnly
+              variant="archive"
+              hideWhenEmpty
+            />
+          </Suspense>
           {user.roles.includes('student') && user.id === lesson.student_id && (
             <StudentLessonVocabList
               lessonId={id}

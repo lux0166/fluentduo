@@ -1678,7 +1678,7 @@ export function ClassroomRoomPage({ user, role }: { user: User; role: 'student' 
                     <ClassroomScratchpad
                       lessonId={lesson.id}
                       userId={user.id}
-                      readOnly={lesson.status === 'cancelled'}
+                      readOnly={lesson.status !== 'scheduled'}
                     />
                   </TabsContent>
                   <TabsContent value="notes" className="mt-0">

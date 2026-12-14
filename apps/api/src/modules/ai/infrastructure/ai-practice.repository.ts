@@ -23,7 +23,10 @@ import type {
   ReviewCardSourceType,
   ReviewCardStatus,
   ReviewCardSummaryView,
+  StudyActivityCountsByKind,
+  StudyActivityKind,
 } from '../ai-practice.dto';
+import { emptyStudyActivityCounts, type RawStudyActivityRecord } from '../domain/study-loop-policy';
 import type { FsrsState } from '../domain/fsrs-policy';
 import {
   buildObjectiveAttemptErrorsForReviewCards,
@@ -2582,5 +2585,396 @@ export class AiPracticeRepository {
         [enrollmentId, studentId],
       )
     ).rows;
+  }
+
+  async listEnrollmentStudyActivities(
+    sql: SqlClient,
+    params: {
+      enrollmentId: string;
+      studentId: string;
+      fromIso: string;
+      toExclusiveIso: string;
+      kind?: StudyActivityKind | undefined;
+      includeMilestones: boolean;
+      limit: number;
+    },
+  ): Promise<{
+    rows: RawStudyActivityRecord[];
+    counts_by_kind: StudyActivityCountsByKind;
+    total_count: number;
+  }> {
+    const unifiedCte = `
+      WITH unified_activities AS (
+        SELECT l.id,
+               'lesson'::text AS kind,
+               l.id AS entity_id,
+               l.ended_at AS ts,
+               CASE
+                 WHEN l.lesson_kind = 'diagnostic' THEN 'Buổi đánh giá đầu vào' || COALESCE(' với ' || t.display_name, '')
+                 ELSE 'Buổi học 1–1' || COALESCE(' với ' || t.display_name, '')
+               END AS title,
+               NULL::text AS skill,
+               NULL::float8 AS score,
+               NULL::float8 AS score_max,
+               NULL::text AS unit_label,
+               l.status::text AS status,
+               l.duration_minutes::int AS duration_minutes,
+               (ln.lesson_id IS NOT NULL) AS has_notes,
+               NULL::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM lesson_details l
+        LEFT JOIN users t ON t.id = l.teacher_id
+        LEFT JOIN lesson_notes ln ON ln.lesson_id = l.id
+        WHERE l.enrollment_id = $1
+          AND l.status = 'completed'
+          AND l.ended_at IS NOT NULL
+          AND l.ended_at >= $3::timestamptz
+          AND l.ended_at < $4::timestamptz
+
+        UNION ALL
+
+        SELECT sa.id,
+               'assignment'::text AS kind,
+               a.id AS entity_id,
+               sa.created_at AS ts,
+               a.title::text AS title,
+               a.focus_skill::text AS skill,
+               sar.score::float8 AS score,
+               CASE WHEN sar.score IS NOT NULL THEN 100::float8 ELSE NULL::float8 END AS score_max,
+               CASE WHEN sar.score IS NOT NULL THEN 'điểm'::text ELSE NULL::text END AS unit_label,
+               CASE WHEN sar.reviewed_at IS NOT NULL THEN 'reviewed'::text ELSE 'submitted'::text END AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               sa.attempt_no::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM submission_attempts sa
+        JOIN submissions s ON s.id = sa.submission_id
+        JOIN assignments a ON a.id = s.assignment_id
+        LEFT JOIN LATERAL (
+          SELECT r.score, r.created_at AS reviewed_at
+          FROM submission_attempt_reviews r
+          WHERE r.attempt_id = sa.id
+          ORDER BY r.source_version DESC, r.created_at DESC, r.id DESC
+          LIMIT 1
+        ) sar ON TRUE
+        WHERE a.enrollment_id = $1
+          AND sa.created_at >= $3::timestamptz
+          AND sa.created_at < $4::timestamptz
+
+        UNION ALL
+
+        SELECT pa.id,
+               'ai_practice'::text AS kind,
+               ps.id AS entity_id,
+               COALESCE(pa.completed_at, pa.created_at) AS ts,
+               ps.topic_title::text AS title,
+               ps.skill::text AS skill,
+               pa.overall_band_estimate::float8 AS score,
+               rd.scale_max::float8 AS score_max,
+               rd.unit_label::text AS unit_label,
+               pa.status::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               pa.attempt_number::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM ai_practice_attempts pa
+        JOIN ai_practice_sessions ps ON ps.id = pa.session_id
+        LEFT JOIN rubric_definitions rd ON rd.version = COALESCE(pa.rubric_version, ps.rubric_version)
+        WHERE ps.enrollment_id = $1
+          AND ps.student_id = $2
+          AND pa.status = 'succeeded'
+          AND COALESCE(pa.completed_at, pa.created_at) >= $3::timestamptz
+          AND COALESCE(pa.completed_at, pa.created_at) < $4::timestamptz
+
+        UNION ALL
+
+        SELECT rl.id,
+               'review_log'::text AS kind,
+               rl.card_id AS entity_id,
+               rl.reviewed_at AS ts,
+               rc.prompt_front::text AS title,
+               rc.skill::text AS skill,
+               NULL::float8 AS score,
+               NULL::float8 AS score_max,
+               NULL::text AS unit_label,
+               rl.rating::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               NULL::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM ai_practice_review_logs rl
+        JOIN ai_practice_review_cards rc ON rc.id = rl.card_id
+        WHERE rl.enrollment_id = $1
+          AND rl.student_id = $2
+          AND rl.reviewed_at >= $3::timestamptz
+          AND rl.reviewed_at < $4::timestamptz
+
+        UNION ALL
+
+        SELECT ea.id,
+               'exam'::text AS kind,
+               ea.id AS entity_id,
+               COALESCE(ea.submitted_at, ea.started_at) AS ts,
+               ep.title::text AS title,
+               NULL::text AS skill,
+               CASE WHEN ea.status = 'graded' AND NOT ea.needs_teacher_review THEN ea.percent_score::float8 ELSE NULL::float8 END AS score,
+               CASE WHEN ea.status = 'graded' AND NOT ea.needs_teacher_review THEN 100::float8 ELSE NULL::float8 END AS score_max,
+               CASE WHEN ea.status = 'graded' AND NOT ea.needs_teacher_review THEN '%'::text ELSE NULL::text END AS unit_label,
+               ea.status::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               NULL::int AS attempt_no,
+               CASE WHEN ea.status = 'graded' AND NOT ea.needs_teacher_review THEN ea.total_score::float8 ELSE NULL::float8 END AS extra_score,
+               CASE WHEN ea.status = 'graded' AND NOT ea.needs_teacher_review THEN ea.max_score::float8 ELSE NULL::float8 END AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM exam_attempts ea
+        JOIN exam_papers ep ON ep.id = ea.paper_id
+        WHERE ea.enrollment_id = $1
+          AND ea.student_id = $2
+          AND ea.status IN ('submitted', 'graded')
+          AND COALESCE(ea.submitted_at, ea.started_at) IS NOT NULL
+          AND COALESCE(ea.submitted_at, ea.started_at) >= $3::timestamptz
+          AND COALESCE(ea.submitted_at, ea.started_at) < $4::timestamptz
+
+        UNION ALL
+
+        SELECT ac.id,
+               'ai_conversation'::text AS kind,
+               ac.id AS entity_id,
+               COALESCE(ac.completed_at, ac.created_at) AS ts,
+               ac.topic_title::text AS title,
+               'speaking'::text AS skill,
+               NULL::float8 AS score,
+               NULL::float8 AS score_max,
+               NULL::text AS unit_label,
+               ac.status::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               NULL::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               ac.turn_count::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               ac.summary_payload AS summary_payload
+        FROM ai_practice_conversations ac
+        WHERE ac.enrollment_id = $1
+          AND ac.student_id = $2
+          AND (ac.status = 'completed' OR ac.turn_count >= 2)
+          AND COALESCE(ac.completed_at, ac.created_at) >= $3::timestamptz
+          AND COALESCE(ac.completed_at, ac.created_at) < $4::timestamptz
+
+        UNION ALL
+
+        SELECT pe.id,
+               'pce_evaluation'::text AS kind,
+               pe.id AS entity_id,
+               COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) AS ts,
+               CASE
+                 WHEN cm.module_index IS NOT NULL THEN 'Chặng ' || cm.module_index || ': ' || cm.title
+                 ELSE 'Đánh giá cuối chặng'
+               END AS title,
+               NULL::text AS skill,
+               pe.overall_score::float8 AS score,
+               CASE WHEN pe.overall_score IS NOT NULL THEN 100::float8 ELSE NULL::float8 END AS score_max,
+               CASE WHEN pe.overall_score IS NOT NULL THEN 'điểm'::text ELSE NULL::text END AS unit_label,
+               pe.status::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               NULL::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               pe.achieved_cefr::text AS achieved_cefr,
+               pe.mastery_decision::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM pce_module_evaluations pe
+        LEFT JOIN curriculum_modules cm ON cm.id = pe.module_id
+        WHERE pe.enrollment_id = $1
+          AND pe.student_id = $2
+          AND pe.status IN ('submitted', 'graded')
+          AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) IS NOT NULL
+          AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) >= $3::timestamptz
+          AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) < $4::timestamptz
+
+        UNION ALL
+
+        SELECT a.id,
+               'assessment'::text AS kind,
+               a.id AS entity_id,
+               a.published_at AS ts,
+               COALESCE(rd.title, 'Đánh giá năng lực')::text AS title,
+               NULL::text AS skill,
+               (SELECT AVG(sc.score)::float8 FROM assessment_scores sc WHERE sc.assessment_id = a.id) AS score,
+               rd.scale_max::float8 AS score_max,
+               rd.unit_label::text AS unit_label,
+               a.status::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               NULL::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM assessments a
+        LEFT JOIN rubric_definitions rd ON rd.version = a.rubric_version
+        WHERE $5::boolean
+          AND a.enrollment_id = $1
+          AND a.status = 'published'
+          AND a.published_at IS NOT NULL
+          AND a.published_at >= $3::timestamptz
+          AND a.published_at < $4::timestamptz
+
+        UNION ALL
+
+        SELECT p.id,
+               'learning_plan'::text AS kind,
+               p.id AS entity_id,
+               p.published_at AS ts,
+               p.goal::text AS title,
+               NULL::text AS skill,
+               NULL::float8 AS score,
+               NULL::float8 AS score_max,
+               NULL::text AS unit_label,
+               p.status::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               p.revision::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM learning_plans p
+        WHERE $5::boolean
+          AND p.enrollment_id = $1
+          AND p.status IN ('published', 'retired')
+          AND p.published_at IS NOT NULL
+          AND p.published_at >= $3::timestamptz
+          AND p.published_at < $4::timestamptz
+
+        UNION ALL
+
+        SELECT e.id,
+               'goal_evidence'::text AS kind,
+               i.id AS entity_id,
+               e.created_at AS ts,
+               i.objective::text AS title,
+               i.skill::text AS skill,
+               e.source_score::float8 AS score,
+               CASE WHEN e.source_score IS NOT NULL THEN 100::float8 ELSE NULL::float8 END AS score_max,
+               CASE WHEN e.source_score IS NOT NULL THEN 'điểm'::text ELSE NULL::text END AS unit_label,
+               e.attainment::text AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               NULL::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM learning_goal_evidence e
+        JOIN learning_plan_items i ON i.id = e.item_id
+        JOIN learning_plans p ON p.id = i.plan_id
+        WHERE $5::boolean
+          AND p.enrollment_id = $1
+          AND p.published_at IS NOT NULL
+          AND e.created_at >= $3::timestamptz
+          AND e.created_at < $4::timestamptz
+      )
+    `;
+
+    const countRows = (
+      await sql.query<{ kind: StudyActivityKind; cnt: number }>(
+        `${unifiedCte}
+         SELECT kind, COUNT(*)::int AS cnt
+         FROM unified_activities
+         GROUP BY kind`,
+        [
+          params.enrollmentId,
+          params.studentId,
+          params.fromIso,
+          params.toExclusiveIso,
+          params.includeMilestones,
+        ],
+      )
+    ).rows;
+
+    const counts = emptyStudyActivityCounts();
+    let allCount = 0;
+    for (const row of countRows) {
+      if (Object.hasOwn(counts, row.kind)) {
+        counts[row.kind] = row.cnt;
+        allCount += row.cnt;
+      }
+    }
+
+    const rows = (
+      await sql.query<RawStudyActivityRecord>(
+        `${unifiedCte}
+         SELECT id,
+                kind,
+                entity_id,
+                to_char(ts AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
+                title,
+                skill,
+                score,
+                score_max,
+                unit_label,
+                status,
+                duration_minutes,
+                has_notes,
+                attempt_no,
+                extra_score,
+                extra_max,
+                turn_count,
+                achieved_cefr,
+                mastery_decision,
+                summary_payload
+         FROM unified_activities
+         WHERE ($6::text IS NULL OR kind = $6)
+         ORDER BY ts DESC, id DESC
+         LIMIT $7`,
+        [
+          params.enrollmentId,
+          params.studentId,
+          params.fromIso,
+          params.toExclusiveIso,
+          params.includeMilestones,
+          params.kind ?? null,
+          params.limit,
+        ],
+      )
+    ).rows;
+
+    const totalCount = params.kind ? counts[params.kind] : allCount;
+    return { rows, counts_by_kind: counts, total_count: totalCount };
   }
 }

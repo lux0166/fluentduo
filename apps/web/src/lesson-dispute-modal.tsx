@@ -5,7 +5,6 @@ import type { Input, Lesson, Output } from './api';
 import { errorCode, errorMessage } from './copy';
 import { calendarDate, timeLabel } from './dates';
 import { getLatestSchedulingPolicy } from './platform-policy-store';
-import { LessonAttendanceLogCard } from './lesson-attendance-log';
 import { preserveLessonFlags } from './lesson-flags';
 import {
   disputeReasonLabels,
@@ -142,9 +141,6 @@ export function LessonDisputeActions({
     <>
       {feedback && <Notice>{feedback}</Notice>}
       {lesson.dispute && <LessonDisputeStatusBox dispute={lesson.dispute} />}
-      {(lesson.dispute || lesson.status !== 'scheduled' || canReportNoShow || canOpenDispute) && (
-        <LessonAttendanceLogCard lessonId={lesson.id} compact />
-      )}
 
       {(canReportNoShow || canOpenDispute) && (
         <div className="flex flex-wrap items-center gap-2">

@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { listPath, readStudentProfile, request, useLoad } from './api';
 import type { Enrollment } from './api';
+import { skillNames } from './assessment-data';
 import { useCursorHistory } from './cursor-history';
 import { fullDay, timeLabel } from './dates';
-import { defaultHistoryRange, historyActions, historyRange, historyTypes } from './history-data';
+import {
+  defaultHistoryRange,
+  HISTORY_MODAL_TYPES,
+  historyActions,
+  historyMasteryDecisionLabels,
+  historyRange,
+  historyReviewRatingLabels,
+  historyTypes,
+} from './history-data';
 import type { HistoryPage } from './history-data';
 import { HistoryFilters } from './history-filters';
 import { HistoryResource } from './history-resource';
@@ -149,8 +158,71 @@ export function LearningHistory({
                             {event.actor_display_name ?? 'Không có thông tin người thực hiện'} ·{' '}
                             {historyTypes[event.entity_type]}
                           </p>
+                          {meta.title && (
+                            <p className="prose font-medium text-foreground">{meta.title}</p>
+                          )}
                           {meta.reason && <p className="prose">{meta.reason}</p>}
                           <dl className="history-metadata">
+                            {meta.skill && (
+                              <div>
+                                <dt>Kỹ năng</dt>
+                                <dd>{skillNames[meta.skill]}</dd>
+                              </div>
+                            )}
+                            {meta.score_percent !== undefined && (
+                              <div>
+                                <dt>Tỷ lệ đạt</dt>
+                                <dd>{Math.round(meta.score_percent)}%</dd>
+                              </div>
+                            )}
+                            {meta.score_value !== undefined && (
+                              <div>
+                                <dt>Kết quả</dt>
+                                <dd>
+                                  {meta.unit_label?.toLowerCase() === 'band' ? 'Band ' : ''}
+                                  {String(Math.round(meta.score_value * 100) / 100).replace(
+                                    '.',
+                                    ',',
+                                  )}
+                                  {meta.score_max !== undefined
+                                    ? '/' +
+                                      String(Math.round(meta.score_max * 100) / 100).replace(
+                                        '.',
+                                        ',',
+                                      )
+                                    : meta.unit_label && meta.unit_label.toLowerCase() !== 'band'
+                                      ? ' ' + meta.unit_label
+                                      : ''}
+                                </dd>
+                              </div>
+                            )}
+                            {meta.rating && (
+                              <div>
+                                <dt>Mức độ ghi nhớ</dt>
+                                <dd>{historyReviewRatingLabels[meta.rating] ?? meta.rating}</dd>
+                              </div>
+                            )}
+                            {meta.turn_count !== undefined && (
+                              <div>
+                                <dt>Số lượt hội thoại</dt>
+                                <dd>{meta.turn_count} lượt</dd>
+                              </div>
+                            )}
+                            {meta.achieved_cefr && (
+                              <div>
+                                <dt>Trình độ đạt</dt>
+                                <dd>{meta.achieved_cefr}</dd>
+                              </div>
+                            )}
+                            {meta.mastery_decision && (
+                              <div>
+                                <dt>Kết luận chặng</dt>
+                                <dd>
+                                  {historyMasteryDecisionLabels[meta.mastery_decision] ??
+                                    meta.mastery_decision}
+                                </dd>
+                              </div>
+                            )}
                             {meta.revision !== undefined && (
                               <div>
                                 <dt>Phiên bản lộ trình</dt>
@@ -200,21 +272,40 @@ export function LearningHistory({
                               </div>
                             )}
                           </dl>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            id={'history-open-' + event.id}
-                            onClick={() => {
-                              returnTarget.current = 'history-open-' + event.id;
-                              const query = new URLSearchParams(params);
-                              query.set('ho-so', enrollment.id);
-                              query.set('loai', event.entity_type);
-                              query.set('noi-dung', event.entity_id);
-                              setParams(query);
-                            }}
-                          >
-                            Xem nội dung
-                          </Button>
+                          {HISTORY_MODAL_TYPES.has(event.entity_type) ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              id={'history-open-' + event.id}
+                              onClick={() => {
+                                returnTarget.current = 'history-open-' + event.id;
+                                const query = new URLSearchParams(params);
+                                query.set('ho-so', enrollment.id);
+                                query.set('loai', event.entity_type);
+                                query.set('noi-dung', event.entity_id);
+                                setParams(query);
+                              }}
+                            >
+                              Xem nội dung
+                            </Button>
+                          ) : role === 'teacher' &&
+                            (event.entity_type === 'exam' ||
+                              event.entity_type === 'ai_conversation' ||
+                              event.entity_type === 'pce_evaluation') ? (
+                            <Button variant="outline" asChild>
+                              <Link
+                                to={
+                                  event.entity_type === 'exam'
+                                    ? '/teacher/de-thi'
+                                    : '/teacher/hoc-vien?ho-so=' + encodeURIComponent(enrollment.id)
+                                }
+                              >
+                                {event.entity_type === 'exam'
+                                  ? 'Mở kho đề thi'
+                                  : 'Xem hồ sơ học viên'}
+                              </Link>
+                            </Button>
+                          ) : null}
                         </li>
                       );
                     })}
@@ -250,7 +341,7 @@ export function LearningHistory({
           )}
         </CardContent>
       </Card>
-      {selectedId && selectedType && Object.hasOwn(historyTypes, selectedType) && (
+      {selectedId && selectedType && HISTORY_MODAL_TYPES.has(selectedType) && (
         <Modal title="Nội dung liên quan" close={close}>
           <p className="muted">
             Các chi tiết bên dưới có thể đã được cập nhật sau lần ghi nhận này.

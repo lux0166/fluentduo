@@ -55,6 +55,8 @@ import {
   reviewCardDecisionOutput,
   reviewCardListOutput,
   reviewCardMutationOutput,
+  studyActivitiesOutput,
+  studyActivitiesQuery,
   studySummaryOutput,
   studySummaryQuery,
 } from '../ai-practice.dto';
@@ -95,6 +97,13 @@ export class AiPracticeController {
   studySummary(@Req() req: AuthRequest, @Query() query: unknown) {
     const parsed = parse(studySummaryQuery, query);
     return this.practice.getStudySummary(actorFrom(req), parsed.enrollment_id);
+  }
+
+  @Get('study-activities')
+  @ApiQueryInput(studyActivitiesQuery)
+  @ApiOutput(studyActivitiesOutput)
+  studyActivities(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.practice.getStudyActivities(actorFrom(req), parse(studyActivitiesQuery, query));
   }
 
   @Get('coach/threads')

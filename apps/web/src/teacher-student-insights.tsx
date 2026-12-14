@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   IconAward,
@@ -9,7 +9,8 @@ import {
 } from '@tabler/icons-react';
 import { useLoad } from './api';
 import { dateKey, fullDay, timeLabel } from './dates';
-import { buildActivityHeatmapGrid } from './learner-heatmap-utils';
+import { HeatmapDayDrilldown } from './heatmap-day-drilldown';
+import { buildActivityHeatmapGrid, type ActivityHeatmapCell } from './learner-heatmap-utils';
 import { CompetencyReportView } from './pce/competency-report-view';
 import {
   extractFrameworkRoadmap,
@@ -362,16 +363,67 @@ function CompetencyReportTabPanel({
   );
 }
 
-function StudySummaryTabPanel({ data }: { data: StudySummaryOutput | null | undefined }) {
+function StudySummaryTabPanel({
+  data,
+  enrollmentId,
+  onOpenConversations,
+}: {
+  data: StudySummaryOutput | null | undefined;
+  enrollmentId?: string | undefined;
+  onOpenConversations?: (() => void) | undefined;
+}) {
+  const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
+  const [focusedHeatmapDate, setFocusedHeatmapDate] = useState<string>('');
+  const cellRefs = useRef(new Map<string, HTMLDivElement>());
+
   if (!data) {
     return <Empty>Chưa có dữ liệu tổng hợp tự học cho hồ sơ này.</Empty>;
   }
+  const resolvedEnrollmentId = enrollmentId ?? data.enrollment_id;
   const heatmapGrid = buildActivityHeatmapGrid({
     todayKey: data.as_of_date || dateKey(),
     weeks: 36,
     apiHeatmap: data.activity_heatmap,
     weeklyDays: data.weekly_goal.days,
   });
+  const allCells: ActivityHeatmapCell[] = [];
+  for (const week of heatmapGrid.weeks) {
+    for (const day of week.days) {
+      allCells.push(day);
+    }
+  }
+  const defaultFocusDate =
+    allCells.find((cell) => cell.isToday)?.date ?? allCells[allCells.length - 1]?.date ?? '';
+  const activeFocusDate =
+    focusedHeatmapDate && allCells.some((cell) => cell.date === focusedHeatmapDate)
+      ? focusedHeatmapDate
+      : selectedHeatmapDate && allCells.some((cell) => cell.date === selectedHeatmapDate)
+        ? selectedHeatmapDate
+        : defaultFocusDate;
+
+  const moveFocusTo = (weekIndex: number, weekdayIndex: number) => {
+    const clampedWeek = Math.max(0, Math.min(heatmapGrid.weeks.length - 1, weekIndex));
+    const clampedDay = Math.max(0, Math.min(6, weekdayIndex));
+    const target = heatmapGrid.weeks[clampedWeek]?.days[clampedDay];
+    if (!target) return;
+    setFocusedHeatmapDate(target.date);
+    const cellEl = cellRefs.current.get(target.date);
+    if (cellEl) {
+      cellEl.focus();
+      cellEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
+
+  let selectedCell: ActivityHeatmapCell | null = null;
+  if (selectedHeatmapDate) {
+    for (const week of heatmapGrid.weeks) {
+      const hit = week.days.find((day) => day.date === selectedHeatmapDate);
+      if (hit) {
+        selectedCell = hit;
+        break;
+      }
+    }
+  }
   const totalStudyHours =
     typeof data.total_study_minutes === 'number' && Number.isFinite(data.total_study_minutes)
       ? Math.round((data.total_study_minutes / 60) * 10) / 10
@@ -401,7 +453,7 @@ function StudySummaryTabPanel({ data }: { data: StudySummaryOutput | null | unde
         </div>
 
         <div className="flex flex-col gap-1 rounded-xl border border-border bg-muted/20 p-3">
-          <span className="text-xs text-muted-foreground">Sổ từ FSRS</span>
+          <span className="text-xs text-muted-foreground">Sổ từ ôn tập</span>
           <strong className="text-base font-bold text-foreground tabular-nums">
             {data.vocab_deck.mastered_count} thành thạo
           </strong>
@@ -430,28 +482,111 @@ function StudySummaryTabPanel({ data }: { data: StudySummaryOutput | null | unde
             Bản đồ hoạt động 36 tuần gần nhất
           </span>
           <span className="text-xs text-muted-foreground tabular-nums">
-            {heatmapGrid.activeDays} ngày học · {heatmapGrid.totalActivities} hoạt động
+            {heatmapGrid.activeDays} ngày học · {heatmapGrid.totalActivities} hoạt động · Chọn ô
+            ngày để xem chi tiết
           </span>
         </div>
         <div className="overflow-x-auto pb-1" data-testid="teacher-study-heatmap">
-          <div className="flex min-w-[560px] gap-1">
+          <div
+            role="grid"
+            aria-label="Bản đồ hoạt động 36 tuần gần nhất của học viên"
+            className="flex min-w-[560px] gap-1"
+          >
             {heatmapGrid.weeks.map((week) => (
-              <div key={week.weekIndex} className="flex flex-col gap-1">
-                {week.days.map((cell) => (
-                  <span
-                    key={cell.date}
-                    title={`${cell.labelVi}: ${cell.count} hoạt động`}
-                    className={cn(
-                      'block size-3 rounded-[3px]',
-                      HEATMAP_LEVEL_CLASSES[cell.level],
-                      cell.isToday && 'ring-1 ring-primary',
-                    )}
-                  />
-                ))}
+              <div key={week.weekIndex} role="row" className="flex flex-col gap-1">
+                {week.days.map((cell) => {
+                  const isSelected = selectedHeatmapDate === cell.date;
+                  const isTabbable = cell.date === activeFocusDate;
+                  const ariaText = cell.isFuture
+                    ? `${cell.labelVi}: Ngày sắp tới`
+                    : cell.count > 0
+                      ? `${cell.labelVi}: ${cell.count} hoạt động`
+                      : `${cell.labelVi}: Chưa có hoạt động`;
+                  return (
+                    <div
+                      key={cell.date}
+                      ref={(node) => {
+                        if (node) cellRefs.current.set(cell.date, node);
+                        else cellRefs.current.delete(cell.date);
+                      }}
+                      role="gridcell"
+                      tabIndex={isTabbable ? 0 : -1}
+                      data-heatmap-date={cell.date}
+                      data-heatmap-level={cell.level}
+                      aria-label={ariaText}
+                      aria-selected={isSelected}
+                      title={ariaText}
+                      onFocus={() => setFocusedHeatmapDate(cell.date)}
+                      onClick={() => {
+                        setFocusedHeatmapDate(cell.date);
+                        if (cell.isFuture) return;
+                        setSelectedHeatmapDate((prev) => (prev === cell.date ? null : cell.date));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setFocusedHeatmapDate(cell.date);
+                          if (!cell.isFuture) {
+                            setSelectedHeatmapDate((prev) =>
+                              prev === cell.date ? null : cell.date,
+                            );
+                          }
+                        } else if (event.key === 'ArrowRight') {
+                          event.preventDefault();
+                          moveFocusTo(cell.weekIndex + 1, cell.weekdayIndex);
+                        } else if (event.key === 'ArrowLeft') {
+                          event.preventDefault();
+                          moveFocusTo(cell.weekIndex - 1, cell.weekdayIndex);
+                        } else if (event.key === 'ArrowDown') {
+                          event.preventDefault();
+                          if (cell.weekdayIndex < 6) {
+                            moveFocusTo(cell.weekIndex, cell.weekdayIndex + 1);
+                          } else if (cell.weekIndex < heatmapGrid.weeks.length - 1) {
+                            moveFocusTo(cell.weekIndex + 1, 0);
+                          }
+                        } else if (event.key === 'ArrowUp') {
+                          event.preventDefault();
+                          if (cell.weekdayIndex > 0) {
+                            moveFocusTo(cell.weekIndex, cell.weekdayIndex - 1);
+                          } else if (cell.weekIndex > 0) {
+                            moveFocusTo(cell.weekIndex - 1, 6);
+                          }
+                        } else if (event.key === 'Home') {
+                          event.preventDefault();
+                          moveFocusTo(0, cell.weekdayIndex);
+                        } else if (event.key === 'End') {
+                          event.preventDefault();
+                          moveFocusTo(heatmapGrid.weeks.length - 1, cell.weekdayIndex);
+                        }
+                      }}
+                      className={cn(
+                        'block size-3 rounded-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-1',
+                        HEATMAP_LEVEL_CLASSES[cell.level],
+                        cell.isFuture ? 'opacity-45' : 'cursor-pointer',
+                        isSelected
+                          ? 'ring-2 ring-foreground ring-offset-1 ring-offset-card'
+                          : cell.isToday
+                            ? 'ring-1 ring-primary'
+                            : !cell.isFuture && 'hover:ring-1 hover:ring-foreground/50',
+                      )}
+                    />
+                  );
+                })}
               </div>
             ))}
           </div>
         </div>
+        {selectedCell && !selectedCell.isFuture && resolvedEnrollmentId && (
+          <HeatmapDayDrilldown
+            enrollmentId={resolvedEnrollmentId}
+            date={selectedCell.date}
+            labelVi={selectedCell.labelVi}
+            expectedCount={selectedCell.count}
+            role="teacher"
+            onClose={() => setSelectedHeatmapDate(null)}
+            onOpenConversations={onOpenConversations}
+          />
+        )}
       </div>
     </div>
   );
@@ -556,6 +691,7 @@ function ConversationsTabPanel({ data }: { data: ConversationListOutput | null |
 }
 
 export function TeacherStudentInsightsContent({
+  enrollmentId,
   activeTab,
   onSelectTab,
   placement,
@@ -567,6 +703,7 @@ export function TeacherStudentInsightsContent({
   errorMessage,
   onRetry,
 }: {
+  enrollmentId?: string | undefined;
   activeTab: TeacherInsightTab;
   onSelectTab: (tab: TeacherInsightTab) => void;
   placement?: PlacementAssessmentOutput | null | undefined;
@@ -635,7 +772,12 @@ export function TeacherStudentInsightsContent({
                 <CompetencyReportTabPanel data={competency} />
               </TabsContent>
               <TabsContent value="study_summary" className="pt-3">
-                <StudySummaryTabPanel data={studySummary} />
+                <StudySummaryTabPanel
+                  key={enrollmentId ?? studySummary?.enrollment_id ?? 'study-summary'}
+                  data={studySummary}
+                  enrollmentId={enrollmentId}
+                  onOpenConversations={() => onSelectTab('conversations')}
+                />
               </TabsContent>
               <TabsContent value="conversations" className="pt-3">
                 <ConversationsTabPanel data={conversations} />
@@ -685,6 +827,7 @@ export function TeacherStudentInsights({ enrollmentId }: { enrollmentId: string 
 
   return (
     <TeacherStudentInsightsContent
+      enrollmentId={enrollmentId}
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       placement={data && 'placement' in data ? data.placement : undefined}

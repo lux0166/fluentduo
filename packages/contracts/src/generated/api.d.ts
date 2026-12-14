@@ -3608,6 +3608,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-practice/study-activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiPracticeController_studyActivities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-practice/coach/threads": {
         parameters: {
             query?: never;
@@ -25869,6 +25885,82 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    AiPracticeController_studyActivities: {
+        parameters: {
+            query: {
+                enrollment_id: string;
+                date?: string;
+                from?: string;
+                to?: string;
+                kind?: "lesson" | "assignment" | "ai_practice" | "review_log" | "exam" | "ai_conversation" | "pce_evaluation" | "assessment" | "learning_plan" | "goal_evidence";
+                include_milestones?: "true" | "false";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        date: string | null;
+                        /** Format: date-time */
+                        from: string;
+                        /** Format: date-time */
+                        to: string;
+                        total_count: number;
+                        counts_by_kind: {
+                            lesson: number;
+                            assignment: number;
+                            ai_practice: number;
+                            review_log: number;
+                            exam: number;
+                            ai_conversation: number;
+                            pce_evaluation: number;
+                            assessment: number;
+                            learning_plan: number;
+                            goal_evidence: number;
+                        };
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            kind: "lesson" | "assignment" | "ai_practice" | "review_log" | "exam" | "ai_conversation" | "pce_evaluation" | "assessment" | "learning_plan" | "goal_evidence";
+                            /** Format: uuid */
+                            entity_id: string;
+                            /** Format: date-time */
+                            occurred_at: string;
+                            title: string;
+                            /** @enum {string|null} */
+                            skill: "listening" | "speaking" | "reading" | "writing" | null;
+                            result_label: string | null;
+                            score: number | null;
+                            score_max: number | null;
+                            unit_label: string | null;
+                            status: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     AiPracticeController_listCoachThreads: {
         parameters: {
             query: {
@@ -40294,7 +40386,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
-                entity_type?: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
+                entity_type?: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission" | "ai_practice" | "ai_conversation" | "review_log" | "exam" | "pce_evaluation";
                 entity_id?: string;
                 from?: string;
                 to?: string;
@@ -40320,9 +40412,9 @@ export interface operations {
                             actor_id: string | null;
                             actor_display_name: string | null;
                             /** @enum {string} */
-                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.rescheduled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_agenda.updated" | "lesson_note.updated" | "lesson_note.completed";
+                            action: "learning_goal.links_updated" | "learning_goal.evidence_recorded" | "learning_plan.created" | "learning_plan.updated" | "learning_plan.published" | "learning_plan.retired" | "learning_plan.stage_progress_updated" | "learning_plan.adapted" | "assessment.created" | "assessment.updated" | "assessment.published" | "assessment.correction_created" | "assignment.created" | "submission.updated" | "submission.reviewed" | "submission.revision_requested" | "submission.revision_cancelled" | "reassessment.created" | "reassessment.completed" | "reassessment.cancelled" | "lesson.booked" | "lesson.cancelled" | "lesson.rescheduled" | "lesson.completed" | "lesson.meeting_updated" | "lesson_agenda.updated" | "lesson_note.updated" | "lesson_note.completed" | "ai_practice.attempt_completed" | "ai_conversation.completed" | "ai_conversation.practiced" | "review_card.reviewed" | "exam_attempt.submitted" | "pce_evaluation.recorded";
                             /** @enum {string} */
-                            entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission";
+                            entity_type: "lesson" | "learning_plan" | "assessment" | "assignment" | "submission" | "ai_practice" | "ai_conversation" | "review_log" | "exam" | "pce_evaluation";
                             /** Format: uuid */
                             entity_id: string;
                             safe_metadata: {
@@ -40351,6 +40443,20 @@ export interface operations {
                                 status?: "not_started" | "in_progress" | "completed";
                                 /** @enum {string} */
                                 previous_status?: "not_started" | "in_progress" | "completed";
+                                title?: string;
+                                /** @enum {string} */
+                                skill?: "listening" | "speaking" | "reading" | "writing";
+                                score_percent?: number;
+                                score_value?: number;
+                                score_max?: number;
+                                unit_label?: string;
+                                /** @enum {string} */
+                                rating?: "again" | "hard" | "good" | "easy";
+                                turn_count?: number;
+                                /** @enum {string} */
+                                achieved_cefr?: "Pre-A1" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+                                /** @enum {string} */
+                                mastery_decision?: "advance" | "reinforce" | "accelerate";
                             };
                             /** Format: date-time */
                             created_at: string;

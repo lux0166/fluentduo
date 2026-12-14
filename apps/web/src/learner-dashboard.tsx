@@ -59,6 +59,7 @@ import {
   type ActivityHeatmapCell,
   type ActivityHeatmapGrid,
 } from './learner-heatmap-utils';
+import { HeatmapDayDrilldown } from './heatmap-day-drilldown';
 import { StudentDailyPlan } from './student-daily-plan';
 
 type StudySummary = Output<'/api/v1/ai-practice/study-summary'>;
@@ -1379,8 +1380,8 @@ export function LearnerDashboard({
                       </h2>
                       <InfoTip label="Giải thích bản đồ hoạt động" className="-mx-2">
                         Hiển thị tần suất học tập hàng ngày trong 36 tuần gần nhất (buổi học 1–1 đã
-                        hoàn thành, bài tập đã nộp, lượt tự luyện AI và ôn thẻ FSRS). Chọn một ô
-                        ngày để xem chi tiết.
+                        hoàn thành, bài tập đã nộp, lượt tự luyện AI và ôn thẻ từ). Chọn một ô ngày
+                        để xem chi tiết.
                       </InfoTip>
                       <span className="whitespace-nowrap text-xs text-muted-foreground">
                         36 tuần gần nhất
@@ -1602,6 +1603,19 @@ export function LearnerDashboard({
                     </div>
                   </div>
                 )}
+                {perfTab === 'skills' &&
+                  selectedHeatmapCell &&
+                  !selectedHeatmapCell.isFuture &&
+                  selectedHeatmapCell.count > 0 && (
+                    <HeatmapDayDrilldown
+                      enrollmentId={enrollment.id}
+                      date={selectedHeatmapCell.date}
+                      labelVi={selectedHeatmapCell.labelVi}
+                      expectedCount={selectedHeatmapCell.count}
+                      role="student"
+                      onClose={() => setSelectedHeatmapDate(null)}
+                    />
+                  )}
               </Card>
             </div>
 
