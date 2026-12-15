@@ -438,7 +438,7 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
     ctx.enrollmentId,
     ctx.dueReviewCount > 0 ? 'den-han=1' : undefined,
   );
-  const convoTo = appendStudentQuery('/student/tu-luyen', ctx.enrollmentId, 'che-do=tro-chuyen');
+  const convoTo = appendStudentQuery('/student/luyen-noi', ctx.enrollmentId);
   const roadmapTo = appendStudentQuery('/student/lo-trinh', ctx.enrollmentId);
   const examCreatorTo = appendStudentQuery('/student/de-thi/tao-de', ctx.enrollmentId);
   const examBankTo = appendStudentQuery('/student/de-thi', ctx.enrollmentId, 'tab=bank');

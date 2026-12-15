@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import {
+  IconBook2,
   IconCalendar,
+  IconCards,
   IconClipboardText,
+  IconFileCheck,
+  IconHeadphones,
   IconHome,
   IconLifebuoy,
   IconMap2,
   IconMessageChatbot,
   IconMessageCircle,
+  IconMicrophone,
   IconMoon,
+  IconPlayerPlay,
   IconSearch,
   IconSparkles,
   IconSun,
@@ -36,23 +42,32 @@ import {
 } from './learner-fleet-aside';
 import { NotificationBellLink } from './notification-bell-link';
 import {
+  LEARNER_DESKTOP_NAV_GROUPS,
   appendEnrollmentQuery,
   buildLearnerFolderTabs,
   buildMobilePracticeSubNav,
+  isLearnerMobileNavItemGroupedActive,
   isLearnerNavItemGroupedActive,
+  type LearnerDesktopNavIconKey,
 } from './learner-shell-nav';
 import { getUserInitials } from './user-initials';
 
 const LEARNER_AURORA_STOPS = ['#e0f5f2', '#f2f4f0', '#fef3c7'] as const;
 
-const learnerDesktopNavigation = [
-  ['/student', 'Hôm nay', IconHome],
-  ['/student/lich-hoc', 'Lịch học 1-1', IconCalendar],
-  ['/student/lo-trinh', 'Lộ trình', IconMap2],
-  ['/student/bai-tap', 'Bài tập', IconClipboardText],
-  ['/student/tu-luyen', 'Tự luyện & Đề', IconSparkles],
-  ['/student/hoc-phi', 'Học phí', IconWallet],
-] as const;
+const LEARNER_DESKTOP_NAV_ICONS: Record<LearnerDesktopNavIconKey, typeof IconHome> = {
+  home: IconHome,
+  calendar: IconCalendar,
+  map: IconMap2,
+  clipboard: IconClipboardText,
+  sparkles: IconSparkles,
+  headphones: IconHeadphones,
+  book: IconBook2,
+  video: IconPlayerPlay,
+  microphone: IconMicrophone,
+  cards: IconCards,
+  exam: IconFileCheck,
+  wallet: IconWallet,
+};
 
 const learnerMobileNavigation = [
   ['/student', 'Hôm nay', IconHome],
@@ -94,16 +109,40 @@ const QUICK_DESTINATIONS = [
     keywords: 'bai tap nop bai cham diem',
   },
   {
-    label: 'Tự luyện AI (Nghe, Nói, Đọc, Viết)',
-    tag: 'Tự luyện AI',
+    label: 'Luyện 4 kỹ năng (Nghe, Nói, Đọc, Viết)',
+    tag: '4 kỹ năng',
     to: '/student/tu-luyen',
-    keywords: 'tu luyen ai nghe noi doc viet listening speaking reading writing',
+    keywords: 'tu luyen ai 4 ky nang nghe noi doc viet listening speaking reading writing',
+  },
+  {
+    label: 'Chép & dịch câu 5 phút',
+    tag: 'Chép & dịch',
+    to: '/student/luyen-cau',
+    keywords: 'chep chinh ta dich cau xep tu sentence drill',
+  },
+  {
+    label: 'Cụm từ thực chiến (4 bước)',
+    tag: 'Cụm từ',
+    to: '/student/cum-tu',
+    keywords: 'cum tu thuc chien collocations phrasal verbs verb patterns sentence starters',
+  },
+  {
+    label: 'Video & Nói đuổi (4 chế độ)',
+    tag: 'Video',
+    to: '/student/video',
+    keywords: 'video noi duoi shadowing nghe chep phu de',
+  },
+  {
+    label: 'Luyện nói với AI (Nhập vai & IELTS)',
+    tag: 'Luyện nói',
+    to: '/student/luyen-noi',
+    keywords: 'luyen noi voi ai nhap vai roleplay ielts speaking tro chuyen',
   },
   {
     label: 'Ôn tập & Sổ tay',
     tag: 'Ôn tập',
     to: '/student/on-tap',
-    keywords: 'on tap tu vung fsrs so tu so tay the nho',
+    keywords: 'on tap tu vung flashcard bo tu cua toi so tay the nho',
   },
   {
     label: 'Thi & Luyện đề',
@@ -304,6 +343,7 @@ function LearnerShellInner({
   const [searchQuery, setSearchQuery] = useState('');
   const [hasOpenedAi, setHasOpenedAi] = useState(isAiVisible);
   const [dismissedRailTip, setDismissedRailTip] = useState<string | null>(null);
+  const [railCollapsedAfterClick, setRailCollapsedAfterClick] = useState(false);
   const railRef = useRef<HTMLElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
@@ -442,7 +482,10 @@ function LearnerShellInner({
             ref={railRef}
             className="learner-fleet-rail relative z-20 flex h-full flex-col items-start justify-between gap-2 py-0.5"
             aria-label="Thanh điều hướng nổi"
-            onPointerLeave={() => setDismissedRailTip(null)}
+            onPointerLeave={() => {
+              setDismissedRailTip(null);
+              setRailCollapsedAfterClick(false);
+            }}
           >
             <div className="learner-rail-capsule">
               <Link
@@ -490,61 +533,87 @@ function LearnerShellInner({
             </div>
 
             <nav
-              className="nav-dock learner-rail-capsule"
+              className="nav-dock learner-rail-capsule learner-rail-nav-capsule"
               data-role="student"
+              data-collapsed-after-click={railCollapsedAfterClick ? 'true' : undefined}
               aria-label="Điều hướng chính"
+              onPointerLeave={() => setRailCollapsedAfterClick(false)}
             >
-              {learnerDesktopNavigation.map(([to, title, Icon]) => {
-                const grouped = isLearnerNavItemGroupedActive(to, pathname);
-                const content = (
-                  <>
-                    <span className="learner-rail-icon">
-                      <Icon size={19} stroke={1.75} aria-hidden="true" />
-                    </span>
-                    <span className="learner-rail-label">{title}</span>
-                  </>
-                );
-                const baseClass =
-                  'learner-rail-btn focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
-                const activeClass = 'learner-rail-btn-active shadow-xs';
-                const idleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
-                const handleRailNavClick = (event: MouseEvent<HTMLAnchorElement>) => {
-                  setDismissedRailTip(to);
-                  event.currentTarget.blur();
-                };
-                const handleRailNavPointerLeave = () => {
-                  if (dismissedRailTip === to) setDismissedRailTip(null);
-                };
-                return grouped ? (
-                  <Link
-                    key={to}
-                    to={appendEnrollmentQuery(to, enrollmentId)}
-                    data-tip={title}
-                    data-tip-dismissed={dismissedRailTip === to ? 'true' : undefined}
-                    aria-label={title}
-                    aria-current="page"
-                    onClick={handleRailNavClick}
-                    onPointerLeave={handleRailNavPointerLeave}
-                    className={cn(baseClass, activeClass)}
+              {LEARNER_DESKTOP_NAV_GROUPS.map((group, groupIndex) => (
+                <div
+                  key={group.id}
+                  className="learner-rail-group"
+                  data-testid={`learner-rail-group-${group.id}`}
+                  role="group"
+                  aria-label={group.label}
+                >
+                  <div
+                    className="learner-rail-group-head"
+                    data-first-group={groupIndex === 0 ? 'true' : undefined}
+                    data-divider={groupIndex > 0 ? 'true' : undefined}
+                    aria-hidden="true"
                   >
-                    {content}
-                  </Link>
-                ) : (
-                  <NavLink
-                    key={to}
-                    to={appendEnrollmentQuery(to, enrollmentId)}
-                    end={to === '/student'}
-                    data-tip={title}
-                    data-tip-dismissed={dismissedRailTip === to ? 'true' : undefined}
-                    aria-label={title}
-                    onClick={handleRailNavClick}
-                    onPointerLeave={handleRailNavPointerLeave}
-                    className={({ isActive }) => cn(baseClass, isActive ? activeClass : idleClass)}
-                  >
-                    {content}
-                  </NavLink>
-                );
-              })}
+                    <span className="learner-rail-group-label">{group.label}</span>
+                  </div>
+                  {group.items.map(({ to, label: title, iconKey }) => {
+                    const Icon = LEARNER_DESKTOP_NAV_ICONS[iconKey];
+                    const grouped = isLearnerNavItemGroupedActive(to, pathname);
+                    const content = (
+                      <>
+                        <span className="learner-rail-icon">
+                          <Icon size={19} stroke={1.75} aria-hidden="true" />
+                        </span>
+                        <span className="learner-rail-label">{title}</span>
+                      </>
+                    );
+                    const baseClass =
+                      'learner-rail-btn focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
+                    const activeClass = 'learner-rail-btn-active shadow-xs';
+                    const idleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
+                    const handleRailNavClick = (event: MouseEvent<HTMLAnchorElement>) => {
+                      setDismissedRailTip(to);
+                      setRailCollapsedAfterClick(true);
+                      event.currentTarget.blur();
+                    };
+                    const handleRailNavPointerLeave = () => {
+                      if (dismissedRailTip === to) setDismissedRailTip(null);
+                    };
+                    return grouped ? (
+                      <Link
+                        key={to}
+                        to={appendEnrollmentQuery(to, enrollmentId)}
+                        data-testid={`learner-nav-link-${iconKey}`}
+                        data-tip={title}
+                        data-tip-dismissed={dismissedRailTip === to ? 'true' : undefined}
+                        aria-label={title}
+                        aria-current="page"
+                        onClick={handleRailNavClick}
+                        onPointerLeave={handleRailNavPointerLeave}
+                        className={cn(baseClass, activeClass)}
+                      >
+                        {content}
+                      </Link>
+                    ) : (
+                      <NavLink
+                        key={to}
+                        to={appendEnrollmentQuery(to, enrollmentId)}
+                        end={to === '/student'}
+                        data-testid={`learner-nav-link-${iconKey}`}
+                        data-tip={title}
+                        data-tip-dismissed={dismissedRailTip === to ? 'true' : undefined}
+                        aria-label={title}
+                        onClick={handleRailNavClick}
+                        onPointerLeave={handleRailNavPointerLeave}
+                        className={({ isActive }) =>
+                          cn(baseClass, isActive ? activeClass : idleClass)
+                        }
+                      >
+                        {content}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
 
             <div className="learner-rail-capsule">
@@ -599,19 +668,23 @@ function LearnerShellInner({
 
         <div className="flex min-h-0 min-w-0 flex-col">
           {isDesktop ? (
-            <div className="learner-tabs-row shrink-0">
-              <nav className="learner-folder-tabs" aria-label="Thẻ phân khu">
-                {folderTabs.map((tab) => (
-                  <Link
-                    key={tab.to + tab.label}
-                    to={tab.to}
-                    aria-current={tab.active ? 'page' : undefined}
-                    className="learner-folder-tab"
-                  >
-                    {tab.label}
-                  </Link>
-                ))}
-              </nav>
+            <div
+              className={cn('learner-tabs-row shrink-0', folderTabs.length === 0 && 'justify-end')}
+            >
+              {folderTabs.length > 0 && (
+                <nav className="learner-folder-tabs" aria-label="Thẻ phân khu">
+                  {folderTabs.map((tab) => (
+                    <Link
+                      key={tab.to + tab.label}
+                      to={tab.to}
+                      aria-current={tab.active ? 'page' : undefined}
+                      className="learner-folder-tab"
+                    >
+                      {tab.label}
+                    </Link>
+                  ))}
+                </nav>
+              )}
 
               <header
                 className="shell-header shell-header-modern flex shrink-0 items-center gap-1.5 pb-1"
@@ -775,7 +848,7 @@ function LearnerShellInner({
                 <nav
                   data-testid="mobile-practice-subnav"
                   aria-label="Phân khu luyện tập"
-                  className="mx-auto grid w-full max-w-[1400px] grid-cols-3 gap-1 border-t border-border/70 px-2.5 py-1.5 sm:px-6"
+                  className="mx-auto flex w-full max-w-[1400px] flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-border/70 px-2.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6"
                 >
                   {mobilePracticeSubNav.map((tab) => (
                     <Link
@@ -783,7 +856,7 @@ function LearnerShellInner({
                       to={tab.to}
                       aria-current={tab.active ? 'page' : undefined}
                       className={cn(
-                        'inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-full px-2 py-1.5 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-3.5 py-1.5 text-center text-xs font-semibold leading-none whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
                         tab.active
                           ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
                           : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -799,6 +872,7 @@ function LearnerShellInner({
 
           <main
             ref={mainRef}
+            data-has-folder-tabs={folderTabs.length > 0 ? 'true' : 'false'}
             className="learner-fleet-main-panel relative z-10 mx-auto w-full min-w-0 max-w-[1400px] px-3 pt-5 pb-28 sm:px-6 md:min-h-0 md:flex-1 md:max-w-none md:overflow-y-auto md:overscroll-contain md:px-5 md:pt-3 md:pb-8 lg:px-6 lg:pt-3.5 lg:pb-8 focus:outline-none"
             id="main"
             tabIndex={-1}
@@ -875,7 +949,7 @@ function LearnerShellInner({
           aria-label="Điều hướng chính"
         >
           {learnerMobileNavigation.map(([to, title, Icon]) => {
-            const grouped = isLearnerNavItemGroupedActive(to, pathname);
+            const grouped = isLearnerMobileNavItemGroupedActive(to, pathname);
             const baseClass =
               'flex min-h-12 min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 text-[0.6875rem] font-semibold leading-tight text-center transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring';
             const activeClass = 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]';

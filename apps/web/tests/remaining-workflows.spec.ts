@@ -2477,7 +2477,7 @@ test('student views 2D/3D Knowledge Graph, filters skills, inspects weak node, a
   await graph.locator('[data-node-id="criterion:c1"]').click();
   await expect(inspector).toBeVisible();
   await inspector.getByRole('link', { name: /Luyện nói 1-1/ }).click();
-  await expect(page).toHaveURL(/\/student\/tu-luyen.*che-do=tro-chuyen/);
+  await expect(page).toHaveURL(/\/student\/luyen-noi.*chu-de=/);
   await expect(page.getByTestId('practice-conversation-workspace')).toBeVisible();
 });
 
@@ -2690,7 +2690,11 @@ test('student runs a 1-on-1 AI conversation, views micro-correction, and saves F
   await mkdir(folder, { recursive: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
-  await page.getByRole('tab', { name: 'Nói 1-1 với AI' }).click();
+  await page
+    .locator('.learner-fleet-rail nav.nav-dock')
+    .getByRole('link', { name: 'Luyện nói với AI', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/student\/luyen-noi/);
   await expect(page.getByTestId('practice-conversation-workspace')).toBeVisible();
   await page.screenshot({
     path: resolve(folder, 'ai-conversation-setup-1440.png'),

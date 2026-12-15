@@ -1927,17 +1927,19 @@ test('Wave 3: mobile 390px skill switching on /student/tu-luyen, humanized FSRS 
     return route.fulfill({ json: empty });
   });
 
-  // 1. Desktop /student/tu-luyen folder tabs switch Tự luyện AI / Ôn tập / Thi & Luyện đề
+  // 1. Desktop /student/tu-luyen has clean H1 "Luyện 4 kỹ năng", zero redundant folder tabs, and dedicated skill sidebar items
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Tự luyện AI', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Luyện 4 kỹ năng', exact: true }),
   ).toBeVisible();
-  const folderNav = page.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
-  await expect(folderNav.getByRole('link')).toHaveText(['Tự luyện AI', 'Ôn tập', 'Thi & Luyện đề']);
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
+  const skillGroup = page.getByTestId('learner-rail-group-tu-luyen');
+  await expect(skillGroup.getByRole('link')).toHaveCount(7);
 
-  // 2. Mobile 390px: top TabsList + 4-skill selector switch all 4 skills with >= 44px hit areas and zero overflow
+  // 2. Mobile 390px: horizontal 7-studio sub-nav + 4-skill selector switch all 4 skills with >= 44px hit areas and zero overflow
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('mobile-practice-subnav').getByRole('link')).toHaveCount(7);
   const skillSelector = page.getByTestId('practice-skill-selector');
   await expect(skillSelector).toBeVisible();
   for (const [label, expectedHeading, expectedParam] of [
@@ -1953,8 +1955,8 @@ test('Wave 3: mobile 390px skill switching on /student/tu-luyen, humanized FSRS 
     expect(new URL(page.url()).searchParams.get('ky-nang')).toBe(expectedParam);
   }
   const mobileMetrics = await page.evaluate(() => {
-    const tabsBox = document
-      .querySelector('[aria-label="Chế độ Tự luyện AI"]')
+    const skillBarBox = document
+      .querySelector('[data-testid="practice-skill-selector"]')
       ?.getBoundingClientRect();
     const creatorBox = document
       .querySelector('[aria-label="Tự chọn cấu hình phiên luyện tập"]')
@@ -1972,7 +1974,7 @@ test('Wave 3: mobile 390px skill switching on /student/tu-luyen, humanized FSRS 
       .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim());
     return {
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      tabsAboveCreator: Boolean(tabsBox && creatorBox && tabsBox.top < creatorBox.top),
+      tabsAboveCreator: Boolean(skillBarBox && creatorBox && skillBarBox.top < creatorBox.top),
       yellowButtons,
       sub44,
     };

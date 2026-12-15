@@ -1416,8 +1416,15 @@ test('Sprint 3: Bilingual paragraph reading [1]..[n], 5-min Sentence Drill Studi
     .click();
   await expect(page.getByTestId('reading-paragraph-2')).toBeVisible();
 
-  // 2. 5-Minute Sentence Drill Studio (Chép chính tả / Xếp câu / Dịch câu) + Grammar Guide Sheet
-  await page.getByTestId('ai-practice-tab-sentence-drills').click();
+  // 2. 5-Minute Sentence Drill Studio via dedicated sidebar link -> /student/luyen-cau
+  await page
+    .locator('.learner-fleet-rail nav.nav-dock')
+    .getByRole('link', { name: 'Chép & dịch câu', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/student\/luyen-cau/);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Chép & dịch câu', exact: true }),
+  ).toBeVisible();
   const studio = page.getByTestId('sentence-drill-studio');
   await expect(studio).toBeVisible();
   await expect(studio.getByTestId('drill-source-badge')).toContainText('Lỗi buổi học 1–1');
@@ -1520,6 +1527,7 @@ for (const theme of ['light', 'dark'] as const) {
     }
 
     await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=luyen-cau`);
+    await expect(page).toHaveURL(new RegExp(`/student/luyen-cau\\?ho-so=${enrollment.id}`));
     await expect(page.getByTestId('sentence-drill-studio')).toBeVisible();
     await assertNoHorizontalOverflow(page);
     for (const loc of [
@@ -1606,6 +1614,7 @@ for (const theme of ['light', 'dark'] as const) {
     );
 
     await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=luyen-cau`);
+    await expect(page).toHaveURL(new RegExp(`/student/luyen-cau\\?ho-so=${enrollment.id}`));
     await expect(page.getByTestId('sentence-drill-studio')).toBeVisible();
     await page.getByTestId('drill-mode-order').click();
     await assertNoHorizontalOverflow(page);

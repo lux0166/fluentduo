@@ -483,11 +483,18 @@ test('Sprint 5 source guards: zero FSRS jargon, practice-only exam lookup, profi
     assert.equal(/\bFSRS\b/i.test(src), false, `${rel} must not contain raw FSRS jargon`);
   }
 
-  const aiPracticeSrc = readFileSync(resolve(srcRoot, 'ai-practice.tsx'), 'utf8');
-  assert.ok(aiPracticeSrc.includes('./phrase-studio'));
-  assert.ok(aiPracticeSrc.includes('./video-shadowing-studio'));
-  assert.ok(aiPracticeSrc.includes('ai-practice-tab-phrases'));
-  assert.ok(aiPracticeSrc.includes('ai-practice-tab-video-drills'));
+  const studiosSrc = readFileSync(resolve(srcRoot, 'student-practice-studios.tsx'), 'utf8');
+  assert.ok(studiosSrc.includes('./phrase-studio'));
+  assert.ok(studiosSrc.includes('./video-shadowing-studio'));
+  assert.ok(studiosSrc.includes('./sentence-drill-studio'));
+  assert.ok(studiosSrc.includes('./practice-conversation'));
+  assert.equal(/\bFSRS\b/i.test(studiosSrc), false);
+
+  const studentSrc = readFileSync(resolve(srcRoot, 'student.tsx'), 'utf8');
+  assert.ok(studentSrc.includes('path="luyen-cau"'));
+  assert.ok(studentSrc.includes('path="cum-tu"'));
+  assert.ok(studentSrc.includes('path="video"'));
+  assert.ok(studentSrc.includes('path="luyen-noi"'));
 
   const examRunnerSrc = readFileSync(resolve(srcRoot, 'exams/exam-runner.tsx'), 'utf8');
   assert.ok(examRunnerSrc.includes('isExamPracticeLookupEnabled(attempt.attempt_mode)'));

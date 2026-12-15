@@ -480,7 +480,7 @@ test('buildKanbanCtaPath generates exact deep links per origin and AI source typ
       skill: 'speaking',
       title: 'Họp dự án',
     }),
-    '/student/tu-luyen?ho-so=enr-1&che-do=tro-chuyen&chu-de=H%E1%BB%8Dp%20d%E1%BB%B1%20%C3%A1n',
+    '/student/luyen-noi?ho-so=enr-1&chu-de=H%E1%BB%8Dp%20d%E1%BB%B1%20%C3%A1n',
   );
   assert.equal(
     buildKanbanCtaPath({

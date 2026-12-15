@@ -26,7 +26,7 @@ export const LEARNER_TOUR_STEPS: readonly TourStep[] = [
     id: 'nav-dock',
     selector: 'nav.nav-dock',
     title: 'Thanh điều hướng chính',
-    body: 'Đi nhanh tới 6 khu vực cốt lõi: Hôm nay, Lịch học 1-1, Lộ trình, Bài tập, Tự luyện & Đề và Học phí.',
+    body: 'Chia rõ 3 nhóm: Học 1–1, Tự luyện kỹ năng (mỗi công cụ có trang riêng) và Cá nhân.',
   },
   {
     id: 'quick-search',

@@ -657,7 +657,7 @@ export function PracticeReadingWorkspace({
 
                       {readingMode === 'bilingual' && (
                         <div
-                          className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
+                          className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 font-sans text-xs leading-relaxed text-muted-foreground"
                           data-testid={`reading-bilingual-support-${para.index}`}
                         >
                           {para.vietnamese ? (

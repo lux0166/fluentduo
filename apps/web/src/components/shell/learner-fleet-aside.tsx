@@ -1418,8 +1418,7 @@ export function LearnerDefaultCoachPanel() {
   const hasRealRecs = Array.isArray(recs?.recommendations);
   const suffix = enrollmentId ? '?ho-so=' + encodeURIComponent(enrollmentId) : '';
   const practiceHref = '/student/tu-luyen' + suffix;
-  const convoBaseHref =
-    '/student/tu-luyen' + (suffix ? suffix + '&che-do=tro-chuyen' : '?che-do=tro-chuyen');
+  const convoBaseHref = '/student/luyen-noi' + suffix;
   const activeRec = recList[0];
 
   const planTotal =

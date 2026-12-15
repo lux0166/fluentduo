@@ -204,7 +204,14 @@ export function detectCoachRouteContext(pathname: string): CoachRouteContext {
   if (clean.startsWith('/student/bai-tap')) return 'assignments';
   if (clean.startsWith('/student/nang-luc')) return 'competency';
   if (clean.startsWith('/student/on-tap')) return 'review';
-  if (clean.startsWith('/student/tu-luyen') || clean.startsWith('/student/de-thi')) {
+  if (
+    clean.startsWith('/student/tu-luyen') ||
+    clean.startsWith('/student/luyen-cau') ||
+    clean.startsWith('/student/cum-tu') ||
+    clean.startsWith('/student/video') ||
+    clean.startsWith('/student/luyen-noi') ||
+    clean.startsWith('/student/de-thi')
+  ) {
     return 'practice';
   }
   return 'other';

@@ -1452,7 +1452,7 @@ export function VideoShadowingStudio({
         <CardContent className="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-              Video &amp; Nói đuổi
+              Kho video theo trình độ
             </h2>
             <Button
               type="button"

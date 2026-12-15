@@ -4,6 +4,101 @@ export interface LearnerFolderTabItem {
   active: boolean;
 }
 
+export type LearnerDesktopNavIconKey =
+  | 'home'
+  | 'calendar'
+  | 'map'
+  | 'clipboard'
+  | 'sparkles'
+  | 'headphones'
+  | 'book'
+  | 'video'
+  | 'microphone'
+  | 'cards'
+  | 'exam'
+  | 'wallet';
+
+export interface LearnerDesktopNavItem {
+  to: string;
+  label: string;
+  iconKey: LearnerDesktopNavIconKey;
+}
+
+export interface LearnerDesktopNavGroup {
+  id: string;
+  label: string;
+  items: readonly LearnerDesktopNavItem[];
+}
+
+export const LEARNER_DESKTOP_NAV_GROUPS: readonly LearnerDesktopNavGroup[] = [
+  {
+    id: 'hoc-1-1',
+    label: 'Học 1–1',
+    items: [
+      { to: '/student', label: 'Hôm nay', iconKey: 'home' },
+      { to: '/student/lich-hoc', label: 'Lịch học 1-1', iconKey: 'calendar' },
+      { to: '/student/lo-trinh', label: 'Lộ trình', iconKey: 'map' },
+      { to: '/student/bai-tap', label: 'Bài tập', iconKey: 'clipboard' },
+    ],
+  },
+  {
+    id: 'tu-luyen',
+    label: 'Tự luyện kỹ năng',
+    items: [
+      { to: '/student/tu-luyen', label: 'Luyện 4 kỹ năng', iconKey: 'sparkles' },
+      { to: '/student/luyen-cau', label: 'Chép & dịch câu', iconKey: 'headphones' },
+      { to: '/student/cum-tu', label: 'Cụm từ thực chiến', iconKey: 'book' },
+      { to: '/student/video', label: 'Video & Nói đuổi', iconKey: 'video' },
+      { to: '/student/luyen-noi', label: 'Luyện nói với AI', iconKey: 'microphone' },
+      { to: '/student/on-tap', label: 'Ôn tập & Sổ tay', iconKey: 'cards' },
+      { to: '/student/de-thi', label: 'Thi & Luyện đề', iconKey: 'exam' },
+    ],
+  },
+  {
+    id: 'ca-nhan',
+    label: 'Cá nhân',
+    items: [{ to: '/student/hoc-phi', label: 'Học phí', iconKey: 'wallet' }],
+  },
+] as const;
+
+const SELF_STUDY_SKILL_PREFIXES = [
+  '/student/tu-luyen',
+  '/student/luyen-cau',
+  '/student/cum-tu',
+  '/student/video',
+  '/student/luyen-noi',
+  '/student/on-tap',
+  '/student/de-thi',
+] as const;
+
+const LEGACY_PRACTICE_MODE_ROUTES: Readonly<Record<string, string>> = {
+  'luyen-cau': '/student/luyen-cau',
+  'cum-tu': '/student/cum-tu',
+  video: '/student/video',
+  'tro-chuyen': '/student/luyen-noi',
+};
+
+export function isSelfStudySkillPath(pathname: string): boolean {
+  return SELF_STUDY_SKILL_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+export function resolveLegacyPracticeRedirect(searchParams: URLSearchParams): string | null {
+  const modeParam = searchParams.get('che-do');
+  const mucParam = searchParams.get('muc');
+  const modeTarget = modeParam ? LEGACY_PRACTICE_MODE_ROUTES[modeParam] : undefined;
+  const mucTarget = !modeTarget && mucParam ? LEGACY_PRACTICE_MODE_ROUTES[mucParam] : undefined;
+  const targetPath = modeTarget ?? mucTarget;
+  if (!targetPath) return null;
+
+  const nextParams = new URLSearchParams(searchParams);
+  nextParams.delete('che-do');
+  if (mucParam && LEGACY_PRACTICE_MODE_ROUTES[mucParam]) {
+    nextParams.delete('muc');
+  }
+  const query = nextParams.toString();
+  return query ? `${targetPath}?${query}` : targetPath;
+}
+
 export function appendEnrollmentQuery(target: string, enrollmentId: string | null): string {
   if (!enrollmentId) return target;
   return target + (target.includes('?') ? '&' : '?') + 'ho-so=' + encodeURIComponent(enrollmentId);
@@ -16,9 +111,6 @@ function enrollmentIdFromSuffix(suffixOrSearch: string): string | null {
 }
 
 export function isLearnerNavItemGroupedActive(itemPath: string, pathname: string): boolean {
-  if (itemPath === '/student/tu-luyen') {
-    return pathname.startsWith('/student/on-tap') || pathname.startsWith('/student/de-thi');
-  }
   if (itemPath === '/student/lo-trinh') {
     return (
       pathname.startsWith('/student/nang-luc') ||
@@ -33,39 +125,36 @@ export function isLearnerNavItemGroupedActive(itemPath: string, pathname: string
   return false;
 }
 
+export function isLearnerMobileNavItemGroupedActive(itemPath: string, pathname: string): boolean {
+  if (isLearnerNavItemGroupedActive(itemPath, pathname)) {
+    return true;
+  }
+  if (itemPath === '/student/tu-luyen') {
+    return (
+      pathname.startsWith('/student/luyen-cau') ||
+      pathname.startsWith('/student/cum-tu') ||
+      pathname.startsWith('/student/video') ||
+      pathname.startsWith('/student/luyen-noi') ||
+      pathname.startsWith('/student/on-tap') ||
+      pathname.startsWith('/student/de-thi')
+    );
+  }
+  return false;
+}
+
 export function buildLearnerFolderTabs(
   pathname: string,
   suffixOrSearch: string | URLSearchParams,
 ): LearnerFolderTabItem[] {
+  if (isSelfStudySkillPath(pathname)) {
+    return [];
+  }
+
   const enrollmentId =
     typeof suffixOrSearch === 'string'
       ? enrollmentIdFromSuffix(suffixOrSearch)
       : suffixOrSearch.get('ho-so');
   const link = (path: string) => appendEnrollmentQuery(path, enrollmentId);
-
-  if (
-    pathname.startsWith('/student/tu-luyen') ||
-    pathname.startsWith('/student/de-thi') ||
-    pathname.startsWith('/student/on-tap')
-  ) {
-    return [
-      {
-        label: 'Tự luyện AI',
-        to: link('/student/tu-luyen'),
-        active: pathname.startsWith('/student/tu-luyen'),
-      },
-      {
-        label: 'Ôn tập',
-        to: link('/student/on-tap'),
-        active: pathname.startsWith('/student/on-tap'),
-      },
-      {
-        label: 'Thi & Luyện đề',
-        to: link('/student/de-thi'),
-        active: pathname.startsWith('/student/de-thi'),
-      },
-    ];
-  }
 
   if (
     pathname.startsWith('/student/lich-hoc') ||
@@ -149,11 +238,7 @@ export function buildMobilePracticeSubNav(
   pathname: string,
   suffixOrSearch: string | URLSearchParams,
 ): LearnerFolderTabItem[] | null {
-  if (
-    !pathname.startsWith('/student/tu-luyen') &&
-    !pathname.startsWith('/student/on-tap') &&
-    !pathname.startsWith('/student/de-thi')
-  ) {
+  if (!isSelfStudySkillPath(pathname)) {
     return null;
   }
   const enrollmentId =
@@ -164,9 +249,29 @@ export function buildMobilePracticeSubNav(
 
   return [
     {
-      label: 'Tự luyện AI',
+      label: '4 kỹ năng',
       to: link('/student/tu-luyen'),
       active: pathname.startsWith('/student/tu-luyen'),
+    },
+    {
+      label: 'Chép & dịch',
+      to: link('/student/luyen-cau'),
+      active: pathname.startsWith('/student/luyen-cau'),
+    },
+    {
+      label: 'Cụm từ',
+      to: link('/student/cum-tu'),
+      active: pathname.startsWith('/student/cum-tu'),
+    },
+    {
+      label: 'Video',
+      to: link('/student/video'),
+      active: pathname.startsWith('/student/video'),
+    },
+    {
+      label: 'Nói với AI',
+      to: link('/student/luyen-noi'),
+      active: pathname.startsWith('/student/luyen-noi'),
     },
     {
       label: 'Ôn tập',
@@ -174,7 +279,7 @@ export function buildMobilePracticeSubNav(
       active: pathname.startsWith('/student/on-tap'),
     },
     {
-      label: 'Thi & Luyện đề',
+      label: 'Đề thi',
       to: link('/student/de-thi'),
       active: pathname.startsWith('/student/de-thi'),
     },

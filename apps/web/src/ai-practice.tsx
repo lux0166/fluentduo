@@ -28,7 +28,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input as TextInput } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { parsePracticeDeepLinks } from './practice-conversation-utils';
 import { cn } from '@/lib/utils';
 import './ai-assistant.css';
@@ -45,26 +44,6 @@ const PracticeSpeakingWorkspace = lazy(() =>
 );
 const PracticeWritingWorkspace = lazy(() =>
   import('./practice-writing').then((m) => ({ default: m.PracticeWritingWorkspace })),
-);
-const PracticeConversationWorkspace = lazy(() =>
-  import('./practice-conversation').then((m) => ({
-    default: m.PracticeConversationWorkspace,
-  })),
-);
-const SentenceDrillStudio = lazy(() =>
-  import('./sentence-drill-studio').then((m) => ({
-    default: m.SentenceDrillStudio,
-  })),
-);
-const PhraseStudio = lazy(() =>
-  import('./phrase-studio').then((m) => ({
-    default: m.PhraseStudio,
-  })),
-);
-const VideoShadowingStudio = lazy(() =>
-  import('./video-shadowing-studio').then((m) => ({
-    default: m.VideoShadowingStudio,
-  })),
 );
 
 type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
@@ -149,25 +128,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const sourceTakeawayIdParam = searchParams.get('ghi-nho') ?? undefined;
   const initialSkillParam = searchParams.get('ky-nang');
   const deepLinks = parsePracticeDeepLinks(searchParams);
-  const sentenceDrillDeepLink =
-    searchParams.get('che-do') === 'luyen-cau' || searchParams.get('muc') === 'luyen-cau';
-  const phraseStudioDeepLink =
-    searchParams.get('che-do') === 'cum-tu' || searchParams.get('muc') === 'cum-tu';
-  const videoDrillDeepLink =
-    searchParams.get('che-do') === 'video' || searchParams.get('muc') === 'video';
-  const initialPhraseModuleKey = searchParams.get('module') ?? undefined;
-  const initialVideoClipKey = searchParams.get('clip') ?? undefined;
-  const [workspaceTab, setWorkspaceTab] = useState<
-    'practice' | 'sentence-drills' | 'phrases' | 'video-drills' | 'conversation'
-  >(
-    phraseStudioDeepLink
-      ? 'phrases'
-      : videoDrillDeepLink
-        ? 'video-drills'
-        : sentenceDrillDeepLink
-          ? 'sentence-drills'
-          : deepLinks.activeTab,
-  );
   const focusTabParam = searchParams.get('muc');
   const effectiveFocusParam = focusTabParam ?? (deepLinks.focusReviewDeck ? 'so-tu' : null);
   const dueOnlyParam = searchParams.get('den-han') === '1';
@@ -268,15 +228,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   }, [focusGoalIdParam, sourceErrorIdParam, initialSkillParam]);
 
   useEffect(() => {
-    if (phraseStudioDeepLink) {
-      setWorkspaceTab('phrases');
-    } else if (videoDrillDeepLink) {
-      setWorkspaceTab('video-drills');
-    } else if (sentenceDrillDeepLink) {
-      setWorkspaceTab('sentence-drills');
-    } else if (deepLinks.activeTab === 'conversation') {
-      setWorkspaceTab('conversation');
-    }
     if (deepLinks.topicHint) {
       setTopicHint(deepLinks.topicHint);
     }
@@ -285,14 +236,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         document.getElementById('practice-review-deck')?.scrollIntoView({ behavior: 'smooth' });
       }, 120);
     }
-  }, [
-    phraseStudioDeepLink,
-    videoDrillDeepLink,
-    sentenceDrillDeepLink,
-    deepLinks.activeTab,
-    deepLinks.topicHint,
-    deepLinks.focusReviewDeck,
-  ]);
+  }, [deepLinks.topicHint, deepLinks.focusReviewDeck]);
 
   useEffect(() => {
     setFocusTab(parseFocusTab(effectiveFocusParam));
@@ -664,7 +608,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     <div className="flex flex-col gap-5 practice-shell">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-          Tự luyện AI
+          Luyện 4 kỹ năng
         </h1>
         {result.state === 'ready' && (
           <div className="flex items-center gap-2">
@@ -860,175 +804,69 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </section>
           )}
 
-          <Tabs
-            value={workspaceTab}
-            onValueChange={(next) => {
-              if (
-                next === 'practice' ||
-                next === 'sentence-drills' ||
-                next === 'phrases' ||
-                next === 'video-drills' ||
-                next === 'conversation'
-              ) {
-                setWorkspaceTab(next);
-              }
-            }}
-            className="gap-4"
-          >
-            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <TabsList
-                  aria-label="Chế độ Tự luyện AI"
-                  className="h-auto w-full max-w-full flex-wrap rounded-2xl sm:w-fit sm:rounded-full"
-                >
-                  <TabsTrigger
-                    value="practice"
-                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
-                  >
-                    Luyện {skillNames[skill]}
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="sentence-drills"
-                    data-testid="ai-practice-tab-sentence-drills"
-                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
-                  >
-                    Luyện câu 5 phút
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="phrases"
-                    data-testid="ai-practice-tab-phrases"
-                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
-                  >
-                    Cụm từ thực chiến
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="video-drills"
-                    data-testid="ai-practice-tab-video-drills"
-                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
-                  >
-                    Video &amp; Nói đuổi
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="conversation"
-                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
-                  >
-                    Nói 1-1 với AI
-                  </TabsTrigger>
-                </TabsList>
-
-                {workspaceTab === 'practice' && (
-                  <div
-                    role="group"
-                    aria-label="Chọn kỹ năng tự luyện"
-                    data-testid="practice-skill-selector"
-                    className="grid w-full grid-cols-4 gap-1 rounded-full border border-border/75 bg-muted/85 p-1 sm:inline-flex sm:w-fit sm:flex-wrap sm:items-center"
-                  >
-                    {PRACTICE_SKILLS.map((item) => {
-                      const selected = skill === item;
-                      return (
-                        <button
-                          key={item}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => selectSkill(item)}
-                          className={cn(
-                            'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5',
-                            selected
-                              ? 'border-border/80 bg-card text-foreground shadow-xs'
-                              : 'border-transparent bg-transparent text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          <span className="hidden sm:inline-flex" aria-hidden="true">
-                            {renderSkillIcon(item, 14)}
-                          </span>
-                          <span>{skillNames[item]}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div
+                role="group"
+                aria-label="Chọn kỹ năng tự luyện"
+                data-testid="practice-skill-selector"
+                className="grid w-full grid-cols-4 gap-1 rounded-full border border-border/75 bg-muted/85 p-1 sm:inline-flex sm:w-fit sm:flex-wrap sm:items-center"
+              >
+                {PRACTICE_SKILLS.map((item) => {
+                  const selected = skill === item;
+                  return (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => selectSkill(item)}
+                      className={cn(
+                        'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5',
+                        selected
+                          ? 'border-border/80 bg-card text-foreground shadow-xs'
+                          : 'border-transparent bg-transparent text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      <span className="hidden sm:inline-flex" aria-hidden="true">
+                        {renderSkillIcon(item, 14)}
+                      </span>
+                      <span>{skillNames[item]}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {workspaceTab === 'practice' && (
-                <nav
-                  className="practice-focus-tabs fleet-segmented"
-                  aria-label="Chọn khu vực tự luyện"
-                >
-                  {(
-                    [
-                      { id: 'all', label: 'Tất cả' },
-                      { id: 'luyen-bai', label: 'Luyện bài' },
-                      { id: 'so-tu', label: 'Sổ từ' },
-                      { id: 'tien-bo', label: 'Tiến bộ' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      className="fleet-segmented-btn inline-flex items-center gap-1.5"
-                      aria-pressed={focusTab === tab.id}
-                      onClick={() => selectFocusTab(tab.id)}
-                    >
-                      <span>{tab.label}</span>
-                      {tab.id === 'so-tu' && result.data.recs.due_review_count > 0 && (
-                        <span className="tab-count" aria-hidden="true">
-                          {result.data.recs.due_review_count}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </nav>
-              )}
+              <nav
+                className="practice-focus-tabs fleet-segmented"
+                aria-label="Chọn khu vực tự luyện"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'Tất cả' },
+                    { id: 'luyen-bai', label: 'Luyện bài' },
+                    { id: 'so-tu', label: 'Sổ từ' },
+                    { id: 'tien-bo', label: 'Tiến bộ' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className="fleet-segmented-btn inline-flex items-center gap-1.5"
+                    aria-pressed={focusTab === tab.id}
+                    onClick={() => selectFocusTab(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.id === 'so-tu' && result.data.recs.due_review_count > 0 && (
+                      <span className="tab-count" aria-hidden="true">
+                        {result.data.recs.due_review_count}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </nav>
             </div>
-            <TabsContent value="sentence-drills" className="mt-0">
-              <Suspense fallback={<LoadState />}>
-                <SentenceDrillStudio
-                  enrollmentId={enrollment.id}
-                  canSaveVocab={enrollment.status === 'active'}
-                  onCardSaved={handleCardSaved}
-                />
-              </Suspense>
-            </TabsContent>
 
-            <TabsContent value="phrases" className="mt-0">
-              <Suspense fallback={<LoadState />}>
-                <PhraseStudio
-                  enrollmentId={enrollment.id}
-                  canSaveVocab={enrollment.status === 'active'}
-                  onCardSaved={handleCardSaved}
-                  initialModuleKey={initialPhraseModuleKey}
-                />
-              </Suspense>
-            </TabsContent>
-
-            <TabsContent value="video-drills" className="mt-0">
-              <Suspense fallback={<LoadState />}>
-                <VideoShadowingStudio
-                  enrollmentId={enrollment.id}
-                  canSaveVocab={enrollment.status === 'active'}
-                  onCardSaved={handleCardSaved}
-                  initialVideoKey={initialVideoClipKey}
-                />
-              </Suspense>
-            </TabsContent>
-
-            <TabsContent value="conversation" className="mt-0">
-              <Suspense fallback={<LoadState />}>
-                <PracticeConversationWorkspace
-                  enrollmentId={enrollment.id}
-                  aiEnabled={result.data.recs.ai_enabled}
-                  aiConsentAllowed={result.data.recs.ai_consent_allowed}
-                  audioMode={result.data.recs.audio_mode}
-                  initialTopicHint={deepLinks.topicHint}
-                  onCompleted={() => {
-                    recommendations.reload();
-                    setDeckRevision((rev) => rev + 1);
-                  }}
-                />
-              </Suspense>
-            </TabsContent>
-
-            <TabsContent value="practice" className="mt-0 flex flex-col gap-5">
+            <div className="flex flex-col gap-5">
               <div className="practice-tab-panel" hidden={!showPracticeSection}>
                 {(activeSession || sessionLoadError || showReviewLinks) && (
                   <section
@@ -1756,8 +1594,8 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   </Card>
                 </>
               )}
-            </TabsContent>
-          </Tabs>
+            </div>
+          </div>
         </>
       )}
     </div>

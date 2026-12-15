@@ -13,6 +13,7 @@ import {
 import {
   buildLearnerFolderTabs,
   buildMobilePracticeSubNav,
+  isLearnerMobileNavItemGroupedActive,
   isLearnerNavItemGroupedActive,
 } from '../src/components/shell/learner-shell-nav';
 import { getClassroomWindowState } from '../src/classroom-window';
@@ -88,7 +89,11 @@ test('V3-04 & V3-05: learner shell maps /student/lop-hoc to Lịch học and con
     false,
   );
   assert.equal(isLearnerNavItemGroupedActive('/student/lo-trinh', '/student/nang-luc'), true);
-  assert.equal(isLearnerNavItemGroupedActive('/student/tu-luyen', '/student/de-thi/tao-de'), true);
+  assert.equal(isLearnerNavItemGroupedActive('/student/tu-luyen', '/student/de-thi/tao-de'), false);
+  assert.equal(
+    isLearnerMobileNavItemGroupedActive('/student/tu-luyen', '/student/de-thi/tao-de'),
+    true,
+  );
 
   const classroomTabs = buildLearnerFolderTabs('/student/lop-hoc/abc-123', '?ho-so=enr-1');
   assert.deepEqual(
@@ -118,22 +123,26 @@ test('V3-04 & V3-05: learner shell maps /student/lop-hoc to Lịch học and con
   }
 });
 
-test('V3-02: buildMobilePracticeSubNav exposes 3 practice routes with enrollment query on practice pages only', () => {
+test('V3-02: buildMobilePracticeSubNav exposes 7 dedicated practice routes with enrollment query on practice pages only', () => {
   const practiceTabs = buildMobilePracticeSubNav('/student/tu-luyen', '?ho-so=enr-1');
   assert.ok(practiceTabs);
   assert.deepEqual(
     practiceTabs.map((t) => [t.label, t.to, t.active]),
     [
-      ['Tự luyện AI', '/student/tu-luyen?ho-so=enr-1', true],
+      ['4 kỹ năng', '/student/tu-luyen?ho-so=enr-1', true],
+      ['Chép & dịch', '/student/luyen-cau?ho-so=enr-1', false],
+      ['Cụm từ', '/student/cum-tu?ho-so=enr-1', false],
+      ['Video', '/student/video?ho-so=enr-1', false],
+      ['Nói với AI', '/student/luyen-noi?ho-so=enr-1', false],
       ['Ôn tập', '/student/on-tap?ho-so=enr-1', false],
-      ['Thi & Luyện đề', '/student/de-thi?ho-so=enr-1', false],
+      ['Đề thi', '/student/de-thi?ho-so=enr-1', false],
     ],
   );
 
   const examTabs = buildMobilePracticeSubNav('/student/de-thi/tao-de', '');
   assert.ok(examTabs);
-  assert.equal(examTabs[2]?.active, true);
-  assert.equal(examTabs[2]?.to, '/student/de-thi');
+  assert.equal(examTabs[6]?.active, true);
+  assert.equal(examTabs[6]?.to, '/student/de-thi');
 
   assert.equal(buildMobilePracticeSubNav('/student', ''), null);
   assert.equal(buildMobilePracticeSubNav('/student/lich-hoc', ''), null);

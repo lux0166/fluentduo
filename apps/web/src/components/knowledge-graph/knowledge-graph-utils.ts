@@ -201,7 +201,7 @@ export function buildNodeActionLink(
     case 'conversation_speaking': {
       const topic = action.topic_hint ? `&chu-de=${encodeURIComponent(action.topic_hint)}` : '';
       return {
-        to: `${base}&che-do=tro-chuyen${topic}`,
+        to: `/student/luyen-noi?ho-so=${encodeURIComponent(enrollmentId)}${topic}`,
         label: action.label,
       };
     }

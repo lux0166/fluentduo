@@ -132,7 +132,7 @@ test('buildNodeActionLink maps 1-click links for student and hides actions for t
   const speakLink = buildNodeActionLink(speakNode, enrollmentId, 'student');
   assert.equal(
     speakLink?.to,
-    '/student/tu-luyen?ho-so=11111111-1111-4111-8111-111111111111&che-do=tro-chuyen&chu-de=Word%20stress',
+    '/student/luyen-noi?ho-so=11111111-1111-4111-8111-111111111111&chu-de=Word%20stress',
   );
 
   const fsrsLink = buildNodeActionLink(fsrsNode, enrollmentId, 'student');

@@ -417,7 +417,7 @@ export function buildKanbanCtaPath(input: {
       return `/student/tu-luyen?ho-so=${encodedEnrollment}&muc-tieu=${encodeURIComponent(focusGoalId)}${skillPart}`;
     }
     if (skill === 'speaking') {
-      return `/student/tu-luyen?ho-so=${encodedEnrollment}&che-do=tro-chuyen&chu-de=${encodeURIComponent(input.title)}`;
+      return `/student/luyen-noi?ho-so=${encodedEnrollment}&chu-de=${encodeURIComponent(input.title)}`;
     }
     const skillPart = skill ? `&ky-nang=${encodeURIComponent(skill)}` : '';
     return `/student/tu-luyen?ho-so=${encodedEnrollment}${skillPart}`;

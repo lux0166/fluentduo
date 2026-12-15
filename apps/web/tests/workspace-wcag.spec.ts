@@ -698,7 +698,7 @@ for (const [role, routePath, heading] of [
       // Role-specific navigation & 44px touch targets
       if (role === 'student') {
         const links = page.locator('nav.nav-dock a');
-        await expect(links).toHaveCount(width >= 768 ? 6 : 5);
+        await expect(links).toHaveCount(width >= 768 ? 12 : 5);
         for (const link of await links.all()) {
           const box = await link.boundingBox();
           expect(box && box.width >= 44 && box.height >= 44).toBe(true);
@@ -897,7 +897,7 @@ test('secondary workspace routes satisfy WCAG 2.0 AA touch targets, valid markup
     {
       role: 'student',
       path: '/student/tu-luyen',
-      heading: 'Tự luyện AI',
+      heading: 'Luyện 4 kỹ năng',
       ready: async (p) => {
         await expect(p.getByTestId('ai-practice-settings-btn')).toBeVisible();
         await expect(p.getByRole('heading', { name: 'Luyện Đọc', exact: true })).toBeVisible();
@@ -5374,14 +5374,15 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
   await expect(consentCard).toContainText('Quyền đồng thuận AI: Đang bật');
   await page.keyboard.press('Escape');
 
-  // 2. Unified practice folder tabs + in-page 4-skill selector outside creatorRegion + progressive "Tùy chỉnh" drawer
-  const folderNav = page.getByRole('navigation', { name: 'Thẻ phân khu', exact: true });
-  await expect(folderNav.getByRole('link', { name: 'Tự luyện AI', exact: true })).toHaveAttribute(
+  // 2. Dedicated skill sidebar links (no redundant top folder tabs) + in-page 4-skill selector outside creatorRegion + progressive "Tùy chỉnh" drawer
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
+  const railNav = page.locator('.learner-fleet-rail nav.nav-dock');
+  await expect(railNav.getByRole('link', { name: 'Luyện 4 kỹ năng', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await expect(folderNav.getByRole('link', { name: 'Ôn tập', exact: true })).toBeVisible();
-  await expect(folderNav.getByRole('link', { name: 'Thi & Luyện đề', exact: true })).toBeVisible();
+  await expect(railNav.getByRole('link', { name: 'Ôn tập & Sổ tay', exact: true })).toBeVisible();
+  await expect(railNav.getByRole('link', { name: 'Thi & Luyện đề', exact: true })).toBeVisible();
   const writingBtn = page
     .getByTestId('practice-skill-selector')
     .getByRole('button', { name: 'Viết', exact: true });
@@ -5547,7 +5548,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
   const railLinks = page.locator('.learner-fleet-rail nav.nav-dock a');
-  await expect(railLinks).toHaveCount(6);
+  await expect(railLinks).toHaveCount(12);
   for (const link of await railLinks.all()) {
     const box = await link.boundingBox();
     expect(box && box.width >= 44 && box.height >= 44).toBe(true);

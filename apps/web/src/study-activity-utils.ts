@@ -130,7 +130,7 @@ export function resolveStudyActivityHref(
       case 'exam':
         return `/student/de-thi/lam-bai/${encodedEntity}`;
       case 'ai_conversation':
-        return `/student/tu-luyen?ho-so=${encodedEnrollment}&che-do=tro-chuyen`;
+        return `/student/luyen-noi?ho-so=${encodedEnrollment}`;
       case 'pce_evaluation':
         return `/student/lo-trinh?ho-so=${encodedEnrollment}`;
       case 'assessment':

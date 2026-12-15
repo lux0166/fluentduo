@@ -711,10 +711,12 @@ test('AiLearningStudioService persists phrase progress and restricts assign to m
   const firstModKey = firstMod.module_key;
 
   const progressMap = new Map<string, Record<string, unknown>>();
+  const executedPhraseQueries: Array<{ sql: string; params: unknown[] }> = [];
   const fakeDb = {
     async transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
       return fn({
-        async query() {
+        async query(sql: string, params: unknown[] = []) {
+          executedPhraseQueries.push({ sql, params });
           return { rows: [{ has_lesson: false }], rowCount: 1 };
         },
       });
@@ -791,13 +793,23 @@ test('AiLearningStudioService persists phrase progress and restricts assign to m
     (err: unknown) => err instanceof AppError && err.status === 403,
   );
 
-  // Mentor assigns module cleanly
+  // Mentor assigns module cleanly and sends notification deep-linking to /student/cum-tu
   const assigned = await svc.assignPhraseModule(mentor, firstModKey, {
     enrollment_id: ENROLLMENT_ID,
     note: 'Tập trung cặp make/do trước buổi thứ Năm',
   });
   assert.equal(assigned.assigned_by_teacher_id, TEACHER_ID);
   assert.equal(assigned.assigned_note, 'Tập trung cặp make/do trước buổi thứ Năm');
+  const phraseNotifQuery = executedPhraseQueries.find((q) =>
+    q.sql.includes('INSERT INTO notifications'),
+  );
+  assert.ok(phraseNotifQuery, 'assignPhraseModule must insert a student notification');
+  assert.ok(
+    phraseNotifQuery.params.includes(
+      `/student/cum-tu?ho-so=${ENROLLMENT_ID}&module=${encodeURIComponent(firstModKey)}`,
+    ),
+    `Expected /student/cum-tu notification deep link, got params: ${JSON.stringify(phraseNotifQuery.params)}`,
+  );
 
   // Student updates progress across steps 1..4
   const progressPayload = updatePhraseModuleProgressInput.parse({
@@ -875,11 +887,13 @@ test('AiLearningStudioService merges teacher-assigned video clips first and pers
 
   const assignedVideos: Array<Record<string, unknown>> = [];
   const videoProgress: Array<Record<string, unknown>> = [];
+  const executedVideoQueries: Array<{ sql: string; params: unknown[] }> = [];
 
   const fakeDb = {
     async transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
       return fn({
-        async query() {
+        async query(sql: string, params: unknown[] = []) {
+          executedVideoQueries.push({ sql, params });
           return { rows: [{ has_lesson: false }], rowCount: 1 };
         },
       });
@@ -974,6 +988,20 @@ test('AiLearningStudioService merges teacher-assigned video clips first and pers
   });
   assert.equal(assigned.is_teacher_assigned, true);
   assert.equal(assigned.assigned_by_teacher_id, TEACHER_ID);
+  // P3-1: teacher-assigned video title_vi MUST be row.title (never duplicated teacher_note)
+  assert.equal(assigned.title, 'Daily Standup Update');
+  assert.equal(assigned.title_vi, 'Daily Standup Update');
+  assert.equal(assigned.teacher_note, 'Nói đuổi 2 lượt rồi làm chép chính tả.');
+  const videoNotifQuery = executedVideoQueries.find((q) =>
+    q.sql.includes('INSERT INTO notifications'),
+  );
+  assert.ok(videoNotifQuery, 'assignVideoDrill must insert a student notification');
+  assert.ok(
+    videoNotifQuery.params.includes(
+      `/student/video?ho-so=${ENROLLMENT_ID}&clip=${encodeURIComponent('custom-standup-clip')}`,
+    ),
+    `Expected /student/video notification deep link, got params: ${JSON.stringify(videoNotifQuery.params)}`,
+  );
 
   // Other student cannot read or update
   await assert.rejects(

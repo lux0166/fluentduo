@@ -59,7 +59,7 @@ test('resolveStudyActivityHref builds verified student and teacher deep-links fo
       ENROLLMENT_ID,
       'student',
     ),
-    `/student/tu-luyen?ho-so=${ENROLLMENT_ID}&che-do=tro-chuyen`,
+    `/student/luyen-noi?ho-so=${ENROLLMENT_ID}`,
   );
   assert.equal(
     resolveStudyActivityHref(

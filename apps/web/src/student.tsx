@@ -67,6 +67,14 @@ import { StudentJourneyCards } from './trial-offer-cta';
 import { EnrollmentChangeActions } from './enrollment-change-modal';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import { useLearnerAside } from './components/shell/learner-fleet-aside';
+import { resolveLegacyPracticeRedirect } from './components/shell/learner-shell-nav';
+import {
+  StudentAiSpeakingPage,
+  StudentPhraseStudioPage,
+  StudentPracticeGate,
+  StudentSentenceDrillPage,
+  StudentVideoShadowingPage,
+} from './student-practice-studios';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
 import { findBaselineAssessment } from './learner-charts-utils';
@@ -1492,26 +1500,38 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
 }
 
 function StudentPractice({ enrollment }: { enrollment: Enrollment }) {
-  const { result } = useLoad(enrollment.id + ':practice-first-purchase', loadFirstPurchase);
-  if (result.state === 'loading') return <LoadState />;
-  if (
-    result.state === 'ready' &&
-    result.data.request?.enrollment_id === enrollment.id &&
-    result.data.paid === false
-  ) {
-    return (
-      <Empty
-        action={
-          <TextLink to={withEnrollment('/student/hoc-phi', enrollment)}>
-            Xem học phí và thanh toán
-          </TextLink>
-        }
-      >
-        Thanh toán gói học đầu tiên để bắt đầu tự luyện với AI.
-      </Empty>
-    );
+  return (
+    <StudentPracticeGate enrollment={enrollment}>
+      <AiPracticeWorkspace enrollment={enrollment} />
+    </StudentPracticeGate>
+  );
+}
+
+function StudentPracticeRoute() {
+  const [searchParams] = useSearchParams();
+  const legacyRedirect = resolveLegacyPracticeRedirect(searchParams);
+  if (legacyRedirect) {
+    return <Navigate to={legacyRedirect} replace />;
   }
-  return <AiPracticeWorkspace enrollment={enrollment} />;
+  return (
+    <EnrollmentArea
+      scope="student:practice"
+      heading={{
+        title: 'Luyện 4 kỹ năng',
+        description: aiPracticeDescription,
+      }}
+      resetParamsOnEnrollmentChange={[
+        'phien',
+        'muc-tieu',
+        'loi',
+        'loi-buoi-hoc',
+        'ghi-nho',
+        'ky-nang',
+      ]}
+    >
+      {(enrollment) => <StudentPractice key={enrollment.id} enrollment={enrollment} />}
+    </EnrollmentArea>
+  );
 }
 
 function StudentBilling({ enrollment }: { enrollment: Enrollment }) {
@@ -1760,25 +1780,71 @@ export function StudentArea({ user }: { user: User }) {
             </EnrollmentArea>
           }
         />
+        <Route path="tu-luyen" element={<StudentPracticeRoute />} />
         <Route
-          path="tu-luyen"
+          path="luyen-cau"
           element={
             <EnrollmentArea
-              scope="student:practice"
+              scope="student:sentence-drills"
               heading={{
-                title: 'Tự luyện AI',
-                description: aiPracticeDescription,
+                title: 'Chép & dịch câu',
+                description: 'Nghe chép chính tả, xếp câu và dịch câu trong 5 phút.',
               }}
-              resetParamsOnEnrollmentChange={[
-                'phien',
-                'muc-tieu',
-                'loi',
-                'loi-buoi-hoc',
-                'ghi-nho',
-                'ky-nang',
-              ]}
             >
-              {(enrollment) => <StudentPractice key={enrollment.id} enrollment={enrollment} />}
+              {(enrollment) => (
+                <StudentSentenceDrillPage key={enrollment.id} enrollment={enrollment} />
+              )}
+            </EnrollmentArea>
+          }
+        />
+        <Route
+          path="cum-tu"
+          element={
+            <EnrollmentArea
+              scope="student:phrases"
+              heading={{
+                title: 'Cụm từ thực chiến',
+                description: 'Học 4 nhóm cụm từ thiết yếu theo lộ trình 4 bước.',
+              }}
+              resetParamsOnEnrollmentChange={['module']}
+            >
+              {(enrollment) => (
+                <StudentPhraseStudioPage key={enrollment.id} enrollment={enrollment} />
+              )}
+            </EnrollmentArea>
+          }
+        />
+        <Route
+          path="video"
+          element={
+            <EnrollmentArea
+              scope="student:video"
+              heading={{
+                title: 'Video & Nói đuổi',
+                description: 'Luyện nghe, nói đuổi, xếp câu và trắc nghiệm theo video.',
+              }}
+              resetParamsOnEnrollmentChange={['clip']}
+            >
+              {(enrollment) => (
+                <StudentVideoShadowingPage key={enrollment.id} enrollment={enrollment} />
+              )}
+            </EnrollmentArea>
+          }
+        />
+        <Route
+          path="luyen-noi"
+          element={
+            <EnrollmentArea
+              scope="student:speaking-ai"
+              heading={{
+                title: 'Luyện nói với AI',
+                description: 'Hội thoại 1–1 theo chủ đề tự do, nhập vai và IELTS Speaking.',
+              }}
+              resetParamsOnEnrollmentChange={['chu-de']}
+            >
+              {(enrollment) => (
+                <StudentAiSpeakingPage key={enrollment.id} enrollment={enrollment} />
+              )}
             </EnrollmentArea>
           }
         />

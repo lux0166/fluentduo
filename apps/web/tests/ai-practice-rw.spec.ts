@@ -76,14 +76,14 @@ test('student enters Tự luyện AI via 6th nav tab and /student/lo-trinh CTA, 
 
     const navPracticeLink = student
       .locator('nav.nav-dock')
-      .getByRole('link', { name: 'Tự luyện & Đề', exact: true });
+      .getByRole('link', { name: 'Luyện 4 kỹ năng', exact: true });
     await expect(navPracticeLink).toBeVisible();
     await navPracticeLink.click();
     await expect(student).toHaveURL(/\/student\/tu-luyen/);
 
     // 3. Diagnostic warmup gate banner & visible h1 are displayed; weakest_skills hidden
     await expect(
-      student.getByRole('heading', { level: 1, name: 'Tự luyện AI', exact: true }),
+      student.getByRole('heading', { level: 1, name: 'Luyện 4 kỹ năng', exact: true }),
     ).toBeVisible();
     await expect(student.getByTestId('practice-warmup-banner')).toContainText(
       'Bài luyện khởi động (trước khi kiểm tra đầu vào)',
@@ -247,7 +247,7 @@ test('student enters Tự luyện AI via 6th nav tab and /student/lo-trinh CTA, 
         navCount: document.querySelectorAll('nav.nav-dock a').length,
       }));
       expect(overflowCheck.noOverflow, `Horizontal overflow detected at ${width}px`).toBe(true);
-      expect(overflowCheck.navCount).toBe(width >= 768 ? 6 : 5);
+      expect(overflowCheck.navCount).toBe(width >= 768 ? 12 : 5);
     }
   } finally {
     for (const context of contexts) {

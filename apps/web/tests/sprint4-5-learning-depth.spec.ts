@@ -1582,7 +1582,7 @@ async function setupSprint45Routes(page: Page): Promise<CaptureState> {
             reviewed_by: null,
             reviewed_at: null,
             started_at: NOW,
-            expires_at: '2026-12-15T10:00:00Z',
+            expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
             submitted_at: null,
             post_submit_summary: null,
             adaptive_summary: null,
@@ -1778,7 +1778,13 @@ test('Sprint 4: AI Speaking 3-mode studio, CEFR speed, Spacebar PTT safety, Viet
   const capture = await setupSprint45Routes(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
+  // Legacy ?che-do=tro-chuyen seamlessly redirects to /student/luyen-noi
   await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=tro-chuyen`);
+  await expect(page).toHaveURL(new RegExp(`/student/luyen-noi\\?ho-so=${enrollment.id}`));
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Luyện nói với AI', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   const convWorkspace = page.getByTestId('practice-conversation-workspace');
   await expect(convWorkspace).toBeVisible();
 
@@ -1850,8 +1856,13 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
 
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // P3-2: Sentence Drill Vietnamese placeholders (zero leaked English placeholder)
+  // P3-2: Sentence Drill Vietnamese placeholders via legacy redirect -> /student/luyen-cau
   await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=luyen-cau`);
+  await expect(page).toHaveURL(new RegExp(`/student/luyen-cau\\?ho-so=${enrollment.id}`));
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Chép & dịch câu', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   await expect(page.getByTestId('sentence-drill-studio')).toBeVisible();
   await expect(page.getByTestId('drill-dictation-input')).toHaveAttribute(
     'placeholder',
@@ -1863,8 +1874,16 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
     'Nhập bản dịch tiếng Anh...',
   );
 
-  // Phrase Studio: 4 categories + contrast banner + teacher-assigned badge only when assigned + 4-step API persistence
-  await page.getByTestId('ai-practice-tab-phrases').click();
+  // Phrase Studio via dedicated sidebar link -> /student/cum-tu
+  await page
+    .locator('.learner-fleet-rail nav.nav-dock')
+    .getByRole('link', { name: 'Cụm từ thực chiến', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/student\/cum-tu/);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Cụm từ thực chiến', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   await expect(page.getByTestId('phrase-studio')).toBeVisible();
   await expect(page.getByTestId('phrase-contrast-banner')).toContainText(
     'I made a lot of mistakes.',
@@ -1907,8 +1926,16 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
   expect(lastPhrasePut?.body.mark_completed).toBe(true);
   await expect(page.getByTestId('phrase-model-sentences')).toBeVisible();
 
-  // Video Shadowing Studio: CEFR filter, teacher-assigned first, 4 progress bars, synced transcript playback, 4 modes
-  await page.getByTestId('ai-practice-tab-video-drills').click();
+  // Video Shadowing Studio via dedicated sidebar link -> /student/video
+  await page
+    .locator('.learner-fleet-rail nav.nav-dock')
+    .getByRole('link', { name: 'Video & Nói đuổi', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/student\/video/);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Video & Nói đuổi', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   await expect(page.getByTestId('video-shadowing-studio')).toBeVisible();
   await expect(page.getByTestId('video-progress-bars-teacher-cafe-order')).toContainText(
     'Chép chính tả',
@@ -2044,4 +2071,84 @@ test('Sprint 5: Exam Hub 4-skill KPIs/tiers/task-types, CRITICAL practice-only v
   expect(capture.studentProfilePatches[0]?.study_purposes).toContain('Công việc');
   await expect(page.getByTestId('student-profile-daily-minutes')).toHaveText('45 phút/ngày');
   await expect(page.getByTestId('student-profile-evening-reminder')).toContainText('Đang bật');
+});
+
+test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390px subnav, and P3-3 sans-serif gloss', async ({
+  page,
+}) => {
+  await installBrowserMediaMocks(page);
+  await setupSprint45Routes(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&phien=${readingSessionId}`);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Luyện 4 kỹ năng', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
+  await expect(page.locator('[aria-label="Chế độ Tự luyện AI"]')).toHaveCount(0);
+
+  // P3-3: Vietnamese bilingual gloss box uses sans-serif font, NOT serif Georgia
+  await page.getByTestId('reading-mode-bilingual').click();
+  const supportFont = await page
+    .getByTestId('reading-bilingual-support-1')
+    .evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(supportFont.toLowerCase()).not.toContain('georgia');
+
+  // Verify 3 sidebar groups + all 12 dedicated links + clicking every skill route opens its own clean page
+  const navRail = page.locator('.learner-fleet-rail nav.nav-dock');
+  await expect(navRail.getByTestId('learner-rail-group-hoc-1-1')).toBeVisible();
+  await expect(navRail.getByTestId('learner-rail-group-tu-luyen')).toBeVisible();
+  await expect(navRail.getByTestId('learner-rail-group-ca-nhan')).toBeVisible();
+  await expect(navRail.locator('a')).toHaveCount(12);
+
+  await navRail.hover();
+  for (const [linkLabel, expectedUrlPart, expectedH1] of [
+    ['Chép & dịch câu', '/student/luyen-cau', 'Chép & dịch câu'],
+    ['Cụm từ thực chiến', '/student/cum-tu', 'Cụm từ thực chiến'],
+    ['Video & Nói đuổi', '/student/video', 'Video & Nói đuổi'],
+    ['Luyện nói với AI', '/student/luyen-noi', 'Luyện nói với AI'],
+    ['Ôn tập & Sổ tay', '/student/on-tap', 'Ôn tập & Sổ tay'],
+    ['Thi & Luyện đề', '/student/de-thi', 'Thi & Luyện đề'],
+    ['Luyện 4 kỹ năng', '/student/tu-luyen', 'Luyện 4 kỹ năng'],
+  ] as const) {
+    await navRail.getByRole('link', { name: linkLabel, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(expectedUrlPart));
+    await expect(
+      page.getByRole('heading', { level: 1, name: expectedH1, exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
+  }
+
+  // Verify legacy query redirects preserve &module= and &clip=
+  await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=cum-tu&module=colloc-make-do`);
+  await expect(page).toHaveURL(/\/student\/cum-tu\?.*module=colloc-make-do/);
+  await expect(page.getByTestId('phrase-module-workspace')).toBeVisible();
+
+  await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=video&clip=teacher-cafe-order`);
+  await expect(page).toHaveURL(/\/student\/video\?.*clip=teacher-cafe-order/);
+  await expect(page.getByTestId('video-drill-player')).toBeVisible();
+
+  // P3-2: Mobile 390px single-row scrollable 7-studio subnav with 0px horizontal overflow and >= 44px touch targets
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/student/video?ho-so=${enrollment.id}`);
+  await expect(page.getByTestId('video-shadowing-studio')).toBeVisible();
+  const subnav = page.getByTestId('mobile-practice-subnav');
+  await expect(subnav).toBeVisible();
+  await expect(subnav.getByRole('link')).toHaveCount(7);
+  const mobileSubnavMetrics = await page.evaluate(() => {
+    const links = Array.from(
+      document.querySelectorAll('[data-testid="mobile-practice-subnav"] a'),
+    ).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent?.trim(), w: r.width, h: r.height };
+    });
+    return {
+      docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      allAtLeast44: links.every((l) => l.w >= 43.5 && l.h >= 43.5),
+      maxHeight: Math.max(...links.map((l) => l.h)),
+    };
+  });
+  expect(mobileSubnavMetrics.docOverflow).toBe(false);
+  expect(mobileSubnavMetrics.allAtLeast44).toBe(true);
+  expect(mobileSubnavMetrics.maxHeight).toBeLessThanOrEqual(52);
 });
