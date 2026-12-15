@@ -344,6 +344,7 @@ function LearnerShellInner({
   const [hasOpenedAi, setHasOpenedAi] = useState(isAiVisible);
   const [dismissedRailTip, setDismissedRailTip] = useState<string | null>(null);
   const [collapsedNavTarget, setCollapsedNavTarget] = useState<string | null>(null);
+  const railTipClickTsRef = useRef<number>(0);
   const railRef = useRef<HTMLElement>(null);
   const navDockRef = useRef<HTMLElement>(null);
   const mobileSubNavRef = useRef<HTMLElement>(null);
@@ -534,7 +535,9 @@ function LearnerShellInner({
             className="learner-fleet-rail relative z-20 flex h-full min-h-0 max-h-full flex-col items-start justify-between gap-2 py-0.5"
             aria-label="Thanh điều hướng nổi"
             onPointerLeave={() => {
-              setDismissedRailTip(null);
+              if (performance.now() - railTipClickTsRef.current >= 400) {
+                setDismissedRailTip(null);
+              }
               setCollapsedNavTarget(null);
             }}
           >
@@ -624,6 +627,7 @@ function LearnerShellInner({
                     const activeClass = 'learner-rail-btn-active shadow-xs';
                     const idleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
                     const handleRailNavClick = (event: MouseEvent<HTMLAnchorElement>) => {
+                      railTipClickTsRef.current = performance.now();
                       setDismissedRailTip(to);
                       if (event.detail > 0) {
                         setCollapsedNavTarget(to);
@@ -636,9 +640,20 @@ function LearnerShellInner({
                       if (collapsedNavTarget !== null && collapsedNavTarget !== to) {
                         setCollapsedNavTarget(null);
                       }
+                      if (
+                        dismissedRailTip === to &&
+                        performance.now() - railTipClickTsRef.current >= 400
+                      ) {
+                        setDismissedRailTip(null);
+                      }
                     };
                     const handleRailNavPointerLeave = () => {
-                      if (dismissedRailTip === to) setDismissedRailTip(null);
+                      if (
+                        dismissedRailTip === to &&
+                        performance.now() - railTipClickTsRef.current >= 400
+                      ) {
+                        setDismissedRailTip(null);
+                      }
                     };
                     return grouped ? (
                       <Link
