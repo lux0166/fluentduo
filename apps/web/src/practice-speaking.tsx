@@ -134,12 +134,12 @@ function renderHighlightedTranscript(text: string, errors: SpeakingFeedback['err
 }
 
 const OMITTED_CRITERION_LABELS: Record<string, string> = {
-  pronunciation: 'Phát âm (Pronunciation)',
+  pronunciation: 'Phát âm',
   pronunciation_intelligibility: 'Phát âm & Độ rõ tiếng',
 };
 
 function omittedCriterionLabel(code: string) {
-  return OMITTED_CRITERION_LABELS[code] ?? 'Phát âm (Pronunciation)';
+  return OMITTED_CRITERION_LABELS[code] ?? 'Phát âm';
 }
 
 const DEFAULT_SUPPORTED_AUDIO_MIMES = [
@@ -952,7 +952,12 @@ export function PracticeSpeakingWorkspace({
                   ))}
                 </>
               ) : (
-                ['Trôi chảy & mạch lạc', 'Từ vựng', 'Ngữ pháp', 'Phát âm'].map((label) => (
+                [
+                  'Độ trôi chảy & Mạch lạc',
+                  'Vốn từ vựng',
+                  'Ngữ pháp & Độ chính xác',
+                  'Phát âm',
+                ].map((label) => (
                   <div key={label} className="flex flex-col gap-1">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted-foreground">{label}</span>
@@ -1362,9 +1367,8 @@ export function PracticeSpeakingWorkspace({
           </strong>
           <span>
             Ở chế độ trình duyệt / văn bản lời nói, AI chấm 3 tiêu chí có bằng chứng nguyên văn (Độ
-            trôi chảy &amp; mạch lạc, Vốn từ vựng, Ngữ pháp). Tiêu chí{' '}
-            <strong>Phát âm (Pronunciation)</strong> được đánh dấu rõ là{' '}
-            <em>Chưa chấm ở chế độ văn bản/trình duyệt</em>.
+            trôi chảy &amp; mạch lạc, Vốn từ vựng, Ngữ pháp). Tiêu chí <strong>Phát âm</strong> được
+            đánh dấu rõ là <em>Chưa chấm ở chế độ văn bản/trình duyệt</em>.
           </span>
         </div>
       )}

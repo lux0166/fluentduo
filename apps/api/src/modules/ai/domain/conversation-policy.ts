@@ -918,13 +918,73 @@ export function buildConversationDebriefMessages(params: {
   };
 }
 
+function normalizeConversationErrorCategory(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === 'comprehension') return 'coherence';
+  return cleaned;
+}
+
+function normalizeConversationDebriefRaw(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return raw;
+  }
+  const r = raw as Record<string, unknown>;
+  const cleanText = (value: unknown, maxLen: number): unknown => {
+    if (typeof value !== 'string') return value;
+    const normalized = normalizeWhitespace(value);
+    if (!normalized) return '';
+    return normalized.length > maxLen
+      ? normalizeWhitespace(truncateAtWordBoundary(normalized, Math.max(1, maxLen - 3))).slice(
+          0,
+          maxLen,
+        )
+      : normalized;
+  };
+  const cleanStringList = (value: unknown, maxItems: number, maxLen: number): unknown => {
+    if (!Array.isArray(value)) return value;
+    return value
+      .map((item) => (typeof item === 'string' ? cleanText(item, maxLen) : item))
+      .filter((item) => typeof item !== 'string' || item.length > 0)
+      .slice(0, maxItems);
+  };
+  const rawErrors = r['errors'];
+  const normalizedErrors = Array.isArray(rawErrors)
+    ? rawErrors.slice(0, 6).map((item) => {
+        if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+          return item;
+        }
+        const err = item as Record<string, unknown>;
+        return {
+          category: normalizeConversationErrorCategory(err['category']),
+          learner_expression: cleanText(err['learner_expression'], 300),
+          corrected_expression: cleanText(err['corrected_expression'], 300),
+          explanation: cleanText(err['explanation'], 500),
+        };
+      })
+    : rawErrors;
+
+  return {
+    estimated_score: r['estimated_score'],
+    cefr_level: cleanText(r['cefr_level'], 12),
+    overall_comment_vi: cleanText(r['overall_comment_vi'], 1000),
+    strengths: cleanStringList(r['strengths'], 4, 300),
+    errors: normalizedErrors,
+    takeaways: cleanStringList(r['takeaways'], 5, 200),
+    next_focus_vi: cleanText(r['next_focus_vi'], 400),
+  };
+}
+
 export function validateConversationDebriefOutput(raw: unknown, scaleMax: number) {
-  const parsed = debriefAiSchema.safeParse(raw);
+  const parsed = debriefAiSchema.safeParse(normalizeConversationDebriefRaw(raw));
   if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    const pathLabel = firstIssue && firstIssue.path.length > 0 ? firstIssue.path.join('.') : 'root';
+    const detail = firstIssue ? `${pathLabel}: ${firstIssue.message}` : 'schema mismatch';
     return {
       ok: false as const,
       errorCode: 'AI_INVALID_OUTPUT' as const,
-      reason: 'Invalid debrief output',
+      reason: `Invalid debrief output (${detail})`,
     };
   }
   const d = parsed.data;

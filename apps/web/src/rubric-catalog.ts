@@ -304,6 +304,22 @@ const CRITERION_TITLE_VI: Readonly<Record<string, string>> = {
   organization_cohesion: 'Bố cục & Liên kết',
   vocabulary_register: 'Từ vựng & Văn phong',
   grammar_mechanics: 'Ngữ pháp & Chính tả',
+  main_idea_comprehension: 'Nắm ý chính & Ngữ cảnh',
+  detail_accuracy: 'Độ chính xác chi tiết',
+  pragmatic_inference: 'Suy luận ý định & Giọng điệu',
+  discourse_tracking: 'Theo dõi mạch hội thoại',
+  gist_structure: 'Ý chính & Bố cục văn bản',
+  detail_extraction: 'Tìm thông tin chi tiết',
+  inference_purpose: 'Suy luận & Mục đích tác giả',
+  contextual_vocabulary: 'Từ vựng theo ngữ cảnh',
+  factual_detail_capture: 'Nắm chi tiết & Dữ kiện',
+  main_idea_speaker_purpose: 'Ý chính & Mục đích người nói',
+  attitude_opinion_tracking: 'Theo dõi thái độ & Quan điểm',
+  academic_discourse_following: 'Theo dõi lập luận học thuật',
+  factual_information_locating: 'Định vị thông tin & Dẫn chứng',
+  inference_writer_views: 'Suy luận quan điểm tác giả',
+  summary_structure_synthesis: 'Tổng hợp ý chính & Cấu trúc',
+  academic_lexis_cohesion: 'Từ vựng học thuật & Liên kết',
   grammar: 'Ngữ pháp',
   vocabulary: 'Từ vựng',
   fluency: 'Độ trôi chảy',
@@ -317,13 +333,33 @@ export function formatCriterionDisplayTitle(criterionCode: string, fallbackTitle
     return CRITERION_TITLE_VI[key];
   }
   const normalizedTitle = fallbackTitle.trim().toLowerCase();
-  if (normalizedTitle === 'fluency and coherence') return 'Độ trôi chảy & Mạch lạc';
+  if (
+    normalizedTitle === 'fluency and coherence' ||
+    normalizedTitle === 'communicative fluency & coherence'
+  ) {
+    return 'Độ trôi chảy & Mạch lạc';
+  }
   if (normalizedTitle === 'lexical resource') return 'Vốn từ vựng';
-  if (normalizedTitle === 'grammatical range and accuracy') return 'Ngữ pháp & Độ chính xác';
+  if (normalizedTitle === 'lexical range & appropriacy') return 'Vốn từ vựng & Độ phù hợp';
+  if (
+    normalizedTitle === 'grammatical range and accuracy' ||
+    normalizedTitle === 'grammatical range & control'
+  ) {
+    return 'Ngữ pháp & Độ chính xác';
+  }
   if (normalizedTitle === 'pronunciation') return 'Phát âm';
+  if (normalizedTitle === 'pronunciation & intelligibility') return 'Phát âm & Độ rõ tiếng';
   if (normalizedTitle === 'task response') return 'Hoàn thành yêu cầu đề bài';
-  if (normalizedTitle === 'task achievement') return 'Hoàn thành yêu cầu bài viết';
+  if (
+    normalizedTitle === 'task achievement' ||
+    normalizedTitle === 'message clarity & task fulfillment'
+  ) {
+    return 'Hoàn thành yêu cầu bài viết';
+  }
   if (normalizedTitle === 'coherence and cohesion') return 'Mạch lạc & Liên kết';
+  if (normalizedTitle === 'organization & cohesion') return 'Bố cục & Liên kết';
+  if (normalizedTitle === 'vocabulary & register appropriacy') return 'Từ vựng & Văn phong';
+  if (normalizedTitle === 'grammar accuracy & mechanics') return 'Ngữ pháp & Chính tả';
   return fallbackTitle;
 }
 

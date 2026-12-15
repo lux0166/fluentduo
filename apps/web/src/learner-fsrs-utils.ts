@@ -93,13 +93,21 @@ export function normalizeReviewCard(card: FsrsReviewCardLike): NormalizedReviewC
   }
 
   if (isVocabularyReviewCard(card)) {
-    const separatorIdx = cleanedBack.indexOf(' — ');
-    const meaningPart = separatorIdx >= 0 ? cleanedBack.slice(0, separatorIdx).trim() : cleanedBack;
-    const targetAnswer = meaningPart || cleanedBack;
+    const lines = cleanedBack
+      .split(/\r?\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const firstLine = lines[0] ?? cleanedBack;
+    const extraLines = lines.slice(1).join('\n');
+    const separatorIdx = firstLine.indexOf(' — ');
+    const meaningPart = separatorIdx >= 0 ? firstLine.slice(0, separatorIdx).trim() : firstLine;
+    const targetAnswer = meaningPart || firstLine || cleanedBack;
+    const detailFromDash = separatorIdx >= 0 ? firstLine.slice(separatorIdx + 3).trim() : '';
+    const noteParts = [detailFromDash, extraLines].filter(Boolean).join('\n');
     return {
       promptFront: card.prompt_front.trim(),
       targetAnswer,
-      explanation: cleanedExample || cleanedBack,
+      explanation: noteParts || cleanedExample || cleanedBack,
       ttsText: cleanedExample || card.prompt_front.trim(),
       isTakeaway: false,
       isVocab: true,
@@ -198,16 +206,18 @@ export function mergeReviewCardPool<T extends { id: string }>(
   return [...byId.values()];
 }
 
-export function buildMcqDistractorPool<T extends { id: string }>(
-  filteredItems: readonly T[],
-  allDeckItems: readonly T[],
-): T[] {
+export function buildMcqDistractorPool<
+  T extends { id: string; status?: 'active' | 'mastered' | 'archived' | undefined },
+>(filteredItems: readonly T[], allDeckItems: readonly T[]): T[] {
   if (allDeckItems.length === 0) return [...filteredItems];
+  const includeArchivedExtras =
+    filteredItems.length > 0 && filteredItems.every((card) => card.status === 'archived');
   const byId = new Map<string, T>();
   for (const card of filteredItems) {
     byId.set(card.id, card);
   }
   for (const card of allDeckItems) {
+    if (!includeArchivedExtras && card.status === 'archived') continue;
     if (!byId.has(card.id)) {
       byId.set(card.id, card);
     }

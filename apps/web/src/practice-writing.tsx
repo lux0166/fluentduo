@@ -557,7 +557,14 @@ export function PracticeWritingWorkspace({
                                     <strong>{err.correction}</strong>
                                     {' · '}
                                     <span className="text-muted-foreground">
-                                      {ERROR_CATEGORY_LABELS[err.category]}: {err.explanation}
+                                      {
+                                        ERROR_CATEGORY_LABELS[
+                                          err.category === 'pronunciation'
+                                            ? 'coherence'
+                                            : err.category
+                                        ]
+                                      }
+                                      : {err.explanation}
                                     </span>
                                   </div>
                                 </li>

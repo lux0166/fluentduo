@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { AiConversationService } from '../../apps/api/src/modules/ai/application/ai-conversation.service';
+import { validateConversationDebriefOutput } from '../../apps/api/src/modules/ai/domain/conversation-policy';
 import {
   buildFixtureSpeakingAttemptFeedback,
   buildFixtureWritingAttemptFeedback,
+  buildPracticeSpeakingGradingMessages,
   buildPracticeWritingGradingMessages,
   validatePracticeSpeakingFeedbackOutput,
   validatePracticeWritingFeedbackOutput,
@@ -13,6 +15,7 @@ import {
   buildSpeakingFeedbackJsonSchema,
   buildWritingFeedbackJsonSchema,
 } from '../../apps/api/src/modules/ai/domain/practice-schemas';
+import { AiPracticeRepository } from '../../apps/api/src/modules/ai/infrastructure/ai-practice.repository';
 import { AiProviderException } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import type { Actor } from '../../apps/api/src/shared/authorization/actor';
 import { AppError } from '../../apps/api/src/shared/errors/app-error';
@@ -73,6 +76,7 @@ function createConversationServiceHarness(
   generateStructuredJson: (req: {
     temperature?: number | undefined;
     maxRetries?: number | undefined;
+    retryOnTimeout?: boolean | undefined;
   }) => Promise<{ provider: string; model: string; data: unknown }>,
 ) {
   const studentId = randomUUID();
@@ -223,9 +227,14 @@ test('NEW-01: finishConversation retries once on AI_INVALID_OUTPUT with lower te
   const seenCalls: Array<{
     temperature?: number | undefined;
     maxRetries?: number | undefined;
+    retryOnTimeout?: boolean | undefined;
   }> = [];
   const { svc, actor, convId } = createConversationServiceHarness(async (req) => {
-    seenCalls.push({ temperature: req.temperature, maxRetries: req.maxRetries });
+    seenCalls.push({
+      temperature: req.temperature,
+      maxRetries: req.maxRetries,
+      retryOnTimeout: req.retryOnTimeout,
+    });
     if (seenCalls.length === 1) {
       throw new AiProviderException('AI_INVALID_OUTPUT', 'Debrief JSON missing required field');
     }
@@ -236,8 +245,8 @@ test('NEW-01: finishConversation retries once on AI_INVALID_OUTPUT with lower te
   assert.equal(res.status, 200);
   assert.equal(res.body.status, 'completed');
   assert.equal(seenCalls.length, 2);
-  assert.deepEqual(seenCalls[0], { temperature: 0.4, maxRetries: 0 });
-  assert.deepEqual(seenCalls[1], { temperature: 0.2, maxRetries: 0 });
+  assert.deepEqual(seenCalls[0], { temperature: 0.4, maxRetries: 0, retryOnTimeout: false });
+  assert.deepEqual(seenCalls[1], { temperature: 0.2, maxRetries: 0, retryOnTimeout: false });
 });
 
 test('NEW-01: finishConversation retries once on retryable provider 502 error and succeeds', async () => {
@@ -478,4 +487,111 @@ test('NEW-05: writing feedback schema & prompt exclude pronunciation and validat
   if (validatedSpeakingTextOnly.ok) {
     assert.equal(validatedSpeakingTextOnly.data.errors[0]?.category, 'coherence');
   }
+
+  // Speaking text-only prompt MUST also explicitly forbid pronunciation category in errors[]
+  const speakingTextPrompt = buildPracticeSpeakingGradingMessages({
+    promptPayload: {
+      skill: 'speaking',
+      topic_title: 'Memorable Engineering Project',
+      difficulty_band: 'core',
+      part_kind: 'part2_cue_card',
+      prompt_title: 'Describe a memorable project',
+      prompt_text: 'Describe a memorable project you worked on with your team.',
+      cue_points: ['What the project was', 'Your role', 'What you learned'],
+      follow_up_questions: ['How did teamwork help?'],
+      prep_seconds: 60,
+      speaking_seconds: 120,
+      model_outline: ['Introduction', 'Main details', 'Reflection'],
+    },
+    transcriptText: transcript,
+    evaluatePronunciation: false,
+    rubric: IELTS_RUBRIC,
+    evaluatedCriteria: IELTS_SPEAKING_CRITERIA.filter((c) => c.criterion_code !== 'pronunciation'),
+  });
+  assert.match(
+    speakingTextPrompt.system,
+    /never label a text-only transcript error as "pronunciation"/i,
+  );
+});
+
+test('NEW-01 (hardening): validateConversationDebriefOutput normalizes verbose LLM arrays/strings/categories and reports exact field on real failure', () => {
+  const verboseDebrief = {
+    estimated_score: 6.5,
+    cefr_level: '  B1+  ',
+    overall_comment_vi: `Bạn giữ nhịp hội thoại tốt. ${'Lập luận mạch lạc và tự nhiên trong ngữ cảnh quán cà phê. '.repeat(25)}`,
+    strengths: [
+      'Nêu rõ đồ uống muốn gọi.',
+      'Thêm từ lịch sự please.',
+      'Giữ thái độ thân thiện.',
+      'Phản xạ nhanh theo câu hỏi của nhân viên.',
+      'Điểm mạnh thứ năm nên được cắt gọn thay vì gây lỗi 502.',
+    ],
+    errors: [
+      {
+        category: 'Grammar',
+        learner_expression: 'I want order iced latte.',
+        corrected_expression: 'I would like to order an iced latte.',
+        explanation: 'Dùng would like to + V nguyên mẫu.',
+        extra_field_from_llm: 'ignored',
+      },
+      {
+        category: 'comprehension',
+        learner_expression: 'Yes, big cold one.',
+        corrected_expression: 'Yes, a large iced one, please.',
+        explanation: 'Diễn đạt rõ kích thước cốc.',
+      },
+    ],
+    takeaways: [
+      'would like to order',
+      'oat milk',
+      'less sugar',
+      'medium or large',
+      'for here or to go',
+      'sixth phrase clipped safely',
+    ],
+    next_focus_vi: `Luyện phản xạ gọi món và xử lý yêu cầu đổi size tự nhiên hơn. ${'Đọc to từng mẫu câu lịch sự trước khi vào tình huống mới. '.repeat(10)}`,
+  };
+
+  const normalized = validateConversationDebriefOutput(verboseDebrief, 9);
+  assert.equal(normalized.ok, true, normalized.ok ? '' : normalized.reason);
+  if (normalized.ok) {
+    assert.equal(normalized.data.strengths.length, 4);
+    assert.equal(normalized.data.takeaways.length, 5);
+    assert.ok(normalized.data.overall_comment_vi.length <= 1000);
+    assert.ok(normalized.data.next_focus_vi.length <= 400);
+    assert.equal(normalized.data.errors[0]?.category, 'grammar');
+    assert.equal(normalized.data.errors[1]?.category, 'coherence');
+  }
+
+  // Real schema error must include exact failing field in reason for logger.warn diagnostics
+  const invalid = validateConversationDebriefOutput({ estimated_score: 'bad' }, 9);
+  assert.equal(invalid.ok, false);
+  if (!invalid.ok) {
+    assert.match(invalid.reason, /estimated_score/i);
+  }
+});
+
+test('NEW-04 (backend SQL): AiPracticeRepository.listReviewCards filters deck_name case-insensitively', async () => {
+  const executedSqls: string[] = [];
+  const fakeSql = {
+    query: async (sql: string) => {
+      executedSqls.push(sql);
+      return { rows: [] };
+    },
+  };
+  const repo = new AiPracticeRepository();
+  await repo.listReviewCards(
+    fakeSql as never,
+    {
+      enrollment_id: randomUUID(),
+      student_id: randomUUID(),
+      deck_name: 'ielts reading',
+      as_of_iso: '2026-12-15T00:00:00.000Z',
+      sort: 'due_asc',
+    },
+    21,
+    null,
+  );
+  assert.equal(executedSqls.length, 1);
+  assert.match(executedSqls[0] ?? '', /LOWER\(c\.deck_name\)\s*=\s*LOWER\(\$13\)/i);
 });

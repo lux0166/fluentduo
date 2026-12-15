@@ -15,7 +15,7 @@ import {
   IconSparkles,
   IconVolume,
 } from '@tabler/icons-react';
-import { listPath, request, useAction, useLoad } from './api';
+import { collectPages, listPath, request, useAction, useLoad } from './api';
 import type { Input as ApiInput, Output } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
@@ -605,6 +605,8 @@ export function PracticeReviewDeck({
   );
   const [allDeckItems, setAllDeckItems] = useState<ReviewCard[]>([]);
   const [catalogLoadedForEnrollment, setCatalogLoadedForEnrollment] = useState<string | null>(null);
+  const [catalogRefreshTick, setCatalogRefreshTick] = useState(0);
+  const pendingCatalogMutationsRef = useRef<Map<string, ReviewCard>>(new Map());
   const [createDeckOpen, setCreateDeckOpen] = useState(false);
   const [newDeckName, setNewDeckName] = useState('');
   const [newDeckError, setNewDeckError] = useState('');
@@ -620,6 +622,7 @@ export function PracticeReviewDeck({
   } | null>(null);
 
   useEffect(() => {
+    pendingCatalogMutationsRef.current.clear();
     setCustomDecks(readCustomVocabDecks(enrollmentId));
     setAllDeckItems([]);
     setCatalogLoadedForEnrollment(null);
@@ -710,7 +713,8 @@ export function PracticeReviewDeck({
 
   useEffect(() => {
     if (result.state !== 'ready') return;
-    if (isUnfilteredAllDeckQuery) {
+    if (isUnfilteredAllDeckQuery && result.data.next_cursor === null) {
+      pendingCatalogMutationsRef.current.clear();
       setAllDeckItems(result.data.items);
       setCatalogLoadedForEnrollment(enrollmentId);
       return;
@@ -720,40 +724,53 @@ export function PracticeReviewDeck({
     }
   }, [result, isUnfilteredAllDeckQuery, enrollmentId]);
 
+  const needsCatalogFetch =
+    catalogLoadedForEnrollment !== enrollmentId &&
+    (!isUnfilteredAllDeckQuery || (result.state === 'ready' && result.data.next_cursor !== null));
+
   useEffect(() => {
-    if (catalogLoadedForEnrollment === enrollmentId || isUnfilteredAllDeckQuery) return;
-    if (deckSelection.kind === 'all') return;
+    if (!needsCatalogFetch) return;
     const controller = new AbortController();
-    const catalogPath = listPath('/ai-practice/review-cards', {
-      enrollment_id: enrollmentId,
-      limit: '20',
-      sort: 'due_asc',
-    });
-    void request<ReviewCardListResponse>(catalogPath, { signal: controller.signal })
-      .then((data) => {
+    void collectPages<ReviewCard>(
+      '/ai-practice/review-cards',
+      {
+        enrollment_id: enrollmentId,
+        limit: '100',
+        sort: 'due_asc',
+      },
+      controller.signal,
+      5,
+    )
+      .then((fetchedItems) => {
         if (controller.signal.aborted) return;
-        setAllDeckItems((prev) => mergeReviewCardPool(data.items, prev));
+        const pendingMutations = Array.from(pendingCatalogMutationsRef.current.values());
+        pendingCatalogMutationsRef.current.clear();
+        setAllDeckItems(
+          pendingMutations.length > 0
+            ? mergeReviewCardPool(fetchedItems, pendingMutations)
+            : fetchedItems,
+        );
         setCatalogLoadedForEnrollment(enrollmentId);
       })
       .catch(() => {
         // Keep current filtered items if catalog prefetch fails.
       });
     return () => controller.abort();
-  }, [catalogLoadedForEnrollment, enrollmentId, isUnfilteredAllDeckQuery, deckSelection.kind]);
+  }, [needsCatalogFetch, enrollmentId, catalogRefreshTick]);
 
   const deckCatalogItems = allDeckItems.length > 0 ? allDeckItems : rawItems;
 
-  useEffect(() => {
-    if (deckCatalogItems.length === 0) return;
-    const serverDecks = deckCatalogItems
-      .map((card) => card.deck_name?.trim().slice(0, 80) ?? '')
-      .filter(Boolean);
-    if (serverDecks.length === 0) return;
-    setCustomDecks((prev) => {
-      const merged = mergeCustomDeckNames(prev, serverDecks);
-      return merged.length === prev.length ? prev : merged;
-    });
-  }, [deckCatalogItems]);
+  function recordCatalogCardMutation(card: ReviewCard) {
+    pendingCatalogMutationsRef.current.set(card.id, card);
+    setAllDeckItems((prev) => mergeReviewCardPool(prev, [card]));
+  }
+
+  function invalidateCatalogAndReload() {
+    pendingCatalogMutationsRef.current.clear();
+    setCatalogLoadedForEnrollment(null);
+    setCatalogRefreshTick((tick) => tick + 1);
+    reload();
+  }
 
   const deckListItems = useMemo(
     () => buildVocabDeckList(deckCatalogItems, customDecks),
@@ -824,7 +841,7 @@ export function PracticeReviewDeck({
           return copy;
         });
         if (res?.card) {
-          setAllDeckItems((prev) => mergeReviewCardPool(prev, [res.card]));
+          recordCatalogCardMutation(res.card);
         }
         reload();
         onReviewed?.();
@@ -893,7 +910,7 @@ export function PracticeReviewDeck({
           },
         );
         if (res?.card) {
-          setAllDeckItems((prev) => mergeReviewCardPool(prev, [res.card]));
+          recordCatalogCardMutation(res.card);
         }
         setLastFeedback(
           nextStatus === 'archived'
@@ -935,7 +952,7 @@ export function PracticeReviewDeck({
           },
         );
         if (res?.card) {
-          setAllDeckItems((prev) => mergeReviewCardPool(prev, [res.card]));
+          recordCatalogCardMutation(res.card);
         }
         if (cleanDeck) {
           const storedDecks = saveCustomVocabDeck(enrollmentId, cleanDeck);
@@ -1005,8 +1022,7 @@ export function PracticeReviewDeck({
 
   function handleGrammarCardSaved() {
     setLastFeedback('Đã lưu điểm ngữ pháp vào sổ tay học tập.');
-    setCatalogLoadedForEnrollment(null);
-    reload();
+    invalidateCatalogAndReload();
     onReviewed?.();
   }
 
@@ -1080,10 +1096,7 @@ export function PracticeReviewDeck({
               size="icon"
               aria-label="Đồng bộ thẻ"
               title="Đồng bộ thẻ"
-              onClick={() => {
-                setCatalogLoadedForEnrollment(null);
-                reload();
-              }}
+              onClick={invalidateCatalogAndReload}
             >
               <IconRefresh aria-hidden="true" />
             </Button>
@@ -1919,7 +1932,7 @@ export function PracticeReviewDeck({
           onClose={() => setEditorState({ open: false })}
           onSaved={(savedDeckName, savedCard) => {
             if (savedCard) {
-              setAllDeckItems((prev) => mergeReviewCardPool(prev, [savedCard]));
+              recordCatalogCardMutation(savedCard);
             }
             if (savedDeckName) {
               const storedDecks = saveCustomVocabDeck(enrollmentId, savedDeckName);

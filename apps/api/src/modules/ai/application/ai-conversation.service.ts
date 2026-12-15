@@ -141,6 +141,8 @@ function mapConversationRow(
 const TTS_USER_LIMIT_PER_HOUR = 15;
 const TTS_WINDOW_MS = 60 * 60 * 1000;
 const MAX_CACHED_TURN_AUDIO_ENTRIES = 128;
+const DEBRIEF_RETRY_MAX_TIMEOUT_ELAPSED_MS = 30_000;
+const DEBRIEF_RETRY_BACKOFF_MS = 250;
 
 @Injectable()
 export class AiConversationService {
@@ -975,12 +977,14 @@ export class AiConversationService {
       let generatedData: DebriefData | null = null;
       let lastError: unknown = null;
       for (let attemptIdx = 0; attemptIdx < 2; attemptIdx += 1) {
+        const attemptStartedAt = Date.now();
         try {
           const generated = await this.providers.generateStructuredJson({
             ...prompt,
             modelTier: 'fast',
             temperature: attemptIdx === 0 ? 0.4 : 0.2,
             maxRetries: 0,
+            retryOnTimeout: false,
             fixtureOutput: () =>
               buildFixtureConversationDebrief({
                 rubricScaleMax: preflight.rubric.scale_max,
@@ -994,16 +998,25 @@ export class AiConversationService {
           break;
         } catch (error) {
           lastError = error;
+          const elapsedMs = Math.max(0, Date.now() - attemptStartedAt);
           const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
           const reason = error instanceof Error ? error.message : 'unknown';
+          const isSlowTimeout =
+            error instanceof AiProviderException &&
+            error.code === 'AI_PROVIDER_TIMEOUT' &&
+            elapsedMs >= DEBRIEF_RETRY_MAX_TIMEOUT_ELAPSED_MS;
           const shouldRetry =
             attemptIdx === 0 &&
             error instanceof AiProviderException &&
+            !isSlowTimeout &&
             (error.code === 'AI_INVALID_OUTPUT' || error.retryable);
           this.logger.warn(
-            `AI conversation ${conversationId} debrief failed (${code}: ${reason})${shouldRetry ? '; retrying once' : ''}`,
+            `AI conversation ${conversationId} debrief attempt ${attemptIdx + 1}/2 failed (${code}: ${reason})${shouldRetry ? '; retrying once' : ''}`,
           );
           if (!shouldRetry) break;
+          if (error.code !== 'AI_INVALID_OUTPUT' && DEBRIEF_RETRY_BACKOFF_MS > 0) {
+            await new Promise((resolve) => setTimeout(resolve, DEBRIEF_RETRY_BACKOFF_MS));
+          }
         }
       }
       if (!generatedData) {

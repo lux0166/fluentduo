@@ -525,7 +525,7 @@ export class AiPracticeRepository {
              OR c.answer_back ILIKE $9 ESCAPE '\\'
              OR COALESCE(c.example_sentence,'') ILIKE $9 ESCAPE '\\'
            )
-           AND ($13::text IS NULL OR c.deck_name=$13)
+           AND ($13::text IS NULL OR LOWER(c.deck_name)=LOWER($13))
            ${cursorClause}
          ${orderClause}
          LIMIT $12`,

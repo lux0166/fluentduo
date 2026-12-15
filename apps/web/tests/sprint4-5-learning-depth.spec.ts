@@ -2210,3 +2210,210 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
       activeText: 'Đề thi',
     });
 });
+
+test('NEW-03 & NEW-04 edge cases: deep-link ?den-han=1 / ?bo-the=, multi-page >20 cards, refresh invalidation, and mobile dark WordLookupPopover + Ctrl+K', async ({
+  page,
+}) => {
+  await setupSprint45Routes(page);
+
+  const makeMockCard = (idx: number, overrides: Partial<MockReviewCard>): MockReviewCard => ({
+    id: uid(900 + idx),
+    enrollment_id: enrollment.id,
+    student_id: studentUser.id,
+    source_type: 'learner_saved',
+    source_id: null,
+    skill: 'reading',
+    category: 'vocabulary',
+    prompt_front: `term_${idx}`,
+    answer_back: `nghĩa tiếng Việt số ${idx}`,
+    example_sentence: `Example sentence for term_${idx}.`,
+    learning_plan_item_id: null,
+    deck_name: null,
+    leitner_box: 1,
+    fsrs_state: 'new',
+    fsrs_stability: 0.4,
+    fsrs_difficulty: 5.0,
+    fsrs_retrievability: 1.0,
+    due_at: NOW,
+    last_reviewed_at: null,
+    repetitions: 0,
+    lapses: 0,
+    status: 'active',
+    is_due: false,
+    version: 1,
+    created_at: NOW,
+    updated_at: NOW,
+    ...overrides,
+  });
+
+  let serverCards: MockReviewCard[] = [
+    makeMockCard(1, {
+      prompt_front: 'sustainable',
+      answer_back: 'bền vững, duy trì lâu dài',
+      deck_name: 'IELTS Reading',
+      is_due: true,
+    }),
+    makeMockCard(2, {
+      prompt_front: 'could',
+      answer_back:
+        '(Động từ khuyết thiếu) có thể (lịch sự)\nCụm hay gặp: could you please (bạn vui lòng)\nLưu ý: Sau "could" dùng động từ nguyên mẫu.\nNguồn: Ordering Coffee Like a Local',
+      deck_name: 'Lỗi nói AI',
+      is_due: false,
+    }),
+    makeMockCard(3, {
+      prompt_front: 'obsolete',
+      answer_back: 'đã lưu trữ không được hiện trong trắc nghiệm',
+      deck_name: 'Archived Deck',
+      status: 'archived',
+      is_due: false,
+    }),
+    ...Array.from({ length: 18 }, (_, i) =>
+      makeMockCard(4 + i, {
+        prompt_front: `vocab_${4 + i}`,
+        answer_back: `nghĩa thứ ${4 + i}`,
+        source_type: i % 2 === 0 ? 'lesson_takeaway' : 'ai_practice_error',
+        is_due: false,
+      }),
+    ),
+    makeMockCard(22, {
+      prompt_front: 'resilient',
+      answer_back: 'kiên cường, phục hồi nhanh',
+      deck_name: 'Trang 2 Deck',
+      is_due: false,
+    }),
+  ];
+
+  const seenReviewCardLimits: number[] = [];
+  await page.route('**/api/v1/ai-practice/review-cards**', async (route) => {
+    const req = route.request();
+    if (req.method() !== 'GET') {
+      return route.fallback();
+    }
+    const url = new URL(req.url());
+    const limit = Number(url.searchParams.get('limit') ?? '20');
+    seenReviewCardLimits.push(limit);
+    const dueOnly = url.searchParams.get('due_only') === 'true';
+    const deckFilter = url.searchParams.get('deck_name');
+    const cursor = url.searchParams.get('cursor');
+
+    let filtered = serverCards;
+    if (dueOnly) {
+      filtered = filtered.filter((c) => c.status === 'active' && c.is_due);
+    }
+    if (deckFilter) {
+      filtered = filtered.filter(
+        (c) => (c.deck_name ?? '').toLowerCase() === deckFilter.toLowerCase(),
+      );
+    }
+    const offset = cursor === 'page2' ? 20 : 0;
+    const slice = filtered.slice(offset, offset + limit);
+    const nextCursor = offset + limit < filtered.length ? 'page2' : null;
+    return route.fulfill({
+      json: {
+        items: slice,
+        next_cursor: nextCursor,
+        summary: {
+          due_count: serverCards.filter((c) => c.status === 'active' && c.is_due).length,
+          active_count: serverCards.filter((c) => c.status === 'active').length,
+          mastered_count: 0,
+          archived_count: serverCards.filter((c) => c.status === 'archived').length,
+          long_term_mastered_count: 0,
+          learning_count: serverCards.filter((c) => c.status === 'active').length,
+          box_counts: { box_1: serverCards.length, box_2: 0, box_3: 0, box_4: 0, box_5: 0 },
+          fsrs_counts: {
+            new_count: serverCards.length,
+            learning_count: 0,
+            relearning_count: 0,
+            review_count: 0,
+          },
+        },
+      },
+    });
+  });
+
+  // 1. Cold deep-link ?den-han=1 with only 1 due card out of 22 total cards across 2 pages
+  await page.goto(`/student/on-tap?ho-so=${enrollment.id}&den-han=1`);
+  const decksBar = page.getByTestId('vocab-decks-bar');
+  await expect(decksBar).toBeVisible();
+  await expect(decksBar).toContainText('IELTS Reading');
+  await expect(decksBar).toContainText('Lỗi nói AI');
+  await expect(decksBar).toContainText('Trang 2 Deck');
+  expect(seenReviewCardLimits).toContain(100);
+
+  // Switch to MCQ mode on the 1 due card: must render 4 choices, exclude archived distractor, and keep dictionary choice concise
+  await page.getByRole('radio', { name: 'Trắc nghiệm' }).click();
+  const focusCard = page.getByTestId('fsrs-focus-card');
+  const choiceButtons = focusCard.locator('button').filter({ hasText: /^[A-D]/ });
+  await expect(choiceButtons).toHaveCount(4);
+  const choiceTexts = await choiceButtons.allInnerTexts();
+  for (const txt of choiceTexts) {
+    expect(txt).not.toContain('đã lưu trữ không được hiện');
+    expect(txt).not.toContain('Nguồn:');
+  }
+
+  // 2. Cold deep-link ?bo-the=IELTS%20Reading + Refresh (Đồng bộ thẻ) replaces stale cached deck assignments
+  await page.goto(`/student/on-tap?ho-so=${enrollment.id}&bo-the=IELTS%20Reading`);
+  await expect(decksBar).toContainText('Trang 2 Deck');
+  serverCards = serverCards.map((c) =>
+    c.deck_name === 'Trang 2 Deck' ? { ...c, deck_name: 'Renamed Server Deck' } : c,
+  );
+  await page.getByRole('button', { name: 'Đồng bộ thẻ' }).click();
+  await expect(decksBar).toContainText('Renamed Server Deck');
+  await expect(decksBar).not.toContainText('Trang 2 Deck');
+
+  // 3. Mobile 390x844 + Dark Mode WordLookupPopover geometry & direct save + Ctrl+K inline WordLookupCard
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&phien=${readingSessionId}`);
+  await page.evaluate(() => {
+    document.documentElement.classList.add('dark');
+    document.documentElement.setAttribute('data-theme', 'dark');
+  });
+  await page.locator('[data-lookup-token="affect"]').first().click();
+  const lookupPopover = page.getByTestId('word-lookup-popover');
+  await expect(lookupPopover).toBeVisible();
+  await expect(page.getByTestId('word-lookup-scroll-body')).toBeVisible();
+  await expect(page.getByTestId('word-lookup-footer')).toBeVisible();
+  const mobilePopoverMetrics = await page.evaluate(() => {
+    const pop = document.querySelector('[data-testid="word-lookup-popover"]');
+    const scroll = document.querySelector('[data-testid="word-lookup-scroll-body"]');
+    const footer = document.querySelector('[data-testid="word-lookup-footer"]');
+    const btn = document.querySelector('[data-testid="word-lookup-save-btn"]');
+    if (!pop || !scroll || !footer || !btn) return null;
+    const pr = pop.getBoundingClientRect();
+    const sr = scroll.getBoundingClientRect();
+    const fr = footer.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    return {
+      footerOutsideScroll: !scroll.contains(footer),
+      popoverOverflowY: getComputedStyle(pop).overflowY,
+      scrollOverflowY: getComputedStyle(scroll).overflowY,
+      gapBetweenScrollAndFooterPx: Math.round(Math.abs(fr.top - sr.bottom)),
+      popoverWithinViewportX: pr.left >= 0 && pr.right <= window.innerWidth + 1,
+      saveBtnInViewport: br.top >= 0 && br.bottom <= window.innerHeight + 1,
+    };
+  });
+  expect(mobilePopoverMetrics).toEqual({
+    footerOutsideScroll: true,
+    popoverOverflowY: 'hidden',
+    scrollOverflowY: 'auto',
+    gapBetweenScrollAndFooterPx: 0,
+    popoverWithinViewportX: true,
+    saveBtnInViewport: true,
+  });
+  await page.getByTestId('word-lookup-save-btn').click();
+  await expect(page.getByTestId('word-lookup-save-btn')).toContainText('Đã lưu vào sổ từ');
+  await page.keyboard.press('Escape');
+
+  // Ctrl+K inline WordLookupCard in Dark Mode renders without scrollBody wrapper
+  await page.keyboard.press('Control+k');
+  const quickInput = page.locator('#learner-quick-search-input');
+  await expect(quickInput).toBeVisible();
+  await quickInput.fill('affect');
+  await page.keyboard.press('Enter');
+  const inlineCard = page
+    .getByTestId('command-palette-dictionary-section')
+    .getByTestId('word-lookup-card');
+  await expect(inlineCard).toBeVisible();
+  await expect(inlineCard.getByTestId('word-lookup-scroll-body')).toHaveCount(0);
+  await expect(inlineCard.getByTestId('word-lookup-footer')).toBeVisible();
+});

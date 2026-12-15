@@ -1063,15 +1063,30 @@ export function formatDictionaryPosLabel(pos: string): string {
 export function mergeCustomDeckNames(
   existing: readonly string[],
   incoming: readonly string[],
+  preferIncomingCasing = false,
 ): string[] {
-  const seen = new Set<string>();
+  const indexByKey = new Map<string, number>();
   const merged: string[] = [];
-  for (const raw of [...existing, ...incoming]) {
+  for (const raw of existing) {
     const clean = raw.trim().slice(0, 80);
     if (!clean) continue;
     const key = clean.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (indexByKey.has(key)) continue;
+    indexByKey.set(key, merged.length);
+    merged.push(clean);
+  }
+  for (const raw of incoming) {
+    const clean = raw.trim().slice(0, 80);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx !== undefined) {
+      if (preferIncomingCasing && merged[existingIdx] !== clean) {
+        merged[existingIdx] = clean;
+      }
+      continue;
+    }
+    indexByKey.set(key, merged.length);
     merged.push(clean);
   }
   return merged;
@@ -1102,14 +1117,6 @@ export function buildVocabDeckList(
   ];
 
   const customCounts = new Map<string, { displayName: string; count: number }>();
-  for (const name of customDecks) {
-    const trimmed = name.trim().slice(0, 80);
-    if (!trimmed || normalizeAutoDeckAlias(trimmed) !== null) continue;
-    const key = trimmed.toLowerCase();
-    if (!customCounts.has(key)) {
-      customCounts.set(key, { displayName: trimmed, count: 0 });
-    }
-  }
   for (const card of cards) {
     const trimmed = card.deck_name?.trim().slice(0, 80) ?? '';
     if (!trimmed || normalizeAutoDeckAlias(trimmed) !== null) continue;
@@ -1119,6 +1126,14 @@ export function buildVocabDeckList(
       prev.count += 1;
     } else {
       customCounts.set(key, { displayName: trimmed, count: 1 });
+    }
+  }
+  for (const name of customDecks) {
+    const trimmed = name.trim().slice(0, 80);
+    if (!trimmed || normalizeAutoDeckAlias(trimmed) !== null) continue;
+    const key = trimmed.toLowerCase();
+    if (!customCounts.has(key)) {
+      customCounts.set(key, { displayName: trimmed, count: 0 });
     }
   }
 
@@ -1234,7 +1249,8 @@ export function buildReviewCardPayloadFromDictionary(input: {
   const promptFront = frontParts.join(' ').slice(0, 500);
 
   const meaningLines: string[] = [];
-  const posPrefix = input.entry.pos && input.entry.pos !== 'term' ? `(${input.entry.pos}) ` : '';
+  const localizedPos = formatDictionaryPosLabel(input.entry.pos);
+  const posPrefix = localizedPos ? `(${localizedPos}) ` : '';
   meaningLines.push(`${posPrefix}${input.entry.primary_meaning_vi.trim()}`);
 
   const topCollocation = input.entry.collocations[0];

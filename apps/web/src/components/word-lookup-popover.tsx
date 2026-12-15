@@ -1001,127 +1001,142 @@ export function SelectionTranslateWrapper({
                   role="dialog"
                   aria-label="Dịch đoạn tiếng Anh đã chọn"
                   data-testid="selection-translate-popover"
-                  className="flex max-h-[75dvh] w-[min(360px,calc(100vw-24px))] flex-col gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-popover p-4 shadow-lg"
+                  className="flex max-h-[75dvh] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-border bg-popover p-0 shadow-lg"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                      <IconLanguage
-                        size={16}
-                        stroke={1.8}
-                        className="shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
-                      <span>Dịch đoạn đã chọn</span>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="-mt-1 -mr-1 min-h-11 min-w-11 shrink-0 rounded-full"
-                      aria-label="Đóng khung dịch đoạn"
-                      onClick={dismiss}
-                    >
-                      <IconX stroke={1.8} aria-hidden="true" />
-                    </Button>
-                  </div>
-
-                  <p className="m-0 line-clamp-3 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                    “{selectionState.text}”
-                  </p>
-
-                  {loading ? (
-                    <div
-                      className="flex flex-col gap-2"
-                      aria-busy="true"
-                      data-testid="selection-translate-loading"
-                    >
-                      <Skeleton className="h-4 w-full" />
-                      <Skeleton className="h-4 w-5/6" />
-                      <Skeleton className="h-10 w-full rounded-xl" />
-                    </div>
-                  ) : loadError ? (
-                    <p className="m-0 text-xs text-status-danger-fg" role="alert">
-                      {loadError}
-                    </p>
-                  ) : translation ? (
-                    <>
-                      <div className="flex flex-col gap-1">
-                        <span className="text-xs font-semibold text-muted-foreground">
-                          Bản dịch tiếng Việt
-                        </span>
-                        <p
-                          className="m-0 text-sm leading-relaxed font-medium text-foreground"
-                          data-testid="selection-translate-vi"
-                        >
-                          {translation.translated_vi}
-                        </p>
+                  <div
+                    className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4"
+                    data-testid="selection-translate-scroll-body"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <IconLanguage
+                          size={16}
+                          stroke={1.8}
+                          className="shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                        <span>Dịch đoạn đã chọn</span>
                       </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="-mt-1 -mr-1 min-h-11 min-w-11 shrink-0 rounded-full"
+                        aria-label="Đóng khung dịch đoạn"
+                        onClick={dismiss}
+                      >
+                        <IconX stroke={1.8} aria-hidden="true" />
+                      </Button>
+                    </div>
 
-                      {translation.key_phrases.length > 0 && (
-                        <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5">
+                    <p className="m-0 line-clamp-3 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                      “{selectionState.text}”
+                    </p>
+
+                    {loading ? (
+                      <div
+                        className="flex flex-col gap-2"
+                        aria-busy="true"
+                        data-testid="selection-translate-loading"
+                      >
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-5/6" />
+                        <Skeleton className="h-10 w-full rounded-xl" />
+                      </div>
+                    ) : loadError ? (
+                      <p className="m-0 text-xs text-status-danger-fg" role="alert">
+                        {loadError}
+                      </p>
+                    ) : translation ? (
+                      <>
+                        <div className="flex flex-col gap-1">
                           <span className="text-xs font-semibold text-muted-foreground">
-                            Cụm từ nổi bật
+                            Bản dịch tiếng Việt
                           </span>
-                          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
-                            {translation.key_phrases.map((kp) => (
-                              <li key={kp.phrase} className="flex flex-wrap items-baseline gap-1.5">
-                                <span className="font-semibold text-foreground">{kp.phrase}</span>
-                                <span className="text-muted-foreground">({kp.meaning_vi})</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {translation.grammar_note_vi && (
-                        <div className="flex flex-col gap-1 rounded-xl border border-[color:var(--learner-accent-border)] bg-learner-accent-soft/60 px-3 py-2 text-xs">
-                          <span className="font-semibold text-[color:var(--learner-accent-ink)]">
-                            Ghi chú ngữ pháp
-                          </span>
-                          <p className="m-0 leading-relaxed text-foreground">
-                            {translation.grammar_note_vi}
+                          <p
+                            className="m-0 text-sm leading-relaxed font-medium text-foreground"
+                            data-testid="selection-translate-vi"
+                          >
+                            {translation.translated_vi}
                           </p>
                         </div>
-                      )}
 
-                      {enrollmentId && !savedCardId && (
-                        <div className="flex flex-col gap-1.5">
-                          <label
-                            htmlFor={deckSelectId}
-                            className="text-xs font-medium text-muted-foreground"
-                          >
-                            Bộ thẻ (tùy chọn)
-                          </label>
-                          <NativeSelect
-                            id={deckSelectId}
-                            value={selectedDeck}
-                            disabled={saving}
-                            onChange={(event) => setSelectedDeck(event.target.value)}
-                            className="min-h-10 text-xs"
-                          >
-                            <option value="">Sổ tay chung</option>
-                            {deckChoices.map((deck) => (
-                              <option key={deck} value={deck}>
-                                {deck}
-                              </option>
-                            ))}
-                            <option value={CREATE_NEW_DECK_VALUE}>Tạo bộ thẻ mới…</option>
-                          </NativeSelect>
-                          {selectedDeck === CREATE_NEW_DECK_VALUE && (
-                            <Input
-                              type="text"
-                              maxLength={80}
-                              value={newDeckDraft}
+                        {translation.key_phrases.length > 0 && (
+                          <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5">
+                            <span className="text-xs font-semibold text-muted-foreground">
+                              Cụm từ nổi bật
+                            </span>
+                            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
+                              {translation.key_phrases.map((kp) => (
+                                <li
+                                  key={kp.phrase}
+                                  className="flex flex-wrap items-baseline gap-1.5"
+                                >
+                                  <span className="font-semibold text-foreground">{kp.phrase}</span>
+                                  <span className="text-muted-foreground">({kp.meaning_vi})</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {translation.grammar_note_vi && (
+                          <div className="flex flex-col gap-1 rounded-xl border border-[color:var(--learner-accent-border)] bg-learner-accent-soft/60 px-3 py-2 text-xs">
+                            <span className="font-semibold text-[color:var(--learner-accent-ink)]">
+                              Ghi chú ngữ pháp
+                            </span>
+                            <p className="m-0 leading-relaxed text-foreground">
+                              {translation.grammar_note_vi}
+                            </p>
+                          </div>
+                        )}
+
+                        {enrollmentId && !savedCardId && (
+                          <div className="flex flex-col gap-1.5">
+                            <label
+                              htmlFor={deckSelectId}
+                              className="text-xs font-medium text-muted-foreground"
+                            >
+                              Bộ thẻ (tùy chọn)
+                            </label>
+                            <NativeSelect
+                              id={deckSelectId}
+                              value={selectedDeck}
                               disabled={saving}
-                              onChange={(event) => setNewDeckDraft(event.target.value)}
-                              placeholder="Tên bộ thẻ mới"
-                              aria-label="Tên bộ thẻ mới"
+                              onChange={(event) => setSelectedDeck(event.target.value)}
                               className="min-h-10 text-xs"
-                            />
-                          )}
-                        </div>
-                      )}
+                            >
+                              <option value="">Sổ tay chung</option>
+                              {deckChoices.map((deck) => (
+                                <option key={deck} value={deck}>
+                                  {deck}
+                                </option>
+                              ))}
+                              <option value={CREATE_NEW_DECK_VALUE}>Tạo bộ thẻ mới…</option>
+                            </NativeSelect>
+                            {selectedDeck === CREATE_NEW_DECK_VALUE && (
+                              <Input
+                                type="text"
+                                maxLength={80}
+                                value={newDeckDraft}
+                                disabled={saving}
+                                onChange={(event) => setNewDeckDraft(event.target.value)}
+                                placeholder="Tên bộ thẻ mới"
+                                aria-label="Tên bộ thẻ mới"
+                                className="min-h-10 text-xs"
+                              />
+                            )}
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
 
+                  {!loading && !loadError && translation && (
+                    <div
+                      className="flex shrink-0 flex-col gap-2 border-t border-border/70 bg-popover px-4 py-3"
+                      data-testid="selection-translate-footer"
+                    >
                       {saveError && (
                         <p className="m-0 text-xs font-medium text-status-danger-fg" role="alert">
                           {saveError}
@@ -1160,8 +1175,8 @@ export function SelectionTranslateWrapper({
                           Chọn hồ sơ học đang hoạt động để lưu vào Sổ tay.
                         </p>
                       )}
-                    </>
-                  ) : null}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

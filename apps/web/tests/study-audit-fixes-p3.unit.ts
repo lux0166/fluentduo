@@ -6,9 +6,15 @@ import {
   buildMcqChoices,
   buildMcqDistractorPool,
   mergeReviewCardPool,
+  normalizeReviewCard,
   type FsrsReviewCardLike,
 } from '../src/learner-fsrs-utils';
-import { buildVocabDeckList, mergeCustomDeckNames } from '../src/lib/dictionary-api';
+import {
+  buildLocalFallbackEntry,
+  buildReviewCardPayloadFromDictionary,
+  buildVocabDeckList,
+  mergeCustomDeckNames,
+} from '../src/lib/dictionary-api';
 import { buildPhraseReviewCardPayload } from '../src/lib/phrase-studio-utils';
 import * as rubricCatalog from '../src/rubric-catalog';
 
@@ -187,9 +193,28 @@ test('NEW-02: Speaking left summary progress bars localize all IELTS and General
     ),
     'Phát âm & Độ rõ tiếng',
   );
+  assert.equal(
+    rubricCatalog.formatCriterionDisplayTitle(
+      'factual_information_locating',
+      'Factual Information & Detail Locating',
+    ),
+    'Định vị thông tin & Dẫn chứng',
+  );
+  assert.equal(
+    rubricCatalog.formatCriterionDisplayTitle(
+      'main_idea_comprehension',
+      'Main Idea & Context Comprehension',
+    ),
+    'Nắm ý chính & Ngữ cảnh',
+  );
+  assert.doesNotMatch(
+    speakingSrc,
+    /Phát âm \(Pronunciation\)/,
+    'Omitted criterion fallback must be pure Vietnamese without English parenthetical',
+  );
 });
 
-test('NEW-03: WordLookupPopover splits scrollable content from fixed footer so scrolled text cannot peek below Save CTA', () => {
+test('NEW-03: WordLookupPopover and SelectionTranslateWrapper split scrollable content from fixed footer so scrolled text cannot peek below Save CTA', () => {
   const popoverSrc = webSrc('components/word-lookup-popover.tsx');
   assert.match(
     popoverSrc,
@@ -206,6 +231,8 @@ test('NEW-03: WordLookupPopover splits scrollable content from fixed footer so s
     /scrollBody \? 'shrink-0 bg-popover px-4 py-3' : 'pt-3'/,
     'WordLookupCard footer must be shrink-0 outside the scroll container when scrollBody is active',
   );
+  assert.match(popoverSrc, /data-testid="selection-translate-scroll-body"/);
+  assert.match(popoverSrc, /data-testid="selection-translate-footer"/);
 });
 
 test('NEW-04: Review deck keeps allDeckItems pool for 1-card MCQ distractors and stable custom deck bar', () => {
@@ -265,10 +292,68 @@ test('NEW-04: Review deck keeps allDeckItems pool for 1-card MCQ distractors and
   assert.equal(updatedPool.length, 4);
   assert.equal(updatedPool.find((c) => c.id === 'c1')?.deck_name, 'Từ vựng Giao tiếp');
 
-  // Verify PracticeReviewDeck wires allDeckItems, buildMcqDistractorPool, and mergeCustomDeckNames
+  // Verify PracticeReviewDeck wires allDeckItems, buildMcqDistractorPool, mergeCustomDeckNames, and multi-page catalog prefetch
   const deckSrc = webSrc('practice-review-deck.tsx');
   assert.match(deckSrc, /const \[allDeckItems, setAllDeckItems\]/);
   assert.match(deckSrc, /buildMcqDistractorPool\(items, allDeckItems\)/);
   assert.match(deckSrc, /buildVocabDeckList\(deckCatalogItems, customDecks\)/);
   assert.match(deckSrc, /mergeCustomDeckNames\(/);
+  assert.match(deckSrc, /collectPages<ReviewCard>/);
+  assert.doesNotMatch(
+    deckSrc,
+    /if\s*\(deckSelection\.kind\s*===\s*'all'\)\s*return;/,
+    'Catalog prefetch must not skip non-deck filtered deep-links like ?den-han=1 or ?ky-nang=...',
+  );
+
+  // Archived cards must not leak as MCQ distractors for active cards
+  const archivedCard: FsrsReviewCardLike & { deck_name: string | null } = {
+    ...mkCard('c-arch', 'obsolete', 'lỗi thời, đã lưu trữ', 'Old Deck'),
+    status: 'archived',
+  };
+  const poolExcludingArchived = buildMcqDistractorPool([c1], [...allDeckItems, archivedCard]);
+  assert.equal(
+    poolExcludingArchived.some((c) => c.id === 'c-arch'),
+    false,
+    'Active study MCQ pool must exclude archived cards from distractors',
+  );
+
+  // Multi-line dictionary review cards must produce concise single-line MCQ choices + localized POS
+  const dictPayload = buildReviewCardPayloadFromDictionary({
+    enrollmentId: 'enr-1',
+    entry: {
+      ...buildLocalFallbackEntry('could'),
+      pos: 'modal verb',
+      primary_meaning_vi: 'có thể (lịch sự, khả năng trong quá khứ)',
+      collocations: [{ phrase: 'could you please', meaning_vi: 'bạn vui lòng ... được không' }],
+      vietnamese_pitfall: 'Sau "could" luôn dùng động từ nguyên mẫu không "to".',
+    },
+    sourceLabel: 'Ordering Coffee Like a Local',
+  });
+  assert.match(dictPayload.answer_back, /^\(Động từ khuyết thiếu\) có thể/);
+  assert.doesNotMatch(dictPayload.answer_back, /\(modal verb\)/);
+  const normDict = normalizeReviewCard({
+    ...c1,
+    id: 'c-dict',
+    prompt_front: dictPayload.prompt_front,
+    answer_back: dictPayload.answer_back,
+  });
+  assert.equal(
+    normDict.targetAnswer,
+    '(Động từ khuyết thiếu) có thể (lịch sự, khả năng trong quá khứ)',
+  );
+  assert.ok(normDict.explanation.includes('Cụm hay gặp: could you please'));
+  assert.ok(!normDict.targetAnswer.includes('Nguồn:'));
+
+  // Server deck casing upgrades lowercase localStorage names cleanly
+  assert.deepEqual(
+    mergeCustomDeckNames(['ielts reading', 'Từ vựng Giao tiếp'], ['IELTS Reading'], true),
+    ['IELTS Reading', 'Từ vựng Giao tiếp'],
+  );
+
+  // NEW-05 defensive UI guard on PracticeWritingWorkspace for historical DB pronunciation errors
+  const writingSrc = webSrc('practice-writing.tsx');
+  assert.match(
+    writingSrc,
+    /err\.category === 'pronunciation'\s*\?\s*'coherence'\s*:\s*err\.category/,
+  );
 });
