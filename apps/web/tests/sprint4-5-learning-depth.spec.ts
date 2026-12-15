@@ -2136,6 +2136,9 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
   await sentenceNavLink.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/student\/luyen-cau/);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Chép & dịch câu', exact: true }),
+  ).toBeVisible();
   const videoNavLink = navRail.getByRole('link', { name: 'Video & Nói đuổi', exact: true });
   await videoNavLink.focus();
   await expect

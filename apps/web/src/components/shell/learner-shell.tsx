@@ -391,7 +391,7 @@ function LearnerShellInner({
     setSearchOpen(false);
     mainRef.current?.scrollTo({ top: 0 });
     const active = document.activeElement;
-    if (active instanceof HTMLElement && railRef.current?.contains(active)) {
+    if (active instanceof HTMLElement && active === searchButtonRef.current) {
       active.blur();
     }
   }, [pathname]);
