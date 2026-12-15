@@ -110,3 +110,16 @@ test('ISSUE-20: All 6 UI polish fixes (no stray paren space, sticky popover CTA,
     'Reading MCQ radio input must not be clipped to 1px x 1px behind option label',
   );
 });
+
+test('POST-FIX-21: live AI conversation and dictionary calls pass AI_REQUEST_TIMEOUT_MS instead of 10s default', () => {
+  const convSrc = webSrc('practice-conversation.tsx');
+  const dictSrc = webSrc('lib/dictionary-api.ts');
+  assert.ok(
+    (convSrc.match(/timeoutMs:\s*AI_REQUEST_TIMEOUT_MS/g) ?? []).length >= 4,
+    'Expected start, turn, finish, and turn audio calls in practice-conversation.tsx to pass AI_REQUEST_TIMEOUT_MS',
+  );
+  assert.ok(
+    (dictSrc.match(/timeoutMs:\s*AI_REQUEST_TIMEOUT_MS/g) ?? []).length >= 2,
+    'Expected single-word AI lookup and selection translation in dictionary-api.ts to pass AI_REQUEST_TIMEOUT_MS',
+  );
+});

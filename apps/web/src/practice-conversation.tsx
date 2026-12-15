@@ -18,7 +18,7 @@ import {
   IconVolume,
   IconVolumeOff,
 } from '@tabler/icons-react';
-import { listPath, request, useAction, useLoad } from './api';
+import { AI_REQUEST_TIMEOUT_MS, listPath, request, useAction, useLoad } from './api';
 import type { Output } from './api';
 import { convertAudioBlobToWav } from './audio-wav-encoder';
 import { errorMessage } from './copy';
@@ -224,6 +224,7 @@ export function PracticeConversationWorkspace({
       try {
         const res = await request<ConversationAudio>(
           `/ai-practice/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(turnId)}/audio`,
+          { timeoutMs: AI_REQUEST_TIMEOUT_MS },
         );
         const bytes = Uint8Array.from(atob(res.audio_base64), (c) => c.charCodeAt(0));
         const blob = new Blob([bytes], { type: res.mime_type });
@@ -308,6 +309,7 @@ export function PracticeConversationWorkspace({
           '/ai-practice/conversations',
           {
             method: 'POST',
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
             body: {
               enrollment_id: enrollmentId,
               scenario_kind: resolved.scenario_kind,
@@ -340,6 +342,7 @@ export function PracticeConversationWorkspace({
           `/ai-practice/conversations/${encodeURIComponent(activeConv.id)}/turns`,
           {
             method: 'POST',
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
             body: {
               content_text: clean,
               input_modality: modality,
@@ -624,7 +627,7 @@ export function PracticeConversationWorkspace({
       async () => {
         const finished = await finishAction.send<ConversationView>(
           `/ai-practice/conversations/${encodeURIComponent(activeConv.id)}/finish`,
-          { method: 'POST', body: {} },
+          { method: 'POST', body: {}, timeoutMs: AI_REQUEST_TIMEOUT_MS },
           true,
         );
         setActiveConv(finished);

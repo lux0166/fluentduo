@@ -1,4 +1,4 @@
-import { ApiError, request } from '@/api';
+import { AI_REQUEST_TIMEOUT_MS, ApiError, request } from '@/api';
 import type { Input, Output } from '@/api';
 import type { Skill } from '@/assessment-data';
 
@@ -705,7 +705,7 @@ export async function lookupDictionaryWord(
   try {
     const res = await request<DictionaryEntry>(
       `/ai-practice/dictionary?word=${encodeURIComponent(clean)}`,
-      signal ? { signal } : {},
+      { timeoutMs: AI_REQUEST_TIMEOUT_MS, ...(signal ? { signal } : {}) },
     );
     if (res && typeof res.word === 'string' && typeof res.primary_meaning_vi === 'string') {
       const enriched = enrichWithLocalConfusable(res);
@@ -828,6 +828,7 @@ export async function translateSelection(
       '/ai-practice/dictionary/translate-selection',
       {
         method: 'POST',
+        timeoutMs: AI_REQUEST_TIMEOUT_MS,
         body: {
           text: cleanText,
           ...(cleanContext ? { context_sentence: cleanContext } : {}),
