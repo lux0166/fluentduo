@@ -2624,7 +2624,7 @@ const RAW_CURATED_LEXICON: readonly CuratedLexiconEntry[] = [
         definition_vi: 'Ảnh hưởng mạnh mẽ mà một hành động hoặc chính sách tạo ra.',
         example_en: 'Daily shadowing has a direct impact on spoken rhythm and clarity.',
         example_vi:
-          'Luyện nói đuổi hằng ngày tạo tác động trực tiếp lên nhịp điệu và độ rõ khi nói.',
+          'Luyện Shadowing hằng ngày tạo tác động trực tiếp lên nhịp điệu và độ rõ khi nói.',
       },
     ],
     collocations: [

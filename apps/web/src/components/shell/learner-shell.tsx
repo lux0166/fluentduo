@@ -127,10 +127,10 @@ const QUICK_DESTINATIONS = [
     keywords: 'cum tu thuc chien collocations phrasal verbs verb patterns sentence starters',
   },
   {
-    label: 'Video & Nói đuổi (4 chế độ)',
+    label: 'Video & Shadowing (4 chế độ)',
     tag: 'Video',
     to: '/student/video',
-    keywords: 'video noi duoi shadowing nghe chep phu de',
+    keywords: 'video shadowing nghe chep phu de luyen noi',
   },
   {
     label: 'Luyện nói với AI (Nhập vai & IELTS)',

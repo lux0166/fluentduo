@@ -108,7 +108,7 @@ export function StudentVideoShadowingPage({ enrollment }: { enrollment: Enrollme
     <StudentPracticeGate enrollment={enrollment}>
       <div className="flex flex-col gap-5 practice-shell">
         <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-          Video &amp; Nói đuổi
+          Video &amp; Shadowing
         </h1>
         <Suspense fallback={<LoadState />}>
           <VideoShadowingStudio

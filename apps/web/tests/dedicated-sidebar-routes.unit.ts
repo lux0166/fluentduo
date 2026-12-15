@@ -34,7 +34,7 @@ test('LEARNER_DESKTOP_NAV_GROUPS organizes 12 dedicated learner routes into 3 cl
       ['/student/tu-luyen', 'Luyện 4 kỹ năng'],
       ['/student/luyen-cau', 'Chép & dịch câu'],
       ['/student/cum-tu', 'Cụm từ thực chiến'],
-      ['/student/video', 'Video & Nói đuổi'],
+      ['/student/video', 'Video & Shadowing'],
       ['/student/luyen-noi', 'Luyện nói với AI'],
       ['/student/on-tap', 'Ôn tập & Sổ tay'],
       ['/student/de-thi', 'Thi & Luyện đề'],
@@ -248,4 +248,21 @@ test('P3-3 & clean architecture guards: font-sans on Vietnamese gloss box and ze
     shellSrc.includes('onFocus={() => setCollapsedNavTarget(null)}'),
     'Keyboard focus returning to rail nav must clear collapsed-after-click latch',
   );
+
+  // Guard against awkward Vietnamese calques ("nói đuổi" / "đọc đuổi") in learner Video & Shadowing UI
+  for (const relPath of [
+    'components/shell/learner-shell-nav.ts',
+    'components/shell/learner-shell.tsx',
+    'lib/video-shadowing-utils.ts',
+    'student-practice-studios.tsx',
+    'student.tsx',
+    'video-shadowing-studio.tsx',
+  ]) {
+    const fileContent = readFileSync(resolve(srcRoot, relPath), 'utf8');
+    assert.equal(
+      /nói đuổi|đọc đuổi/i.test(fileContent),
+      false,
+      `${relPath} must use Shadowing rather than "nói đuổi"/"đọc đuổi"`,
+    );
+  }
 });

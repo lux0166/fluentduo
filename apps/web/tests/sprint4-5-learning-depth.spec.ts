@@ -26,7 +26,7 @@ const enrollment = {
   mentor_id: teacherId,
   course_id: uid(14),
   student_display_name: studentUser.display_name,
-  course_title_snapshot: 'IELTS Giao tiếp & Nói đuổi 1–1',
+  course_title_snapshot: 'IELTS Giao tiếp & Shadowing 1–1',
   agreed_price_vnd: 9_600_000,
   package_units_snapshot: 12,
   status: 'active',
@@ -113,7 +113,7 @@ const DICTIONARY_ENTRIES: Record<string, MockDictionaryEntry> = {
         pos: 'noun',
         definition_vi: 'Kết quả hoặc thay đổi tạo ra bởi một nguyên nhân.',
         example_en: 'Daily shadowing has a clear effect on fluency.',
-        example_vi: 'Nói đuổi hằng ngày tạo hiệu quả rõ rệt cho độ trôi chảy.',
+        example_vi: 'Shadowing hằng ngày tạo hiệu quả rõ rệt cho độ trôi chảy.',
       },
     ],
     collocations: [{ phrase: 'have an effect on', meaning_vi: 'có tác động lên' }],
@@ -1929,11 +1929,11 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
   // Video Shadowing Studio via dedicated sidebar link -> /student/video
   await page
     .locator('.learner-fleet-rail nav.nav-dock')
-    .getByRole('link', { name: 'Video & Nói đuổi', exact: true })
+    .getByRole('link', { name: 'Video & Shadowing', exact: true })
     .click();
   await expect(page).toHaveURL(/\/student\/video/);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Video & Nói đuổi', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Video & Shadowing', exact: true }),
   ).toBeVisible();
   await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   await expect(page.getByTestId('video-shadowing-studio')).toBeVisible();
@@ -1941,7 +1941,7 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
     'Chép chính tả',
   );
   await expect(page.getByTestId('video-progress-bars-teacher-cafe-order')).toContainText(
-    'Nói đuổi',
+    'Shadowing',
   );
   await expect(page.getByTestId('video-progress-bars-teacher-cafe-order')).toContainText('Xếp câu');
   await expect(page.getByTestId('video-progress-bars-teacher-cafe-order')).toContainText(
@@ -2105,7 +2105,7 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
   for (const [linkLabel, expectedUrlPart, expectedH1] of [
     ['Chép & dịch câu', '/student/luyen-cau', 'Chép & dịch câu'],
     ['Cụm từ thực chiến', '/student/cum-tu', 'Cụm từ thực chiến'],
-    ['Video & Nói đuổi', '/student/video', 'Video & Nói đuổi'],
+    ['Video & Shadowing', '/student/video', 'Video & Shadowing'],
     ['Luyện nói với AI', '/student/luyen-noi', 'Luyện nói với AI'],
     ['Ôn tập & Sổ tay', '/student/on-tap', 'Ôn tập & Sổ tay'],
     ['Thi & Luyện đề', '/student/de-thi', 'Thi & Luyện đề'],
@@ -2139,7 +2139,7 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
   await expect(
     page.getByRole('heading', { level: 1, name: 'Chép & dịch câu', exact: true }),
   ).toBeVisible();
-  const videoNavLink = navRail.getByRole('link', { name: 'Video & Nói đuổi', exact: true });
+  const videoNavLink = navRail.getByRole('link', { name: 'Video & Shadowing', exact: true });
   await videoNavLink.focus();
   await expect
     .poll(async () =>

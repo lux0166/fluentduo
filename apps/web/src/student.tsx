@@ -1821,8 +1821,8 @@ export function StudentArea({ user }: { user: User }) {
             <EnrollmentArea
               scope="student:video"
               heading={{
-                title: 'Video & Nói đuổi',
-                description: 'Luyện nghe, nói đuổi, xếp câu và trắc nghiệm theo video.',
+                title: 'Video & Shadowing',
+                description: 'Luyện nghe, Shadowing, xếp câu và trắc nghiệm theo video.',
               }}
               resetParamsOnEnrollmentChange={['clip']}
             >

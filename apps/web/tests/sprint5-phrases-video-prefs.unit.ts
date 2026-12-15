@@ -182,8 +182,13 @@ test('video-shadowing-utils filters by CEFR, sorts teacher-assigned first, and b
   );
   assert.deepEqual([...VIDEO_PLAYBACK_SPEEDS], [0.75, 1, 1.15]);
   assert.deepEqual(
-    VIDEO_DRILL_MODES.map((m) => m.id),
-    ['dictation', 'shadowing', 'sentence_builder', 'comprehension'],
+    VIDEO_DRILL_MODES.map((m) => [m.id, m.label]),
+    [
+      ['dictation', 'Chép chính tả'],
+      ['shadowing', 'Shadowing'],
+      ['sentence_builder', 'Xếp câu'],
+      ['comprehension', 'Trắc nghiệm'],
+    ],
   );
 
   const clips = [

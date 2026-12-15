@@ -17,7 +17,7 @@ export const VIDEO_PLAYBACK_SPEEDS: readonly VideoPlaybackSpeed[] = [0.75, 1, 1.
 
 export const VIDEO_DRILL_MODES: ReadonlyArray<{ id: VideoDrillMode; label: string }> = [
   { id: 'dictation', label: 'Chép chính tả' },
-  { id: 'shadowing', label: 'Nói đuổi' },
+  { id: 'shadowing', label: 'Shadowing' },
   { id: 'sentence_builder', label: 'Xếp câu' },
   { id: 'comprehension', label: 'Trắc nghiệm' },
 ];

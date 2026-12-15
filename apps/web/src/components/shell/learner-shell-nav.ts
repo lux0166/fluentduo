@@ -48,7 +48,7 @@ export const LEARNER_DESKTOP_NAV_GROUPS: readonly LearnerDesktopNavGroup[] = [
       { to: '/student/tu-luyen', label: 'Luyện 4 kỹ năng', iconKey: 'sparkles' },
       { to: '/student/luyen-cau', label: 'Chép & dịch câu', iconKey: 'headphones' },
       { to: '/student/cum-tu', label: 'Cụm từ thực chiến', iconKey: 'book' },
-      { to: '/student/video', label: 'Video & Nói đuổi', iconKey: 'video' },
+      { to: '/student/video', label: 'Video & Shadowing', iconKey: 'video' },
       { to: '/student/luyen-noi', label: 'Luyện nói với AI', iconKey: 'microphone' },
       { to: '/student/on-tap', label: 'Ôn tập & Sổ tay', iconKey: 'cards' },
       { to: '/student/de-thi', label: 'Thi & Luyện đề', iconKey: 'exam' },

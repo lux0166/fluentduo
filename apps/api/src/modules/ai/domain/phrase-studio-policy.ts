@@ -935,7 +935,8 @@ const CURATED_PHRASE_MODULES: readonly CuratedPhraseModule[] = [
         meaning_vi: 'đề xuất, giới thiệu nên làm gì',
         ipa: '/ˌrekəˈmend/',
         example_en: 'I strongly recommend shadowing short dialogues for ten minutes a day.',
-        example_vi: 'Mình rất khuyến nghị luyện nói đuổi các đoạn hội thoại ngắn 10 phút mỗi ngày.',
+        example_vi:
+          'Mình rất khuyến nghị luyện Shadowing các đoạn hội thoại ngắn 10 phút mỗi ngày.',
         vietnamese_trap_vi:
           'Không nói "recommend you to shadow"; dùng "recommend shadowing" hoặc "recommend that you shadow".',
       },
@@ -1296,7 +1297,7 @@ const CURATED_PHRASE_MODULES: readonly CuratedPhraseModule[] = [
         meaning_vi: 'Ngay cả khi / Mặc dù,',
         ipa: '/ˈiːvən ðəʊ/',
         example_en: 'Even though the speaker talked fast, shadowing helped me catch the rhythm.',
-        example_vi: 'Dù người nói khá nhanh, luyện nói đuổi giúp mình bắt kịp nhịp điệu.',
+        example_vi: 'Dù người nói khá nhanh, luyện Shadowing giúp mình bắt kịp nhịp điệu.',
         vietnamese_trap_vi: 'Không thêm "but" ở mệnh đề thứ hai.',
       },
     ],
@@ -1420,7 +1421,7 @@ const CURATED_PHRASE_MODULES: readonly CuratedPhraseModule[] = [
         example_en:
           'This explains why shadowing improves both listening speed and natural intonation.',
         example_vi:
-          'Điều này lý giải vì sao nói đuổi cải thiện cả tốc độ nghe lẫn ngữ điệu tự nhiên.',
+          'Điều này lý giải vì sao Shadowing cải thiện cả tốc độ nghe lẫn ngữ điệu tự nhiên.',
         vietnamese_trap_vi: 'Sau "why" giữ trật tự câu trần thuật (S + V), không đảo trợ động từ.',
       },
     ],

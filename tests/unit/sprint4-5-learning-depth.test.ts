@@ -958,7 +958,7 @@ test('AiLearningStudioService merges teacher-assigned video clips first and pers
     cefr_level: 'B1',
     topic: 'Công sở',
     duration_seconds: 65,
-    teacher_note: 'Nói đuổi 2 lượt rồi làm chép chính tả.',
+    teacher_note: 'Shadowing 2 lượt rồi làm chép chính tả.',
     segments: [
       {
         start_sec: 0,
@@ -991,11 +991,20 @@ test('AiLearningStudioService merges teacher-assigned video clips first and pers
   // P3-1: teacher-assigned video title_vi MUST be row.title (never duplicated teacher_note)
   assert.equal(assigned.title, 'Daily Standup Update');
   assert.equal(assigned.title_vi, 'Daily Standup Update');
-  assert.equal(assigned.teacher_note, 'Nói đuổi 2 lượt rồi làm chép chính tả.');
+  assert.equal(assigned.teacher_note, 'Shadowing 2 lượt rồi làm chép chính tả.');
   const videoNotifQuery = executedVideoQueries.find((q) =>
     q.sql.includes('INSERT INTO notifications'),
   );
   assert.ok(videoNotifQuery, 'assignVideoDrill must insert a student notification');
+  assert.ok(
+    videoNotifQuery.params.some((p) => typeof p === 'string' && p.includes('Shadowing')),
+    'assignVideoDrill notification copy must use Shadowing',
+  );
+  assert.equal(
+    videoNotifQuery.params.some((p) => typeof p === 'string' && /nói đuổi|đọc đuổi/i.test(p)),
+    false,
+    'assignVideoDrill notification copy must not contain "nói đuổi"/"đọc đuổi"',
+  );
   assert.ok(
     videoNotifQuery.params.includes(
       `/student/video?ho-so=${ENROLLMENT_ID}&clip=${encodeURIComponent('custom-standup-clip')}`,

@@ -542,7 +542,7 @@ export function VideoShadowingStudio({
     const sim = evaluateShadowingSimilarity(activeSegment.text_en, activeSegment.text_en);
     setShadowingResult(sim);
     recordSegmentCompletion('shadowing', 100);
-    setLocalNotice('Đã ghi nhận hoàn thành lượt Nói đuổi cho đoạn này.');
+    setLocalNotice('Đã ghi nhận hoàn thành lượt Shadowing cho đoạn này.');
   }
 
   function handleCheckSentenceBuilder() {
@@ -603,7 +603,7 @@ export function VideoShadowingStudio({
     return (
       <section
         className="flex min-w-0 flex-col gap-4"
-        aria-label="Luyện nghe và Nói đuổi theo video"
+        aria-label="Luyện nghe và Shadowing theo video"
         data-testid="video-drill-player"
       >
         {localNotice && <Notice>{localNotice}</Notice>}
@@ -992,10 +992,10 @@ export function VideoShadowingStudio({
                         )}
                         <span>
                           {isListeningMic
-                            ? 'Dừng nói đuổi'
+                            ? 'Dừng Shadowing'
                             : speechRecSupported
-                              ? 'Bắt đầu Nói đuổi'
-                              : 'Nói đuổi (Micro)'}
+                              ? 'Bắt đầu Shadowing'
+                              : 'Shadowing (Micro)'}
                         </span>
                       </Button>
 
@@ -1017,7 +1017,7 @@ export function VideoShadowingStudio({
                         onClick={handleShadowingSelfCheck}
                       >
                         <IconCheck data-icon="inline-start" aria-hidden="true" />
-                        <span>Đã đọc đuổi trôi chảy</span>
+                        <span>Đã Shadowing trôi chảy</span>
                       </Button>
                     </div>
 
@@ -1443,7 +1443,7 @@ export function VideoShadowingStudio({
   return (
     <section
       className="flex min-w-0 flex-col gap-4"
-      aria-label="Video luyện nghe và nói đuổi"
+      aria-label="Video luyện nghe và Shadowing"
       data-testid="video-shadowing-studio"
     >
       {localNotice && <Notice>{localNotice}</Notice>}
@@ -1566,7 +1566,7 @@ export function VideoShadowingStudio({
                         onClick={() => openClip(clip, 'shadowing')}
                       >
                         <IconMicrophone data-icon="inline-start" aria-hidden="true" />
-                        <span>Nói đuổi</span>
+                        <span>Shadowing</span>
                       </Button>
                       <Button
                         type="button"
