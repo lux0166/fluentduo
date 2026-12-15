@@ -637,6 +637,11 @@ export function VideoShadowingStudio({
                       Giáo viên giao
                     </Badge>
                   )}
+                  {!embed && (
+                    <Badge variant="outline" data-testid="video-audio-sample-badge">
+                      Audio mẫu kèm phụ đề đồng bộ
+                    </Badge>
+                  )}
                 </div>
                 <h2 className="m-0 text-lg font-semibold tracking-tight text-foreground">
                   {activeClip.title_vi || activeClip.title}

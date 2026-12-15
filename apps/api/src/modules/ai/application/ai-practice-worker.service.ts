@@ -264,28 +264,47 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     }
 
     const promptMessages = buildPracticePromptGenerationMessages(context);
-    let generated: StructuredJsonResult<
-      ReadingPromptStored | WritingPromptStored | ListeningPromptStored | SpeakingPromptStored
-    >;
-    try {
-      generated = await this.providers.generateStructuredJson({
-        ...promptMessages,
-        modelTier: 'fast',
-        temperature: 0.3,
-        maxRetries: 0,
-        fixtureOutput: () => buildFixturePracticePrompt(context),
-        validate: (raw) =>
-          validatePracticePromptOutput(
-            context.skill,
-            context.difficulty_band,
-            context.writing_task_type,
-            raw,
-            context.speaking_part_kind ?? null,
-          ),
-      });
-    } catch (error) {
-      if (this.shuttingDown) return;
-      const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
+    let generated:
+      | StructuredJsonResult<
+          ReadingPromptStored | WritingPromptStored | ListeningPromptStored | SpeakingPromptStored
+        >
+      | undefined;
+    let lastError: unknown = null;
+    for (let attemptIdx = 0; attemptIdx < 2; attemptIdx += 1) {
+      try {
+        generated = await this.providers.generateStructuredJson({
+          ...promptMessages,
+          modelTier: 'fast',
+          temperature: attemptIdx === 0 ? 0.3 : 0.2,
+          maxRetries: 1,
+          fixtureOutput: () => buildFixturePracticePrompt(context),
+          validate: (raw) =>
+            validatePracticePromptOutput(
+              context.skill,
+              context.difficulty_band,
+              context.writing_task_type,
+              raw,
+              context.speaking_part_kind ?? null,
+            ),
+        });
+        break;
+      } catch (error) {
+        if (this.shuttingDown) return;
+        lastError = error;
+        const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
+        const reason = error instanceof Error ? error.message : 'unknown';
+        const shouldRetry =
+          attemptIdx === 0 &&
+          (code === 'AI_INVALID_OUTPUT' ||
+            (error instanceof AiProviderException && error.retryable));
+        this.logger.warn(
+          `AI practice session ${sessionId} (${context.skill}) generation failed (${code}: ${reason})${shouldRetry ? '; retrying once' : ''}`,
+        );
+        if (!shouldRetry) break;
+      }
+    }
+    if (!generated) {
+      const code = lastError instanceof AiProviderException ? lastError.code : 'AI_PROVIDER_ERROR';
       await this.repo.markSessionFailed(this.db, sessionId, code, leaseToken);
       return;
     }
@@ -437,7 +456,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
           ...promptMessages,
           ...(audioInput && { audioInput }),
           temperature: 0.2,
-          maxRetries: 0,
+          maxRetries: 1,
           fixtureOutput: () =>
             buildFixtureSpeakingAttemptFeedback({
               transcriptText: rawTranscript,
@@ -474,8 +493,13 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       } catch (error) {
         if (this.shuttingDown) return;
         const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-        const isTransient = error instanceof AiProviderException && error.retryable;
-        if (isTransient && claimed.retry_count < 2) {
+        const reason = error instanceof Error ? error.message : 'unknown';
+        const isRetryable =
+          (error instanceof AiProviderException && error.retryable) || code === 'AI_INVALID_OUTPUT';
+        this.logger.warn(
+          `AI speaking attempt ${attemptId} failed (${code}: ${reason}, retry_count=${claimed.retry_count})`,
+        );
+        if (isRetryable && claimed.retry_count < 2) {
           const requeued = await this.repo.requeueAttemptForRetry(
             this.db,
             attemptId,
@@ -614,7 +638,7 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
       graded = await this.providers.generateStructuredJson({
         ...promptMessages,
         temperature: 0.2,
-        maxRetries: 0,
+        maxRetries: 1,
         fixtureOutput: () =>
           buildFixtureWritingAttemptFeedback({
             essayText,
@@ -641,8 +665,13 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (this.shuttingDown) return;
       const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
-      const isTransient = error instanceof AiProviderException && error.retryable;
-      if (isTransient && claimed.retry_count < 2) {
+      const reason = error instanceof Error ? error.message : 'unknown';
+      const isRetryable =
+        (error instanceof AiProviderException && error.retryable) || code === 'AI_INVALID_OUTPUT';
+      this.logger.warn(
+        `AI writing attempt ${attemptId} failed (${code}: ${reason}, retry_count=${claimed.retry_count})`,
+      );
+      if (isRetryable && claimed.retry_count < 2) {
         const requeued = await this.repo.requeueAttemptForRetry(
           this.db,
           attemptId,

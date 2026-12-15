@@ -69,7 +69,7 @@ export const ORIGIN_META: Record<
     label: 'Gợi ý AI',
     shortLabel: 'AI',
     badgeClassName: 'border-transparent bg-learner-teal-soft text-learner-teal',
-    description: 'Đề xuất tự luyện và ôn tập FSRS',
+    description: 'Đề xuất tự luyện và ôn tập thẻ',
   },
   personal: {
     label: 'Tự thêm',

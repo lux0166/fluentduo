@@ -253,7 +253,7 @@ test('computeRubricCriterionPercent, buildHighlightedErrorSegments (XSS-safe), a
     pce_synced: true,
     completed_at: '2026-12-06T03:00:00.000Z',
   });
-  assert.equal(loop.fsrsLabel, '+4 thẻ FSRS mới');
+  assert.equal(loop.fsrsLabel, '+4 thẻ ôn tập mới');
   assert.equal(loop.kgSynced, true);
   assert.equal(loop.pceSynced, true);
   assert.equal(loop.skillEntries.length, 2);

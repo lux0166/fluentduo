@@ -23,6 +23,7 @@ import {
   clampFloatingPopoverPosition,
   countEnglishWords,
   extractSentenceAroundWord,
+  formatDictionaryPosLabel,
   isSelectionTranslatable,
   lookupDictionaryWord,
   normalizeLookupTerm,
@@ -89,24 +90,8 @@ export interface SelectionTranslateWrapperProps {
   onSaved?: ((cardId: string) => void) | undefined;
 }
 
-const POS_LABELS: Readonly<Record<string, string>> = {
-  noun: 'Danh từ',
-  verb: 'Động từ',
-  adj: 'Tính từ',
-  adjective: 'Tính từ',
-  adv: 'Trạng từ',
-  adverb: 'Trạng từ',
-  'phrasal verb': 'Cụm động từ',
-  idiom: 'Thành ngữ',
-  prep: 'Giới từ',
-  preposition: 'Giới từ',
-  conj: 'Liên từ',
-};
-
 function formatPosLabel(pos: string): string {
-  const key = pos.trim().toLowerCase();
-  if (!key || key === 'term') return '';
-  return POS_LABELS[key] ?? pos;
+  return formatDictionaryPosLabel(pos);
 }
 
 function mergeDeckChoices(
@@ -511,34 +496,36 @@ export function WordLookupCard({
         </p>
       )}
 
-      {enrollmentId ? (
-        <Button
-          type="button"
-          variant={savedCardId ? 'outline' : 'default'}
-          disabled={saving || Boolean(savedCardId)}
-          onClick={() => {
-            void handleSave();
-          }}
-          data-testid="word-lookup-save-btn"
-          className="min-h-11 w-full rounded-xl text-xs font-semibold"
-        >
-          {savedCardId ? (
-            <>
-              <IconCheck data-icon="inline-start" stroke={2} aria-hidden="true" />
-              <span>Đã lưu vào sổ từ</span>
-            </>
-          ) : (
-            <>
-              <IconBookmark data-icon="inline-start" stroke={1.8} aria-hidden="true" />
-              <span>{saving ? 'Đang lưu…' : 'Lưu vào sổ từ'}</span>
-            </>
-          )}
-        </Button>
-      ) : (
-        <p className="m-0 text-xs text-muted-foreground">
-          Chọn hồ sơ học đang hoạt động để lưu từ vào sổ tay ôn tập.
-        </p>
-      )}
+      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 border-t border-border/70 bg-popover px-4 py-3">
+        {enrollmentId ? (
+          <Button
+            type="button"
+            variant={savedCardId ? 'outline' : 'default'}
+            disabled={saving || Boolean(savedCardId)}
+            onClick={() => {
+              void handleSave();
+            }}
+            data-testid="word-lookup-save-btn"
+            className="min-h-11 w-full rounded-xl text-xs font-semibold"
+          >
+            {savedCardId ? (
+              <>
+                <IconCheck data-icon="inline-start" stroke={2} aria-hidden="true" />
+                <span>Đã lưu vào sổ từ</span>
+              </>
+            ) : (
+              <>
+                <IconBookmark data-icon="inline-start" stroke={1.8} aria-hidden="true" />
+                <span>{saving ? 'Đang lưu…' : 'Lưu vào sổ từ'}</span>
+              </>
+            )}
+          </Button>
+        ) : (
+          <p className="m-0 text-xs text-muted-foreground">
+            Chọn hồ sơ học đang hoạt động để lưu từ vào sổ tay ôn tập.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

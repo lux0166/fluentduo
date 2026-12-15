@@ -467,6 +467,27 @@ export function buildHighlightedErrorSegments(
   return segments;
 }
 
+export type ExamHubTab = 'assigned' | 'ai' | 'bank' | 'history';
+
+export function resolveDefaultExamHubTab(
+  explicitTabParam: string | null | undefined,
+  counts?: { assigned: number; bank: number; ai: number } | null,
+): ExamHubTab {
+  if (
+    explicitTabParam === 'assigned' ||
+    explicitTabParam === 'ai' ||
+    explicitTabParam === 'bank' ||
+    explicitTabParam === 'history'
+  ) {
+    return explicitTabParam;
+  }
+  if (counts && counts.assigned === 0) {
+    if (counts.bank > 0) return 'bank';
+    if (counts.ai > 0) return 'ai';
+  }
+  return 'assigned';
+}
+
 export function summarizePostSubmitLoop(summary: ExamPostSubmitSummary): {
   fsrsLabel: string;
   kgSynced: boolean;
@@ -487,7 +508,7 @@ export function summarizePostSubmitLoop(summary: ExamPostSubmitSummary): {
   return {
     fsrsLabel:
       summary.fsrs_cards_created > 0
-        ? `+${summary.fsrs_cards_created} thẻ FSRS mới`
+        ? `+${summary.fsrs_cards_created} thẻ ôn tập mới`
         : 'Không phát sinh thẻ lỗi mới',
     kgSynced: summary.kg_synced,
     pceSynced: summary.pce_synced,

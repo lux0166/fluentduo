@@ -1875,6 +1875,48 @@ export class AiPracticeRepository {
     );
   }
 
+  async resetFailedAttemptForResubmit(
+    sql: SqlClient,
+    attemptId: string,
+    data: {
+      submission_payload: PracticeSubmissionPayload;
+      transcript_text: string | null;
+      grading_mode: PracticeGradingMode;
+      created_at: Date;
+    },
+  ): Promise<PracticeAttemptRow | null> {
+    const res = await sql.query<{ id: string }>(
+      `UPDATE ai_practice_attempts
+       SET submission_payload=$2::jsonb,
+           transcript_text=$3,
+           ai_feedback_payload=NULL,
+           criteria_evaluated=NULL,
+           criteria_omitted=NULL,
+           overall_band_estimate=NULL,
+           grading_mode=$4,
+           status='queued',
+           provider_name=NULL,
+           model_name=NULL,
+           error_code=NULL,
+           retry_count=0,
+           lease_token=NULL,
+           lease_until=NULL,
+           created_at=$5,
+           completed_at=NULL
+       WHERE id=$1 AND status='failed'
+       RETURNING id`,
+      [
+        attemptId,
+        JSON.stringify(data.submission_payload),
+        data.transcript_text,
+        data.grading_mode,
+        data.created_at,
+      ],
+    );
+    if (res.rowCount !== 1) return null;
+    return this.findAttemptById(sql, attemptId);
+  }
+
   async insertAttemptAudio(
     sql: SqlClient,
     data: {
@@ -1888,7 +1930,11 @@ export class AiPracticeRepository {
     await sql.query(
       `INSERT INTO ai_practice_attempt_audio(attempt_id,mime_type,audio_bytes,duration_seconds,audio_sha256)
        VALUES($1,$2,$3,$4,$5)
-       ON CONFLICT (attempt_id) DO NOTHING`,
+       ON CONFLICT (attempt_id) DO UPDATE
+       SET mime_type=EXCLUDED.mime_type,
+           audio_bytes=EXCLUDED.audio_bytes,
+           duration_seconds=EXCLUDED.duration_seconds,
+           audio_sha256=EXCLUDED.audio_sha256`,
       [data.attempt_id, data.mime_type, data.audio_bytes, data.duration_seconds, data.audio_sha256],
     );
   }
@@ -2102,6 +2148,18 @@ export class AiPracticeRepository {
              AND pe.student_id=$2
              AND pe.status IN ('submitted', 'graded')
              AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) IS NOT NULL
+           UNION ALL
+           SELECT COALESCE(pp.completed_at, pp.updated_at) AS ts
+           FROM ai_phrase_practice_progress pp
+           WHERE pp.enrollment_id=$1
+             AND pp.student_id=$2
+             AND CARDINALITY(pp.completed_steps) > 0
+           UNION ALL
+           SELECT COALESCE(vp.completed_at, vp.updated_at) AS ts
+           FROM ai_video_shadowing_progress vp
+           WHERE vp.enrollment_id=$1
+             AND vp.student_id=$2
+             AND vp.completed_segments > 0
          ) t
          ORDER BY date_key ASC`,
         [enrollmentId, studentId],
@@ -2194,6 +2252,20 @@ export class AiPracticeRepository {
              AND pe.student_id=$2
              AND pe.status IN ('submitted', 'graded')
              AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at)>=$3::timestamptz
+           UNION ALL
+           SELECT COALESCE(pp.completed_at, pp.updated_at) AS ts, 'ai_practice'::text AS kind, NULL::text AS skill
+           FROM ai_phrase_practice_progress pp
+           WHERE pp.enrollment_id=$1
+             AND pp.student_id=$2
+             AND CARDINALITY(pp.completed_steps) > 0
+             AND COALESCE(pp.completed_at, pp.updated_at)>=$3::timestamptz
+           UNION ALL
+           SELECT COALESCE(vp.completed_at, vp.updated_at) AS ts, 'ai_practice'::text AS kind, NULL::text AS skill
+           FROM ai_video_shadowing_progress vp
+           WHERE vp.enrollment_id=$1
+             AND vp.student_id=$2
+             AND vp.completed_segments > 0
+             AND COALESCE(vp.completed_at, vp.updated_at)>=$3::timestamptz
          ) t
          ORDER BY t.ts DESC`,
         [enrollmentId, studentId, sinceIso],
@@ -2268,6 +2340,22 @@ export class AiPracticeRepository {
              AND pe.status IN ('submitted', 'graded')
              AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at)>=$3::timestamptz
              AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at)<$4::timestamptz
+           UNION ALL
+           SELECT COALESCE(pp.completed_at, pp.updated_at) AS ts
+           FROM ai_phrase_practice_progress pp
+           WHERE pp.enrollment_id=$1
+             AND pp.student_id=$2
+             AND CARDINALITY(pp.completed_steps) > 0
+             AND COALESCE(pp.completed_at, pp.updated_at)>=$3::timestamptz
+             AND COALESCE(pp.completed_at, pp.updated_at)<$4::timestamptz
+           UNION ALL
+           SELECT COALESCE(vp.completed_at, vp.updated_at) AS ts
+           FROM ai_video_shadowing_progress vp
+           WHERE vp.enrollment_id=$1
+             AND vp.student_id=$2
+             AND vp.completed_segments > 0
+             AND COALESCE(vp.completed_at, vp.updated_at)>=$3::timestamptz
+             AND COALESCE(vp.completed_at, vp.updated_at)<$4::timestamptz
          ) t
          GROUP BY 1
          ORDER BY 1 ASC`,
@@ -2847,6 +2935,62 @@ export class AiPracticeRepository {
           AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) IS NOT NULL
           AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) >= $3::timestamptz
           AND COALESCE(pe.submitted_at, pe.graded_at, pe.updated_at) < $4::timestamptz
+
+        UNION ALL
+
+        SELECT pp.id,
+               'ai_practice'::text AS kind,
+               pp.id AS entity_id,
+               COALESCE(pp.completed_at, pp.updated_at) AS ts,
+               'Cụm từ thực chiến: ' || pp.module_key AS title,
+               'speaking'::text AS skill,
+               pp.practice_score_pct::float8 AS score,
+               CASE WHEN pp.practice_score_pct IS NOT NULL THEN 100::float8 ELSE NULL::float8 END AS score_max,
+               CASE WHEN pp.practice_score_pct IS NOT NULL THEN '%'::text ELSE NULL::text END AS unit_label,
+               CASE WHEN pp.completed_at IS NOT NULL THEN 'completed'::text ELSE 'in_progress'::text END AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               CARDINALITY(pp.completed_steps)::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM ai_phrase_practice_progress pp
+        WHERE pp.enrollment_id = $1
+          AND pp.student_id = $2
+          AND CARDINALITY(pp.completed_steps) > 0
+          AND COALESCE(pp.completed_at, pp.updated_at) >= $3::timestamptz
+          AND COALESCE(pp.completed_at, pp.updated_at) < $4::timestamptz
+
+        UNION ALL
+
+        SELECT vp.id,
+               'ai_practice'::text AS kind,
+               vp.id AS entity_id,
+               COALESCE(vp.completed_at, vp.updated_at) AS ts,
+               'Video & Shadowing: ' || vp.video_key AS title,
+               'listening'::text AS skill,
+               vp.best_score_pct::float8 AS score,
+               CASE WHEN vp.best_score_pct IS NOT NULL THEN 100::float8 ELSE NULL::float8 END AS score_max,
+               CASE WHEN vp.best_score_pct IS NOT NULL THEN '%'::text ELSE NULL::text END AS unit_label,
+               CASE WHEN vp.completed_at IS NOT NULL THEN 'completed'::text ELSE 'in_progress'::text END AS status,
+               NULL::int AS duration_minutes,
+               NULL::boolean AS has_notes,
+               vp.attempts_count::int AS attempt_no,
+               NULL::float8 AS extra_score,
+               NULL::float8 AS extra_max,
+               NULL::int AS turn_count,
+               NULL::text AS achieved_cefr,
+               NULL::text AS mastery_decision,
+               NULL::jsonb AS summary_payload
+        FROM ai_video_shadowing_progress vp
+        WHERE vp.enrollment_id = $1
+          AND vp.student_id = $2
+          AND vp.completed_segments > 0
+          AND COALESCE(vp.completed_at, vp.updated_at) >= $3::timestamptz
+          AND COALESCE(vp.completed_at, vp.updated_at) < $4::timestamptz
 
         UNION ALL
 

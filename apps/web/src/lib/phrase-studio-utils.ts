@@ -374,9 +374,27 @@ export interface BuildPhraseReviewCardInput {
   readonly category: PhraseCategory;
 }
 
+function shortenPhraseDeckTitle(category: PhraseCategory, moduleTitle: string): string {
+  const shortPrefix: Record<PhraseCategory, string> = {
+    collocations: 'Cụm từ',
+    phrasal_verbs: 'Cụm ĐT',
+    verb_patterns: 'Mẫu ĐT',
+    sentence_starters: 'Mở đầu',
+  };
+  const cleanTitle = moduleTitle
+    .trim()
+    .replace(/^Phân biệt\s+/i, '')
+    .replace(/\s+trong giao tiếp hằng ngày$/i, '')
+    .replace(/\s+trong công việc$/i, '')
+    .replace(/\s+thường gặp$/i, '')
+    .trim();
+  const full = `${shortPrefix[category]}: ${cleanTitle || moduleTitle.trim()}`;
+  if (full.length <= 34) return full;
+  return `${full.slice(0, 31).trimEnd()}…`;
+}
+
 export function buildPhraseReviewCardPayload(input: BuildPhraseReviewCardInput) {
-  const categoryMeta = getPhraseCategoryMeta(input.category);
-  const deckName = `${categoryMeta.deckName}: ${input.moduleTitle}`.slice(0, 80);
+  const deckName = shortenPhraseDeckTitle(input.category, input.moduleTitle);
   const backParts = [input.meaningVi.trim()];
   if (input.exampleVi?.trim()) {
     backParts.push(`VD: ${input.exampleVi.trim()}`);

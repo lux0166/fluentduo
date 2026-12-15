@@ -664,37 +664,57 @@ export function PracticeReadingWorkspace({
                             <p className="m-0 text-foreground">{para.vietnamese}</p>
                           ) : (
                             <>
-                              {paraVocab.length > 0 ? (
-                                <div className="flex flex-col gap-1">
-                                  <span className="font-semibold text-foreground">
-                                    Nghĩa từ khóa đoạn [{para.index}]
+                              {(() => {
+                                const resolvedVocab = paraVocab.filter((item) => {
+                                  const entry = vocabGlosses[item.normalized];
+                                  if (!entry) return true;
+                                  if (
+                                    entry.source === 'fallback' &&
+                                    /^Chưa có trong từ điển lõi/i.test(entry.primary_meaning_vi)
+                                  ) {
+                                    return false;
+                                  }
+                                  return true;
+                                });
+                                if (resolvedVocab.length > 0) {
+                                  return (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="font-semibold text-foreground">
+                                        Nghĩa từ khóa đoạn [{para.index}]
+                                      </span>
+                                      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                                        {resolvedVocab.map((item) => {
+                                          const entry = vocabGlosses[item.normalized];
+                                          return (
+                                            <li
+                                              key={item.normalized}
+                                              className="flex flex-wrap items-baseline gap-1"
+                                            >
+                                              <span className="font-semibold text-foreground">
+                                                {item.word}
+                                                {entry?.ipa ? ` ${entry.ipa}` : ''}:
+                                              </span>
+                                              <span>
+                                                {entry
+                                                  ? entry.primary_meaning_vi
+                                                  : glossesLoading
+                                                    ? 'Đang tải nghĩa nhanh…'
+                                                    : 'Chạm vào từ để tra chi tiết.'}
+                                              </span>
+                                            </li>
+                                          );
+                                        })}
+                                      </ul>
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <span>
+                                    Chạm bất kỳ từ nào trong đoạn [{para.index}] để tra nghĩa và lưu
+                                    kèm câu gốc.
                                   </span>
-                                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                                    {paraVocab.map((item) => {
-                                      const entry = vocabGlosses[item.normalized];
-                                      return (
-                                        <li key={item.normalized} className="flex flex-wrap gap-1">
-                                          <span className="font-semibold text-foreground">
-                                            {item.word}
-                                            {entry?.ipa ? ` ${entry.ipa}` : ''}:
-                                          </span>
-                                          <span>
-                                            {entry
-                                              ? entry.primary_meaning_vi
-                                              : glossesLoading
-                                                ? 'Chạm vào từ để xem nhanh.'
-                                                : 'Chạm vào từ để tra chi tiết.'}
-                                          </span>
-                                        </li>
-                                      );
-                                    })}
-                                  </ul>
-                                </div>
-                              ) : (
-                                <span>
-                                  Chạm bất kỳ từ nào trong đoạn [{para.index}] để tra nghĩa.
-                                </span>
-                              )}
+                                );
+                              })()}
                               {paraNotes.length > 0 && (
                                 <div className="border-t border-border/60 pt-1.5 text-foreground">
                                   {paraNotes.map((note) => (

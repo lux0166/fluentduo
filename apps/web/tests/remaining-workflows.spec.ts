@@ -1133,7 +1133,7 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
   await page.getByTestId('speaking-submit-btn').click();
   await expect(
     page.getByText(
-      'Lần chấm bài nói thứ 1 không thành công (AI_PROVIDER_TIMEOUT). Bạn có thể thử nộp lại.',
+      'Lần chấm bài nói thứ 1 tạm thời chưa hoàn tất. Lượt này không bị trừ, bạn có thể bấm nộp lại ngay.',
     ),
   ).toBeVisible();
   await expect(page.getByText(/AI đang phân tích nội dung bài nói/)).toHaveCount(0);
@@ -1141,17 +1141,17 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
   await page.getByTestId('speaking-submit-btn').click();
   await expect(
     page.getByText(
-      'Lần chấm bài nói thứ 2 không thành công (AI_PROVIDER_TIMEOUT). Bạn có thể thử nộp lại.',
+      'Lần chấm bài nói thứ 2 tạm thời chưa hoàn tất. Lượt này không bị trừ, bạn có thể bấm nộp lại ngay.',
     ),
   ).toBeVisible();
 
   await page.getByTestId('speaking-submit-btn').click();
   await expect(
     page.getByText(
-      'Lần chấm bài nói thứ 3 không thành công (AI_PROVIDER_TIMEOUT). Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.',
+      'Lần chấm bài nói thứ 3 tạm thời chưa hoàn tất. Bạn đã dùng hết 3 lượt nộp trong phiên này. Hãy tạo phiên luyện mới để tiếp tục.',
     ),
   ).toBeVisible();
-  await expect(page.getByText(/Bạn có thể thử nộp lại/)).toHaveCount(0);
+  await expect(page.getByText(/bạn có thể bấm nộp lại ngay/)).toHaveCount(0);
 });
 
 test('admin configures AI runtime settings, tests connection, resets defaults, and stays responsive', async ({

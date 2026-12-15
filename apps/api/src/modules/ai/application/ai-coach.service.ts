@@ -421,8 +421,8 @@ export class AiCoachService {
         ).rows[0];
         if (!row) throw new AppError(404, 'NOT_FOUND');
         return {
-          label: `Thẻ FSRS: ${row.prompt_front.slice(0, 40)}`,
-          summary: `Thẻ FSRS (${row.skill}/${row.category}) — Mặt trước: "${row.prompt_front}" | Đáp án: "${row.answer_back}"`,
+          label: `Thẻ ôn tập: ${row.prompt_front.slice(0, 40)}`,
+          summary: `Thẻ ôn tập (${row.skill}/${row.category}) — Mặt trước: "${row.prompt_front}" | Đáp án: "${row.answer_back}"`,
         };
       }
 
@@ -566,7 +566,7 @@ export class AiCoachService {
           return {
             tool_name: 'create_fsrs_cards',
             status: 'error',
-            title: 'Chưa thể lưu thẻ vào Sổ từ FSRS',
+            title: 'Chưa thể lưu thẻ vào Sổ tay ôn tập',
             summary:
               err instanceof AppError
                 ? formatCoachErrorMessage(
@@ -587,8 +587,8 @@ export class AiCoachService {
         status: 'ok',
         title:
           createdIds.length > 0
-            ? `Đã thêm ${createdIds.length} thẻ vào Sổ từ FSRS`
-            : 'Thẻ đã có sẵn trong Sổ từ FSRS',
+            ? `Đã thêm ${createdIds.length} thẻ vào Sổ tay ôn tập`
+            : 'Thẻ đã có sẵn trong Sổ tay ôn tập',
         summary:
           skippedDuplicates > 0 && createdIds.length > 0
             ? `${cardPreview} (bỏ qua ${skippedDuplicates} thẻ đã tồn tại).`
@@ -754,7 +754,7 @@ export class AiCoachService {
         detectedTool.name === 'generate_exam'
           ? 'Đang tổng hợp đề thi phù hợp từ kho đề chuẩn hóa & AI…'
           : detectedTool.name === 'create_fsrs_cards'
-            ? 'Đang thêm thẻ ôn tập mới vào Sổ từ FSRS…'
+            ? 'Đang thêm thẻ ôn tập mới vào Sổ tay…'
             : 'Đang khởi tạo phiên kiểm tra thích ứng…';
       yield {
         type: 'tool_status',

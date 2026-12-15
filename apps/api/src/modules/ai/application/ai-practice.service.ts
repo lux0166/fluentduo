@@ -143,6 +143,27 @@ function startOfVnDayIso(now: Date): string {
   return new Date(`${day}T00:00:00+07:00`).toISOString();
 }
 
+const SYSTEM_RETRYABLE_ATTEMPT_ERRORS = new Set([
+  'AI_INVALID_OUTPUT',
+  'AI_PROVIDER_ERROR',
+  'AI_TIMEOUT',
+]);
+
+function findReusableFailedAttempt(
+  attempts: readonly PracticeAttemptRow[],
+): PracticeAttemptRow | null {
+  const latest = attempts[attempts.length - 1];
+  if (
+    latest &&
+    latest.status === 'failed' &&
+    latest.error_code !== null &&
+    SYSTEM_RETRYABLE_ATTEMPT_ERRORS.has(latest.error_code)
+  ) {
+    return latest;
+  }
+  return null;
+}
+
 function mapAttemptRow(row: PracticeAttemptRow): PracticeAttemptView {
   return {
     id: row.id,
@@ -246,6 +267,9 @@ const COACH_USER_LIMIT_PER_HOUR = 20;
 const DICTIONARY_USER_LIMIT_PER_HOUR = 120;
 const DICTIONARY_LIVE_AI_LIMIT_PER_HOUR = 40;
 
+const MAX_DICTIONARY_AI_CACHE_ENTRIES = 500;
+const DICTIONARY_AI_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
 @Injectable()
 export class AiPracticeService {
   private readonly ttsThrottle: Throttle;
@@ -253,6 +277,10 @@ export class AiPracticeService {
   private readonly dictionaryThrottle: Throttle;
   private readonly dictionaryLiveAiThrottle: Throttle;
   private readonly inFlightAudio = new Map<string, Promise<ListeningAudioSynthesisView>>();
+  private readonly dictionaryAiCache = new Map<
+    string,
+    { expiresAtMs: number; entry: DictionaryLookupView }
+  >();
 
   constructor(
     @Inject(Database) private readonly db: Database,
@@ -732,6 +760,14 @@ export class AiPracticeService {
       return curated;
     }
 
+    const cached = this.dictionaryAiCache.get(sanitized.normalized);
+    if (cached && cached.expiresAtMs > nowMs) {
+      return { ...cached.entry, word: sanitized.display };
+    }
+    if (cached) {
+      this.dictionaryAiCache.delete(sanitized.normalized);
+    }
+
     const fallback = buildFallbackDictionaryEntry(sanitized.display, sanitized.normalized);
     const effective = await this.effectiveConfig();
     if (
@@ -765,6 +801,19 @@ export class AiPracticeService {
           return { ok: true, data: checked.data };
         },
       });
+      if (
+        !this.dictionaryAiCache.has(sanitized.normalized) &&
+        this.dictionaryAiCache.size >= MAX_DICTIONARY_AI_CACHE_ENTRIES
+      ) {
+        const oldestKey = this.dictionaryAiCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.dictionaryAiCache.delete(oldestKey);
+        }
+      }
+      this.dictionaryAiCache.set(sanitized.normalized, {
+        expiresAtMs: nowMs + DICTIONARY_AI_CACHE_TTL_MS,
+        entry: generated.data,
+      });
       return generated.data;
     } catch {
       return fallback;
@@ -792,8 +841,19 @@ export class AiPracticeService {
       if (!sanitized) continue;
       if (Object.hasOwn(items, sanitized.normalized)) continue;
       const curated = lookupCuratedDictionary(sanitized.display);
-      items[sanitized.normalized] =
-        curated ?? buildFallbackDictionaryEntry(sanitized.display, sanitized.normalized);
+      if (curated) {
+        items[sanitized.normalized] = curated;
+        continue;
+      }
+      const cached = this.dictionaryAiCache.get(sanitized.normalized);
+      if (cached && cached.expiresAtMs > nowMs) {
+        items[sanitized.normalized] = { ...cached.entry, word: sanitized.display };
+        continue;
+      }
+      items[sanitized.normalized] = buildFallbackDictionaryEntry(
+        sanitized.display,
+        sanitized.normalized,
+      );
     }
 
     return { items };
@@ -1362,7 +1422,7 @@ export class AiPracticeService {
                 .map((wc) => `Tiêu chí yếu: ${wc.title}`),
               ...graphSnapshot.at_risk_fsrs_topics
                 .filter((tp) => tp.skill === input.skill)
-                .map((tp) => `Điểm FSRS cần ôn: ${tp.label}`),
+                .map((tp) => `Điểm cần ôn tập: ${tp.label}`),
               ...graphSnapshot.recurring_errors
                 .filter((err) => err.skill === input.skill)
                 .map((err) => `Lỗi lặp lại (${err.category}): ${err.pattern}`),
@@ -1657,14 +1717,21 @@ export class AiPracticeService {
         if (existingAttempts.some((a) => a.status === 'queued' || a.status === 'running')) {
           throw new AppError(409, 'REQUEST_IN_PROGRESS');
         }
-        if (existingAttempts.length >= 3) {
+        const reusableFailedAttempt =
+          (session.skill === 'speaking' || session.skill === 'writing') &&
+          typeof this.repo.resetFailedAttemptForResubmit === 'function'
+            ? findReusableFailedAttempt(existingAttempts)
+            : null;
+        if (!reusableFailedAttempt && existingAttempts.length >= 3) {
           throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
         }
         if (session.status === 'completed') {
           throw new AppError(409, 'INVALID_STATE');
         }
 
-        const attemptNumber = existingAttempts.length + 1;
+        const attemptNumber = reusableFailedAttempt
+          ? reusableFailedAttempt.attempt_number
+          : existingAttempts.length + 1;
         const rubric = required(await this.repo.findRubricMetadata(tx, session.rubric_version));
 
         if (session.skill === 'reading') {
@@ -1904,32 +1971,42 @@ export class AiPracticeService {
           }
 
           const inputModality = input.input_modality ?? 'typed_fallback';
-          const attemptId = randomUUID();
-          const savedAttempt = await this.repo.insertAttempt(tx, {
-            id: attemptId,
-            session_id: session.id,
-            attempt_number: attemptNumber,
-            submission_payload: {
-              transcript_text: sanitized.text,
-              input_modality: inputModality,
-              duration_seconds: input.duration_seconds ?? null,
-              original_char_count: sanitized.originalCharCount,
-              truncated: sanitized.truncated,
-            },
+          const submissionPayload = {
             transcript_text: sanitized.text,
-            ai_feedback_payload: null,
-            rubric_version: session.rubric_version,
-            criteria_evaluated: null,
-            criteria_omitted: null,
-            overall_band_estimate: null,
-            grading_mode: 'ai_partial_rubric',
-            status: 'queued',
-            provider_name: null,
-            model_name: null,
-            error_code: null,
-            created_at: now,
-            completed_at: null,
-          });
+            input_modality: inputModality,
+            duration_seconds: input.duration_seconds ?? null,
+            original_char_count: sanitized.originalCharCount,
+            truncated: sanitized.truncated,
+          };
+          const attemptId = reusableFailedAttempt ? reusableFailedAttempt.id : randomUUID();
+          const savedAttempt = reusableFailedAttempt
+            ? required(
+                await this.repo.resetFailedAttemptForResubmit(tx, reusableFailedAttempt.id, {
+                  submission_payload: submissionPayload,
+                  transcript_text: sanitized.text,
+                  grading_mode: 'ai_partial_rubric',
+                  created_at: now,
+                }),
+              )
+            : await this.repo.insertAttempt(tx, {
+                id: attemptId,
+                session_id: session.id,
+                attempt_number: attemptNumber,
+                submission_payload: submissionPayload,
+                transcript_text: sanitized.text,
+                ai_feedback_payload: null,
+                rubric_version: session.rubric_version,
+                criteria_evaluated: null,
+                criteria_omitted: null,
+                overall_band_estimate: null,
+                grading_mode: 'ai_partial_rubric',
+                status: 'queued',
+                provider_name: null,
+                model_name: null,
+                error_code: null,
+                created_at: now,
+                completed_at: null,
+              });
 
           if (session.status === 'ready') {
             await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
@@ -1974,30 +2051,40 @@ export class AiPracticeService {
           throw new AppError(422, 'VALIDATION_FAILED');
         }
 
-        const attemptId = randomUUID();
-        const savedAttempt = await this.repo.insertAttempt(tx, {
-          id: attemptId,
-          session_id: session.id,
-          attempt_number: attemptNumber,
-          submission_payload: {
-            essay_text: sanitized.text,
-            original_char_count: sanitized.originalCharCount,
-            truncated: sanitized.truncated,
-          },
-          transcript_text: null,
-          ai_feedback_payload: null,
-          rubric_version: session.rubric_version,
-          criteria_evaluated: null,
-          criteria_omitted: null,
-          overall_band_estimate: null,
-          grading_mode: 'ai_rubric',
-          status: 'queued',
-          provider_name: null,
-          model_name: null,
-          error_code: null,
-          created_at: now,
-          completed_at: null,
-        });
+        const submissionPayload = {
+          essay_text: sanitized.text,
+          original_char_count: sanitized.originalCharCount,
+          truncated: sanitized.truncated,
+        };
+        const attemptId = reusableFailedAttempt ? reusableFailedAttempt.id : randomUUID();
+        const savedAttempt = reusableFailedAttempt
+          ? required(
+              await this.repo.resetFailedAttemptForResubmit(tx, reusableFailedAttempt.id, {
+                submission_payload: submissionPayload,
+                transcript_text: null,
+                grading_mode: 'ai_rubric',
+                created_at: now,
+              }),
+            )
+          : await this.repo.insertAttempt(tx, {
+              id: attemptId,
+              session_id: session.id,
+              attempt_number: attemptNumber,
+              submission_payload: submissionPayload,
+              transcript_text: null,
+              ai_feedback_payload: null,
+              rubric_version: session.rubric_version,
+              criteria_evaluated: null,
+              criteria_omitted: null,
+              overall_band_estimate: null,
+              grading_mode: 'ai_rubric',
+              status: 'queued',
+              provider_name: null,
+              model_name: null,
+              error_code: null,
+              created_at: now,
+              completed_at: null,
+            });
 
         if (session.status === 'ready') {
           await this.repo.updateSessionStatus(tx, session.id, ['ready'], 'in_progress');
@@ -2840,7 +2927,11 @@ export class AiPracticeService {
       if (existingAttempts.some((a) => a.status === 'queued' || a.status === 'running')) {
         throw new AppError(409, 'REQUEST_IN_PROGRESS');
       }
-      if (existingAttempts.length >= 3) {
+      const reusableFailedAttempt =
+        typeof this.repo.resetFailedAttemptForResubmit === 'function'
+          ? findReusableFailedAttempt(existingAttempts)
+          : null;
+      if (!reusableFailedAttempt && existingAttempts.length >= 3) {
         throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
       }
     });
@@ -2926,7 +3017,11 @@ export class AiPracticeService {
         if (existingAttempts.some((a) => a.status === 'queued' || a.status === 'running')) {
           throw new AppError(409, 'REQUEST_IN_PROGRESS');
         }
-        if (existingAttempts.length >= 3) {
+        const reusableFailedAttempt =
+          typeof this.repo.resetFailedAttemptForResubmit === 'function'
+            ? findReusableFailedAttempt(existingAttempts)
+            : null;
+        if (!reusableFailedAttempt && existingAttempts.length >= 3) {
           throw new AppError(409, 'MAX_ATTEMPTS_REACHED');
         }
 
@@ -2939,35 +3034,47 @@ export class AiPracticeService {
           );
         }
 
-        const attemptNumber = existingAttempts.length + 1;
-        const attemptId = randomUUID();
-        const savedAttempt = await this.repo.insertAttempt(tx, {
-          id: attemptId,
-          session_id: session.id,
-          attempt_number: attemptNumber,
-          submission_payload: {
-            transcript_text: normalizedHintText,
-            input_modality: 'audio_upload',
-            duration_seconds: validatedAudio.durationSeconds,
-            audio_mime_type: validatedAudio.normalizedMimeType,
-            audio_byte_length: validatedAudio.byteLength,
-            original_char_count: sanitizedHint?.originalCharCount ?? 0,
-            truncated: sanitizedHint?.truncated ?? false,
-          },
+        const attemptNumber = reusableFailedAttempt
+          ? reusableFailedAttempt.attempt_number
+          : existingAttempts.length + 1;
+        const attemptId = reusableFailedAttempt ? reusableFailedAttempt.id : randomUUID();
+        const audioSubmissionPayload = {
           transcript_text: normalizedHintText,
-          ai_feedback_payload: null,
-          rubric_version: session.rubric_version,
-          criteria_evaluated: null,
-          criteria_omitted: null,
-          overall_band_estimate: null,
-          grading_mode: 'ai_rubric',
-          status: 'queued',
-          provider_name: null,
-          model_name: null,
-          error_code: null,
-          created_at: now,
-          completed_at: null,
-        });
+          input_modality: 'audio_upload' as const,
+          duration_seconds: validatedAudio.durationSeconds,
+          audio_mime_type: validatedAudio.normalizedMimeType,
+          audio_byte_length: validatedAudio.byteLength,
+          original_char_count: sanitizedHint?.originalCharCount ?? 0,
+          truncated: sanitizedHint?.truncated ?? false,
+        };
+        const savedAttempt = reusableFailedAttempt
+          ? required(
+              await this.repo.resetFailedAttemptForResubmit(tx, reusableFailedAttempt.id, {
+                submission_payload: audioSubmissionPayload,
+                transcript_text: normalizedHintText,
+                grading_mode: 'ai_rubric',
+                created_at: now,
+              }),
+            )
+          : await this.repo.insertAttempt(tx, {
+              id: attemptId,
+              session_id: session.id,
+              attempt_number: attemptNumber,
+              submission_payload: audioSubmissionPayload,
+              transcript_text: normalizedHintText,
+              ai_feedback_payload: null,
+              rubric_version: session.rubric_version,
+              criteria_evaluated: null,
+              criteria_omitted: null,
+              overall_band_estimate: null,
+              grading_mode: 'ai_rubric',
+              status: 'queued',
+              provider_name: null,
+              model_name: null,
+              error_code: null,
+              created_at: now,
+              completed_at: null,
+            });
 
         await this.repo.insertAttemptAudio(tx, {
           attempt_id: attemptId,

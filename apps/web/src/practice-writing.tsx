@@ -3,6 +3,7 @@ import { IconCheck, IconPencil } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
+import { formatCriterionDisplayTitle } from './rubric-catalog';
 import { Empty, Field, Notice } from './ui';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -201,9 +202,19 @@ export function PracticeWritingWorkspace({
     (att) => att.status === 'queued' || att.status === 'running',
   );
   const hasSucceededAttempt = attempts.some((att) => att.status === 'succeeded');
+  const reusableFailedAttempt =
+    latestAttempt?.status === 'failed' &&
+    (latestAttempt.error_code === 'AI_INVALID_OUTPUT' ||
+      latestAttempt.error_code === 'AI_PROVIDER_ERROR' ||
+      latestAttempt.error_code === 'AI_TIMEOUT')
+      ? latestAttempt
+      : null;
+  const nextAttemptNumber = reusableFailedAttempt
+    ? reusableFailedAttempt.attempt_number
+    : attempts.length + 1;
   const canSubmitAttempt =
     (session.status === 'ready' || session.status === 'in_progress') &&
-    attempts.length < 3 &&
+    (attempts.length < 3 || Boolean(reusableFailedAttempt)) &&
     !hasPendingAttempt;
   const canComplete = session.status === 'in_progress' && hasSucceededAttempt && !hasPendingAttempt;
 
@@ -296,16 +307,15 @@ export function PracticeWritingWorkspace({
           {completeAction.error && <Notice error>{completeAction.error}</Notice>}
           {hasPendingAttempt && (
             <Notice>
-              AI đang chấm bài viết theo từng tiêu chí rubric. Kết quả sẽ hiển thị ngay khi hoàn
+              AI đang chấm bài viết theo từng tiêu chí chấm điểm. Kết quả sẽ hiển thị ngay khi hoàn
               tất.
             </Notice>
           )}
           {viewedAttempt?.status === 'failed' && (
             <Notice error>
-              Lần chấm bài thứ {viewedAttempt.attempt_number} không thành công
-              {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}.{' '}
+              Lần chấm bài viết thứ {viewedAttempt.attempt_number} tạm thời chưa hoàn tất.{' '}
               {canSubmitAttempt
-                ? 'Bạn có thể thử nộp lại.'
+                ? 'Lượt này không bị trừ, bạn có thể bấm nộp lại ngay.'
                 : hasPendingAttempt
                   ? 'Hệ thống đang xử lý lượt nộp khác.'
                   : attempts.length >= 3
@@ -394,7 +404,7 @@ export function PracticeWritingWorkspace({
                       <span>
                         {submitAction.busy
                           ? 'Đang gửi bài…'
-                          : `Nộp bài Viết (lượt ${attempts.length + 1}/3)`}
+                          : `Nộp bài Viết (lượt ${nextAttemptNumber}/3)`}
                       </span>
                     </Button>
                   ) : !hasPendingAttempt ? (
@@ -557,7 +567,10 @@ export function PracticeWritingWorkspace({
                         </div>
                       )}
 
-                      <ul className="ai-criteria-list" aria-label="Điểm theo từng tiêu chí rubric">
+                      <ul
+                        className="ai-criteria-list"
+                        aria-label="Điểm theo từng tiêu chí chấm điểm"
+                      >
                         {viewedFeedback.criterion_scores.map((criterion) => {
                           const span = Math.max(
                             1,
@@ -575,7 +588,12 @@ export function PracticeWritingWorkspace({
                           return (
                             <li key={criterion.criterion_code} className="ai-criterion-card">
                               <div className="ai-criterion-top">
-                                <strong>{criterion.title}</strong>
+                                <strong>
+                                  {formatCriterionDisplayTitle(
+                                    criterion.criterion_code,
+                                    criterion.title,
+                                  )}
+                                </strong>
                                 <span className="pill tabular-nums">
                                   {criterion.score} / {viewedFeedback.scale_max}{' '}
                                   {viewedFeedback.unit_label}

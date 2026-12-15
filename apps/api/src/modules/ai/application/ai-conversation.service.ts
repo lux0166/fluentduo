@@ -35,6 +35,8 @@ import {
   buildFixtureConversationTurn,
   buildVietnameseRescueTurn,
   deterministicConversationErrorSourceId,
+  filterOutRescueErrors,
+  filterOutRescueTurns,
   isVietnameseRescueRequest,
   MAX_STUDENT_TURNS_PER_CONVERSATION,
   resolvePersonaAndScenario,
@@ -43,6 +45,7 @@ import {
   validateConversationTurnOutput,
 } from '../domain/conversation-policy';
 import { scrubSensitiveText } from '../domain/context-sanitizer';
+import { normalizeWhitespace } from '../domain/output-validator';
 import {
   resolveAnalyticRubricVersion,
   validateAudioAttemptPayload,
@@ -664,6 +667,8 @@ export class AiConversationService {
           topicTitle: preflight.conv.topic_title,
           targetPhrases: preflight.conv.target_phrases,
           cefrSpeed: preflight.conv.cefr_speed ?? null,
+          roleDescription: preflight.conv.role_description ?? null,
+          scenarioKind: preflight.conv.scenario_kind,
         }),
       };
     } else {
@@ -740,13 +745,17 @@ export class AiConversationService {
         const now = this.clock.now();
         const studentTurnNum = conv.turn_count + 1;
         const assistantTurnNum = conv.turn_count + 2;
+        const persistedLearnerText =
+          !params.audioInput && params.learnerText && params.learnerText.trim().length > 0
+            ? normalizeWhitespace(params.learnerText)
+            : aiResult.data.learner_transcript;
 
         await this.repo.insertTurn(tx, {
           id: randomUUID(),
           conversation_id: conv.id,
           turn_number: studentTurnNum,
           speaker: 'student',
-          content_text: aiResult.data.learner_transcript,
+          content_text: persistedLearnerText,
           input_modality: params.inputModality,
           micro_correction: aiResult.data.micro_correction,
           vietnamese_hint: null,
@@ -950,7 +959,8 @@ export class AiConversationService {
       return { conv, turns, rubric, snapshot };
     });
 
-    const hasStudentTurns = preflight.turns.some((t) => t.speaker === 'student');
+    const scoredTurns = filterOutRescueTurns(preflight.turns);
+    const hasStudentTurns = scoredTurns.some((t) => t.speaker === 'student');
     let debriefData: ReturnType<typeof buildFixtureConversationDebrief> | null = null;
     if (hasStudentTurns) {
       try {
@@ -958,7 +968,7 @@ export class AiConversationService {
           topicTitle: preflight.conv.topic_title,
           rubricScaleMax: preflight.rubric.scale_max,
           rubricUnitLabel: preflight.rubric.unit_label,
-          turns: preflight.turns,
+          turns: scoredTurns,
           snapshot: preflight.snapshot,
         });
         const generated = await this.providers.generateStructuredJson({
@@ -970,11 +980,14 @@ export class AiConversationService {
               rubricScaleMax: preflight.rubric.scale_max,
               rubricUnitLabel: preflight.rubric.unit_label,
               targetPhrases: preflight.conv.target_phrases,
-              turns: preflight.turns,
+              turns: scoredTurns,
             }),
           validate: (raw) => validateConversationDebriefOutput(raw, preflight.rubric.scale_max),
         });
-        debriefData = generated.data;
+        debriefData = {
+          ...generated.data,
+          errors: filterOutRescueErrors(generated.data.errors),
+        };
       } catch (error) {
         this.mapProviderError(error);
       }
@@ -1092,8 +1105,8 @@ export class AiConversationService {
       const updated = required(await this.repo.markSharedWithTeacher(tx, conv.id, now));
       const turns = (await this.repo.listTurns(tx, [conv.id])).get(conv.id) ?? [];
 
-      const summaryErrors = conv.summary_payload?.errors ?? [];
-      const turnErrors = turns
+      const summaryErrors = filterOutRescueErrors(conv.summary_payload?.errors ?? []);
+      const turnErrors = filterOutRescueTurns(turns)
         .filter((t) => t.speaker === 'student' && t.micro_correction?.has_error)
         .flatMap((t) => {
           const corr = t.micro_correction;

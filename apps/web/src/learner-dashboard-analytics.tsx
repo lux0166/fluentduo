@@ -4,6 +4,7 @@ import { IconActivity, IconArrowRight, IconCheck, IconSparkles } from '@tabler/i
 import type { Assignment, Enrollment, Lesson } from './api';
 import { skillNames, type Skill } from './assessment-data';
 import { dateKey } from './dates';
+import { formatExamPaperDisplay } from './exams/exams-utils';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -505,7 +506,9 @@ export function DashboardInProgressCard({
                   {item.kind === 'exam' ? 'Luyện đề' : 'Tự luyện AI'}
                 </Badge>
               </div>
-              <span className="truncate text-sm font-semibold text-foreground">{item.title}</span>
+              <span className="truncate text-sm font-semibold text-foreground">
+                {item.kind === 'exam' ? formatExamPaperDisplay(item.title).title : item.title}
+              </span>
               {item.subtitle && (
                 <span className="truncate text-xs text-muted-foreground">{item.subtitle}</span>
               )}

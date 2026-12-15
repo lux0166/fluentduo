@@ -989,18 +989,82 @@ export interface DeckCardLike {
   deck_name?: string | null | undefined;
 }
 
+function normalizeAutoDeckAlias(name: string | null | undefined): AutoDeckKey | null {
+  const normalized = (name ?? '').trim().toLowerCase().replace(/[–—-]/g, '-').replace(/\s+/g, ' ');
+  if (normalized === 'buổi học 1-1' || normalized === 'buổi học 1 1') {
+    return 'lesson_1v1';
+  }
+  if (normalized === 'tự luyện ai') {
+    return 'ai_errors';
+  }
+  return null;
+}
+
+function isLessonAutoCard(card: DeckCardLike): boolean {
+  const alias = normalizeAutoDeckAlias(card.deck_name);
+  if (alias === 'lesson_1v1') return true;
+  if (card.deck_name && card.deck_name.trim().length > 0 && alias === null) return false;
+  return card.source_type === 'lesson_error' || card.source_type === 'lesson_takeaway';
+}
+
+function isAiAutoCard(card: DeckCardLike): boolean {
+  const alias = normalizeAutoDeckAlias(card.deck_name);
+  if (alias === 'ai_errors') return true;
+  if (card.deck_name && card.deck_name.trim().length > 0 && alias === null) return false;
+  return card.source_type === 'ai_practice_error';
+}
+
+const DICTIONARY_POS_LABELS: Readonly<Record<string, string>> = {
+  noun: 'Danh từ',
+  n: 'Danh từ',
+  verb: 'Động từ',
+  v: 'Động từ',
+  'modal verb': 'Động từ khuyết thiếu',
+  modal: 'Động từ khuyết thiếu',
+  'auxiliary verb': 'Trợ động từ',
+  adj: 'Tính từ',
+  adjective: 'Tính từ',
+  adv: 'Trạng từ',
+  adverb: 'Trạng từ',
+  'phrasal verb': 'Cụm động từ',
+  idiom: 'Thành ngữ',
+  prep: 'Giới từ',
+  preposition: 'Giới từ',
+  conj: 'Liên từ',
+  conjunction: 'Liên từ',
+  pron: 'Đại từ',
+  pronoun: 'Đại từ',
+  det: 'Từ hạn định',
+  determiner: 'Từ hạn định',
+  interjection: 'Thán từ',
+  phrase: 'Cụm từ',
+  vocabulary: 'Từ vựng',
+};
+
+export function formatDictionaryPosLabel(pos: string): string {
+  const raw = pos.trim();
+  if (!raw || raw.toLowerCase() === 'term') return '';
+  const exact = DICTIONARY_POS_LABELS[raw.toLowerCase()];
+  if (exact) return exact;
+  const parts = raw
+    .split(/[,/;]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length > 1) {
+    const mapped = parts
+      .map((part) => DICTIONARY_POS_LABELS[part.toLowerCase()] ?? part)
+      .filter((label, idx, arr) => arr.indexOf(label) === idx);
+    return mapped.join(', ');
+  }
+  return raw;
+}
+
 export function buildVocabDeckList(
   cards: readonly DeckCardLike[],
   customDecks: readonly string[],
 ): VocabDeckListItem[] {
-  const lessonCount = cards.filter(
-    (c) => c.source_type === 'lesson_error' || c.source_type === 'lesson_takeaway',
-  ).length;
-  const aiErrorCount = cards.filter(
-    (c) =>
-      c.source_type === 'ai_practice_error' ||
-      (c.deck_name ?? '').trim().toLowerCase() === 'lỗi nói ai',
-  ).length;
+  const lessonCount = cards.filter(isLessonAutoCard).length;
+  const aiErrorCount = cards.filter(isAiAutoCard).length;
 
   const items: VocabDeckListItem[] = [
     {
@@ -1022,7 +1086,7 @@ export function buildVocabDeckList(
   const customCounts = new Map<string, { displayName: string; count: number }>();
   for (const name of customDecks) {
     const trimmed = name.trim().slice(0, 80);
-    if (!trimmed) continue;
+    if (!trimmed || normalizeAutoDeckAlias(trimmed) !== null) continue;
     const key = trimmed.toLowerCase();
     if (!customCounts.has(key)) {
       customCounts.set(key, { displayName: trimmed, count: 0 });
@@ -1030,7 +1094,7 @@ export function buildVocabDeckList(
   }
   for (const card of cards) {
     const trimmed = card.deck_name?.trim().slice(0, 80) ?? '';
-    if (!trimmed) continue;
+    if (!trimmed || normalizeAutoDeckAlias(trimmed) !== null) continue;
     const key = trimmed.toLowerCase();
     const prev = customCounts.get(key);
     if (prev) {
@@ -1060,15 +1124,9 @@ export function filterCardsByDeckSelection<T extends DeckCardLike>(
   if (selection.kind === 'all') return [...cards];
   if (selection.kind === 'auto') {
     if (selection.key === 'lesson_1v1') {
-      return cards.filter(
-        (c) => c.source_type === 'lesson_error' || c.source_type === 'lesson_takeaway',
-      );
+      return cards.filter(isLessonAutoCard);
     }
-    return cards.filter(
-      (c) =>
-        c.source_type === 'ai_practice_error' ||
-        (c.deck_name ?? '').trim().toLowerCase() === 'lỗi nói ai',
-    );
+    return cards.filter(isAiAutoCard);
   }
   const target = selection.name.trim().toLowerCase();
   return cards.filter((c) => (c.deck_name ?? '').trim().toLowerCase() === target);

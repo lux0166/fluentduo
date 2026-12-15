@@ -235,7 +235,9 @@ export class NotificationsRepository {
                     UNION ALL
                     SELECT 1 FROM submission_attempts sa
                     JOIN submissions s ON s.id = sa.submission_id
-                    WHERE s.student_id = sp.user_id
+                    JOIN assignments a ON a.id = s.assignment_id
+                    JOIN enrollments e ON e.id = a.enrollment_id
+                    WHERE e.student_id = sp.user_id
                       AND sa.created_at >= $2::timestamptz
                       AND sa.created_at < $3::timestamptz
                     UNION ALL

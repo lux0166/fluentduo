@@ -120,8 +120,9 @@ test('normalizeReviewCard accepts learner_saved cards alongside system sources',
   });
   const normalized = normalizeReviewCard(savedCard);
   assert.equal(normalized.promptFront, 'sustainable urbanism');
-  assert.equal(normalized.targetAnswer, 'Cities embrace sustainable urbanism.');
-  assert.equal(normalized.explanation, 'đô thị hóa bền vững');
+  assert.equal(normalized.targetAnswer, 'đô thị hóa bền vững');
+  assert.equal(normalized.explanation, 'Cities embrace sustainable urbanism.');
+  assert.equal(normalized.ttsText, 'Cities embrace sustainable urbanism.');
 
   assert.equal(fsrsSourceTypeLabel('exam_error'), 'Lỗi bài thi thử');
   const examCard = makeCard({

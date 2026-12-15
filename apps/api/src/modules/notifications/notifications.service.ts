@@ -102,8 +102,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       if (typeof this.repo.listEveningStudyReminderCandidates === 'function') {
         await this.dispatchConditionalEveningStudyReminders();
       }
-    } catch {
-      this.logger.error('Notification delivery failed');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown';
+      this.logger.error(`Notification delivery failed: ${reason}`);
     } finally {
       this.running = false;
     }

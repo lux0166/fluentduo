@@ -4,6 +4,7 @@ import { useAction } from './api';
 import type { Output } from './api';
 import { convertAudioBlobToWav } from './audio-wav-encoder';
 import { errorMessage } from './copy';
+import { formatCriterionDisplayTitle } from './rubric-catalog';
 import { Empty, Field, Notice } from './ui';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -370,9 +371,19 @@ export function PracticeSpeakingWorkspace({
     (att) => att.status === 'queued' || att.status === 'running',
   );
   const hasSucceededAttempt = attempts.some((att) => att.status === 'succeeded');
+  const reusableFailedAttempt =
+    latestAttempt?.status === 'failed' &&
+    (latestAttempt.error_code === 'AI_INVALID_OUTPUT' ||
+      latestAttempt.error_code === 'AI_PROVIDER_ERROR' ||
+      latestAttempt.error_code === 'AI_TIMEOUT')
+      ? latestAttempt
+      : null;
+  const nextAttemptNumber = reusableFailedAttempt
+    ? reusableFailedAttempt.attempt_number
+    : attempts.length + 1;
   const canSubmitAttempt =
     (session.status === 'ready' || session.status === 'in_progress') &&
-    attempts.length < 3 &&
+    (attempts.length < 3 || Boolean(reusableFailedAttempt)) &&
     !hasPendingAttempt;
   const canComplete = session.status === 'in_progress' && hasSucceededAttempt && !hasPendingAttempt;
 
@@ -741,7 +752,7 @@ export function PracticeSpeakingWorkspace({
   return (
     <div className="practice-writing-layout" data-testid="practice-speaking-workspace">
       <div className="learner-fleet-canvas-grid">
-        <div className="learner-canvas-span-5">
+        <div className="learner-canvas-span-5 lg:sticky lg:top-4 lg:self-start">
           <section className="fleet-canvas-card" aria-label="Đồng hồ bấm giờ và thu âm luyện nói">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="practice-badge-row">
@@ -1042,16 +1053,15 @@ export function PracticeSpeakingWorkspace({
           {completeAction.error && <Notice error>{completeAction.error}</Notice>}
           {hasPendingAttempt && (
             <Notice>
-              AI đang phân tích nội dung bài nói theo các tiêu chí rubric. Kết quả sẽ hiển thị ngay
-              khi hoàn tất.
+              AI đang phân tích nội dung bài nói theo từng tiêu chí chấm điểm. Kết quả sẽ hiển thị
+              ngay khi hoàn tất.
             </Notice>
           )}
           {viewedAttempt?.status === 'failed' && (
             <Notice error>
-              Lần chấm bài nói thứ {viewedAttempt.attempt_number} không thành công
-              {viewedAttempt.error_code ? ` (${viewedAttempt.error_code})` : ''}.{' '}
+              Lần chấm bài nói thứ {viewedAttempt.attempt_number} tạm thời chưa hoàn tất.{' '}
               {canSubmitAttempt
-                ? 'Bạn có thể thử nộp lại.'
+                ? 'Lượt này không bị trừ, bạn có thể bấm nộp lại ngay.'
                 : hasPendingAttempt
                   ? 'Hệ thống đang xử lý lượt nộp khác.'
                   : attempts.length >= 3
@@ -1083,7 +1093,7 @@ export function PracticeSpeakingWorkspace({
                   ? 'Tải bản thu âm lên máy chủ (chấm 4/4 tiêu chí gồm Phát âm)'
                   : inputModality === 'speech_recognition'
                     ? 'Nhận diện giọng nói trình duyệt'
-                    : 'Nhập văn bản (Fallback)'}
+                    : 'Nhập văn bản (khi không dùng micro)'}
               </span>
             </div>
 
@@ -1106,8 +1116,8 @@ export function PracticeSpeakingWorkspace({
                       : submitAction.busy
                         ? 'Đang gửi bài nói…'
                         : canSubmitWithAudio
-                          ? `Nộp bản thu âm Nói (4/4 tiêu chí, lượt ${attempts.length + 1}/3)`
-                          : `Nộp bài Nói (lượt ${attempts.length + 1}/3)`}
+                          ? `Nộp bản thu âm Nói (4/4 tiêu chí, lượt ${nextAttemptNumber}/3)`
+                          : `Nộp bài Nói (lượt ${nextAttemptNumber}/3)`}
                   </span>
                 </Button>
               ) : !hasPendingAttempt ? (
@@ -1155,7 +1165,7 @@ export function PracticeSpeakingWorkspace({
                   {viewedFeedback && (
                     <section
                       className="practice-writing-layout"
-                      aria-label="Nhận xét bài nói theo rubric"
+                      aria-label="Nhận xét bài nói theo từng tiêu chí chấm điểm"
                     >
                       <div className="ai-score-summary">
                         <div className="ai-score-highlight">
@@ -1221,7 +1231,12 @@ export function PracticeSpeakingWorkspace({
                         {viewedFeedback.criterion_scores.map((criterion) => (
                           <li key={criterion.criterion_code} className="ai-criterion-card">
                             <div className="ai-criterion-top">
-                              <strong>{criterion.title}</strong>
+                              <strong>
+                                {formatCriterionDisplayTitle(
+                                  criterion.criterion_code,
+                                  criterion.title,
+                                )}
+                              </strong>
                               <span className="pill">
                                 {criterion.score} / {viewedFeedback.scale_max}{' '}
                                 {viewedFeedback.unit_label}
@@ -1241,7 +1256,12 @@ export function PracticeSpeakingWorkspace({
                             data-testid="speaking-omitted-criterion"
                           >
                             <div className="ai-criterion-top">
-                              <strong>{omittedCriterionLabel(omittedCode)}</strong>
+                              <strong>
+                                {formatCriterionDisplayTitle(
+                                  omittedCode,
+                                  omittedCriterionLabel(omittedCode),
+                                )}
+                              </strong>
                               <span className="pill pending">
                                 Chưa chấm ở chế độ văn bản/trình duyệt
                               </span>

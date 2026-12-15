@@ -324,6 +324,6 @@ test('computeWeakestSkills prioritizes skills with at-risk FSRS cards and weak c
   });
 
   assert.equal(ranked[0]?.skill, 'speaking');
-  assert.ok(ranked[0]?.rationale.includes('4 thẻ FSRS cần củng cố'));
+  assert.ok(ranked[0]?.rationale.includes('4 thẻ ôn tập cần củng cố'));
   assert.ok(ranked[0]?.rationale.includes('Tiêu chí yếu: Pronunciation'));
 });

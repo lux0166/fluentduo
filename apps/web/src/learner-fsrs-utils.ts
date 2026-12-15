@@ -43,6 +43,7 @@ export interface NormalizedReviewCard {
   explanation: string;
   ttsText: string;
   isTakeaway: boolean;
+  isVocab: boolean;
 }
 
 export interface McqChoice {
@@ -66,6 +67,14 @@ function extractQuotedText(text: string): string | null {
   return match?.[1]?.trim() || null;
 }
 
+function isVocabularyReviewCard(card: FsrsReviewCardLike): boolean {
+  if (card.source_type === 'lesson_takeaway') return false;
+  if (card.source_type === 'learner_saved' || card.source_type === 'teacher_pushed') {
+    return card.category === 'vocabulary' || !extractQuotedText(card.prompt_front);
+  }
+  return false;
+}
+
 export function normalizeReviewCard(card: FsrsReviewCardLike): NormalizedReviewCard {
   const cleanedBack = stripOptionPrefix(card.answer_back);
   const cleanedExample = card.example_sentence ? stripOptionPrefix(card.example_sentence) : '';
@@ -79,6 +88,21 @@ export function normalizeReviewCard(card: FsrsReviewCardLike): NormalizedReviewC
       explanation: cleanedBack,
       ttsText: cleanedExample || targetAnswer,
       isTakeaway: true,
+      isVocab: false,
+    };
+  }
+
+  if (isVocabularyReviewCard(card)) {
+    const separatorIdx = cleanedBack.indexOf(' — ');
+    const meaningPart = separatorIdx >= 0 ? cleanedBack.slice(0, separatorIdx).trim() : cleanedBack;
+    const targetAnswer = meaningPart || cleanedBack;
+    return {
+      promptFront: card.prompt_front.trim(),
+      targetAnswer,
+      explanation: cleanedExample || cleanedBack,
+      ttsText: cleanedExample || card.prompt_front.trim(),
+      isTakeaway: false,
+      isVocab: true,
     };
   }
 
@@ -95,6 +119,7 @@ export function normalizeReviewCard(card: FsrsReviewCardLike): NormalizedReviewC
     explanation: explanationPart || cleanedBack,
     ttsText: cleanedExample || targetAnswer,
     isTakeaway: false,
+    isVocab: false,
   };
 }
 
@@ -129,13 +154,19 @@ export function buildMcqChoices(
     return deterministicScore(card.id, a.id) - deterministicScore(card.id, b.id);
   });
 
+  const promptLower = current.promptFront.toLowerCase();
   for (const candidate of sortedPool) {
     if (candidate.id === card.id) continue;
     const normalized = normalizeReviewCard(candidate);
-    const key = normalized.targetAnswer.toLowerCase();
+    const text =
+      current.isVocab && !normalized.isVocab
+        ? normalized.explanation || normalized.targetAnswer
+        : normalized.targetAnswer;
+    const key = text.toLowerCase();
     if (!key || seen.has(key)) continue;
+    if (current.isVocab && promptLower.length >= 3 && key.includes(promptLower)) continue;
     seen.add(key);
-    distractors.push({ id: candidate.id, text: normalized.targetAnswer });
+    distractors.push({ id: candidate.id, text });
     if (distractors.length === 3) break;
   }
 
@@ -169,6 +200,22 @@ export function buildClozePrompt(card: FsrsReviewCardLike): ClozePrompt {
       prompt: maskedExample || `Điền cụm từ phù hợp cho nghĩa: "${normalized.explanation}"`,
       answer,
       hint: maskedExample ? normalized.explanation : `Bắt đầu bằng "${answer.slice(0, 1)}…"`,
+    };
+  }
+
+  if (normalized.isVocab) {
+    const vocabAnswer = normalized.promptFront;
+    const example = card.example_sentence ? stripOptionPrefix(card.example_sentence) : '';
+    const maskedExample =
+      example && vocabAnswer && example.toLowerCase().includes(vocabAnswer.toLowerCase())
+        ? example.replace(new RegExp(escapeRegExp(vocabAnswer), 'i'), '______')
+        : '';
+    return {
+      prompt: maskedExample || `Điền từ/cụm từ tiếng Anh cho nghĩa: "${normalized.targetAnswer}"`,
+      answer: vocabAnswer,
+      hint: maskedExample
+        ? normalized.targetAnswer
+        : `Gợi ý bắt đầu bằng "${vocabAnswer.slice(0, 1)}…"`,
     };
   }
 

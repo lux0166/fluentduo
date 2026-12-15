@@ -75,7 +75,7 @@ export const NODE_KIND_LABELS: Record<KnowledgeNodeKind, string> = {
   skill: 'Kỹ năng',
   criterion: 'Tiêu chí',
   goal: 'Mục tiêu',
-  fsrs_card: 'Thẻ FSRS',
+  fsrs_card: 'Thẻ ôn tập',
   lesson_error: 'Lỗi buổi học',
   takeaway: 'Ghi chú',
 };

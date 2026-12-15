@@ -784,7 +784,7 @@ export function buildLearnerKnowledgeGraph(
         r: card.state === 'weak' ? 4.8 : 4.0,
         category: card.category,
         detail: {
-          subtitle: `Thẻ FSRS-6 · ${CATEGORY_LABELS_VI[card.category] ?? card.category}`,
+          subtitle: `Thẻ ôn tập · ${CATEGORY_LABELS_VI[card.category] ?? card.category}`,
           original_text: scrubSensitiveText(card.prompt_front),
           corrected_text: scrubSensitiveText(card.answer_back),
           explanation: card.example_sentence ? scrubSensitiveText(card.example_sentence) : null,

@@ -415,7 +415,7 @@ export function computeWeakestSkills(input: WeakestSkillInput): PracticeWeakestS
       reasons.push(`${errorCount} lỗi ghi nhận từ buổi học`);
     }
     if (atRiskFsrs > 0) {
-      reasons.push(`${atRiskFsrs} thẻ FSRS cần củng cố`);
+      reasons.push(`${atRiskFsrs} thẻ ôn tập cần củng cố`);
     }
     if (weakCriteria.length > 0) {
       reasons.push(`Tiêu chí yếu: ${weakCriteria.slice(0, 2).join(', ')}`);
@@ -2386,7 +2386,8 @@ export function validatePracticePromptOutput(
   }
 
   if (skill === 'speaking') {
-    const parsed = speakingPromptStoredSchema.safeParse(raw);
+    const normalizedSpeakingRaw = normalizeSpeakingPromptRaw(raw);
+    const parsed = speakingPromptStoredSchema.safeParse(normalizedSpeakingRaw);
     if (!parsed.success) {
       return {
         ok: false,
@@ -2423,7 +2424,8 @@ export function validatePracticePromptOutput(
     return { ok: true, data };
   }
 
-  const parsed = writingPromptStoredSchema.safeParse(raw);
+  const normalizedWritingRaw = normalizeWritingPromptRaw(raw);
+  const parsed = writingPromptStoredSchema.safeParse(normalizedWritingRaw);
   if (!parsed.success) {
     return {
       ok: false,
@@ -2471,6 +2473,155 @@ export function validatePracticePromptOutput(
     return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: 'Forbidden prompt markup' };
   }
   return { ok: true, data };
+}
+
+function normalizeSpeakingPromptRaw(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const r = raw as Record<string, unknown>;
+  const cleanList = (v: unknown, max: number, itemMax: number): unknown =>
+    Array.isArray(v)
+      ? v
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .map((x) => x.trim().slice(0, itemMax))
+          .slice(0, max)
+      : v;
+  const clampInt = (v: unknown, min: number, max: number): unknown =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : v;
+  return {
+    skill: typeof r['skill'] === 'string' ? r['skill'].trim().toLowerCase() : 'speaking',
+    topic_title:
+      typeof r['topic_title'] === 'string'
+        ? r['topic_title'].trim().slice(0, 200)
+        : r['topic_title'],
+    difficulty_band:
+      typeof r['difficulty_band'] === 'string'
+        ? r['difficulty_band'].trim().toLowerCase()
+        : r['difficulty_band'],
+    part_kind:
+      typeof r['part_kind'] === 'string' ? r['part_kind'].trim().toLowerCase() : r['part_kind'],
+    prompt_title:
+      typeof r['prompt_title'] === 'string'
+        ? r['prompt_title'].trim().slice(0, 200)
+        : r['prompt_title'],
+    prompt_text:
+      typeof r['prompt_text'] === 'string'
+        ? r['prompt_text'].trim().slice(0, 3000)
+        : r['prompt_text'],
+    cue_points: cleanList(r['cue_points'], 6, 400),
+    follow_up_questions: cleanList(r['follow_up_questions'], 5, 400),
+    prep_seconds: clampInt(r['prep_seconds'], 15, 120),
+    speaking_seconds: clampInt(r['speaking_seconds'], 30, 180),
+    model_outline: cleanList(r['model_outline'], 6, 500),
+    ...(r['usage'] !== undefined ? { usage: r['usage'] } : {}),
+  };
+}
+
+function normalizeWritingPromptRaw(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const r = raw as Record<string, unknown>;
+  const hints = Array.isArray(r['checklist_hints'])
+    ? r['checklist_hints']
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        .map((x) => x.trim().slice(0, 400))
+        .slice(0, 6)
+    : r['checklist_hints'];
+  const rawRange =
+    typeof r['target_word_range'] === 'object' &&
+    r['target_word_range'] !== null &&
+    !Array.isArray(r['target_word_range'])
+      ? (r['target_word_range'] as Record<string, unknown>)
+      : null;
+  const targetWordRange = rawRange
+    ? {
+        min:
+          typeof rawRange['min'] === 'number' && Number.isFinite(rawRange['min'])
+            ? Math.round(rawRange['min'])
+            : rawRange['min'],
+        max:
+          typeof rawRange['max'] === 'number' && Number.isFinite(rawRange['max'])
+            ? Math.round(rawRange['max'])
+            : rawRange['max'],
+      }
+    : r['target_word_range'];
+  const rawChartNotes = r['chart_notes'];
+  const chartNotes =
+    rawChartNotes === undefined
+      ? null
+      : typeof rawChartNotes === 'string'
+        ? rawChartNotes.trim().length > 0
+          ? rawChartNotes.trim().slice(0, 4000)
+          : null
+        : rawChartNotes;
+  return {
+    skill: typeof r['skill'] === 'string' ? r['skill'].trim().toLowerCase() : 'writing',
+    topic_title:
+      typeof r['topic_title'] === 'string'
+        ? r['topic_title'].trim().slice(0, 200)
+        : r['topic_title'],
+    difficulty_band:
+      typeof r['difficulty_band'] === 'string'
+        ? r['difficulty_band'].trim().toLowerCase()
+        : r['difficulty_band'],
+    writing_task_type:
+      typeof r['writing_task_type'] === 'string'
+        ? r['writing_task_type'].trim().toLowerCase()
+        : r['writing_task_type'],
+    prompt_title:
+      typeof r['prompt_title'] === 'string'
+        ? r['prompt_title'].trim().slice(0, 200)
+        : r['prompt_title'],
+    prompt_text:
+      typeof r['prompt_text'] === 'string'
+        ? r['prompt_text'].trim().slice(0, 4000)
+        : r['prompt_text'],
+    chart_notes: chartNotes,
+    checklist_hints: hints,
+    target_word_range: targetWordRange,
+    ...(r['usage'] !== undefined ? { usage: r['usage'] } : {}),
+  };
+}
+
+function normalizeSmartPunctuation(text: string): string {
+  return text.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-');
+}
+
+function findGroundedQuoteInText(normalizedEssay: string, rawQuote: string): string | null {
+  const normalizedQuote = normalizeWhitespace(rawQuote);
+  const minLen = Math.min(3, normalizedEssay.length);
+  if (normalizedQuote.length < minLen) return null;
+
+  // 1. Exact verbatim fast path
+  if (normalizedEssay.includes(normalizedQuote)) {
+    return normalizedQuote;
+  }
+
+  // 2. Strip outer quotation marks, ellipses, and edge punctuation; compare case-insensitively
+  const stripped = normalizeSmartPunctuation(normalizedQuote)
+    .replace(/^(?:["'“”‘’]+|\.{2,}|…|\s)+/u, '')
+    .replace(/(?:["'“”‘’]+|\.{2,}|…|\s)+$/u, '')
+    .replace(/^[.,;:!?]+|[.,;:!?]+$/g, '')
+    .trim();
+  if (stripped.length < minLen) return null;
+
+  const foldedEssay = normalizeSmartPunctuation(normalizedEssay).toLowerCase();
+  const foldedQuote = stripped.toLowerCase();
+  const directIdx = foldedEssay.indexOf(foldedQuote);
+  if (directIdx >= 0) {
+    return normalizedEssay.slice(directIdx, directIdx + stripped.length);
+  }
+
+  // 3. Word-sequence match allowing minor internal punctuation differences (min 3 words)
+  const words = stripped.split(/[^A-Za-z0-9']+/).filter((w) => w.length > 0);
+  if (words.length >= 3) {
+    const escapedWords = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const flexiblePattern = new RegExp(escapedWords.join("[^A-Za-z0-9']+"), 'i');
+    const match = flexiblePattern.exec(normalizeSmartPunctuation(normalizedEssay));
+    if (match && match.index !== undefined) {
+      return normalizedEssay.slice(match.index, match.index + match[0].length);
+    }
+  }
+
+  return null;
 }
 
 export function validatePracticeWritingFeedbackOutput(input: {
@@ -2546,9 +2697,8 @@ export function validatePracticeWritingFeedbackOutput(input: {
       };
     }
 
-    const normalizedQuote = normalizeWhitespace(quote);
-    const minLen = Math.min(3, normalizedEssay.length);
-    if (normalizedQuote.length < minLen || !normalizedEssay.includes(normalizedQuote)) {
+    const groundedQuote = findGroundedQuoteInText(normalizedEssay, quote);
+    if (!groundedQuote) {
       return {
         ok: false,
         errorCode: 'AI_INVALID_OUTPUT',
@@ -2565,7 +2715,7 @@ export function validatePracticeWritingFeedbackOutput(input: {
       title,
       score,
       rationale,
-      evidence_quote: quote,
+      evidence_quote: groundedQuote,
     });
   }
 
@@ -2581,7 +2731,7 @@ export function validatePracticeWritingFeedbackOutput(input: {
   const validatedErrors: WritingFeedbackPayload['errors'] = [];
   for (const item of rawErrors.slice(0, 12)) {
     if (typeof item !== 'object' || item === null) {
-      return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: 'Invalid error item' };
+      continue;
     }
     const err = item as Record<string, unknown>;
     const category = typeof err['category'] === 'string' ? err['category'] : '';
@@ -2589,29 +2739,24 @@ export function validatePracticeWritingFeedbackOutput(input: {
     const correction = typeof err['correction'] === 'string' ? err['correction'].trim() : '';
     const explanation = typeof err['explanation'] === 'string' ? err['explanation'].trim() : '';
 
+    if (containsPromptInjectionMarkup(correction) || containsPromptInjectionMarkup(explanation)) {
+      return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: 'Forbidden prompt markup' };
+    }
     if (
       !allowedCategories.has(category as PracticeErrorCategory) ||
       !quote ||
       !correction ||
       !explanation
     ) {
-      return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: 'Invalid error entry fields' };
+      continue;
     }
-    const normalizedQuote = normalizeWhitespace(quote);
-    const minLen = Math.min(3, normalizedEssay.length);
-    if (normalizedQuote.length < minLen || !normalizedEssay.includes(normalizedQuote)) {
-      return {
-        ok: false,
-        errorCode: 'AI_INVALID_OUTPUT',
-        reason: 'Error quote is not a verbatim substring of essay_text',
-      };
-    }
-    if (containsPromptInjectionMarkup(correction) || containsPromptInjectionMarkup(explanation)) {
-      return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: 'Forbidden prompt markup' };
+    const groundedErrQuote = findGroundedQuoteInText(normalizedEssay, quote);
+    if (!groundedErrQuote) {
+      continue;
     }
     validatedErrors.push({
       category: category as PracticeErrorCategory,
-      quote: quote.slice(0, 500),
+      quote: groundedErrQuote.slice(0, 500),
       correction: correction.slice(0, 500),
       explanation: explanation.slice(0, 1000),
     });
@@ -2758,13 +2903,38 @@ export function validatePracticeSpeakingFeedbackOutput(input: {
     };
   }
 
+  // When pronunciation is omitted (text-only / browser STT), live LLMs occasionally still emit a
+  // `pronunciation` entry in `criterion_scores`. Filter out omitted criteria instead of failing the
+  // entire grading pass while keeping all required criteria and quote checks strictly enforced.
+  let sanitizedRaw = input.raw;
+  if (
+    !input.evaluatePronunciation &&
+    omittedCriteria.length > 0 &&
+    typeof input.raw === 'object' &&
+    input.raw !== null &&
+    !Array.isArray(input.raw)
+  ) {
+    const rawRec = input.raw as Record<string, unknown>;
+    if (Array.isArray(rawRec['criterion_scores'])) {
+      const omittedCodes = new Set(omittedCriteria.map((c) => c.criterion_code));
+      sanitizedRaw = {
+        ...rawRec,
+        criterion_scores: rawRec['criterion_scores'].filter((entry) => {
+          if (typeof entry !== 'object' || entry === null) return true;
+          const code = Reflect.get(entry, 'criterion_code');
+          return typeof code !== 'string' || !omittedCodes.has(code);
+        }),
+      };
+    }
+  }
+
   const baseValidated = validatePracticeWritingFeedbackOutput({
     essayText: effectiveTranscript,
     writingTaskType: 'general_writing',
     rubric: input.rubric,
     criteria: evaluatedCriteria,
     previousScore: input.previousScore,
-    raw: input.raw,
+    raw: sanitizedRaw,
   });
 
   if (!baseValidated.ok) {

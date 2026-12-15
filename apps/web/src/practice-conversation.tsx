@@ -122,6 +122,7 @@ export function PracticeConversationWorkspace({
   const unmountedRef = useRef(false);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const lastSpokenTurnRef = useRef<string | null>(null);
+  const turnsScrollRef = useRef<HTMLDivElement | null>(null);
   const topicInputId = useId();
   const roleDescInputId = useId();
   const textInputId = useId();
@@ -171,6 +172,12 @@ export function PracticeConversationWorkspace({
       setIsRecording(false);
     }
   }, [activeConv?.status, aiEnabled, aiConsentAllowed]);
+
+  useEffect(() => {
+    const container = turnsScrollRef.current;
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+  }, [activeConv?.id, activeConv?.turns.length]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -1225,6 +1232,7 @@ export function PracticeConversationWorkspace({
             {/* Conversation Stream + Live Micro-Correction Panel */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
               <div
+                ref={turnsScrollRef}
                 role="log"
                 aria-live="polite"
                 aria-label="Lịch sử hội thoại 1-1 với AI"
@@ -1309,7 +1317,7 @@ export function PracticeConversationWorkspace({
                             className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-status-warning-border bg-status-warning-bg px-3.5 py-1.5 text-xs font-medium text-status-warning-fg"
                           >
                             <span>
-                              Sửa tự nhiên hơn ({' '}
+                              Sửa tự nhiên hơn (
                               {CONVERSATION_ERROR_CATEGORY_LABELS[
                                 turn.micro_correction.category ?? 'grammar'
                               ] ?? 'Gợi ý'}

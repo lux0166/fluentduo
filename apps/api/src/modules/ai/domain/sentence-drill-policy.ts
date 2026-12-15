@@ -401,6 +401,67 @@ function resolveStarterCefrTier(cefrLevel: string | null | undefined): 'A2' | 'B
   return 'B1';
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasVietnameseDiacritics(text: string): boolean {
+  return /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text);
+}
+
+function extractSafeVietnameseCue(
+  rawText: string,
+  englishSentence: string,
+  fallbackCue: string,
+): string {
+  let cleaned = normalizeWhitespace(scrubSensitiveText(rawText));
+  if (!cleaned) return fallbackCue;
+
+  const bareEnglish = normalizeWhitespace(englishSentence)
+    .replace(/[.?!]+$/g, '')
+    .trim();
+  if (bareEnglish.length >= 4) {
+    const exactRe = new RegExp(escapeRegExp(bareEnglish) + '[.?!]*', 'gi');
+    cleaned = cleaned.replace(exactRe, ' ');
+  }
+
+  cleaned = normalizeWhitespace(cleaned)
+    .replace(/^[\s\-–—:|,.;/]+/, '')
+    .replace(/[\s\-–—:|]+$/, '')
+    .trim();
+
+  if (cleaned.startsWith('(') && cleaned.endsWith(')') && cleaned.length > 2) {
+    const inner = cleaned.slice(1, -1).trim();
+    if (!inner.includes('(') && !inner.includes(')')) {
+      cleaned = inner;
+    }
+  }
+
+  if (cleaned.length < 4) {
+    return fallbackCue;
+  }
+
+  // Guard against near-duplicate English answers leaking when punctuation/case varied slightly
+  const englishTokens = new Set(
+    bareEnglish
+      .toLowerCase()
+      .split(/[^a-z0-9']+/)
+      .filter((t) => t.length >= 2),
+  );
+  const cleanedTokens = cleaned
+    .toLowerCase()
+    .split(/[^a-z0-9']+/)
+    .filter((t) => t.length >= 2);
+  if (englishTokens.size >= 3 && cleanedTokens.length >= 3 && !hasVietnameseDiacritics(cleaned)) {
+    const overlap = cleanedTokens.filter((t) => englishTokens.has(t)).length;
+    if (overlap / englishTokens.size >= 0.7) {
+      return fallbackCue;
+    }
+  }
+
+  return truncateText(cleaned, 180);
+}
+
 export function buildSentenceDrills(input: BuildSentenceDrillsInput): SentenceDrillItemView[] {
   const targetLimit = Math.max(1, Math.min(12, Math.trunc(input.limit ?? 6)));
   const items: SentenceDrillItemView[] = [];
@@ -422,11 +483,11 @@ export function buildSentenceDrills(input: BuildSentenceDrillsInput): SentenceDr
     const english = cleanSentenceDisplay(err.corrected_expression);
     const tokens = tokenizeSentenceForDrill(english);
     if (tokens.length < 4) continue;
-    const cleanExplanation = normalizeWhitespace(scrubSensitiveText(err.explanation));
-    const vietnamese =
-      cleanExplanation.length >= 6
-        ? truncateText(cleanExplanation, 180)
-        : 'Diễn đạt đúng từ phần sửa lỗi buổi học 1–1.';
+    const vietnamese = extractSafeVietnameseCue(
+      err.explanation,
+      english,
+      'Diễn đạt đúng từ phần sửa lỗi buổi học 1–1.',
+    );
     const cleanWrong = truncateText(err.learner_expression, 80);
     tryPush({
       id: `lesson-error-${err.id}`,
@@ -447,11 +508,8 @@ export function buildSentenceDrills(input: BuildSentenceDrillsInput): SentenceDr
     const english = cleanSentenceDisplay(card.example_sentence ?? '');
     const tokens = tokenizeSentenceForDrill(english);
     if (tokens.length < 4) continue;
-    const cleanBack = normalizeWhitespace(scrubSensitiveText(card.answer_back));
-    const vietnamese =
-      cleanBack.length >= 4
-        ? truncateText(cleanBack, 180)
-        : `Ôn cụm từ trọng tâm: ${cleanPromptFrontForHint(card.prompt_front)}`;
+    const fallbackHint = `Diễn đạt tự nhiên theo gợi ý từ sổ ôn tập (${cleanPromptFrontForHint(card.prompt_front)}).`;
+    const vietnamese = extractSafeVietnameseCue(card.answer_back, english, fallbackHint);
     tryPush({
       id: `review-card-${card.id}`,
       english,

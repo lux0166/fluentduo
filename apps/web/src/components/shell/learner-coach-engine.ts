@@ -223,16 +223,16 @@ export function buildContextualPrompts(
   const context = detectCoachRouteContext(snapshot.pathname);
   const dueText =
     snapshot.dueReviewCount > 0
-      ? `Ôn nhanh ${snapshot.dueReviewCount} thẻ FSRS đến hạn thế nào?`
-      : 'Ôn tập Sổ từ FSRS hôm nay ra sao?';
+      ? `Ôn nhanh ${snapshot.dueReviewCount} thẻ đến hạn thế nào?`
+      : 'Ôn tập Sổ tay từ vựng hôm nay ra sao?';
 
   switch (context) {
     case 'review':
       return [
         { label: dueText, query: dueText },
         {
-          label: 'Mẹo nhớ lâu với 4 mức đánh giá FSRS',
-          query: 'Cách chọn mức Quên, Khó, Nhớ tốt, Rất dễ khi ôn thẻ FSRS?',
+          label: 'Mẹo nhớ lâu với 4 mức đánh giá',
+          query: 'Cách chọn mức Quên, Khó, Nhớ tốt, Rất dễ khi ôn thẻ từ vựng?',
         },
         {
           label: 'Sau khi ôn thẻ nên luyện kỹ năng nào?',

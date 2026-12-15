@@ -1317,15 +1317,35 @@ export function PracticeReviewDeck({
             {reviewAction.error && <Notice error>{reviewAction.error}</Notice>}
 
             {items.length === 0 ? (
-              <Empty>
-                {pages.cursor
-                  ? 'Không còn thẻ ở trang này. Quay lại trang trước để xem các thẻ khác.'
-                  : hasFilters
-                    ? 'Không có thẻ khớp với bộ lọc.'
-                    : dueOnly
-                      ? 'Chưa có thẻ đến hạn hôm nay.'
-                      : 'Chưa có thẻ ôn tập. Thẻ được tạo từ lỗi trong buổi học, từ vựng cần nhớ và bài tự luyện.'}
-              </Empty>
+              <div className="flex flex-col items-start gap-3">
+                <Empty>
+                  {pages.cursor
+                    ? 'Không còn thẻ ở trang này. Quay lại trang trước để xem các thẻ khác.'
+                    : deckSelection.kind === 'custom'
+                      ? `Bộ thẻ "${deckSelection.name}" chưa có thẻ nào. Bạn có thể chuyển thẻ có sẵn vào bộ này hoặc tra từ mới để lưu vào đây.`
+                      : hasFilters
+                        ? 'Không có thẻ khớp với bộ lọc.'
+                        : dueOnly
+                          ? 'Chưa có thẻ đến hạn hôm nay.'
+                          : 'Chưa có thẻ ôn tập. Thẻ được tạo từ lỗi trong buổi học, từ vựng cần nhớ và bài tự luyện.'}
+                </Empty>
+                {deckSelection.kind === 'custom' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    data-testid="empty-deck-back-all-btn"
+                    onClick={() => {
+                      setDeckSelection({ kind: 'all' });
+                      setFocusIndex(0);
+                      pages.reset();
+                    }}
+                  >
+                    Về Tất cả bộ thẻ để chuyển thẻ vào
+                  </Button>
+                )}
+              </div>
             ) : viewMode === 'focus' && activeCard ? (
               (() => {
                 const normalized = normalizeReviewCard(activeCard);

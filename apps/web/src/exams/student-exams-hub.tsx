@@ -59,6 +59,7 @@ import {
   formatExamPaperDisplay,
   formatExamSkillListShort,
   getResumableExamAttempts,
+  resolveDefaultExamHubTab,
   resolveExamAttemptModeLabel,
   resolveExamAttemptModeMeta,
   resolveExamAttemptResultSummary,
@@ -68,6 +69,7 @@ import {
   type ExamDifficultyTier,
   type ExamHistoryStatusFilter,
   type ExamHubResponse,
+  type ExamHubTab,
   type ExamLaunchMode,
   type ExamPaperSummary,
   type ExamSkill,
@@ -75,17 +77,10 @@ import {
   type ExamTrack,
 } from './exams-utils';
 
-type ExamHubTab = 'assigned' | 'ai' | 'bank' | 'history';
-
 interface ModePickerState {
   paper: ExamPaperSummary;
   focusSkill: ExamSkill | null;
   mode: ExamLaunchMode;
-}
-
-function parseHubTab(raw: string | null): ExamHubTab {
-  if (raw === 'ai' || raw === 'bank' || raw === 'history') return raw;
-  return 'assigned';
 }
 
 function isExamLimitReached(paper: ExamPaperSummary): boolean {
@@ -284,7 +279,7 @@ function PaperCard({
 export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const activeTab = parseHubTab(params.get('tab'));
+  const explicitTabParam = params.get('tab');
   const [trackFilter, setTrackFilter] = useState<'all' | ExamTrack>('all');
   const [skillFilter, setSkillFilter] = useState<'all' | ExamSkill>('all');
   const [difficultyTier, setDifficultyTier] = useState<ExamDifficultyTier>('all');
@@ -328,6 +323,16 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   );
 
   const data = result.state === 'ready' ? result.data : null;
+  const activeTab: ExamHubTab = resolveDefaultExamHubTab(
+    explicitTabParam,
+    data
+      ? {
+          assigned: data.assigned_exams.length,
+          bank: data.practice_bank.length,
+          ai: data.ai_exams.length,
+        }
+      : null,
+  );
 
   const papersById = useMemo(() => {
     const map = new Map<string, ExamPaperSummary>();

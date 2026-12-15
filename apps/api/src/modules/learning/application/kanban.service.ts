@@ -1104,7 +1104,7 @@ export class KanbanService {
         candidates.push({
           source_ref_type: 'fsrs_due',
           source_ref_id: buildFsrsSourceRefId(now),
-          title: `Ôn tập ${dueReviewCount} thẻ ghi nhớ FSRS đến hạn`,
+          title: `Ôn tập ${dueReviewCount} thẻ ghi nhớ đến hạn`,
           notes: 'Hoàn thành bộ thẻ ôn tập ngắt quãng để củng cố trí nhớ dài hạn.',
           skill: null,
           priority: 'high',

@@ -270,7 +270,8 @@ test('custom vocab decks persist per enrollment, merge DB decks, and filter card
 
   const cards = [
     { id: 'c1', source_type: 'lesson_error', deck_name: null },
-    { id: 'c2', source_type: 'ai_practice_error', deck_name: 'Lỗi nói AI' },
+    { id: 'c2', source_type: 'ai_practice_error', deck_name: null },
+    { id: 'c2b', source_type: 'ai_practice_error', deck_name: 'Lỗi nói AI' },
     { id: 'c3', source_type: 'learner_saved', deck_name: 'IELTS Speaking' },
     { id: 'c4', source_type: 'learner_saved', deck_name: null },
   ];
@@ -280,7 +281,7 @@ test('custom vocab decks persist per enrollment, merge DB decks, and filter card
   assert.ok(deckList.some((d) => d.kind === 'custom' && d.name === 'IELTS Speaking'));
   assert.ok(deckList.some((d) => d.kind === 'custom' && d.name === 'Giao tiếp công sở'));
 
-  assert.equal(filterCardsByDeckSelection(cards, { kind: 'all' }).length, 4);
+  assert.equal(filterCardsByDeckSelection(cards, { kind: 'all' }).length, 5);
   assert.deepEqual(
     filterCardsByDeckSelection(cards, { kind: 'auto', key: 'lesson_1v1' }).map((c) => c.id),
     ['c1'],
@@ -288,6 +289,10 @@ test('custom vocab decks persist per enrollment, merge DB decks, and filter card
   assert.deepEqual(
     filterCardsByDeckSelection(cards, { kind: 'auto', key: 'ai_errors' }).map((c) => c.id),
     ['c2'],
+  );
+  assert.deepEqual(
+    filterCardsByDeckSelection(cards, { kind: 'custom', name: 'Lỗi nói AI' }).map((c) => c.id),
+    ['c2b'],
   );
   assert.deepEqual(
     filterCardsByDeckSelection(cards, { kind: 'custom', name: 'IELTS Speaking' }).map((c) => c.id),

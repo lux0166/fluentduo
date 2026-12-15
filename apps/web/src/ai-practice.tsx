@@ -933,9 +933,8 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                       <Notice>Hệ thống đang chuẩn bị nội dung bài tập cho phiên này…</Notice>
                     ) : activeSession.status === 'failed' ? (
                       <Notice error>
-                        Không thể khởi tạo phiên này
-                        {activeSession.error_code ? ` (${activeSession.error_code})` : ''}. Vui lòng
-                        thử tạo lại phiên khác.
+                        Hệ thống tạm thời chưa khởi tạo được đề cho phiên này. Vui lòng bấm tạo lại
+                        phiên mới.
                       </Notice>
                     ) : activeSession.status === 'expired' ? (
                       <Notice>

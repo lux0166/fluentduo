@@ -595,7 +595,7 @@ export function PracticeListeningWorkspace({
       {completeAction.error && <Notice error>{completeAction.error}</Notice>}
 
       <div className="learner-fleet-canvas-grid">
-        <div className="learner-canvas-span-5">
+        <div className="learner-canvas-span-5 lg:sticky lg:top-4 lg:self-start">
           <section
             className="fleet-canvas-card"
             aria-label="Trình phát bài nghe AI"
@@ -608,9 +608,16 @@ export function PracticeListeningWorkspace({
                   {prompt.scenario_title}
                 </h3>
               </div>
-              <span className="text-xs font-semibold text-status-warning-fg tabular-nums">
-                {formatClock(displayCurrentSec)} / {formatClock(estimatedDurationSec)}
-              </span>
+              <div className="flex items-center gap-2">
+                {audioMode === 'browser_only' && (
+                  <span className="pill" data-testid="listening-audio-source-badge">
+                    Audio mẫu · Giọng đọc trình duyệt
+                  </span>
+                )}
+                <span className="text-xs font-semibold text-status-warning-fg tabular-nums">
+                  {formatClock(displayCurrentSec)} / {formatClock(estimatedDurationSec)}
+                </span>
+              </div>
             </div>
 
             <div className="fleet-wave-shell" aria-hidden="true">

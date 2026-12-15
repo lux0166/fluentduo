@@ -277,9 +277,43 @@ export function formatScoreWithUnit(
   rubric: Pick<RubricMetadata, 'scale_max' | 'unit_label'>,
 ): string {
   if (rubric.unit_label === 'band') {
+    if (value > rubric.scale_max) {
+      return viNumber.format(value) + (value <= 100 ? '%' : ' điểm');
+    }
     return 'Band ' + viNumber.format(value) + '/' + viNumber.format(rubric.scale_max);
   }
   return viNumber.format(value) + '/' + viNumber.format(rubric.scale_max);
+}
+
+const CRITERION_TITLE_VI: Readonly<Record<string, string>> = {
+  fluency_coherence: 'Độ trôi chảy & Mạch lạc',
+  lexical_resource: 'Vốn từ vựng',
+  grammatical_range_accuracy: 'Ngữ pháp & Độ chính xác',
+  pronunciation: 'Phát âm',
+  task_response: 'Hoàn thành yêu cầu đề bài',
+  task_achievement: 'Hoàn thành yêu cầu bài viết',
+  coherence_cohesion: 'Mạch lạc & Liên kết',
+  grammar: 'Ngữ pháp',
+  vocabulary: 'Từ vựng',
+  fluency: 'Độ trôi chảy',
+  coherence: 'Mạch lạc',
+  comprehension: 'Đọc hiểu',
+};
+
+export function formatCriterionDisplayTitle(criterionCode: string, fallbackTitle: string): string {
+  const key = criterionCode.trim().toLowerCase();
+  if (key && CRITERION_TITLE_VI[key]) {
+    return CRITERION_TITLE_VI[key];
+  }
+  const normalizedTitle = fallbackTitle.trim().toLowerCase();
+  if (normalizedTitle === 'fluency and coherence') return 'Độ trôi chảy & Mạch lạc';
+  if (normalizedTitle === 'lexical resource') return 'Vốn từ vựng';
+  if (normalizedTitle === 'grammatical range and accuracy') return 'Ngữ pháp & Độ chính xác';
+  if (normalizedTitle === 'pronunciation') return 'Phát âm';
+  if (normalizedTitle === 'task response') return 'Hoàn thành yêu cầu đề bài';
+  if (normalizedTitle === 'task achievement') return 'Hoàn thành yêu cầu bài viết';
+  if (normalizedTitle === 'coherence and cohesion') return 'Mạch lạc & Liên kết';
+  return fallbackTitle;
 }
 
 export function formatCriterionScore(
@@ -287,6 +321,9 @@ export function formatCriterionScore(
   rubric: Pick<RubricMetadata, 'scale_max' | 'unit_label'>,
 ): string {
   if (rubric.unit_label === 'band') {
+    if (value > rubric.scale_max) {
+      return viNumber.format(value) + (value <= 100 ? '%' : ' điểm');
+    }
     return viNumber.format(value) + ' band';
   }
   return viNumber.format(value) + '/' + viNumber.format(rubric.scale_max);

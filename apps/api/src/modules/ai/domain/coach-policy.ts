@@ -215,7 +215,7 @@ export function buildCoachPromptMessages(ctx: CoachPromptContext): {
     `Ngữ cảnh màn hình hiện tại: ${ctx.routeContext}`,
     `Câu hỏi của học viên: <question>${cleanQuestion}</question>`,
     `Hồ sơ học: ${ctx.enrollmentId}`,
-    `Thẻ FSRS đến hạn: ${ctx.dueReviewCount} (đang hoạt động: ${ctx.activeCardCount})`,
+    `Thẻ ôn tập đến hạn: ${ctx.dueReviewCount} (đang hoạt động: ${ctx.activeCardCount})`,
     `Lộ trình mục tiêu hoàn thành: ${ctx.completedGoals}/${ctx.totalGoals} chặng`,
     `Lượt tự luyện AI dài trong ngày: ${ctx.dailyUsed}/${ctx.dailyLimit}`,
     `Kỹ năng ưu tiên cải thiện: ${weakestLine}`,
@@ -327,7 +327,7 @@ export function buildCoachStreamPromptMessages(ctx: CoachPromptContext): {
   const streamSystem = [
     'Bạn là Alex — gia sư AI FluentDuo trả lời tiếng Việt ngắn gọn, rõ ràng, sát dữ liệu thực của học viên.',
     'Nếu có <focused_entity_context>, hãy phân tích trực tiếp đối tượng học viên đang mở (ví dụ chữa từng lỗi sai trong bài thi thử, bài tập hoặc thẻ từ).',
-    'Nếu có <executed_tool_results>, hãy thông báo ngắn gọn kết quả thao tác đã thực hiện (đề thi mới, thẻ FSRS mới, bài thi thích ứng) và hướng dẫn bước kế tiếp.',
+    'Nếu có <executed_tool_results>, hãy thông báo ngắn gọn kết quả thao tác đã thực hiện (đề thi mới, thẻ ôn tập mới, bài thi thích ứng) và hướng dẫn bước kế tiếp.',
     'Nếu có <knowledge_graph_data>, <entry_assessment_profile> hoặc <recent_completed_work>, coi là DỮ LIỆU THAM KHẢO để tư vấn chuẩn xác.',
     'XUẤT KẾT QUẢ THEO ĐÚNG 3 KHỐI PHÂN CÁCH ĐỂ STREAM MƯỢT:',
     '<<<THOUGHT>>>',
@@ -350,7 +350,7 @@ export function buildFixtureCoachStreamText(ctx: CoachPromptContext): string {
     answer = `Mình đã thực hiện xong yêu cầu cho bạn: ${ctx.toolResultsContext.slice(0, 320)}. Bạn nhấn thẻ hành động bên dưới để mở ngay nhé!`;
   } else if (ctx.entityContextSummary) {
     thought = 'Đang phân tích chi tiết đối tượng bạn đang xem';
-    answer = `Dựa trên dữ liệu đối tượng bạn đang mở (${ctx.entityContextSummary.split('\n')[0] ?? 'hồ sơ hiện tại'}), mình nhận thấy bạn nên rà soát lại các lỗi sai trọng tâm và ôn ngay các thẻ FSRS vừa đồng bộ để củng cố nhanh.`;
+    answer = `Dựa trên dữ liệu đối tượng bạn đang mở (${ctx.entityContextSummary.split('\n')[0] ?? 'hồ sơ hiện tại'}), mình nhận thấy bạn nên rà soát lại các lỗi sai trọng tâm và ôn ngay các thẻ ôn tập vừa đồng bộ để củng cố nhanh.`;
   }
   return `<<<THOUGHT>>>${thought}<<<ANSWER>>>${answer}<<<META_JSON>>>${JSON.stringify({
     action_card: base.action_card,
@@ -507,16 +507,16 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
 
   if (/(?:^|[^a-z0-9])(fsrs|on tap|so tu|tu vung|the)(?:$|[^a-z0-9])/.test(normalized)) {
     return {
-      thought_summary: 'Đã đối chiếu hàng đợi FSRS từ máy chủ',
+      thought_summary: 'Đã đối chiếu hàng đợi ôn tập từ máy chủ',
       answer:
         ctx.dueReviewCount > 0
-          ? `Hồ sơ hiện có ${ctx.dueReviewCount} thẻ FSRS đến hạn (trên tổng ${ctx.activeCardCount} thẻ đang học). Hãy ưu tiên ôn xong số thẻ đến hạn trước.`
-          : `Hiện không có thẻ FSRS nào đến hạn (${ctx.activeCardCount} thẻ đang theo dõi). Bạn có thể mở Sổ từ để thêm thẻ mới hoặc chuyển sang tự luyện.`,
+          ? `Hồ sơ hiện có ${ctx.dueReviewCount} thẻ ôn tập đến hạn (trên tổng ${ctx.activeCardCount} thẻ đang học). Hãy ưu tiên ôn xong số thẻ đến hạn trước.`
+          : `Hiện không có thẻ ôn tập nào đến hạn (${ctx.activeCardCount} thẻ đang theo dõi). Bạn có thể mở Sổ tay để thêm thẻ mới hoặc chuyển sang tự luyện.`,
       action_card: {
-        title: ctx.dueReviewCount > 0 ? `Ôn ${ctx.dueReviewCount} thẻ đến hạn` : 'Mở Sổ từ FSRS',
-        badge: ctx.dueReviewCount > 0 ? `${ctx.dueReviewCount} thẻ` : 'Sổ từ',
-        detail: 'Ôn theo 3 chế độ lật thẻ, trắc nghiệm và điền khuyết trên Sổ từ.',
-        primary_label: 'Mở Sổ từ',
+        title: ctx.dueReviewCount > 0 ? `Ôn ${ctx.dueReviewCount} thẻ đến hạn` : 'Mở Sổ tay ôn tập',
+        badge: ctx.dueReviewCount > 0 ? `${ctx.dueReviewCount} thẻ` : 'Ôn tập',
+        detail: 'Ôn theo 3 chế độ lật thẻ, trắc nghiệm và điền khuyết trên Sổ tay.',
+        primary_label: 'Mở Ôn tập',
         primary_to: reviewTo,
         secondary_label: 'Nói 1-1 với AI',
         secondary_to: convoTo,
@@ -530,14 +530,14 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
       answer:
         ctx.totalGoals > 0
           ? `Bạn đã hoàn thành ${ctx.completedGoals}/${ctx.totalGoals} chặng mục tiêu và còn ${dailyRemaining}/${ctx.dailyLimit} lượt tự luyện dài hôm nay.`
-          : `Hồ sơ chưa có lộ trình công bố. Bạn đang có ${ctx.dueReviewCount} thẻ FSRS đến hạn và ${dailyRemaining}/${ctx.dailyLimit} lượt tự luyện.`,
+          : `Hồ sơ chưa có lộ trình công bố. Bạn đang có ${ctx.dueReviewCount} thẻ ôn tập đến hạn và ${dailyRemaining}/${ctx.dailyLimit} lượt tự luyện.`,
       action_card: {
         title: ctx.totalGoals > 0 ? 'Xem chặng lộ trình tiếp theo' : 'Xem lộ trình học',
         badge: ctx.totalGoals > 0 ? `${ctx.completedGoals}/${ctx.totalGoals} chặng` : 'Lộ trình',
-        detail: 'Mở Lộ trình hoặc Bảng Kanban để kiểm tra các mục tiêu cần xử lý.',
+        detail: 'Mở Lộ trình hoặc Bảng học để kiểm tra các mục tiêu cần xử lý.',
         primary_label: 'Mở Lộ trình',
         primary_to: roadmapTo,
-        secondary_label: 'Bảng Kanban',
+        secondary_label: 'Bảng học',
         secondary_to: appendStudentQuery('/student/bang-hoc', ctx.enrollmentId),
       },
     };
@@ -557,15 +557,15 @@ export function buildFixtureCoachOutput(ctx: CoachPromptContext): CoachModelPayl
 
   const recSummary = ctx.topRecommendation
     ? `Hệ thống đề xuất ưu tiên kỹ năng ${skillLabel}: "${ctx.topRecommendation.topicTitle}" (${ctx.topRecommendation.rationale}).`
-    : `Bạn có thể luyện kỹ năng ${skillLabel} hoặc xử lý ${ctx.dueReviewCount} thẻ FSRS đến hạn.`;
+    : `Bạn có thể luyện kỹ năng ${skillLabel} hoặc xử lý ${ctx.dueReviewCount} thẻ ôn tập đến hạn.`;
 
   return {
     thought_summary: `Đã tổng hợp dữ liệu ${skillLabel} từ máy chủ`,
-    answer: `${recSummary} Hôm nay còn ${dailyRemaining}/${ctx.dailyLimit} lượt tự luyện dài và ${ctx.dueReviewCount} thẻ FSRS đến hạn.`,
+    answer: `${recSummary} Hôm nay còn ${dailyRemaining}/${ctx.dailyLimit} lượt tự luyện dài và ${ctx.dueReviewCount} thẻ ôn tập đến hạn.`,
     action_card: {
       title: ctx.topRecommendation?.topicTitle ?? `Luyện kỹ năng ${skillLabel}`,
       badge: skillLabel,
-      detail: `Chặng lộ trình ${ctx.completedGoals}/${ctx.totalGoals} · ${ctx.dueReviewCount} thẻ FSRS đến hạn.`,
+      detail: `Chặng lộ trình ${ctx.completedGoals}/${ctx.totalGoals} · ${ctx.dueReviewCount} thẻ ôn tập đến hạn.`,
       primary_label: 'Luyện ngay',
       primary_to: practiceTo,
       secondary_label: 'Nói 1-1 với AI',

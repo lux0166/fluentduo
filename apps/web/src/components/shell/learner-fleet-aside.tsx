@@ -620,7 +620,7 @@ function CoachToolResultsList({ results }: { results: readonly CoachToolResult[]
               {tool.tool_name === 'generate_exam'
                 ? 'Đề thi mới'
                 : tool.tool_name === 'create_fsrs_cards'
-                  ? 'Sổ từ FSRS'
+                  ? 'Sổ tay ôn tập'
                   : 'Kiểm tra thích ứng'}
             </Badge>
           </div>
@@ -1548,7 +1548,7 @@ export function LearnerDefaultCoachPanel() {
             </span>
             <ul className="m-0 flex list-none flex-col gap-2 p-0 text-xs text-muted-foreground">
               {[
-                'Ôn tập từ vựng & sửa lỗi sau buổi học theo lịch lặp lại FSRS',
+                'Ôn tập từ vựng & sửa lỗi sau buổi học theo lịch nhắc thông minh',
                 'Tự luyện 4 kỹ năng bám sát từng chặng lộ trình giáo viên duyệt',
                 'Tạo đề thi thử bấm giờ phù hợp trình độ CEFR hiện tại',
               ].map((benefit) => (
@@ -1755,9 +1755,9 @@ export function LearnerDefaultCoachPanel() {
             <div className="flex shrink-0 flex-col gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3">
               <div className="flex items-start justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground">
-                  {dueReviewCount} thẻ FSRS đến hạn
+                  {dueReviewCount} thẻ ôn tập đến hạn
                 </span>
-                <Badge variant="info">FSRS</Badge>
+                <Badge variant="info">Ôn tập</Badge>
               </div>
               <div>
                 <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
