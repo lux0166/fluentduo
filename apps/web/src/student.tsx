@@ -1509,7 +1509,8 @@ function StudentPractice({ enrollment }: { enrollment: Enrollment }) {
 
 function StudentPracticeRoute() {
   const [searchParams] = useSearchParams();
-  const legacyRedirect = resolveLegacyPracticeRedirect(searchParams);
+  const { hash } = useLocation();
+  const legacyRedirect = resolveLegacyPracticeRedirect(searchParams, hash);
   if (legacyRedirect) {
     return <Navigate to={legacyRedirect} replace />;
   }

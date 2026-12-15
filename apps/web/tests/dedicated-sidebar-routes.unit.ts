@@ -163,6 +163,24 @@ test('resolveLegacyPracticeRedirect seamlessly maps legacy ?che-do= and ?muc= de
     resolveLegacyPracticeRedirect(new URLSearchParams('che-do=video')),
     '/student/video',
   );
+  assert.equal(
+    resolveLegacyPracticeRedirect(
+      new URLSearchParams('ho-so=enr-1&che-do=video&clip=teacher-cafe-order'),
+      '#transcript',
+    ),
+    '/student/video?ho-so=enr-1&clip=teacher-cafe-order#transcript',
+  );
+  assert.equal(
+    resolveLegacyPracticeRedirect(
+      new URLSearchParams('ho-so=enr-1&che-do= TRO-CHUYEN &chu-de=Sync'),
+      '#mic',
+    ),
+    '/student/luyen-noi?ho-so=enr-1&chu-de=Sync#mic',
+  );
+  assert.equal(
+    resolveLegacyPracticeRedirect(new URLSearchParams('che-do=luyen-cau'), '#'),
+    '/student/luyen-cau',
+  );
 
   // Non-legacy 4-skill practice queries stay on /student/tu-luyen
   assert.equal(resolveLegacyPracticeRedirect(new URLSearchParams('')), null);
@@ -211,5 +229,23 @@ test('P3-3 & clean architecture guards: font-sans on Vietnamese gloss box and ze
   assert.ok(
     cssSrc.includes(".learner-tabs-row[data-has-folder-tabs='false']"),
     'Desktop header utility cluster must stay right-aligned when folder tabs are omitted',
+  );
+  assert.ok(
+    cssSrc.includes('flex: 0 1 auto;') && cssSrc.includes('overscroll-behavior: contain;'),
+    'Middle rail nav capsule must shrink and scroll internally on short desktop viewports without clipping bottom capsules',
+  );
+
+  const shellSrc = readFileSync(resolve(srcRoot, 'components/shell/learner-shell.tsx'), 'utf8');
+  assert.ok(
+    shellSrc.includes('md:grid-rows-[minmax(0,1fr)]'),
+    'Desktop shell grid must bound row height so short viewports never clip bottom sidebar capsules',
+  );
+  assert.ok(
+    shellSrc.includes('if (event.detail > 0)'),
+    'Keyboard Enter activation (event.detail === 0) must not latch data-collapsed-after-click',
+  );
+  assert.ok(
+    shellSrc.includes('onFocus={() => setCollapsedNavTarget(null)}'),
+    'Keyboard focus returning to rail nav must clear collapsed-after-click latch',
   );
 });

@@ -2119,36 +2119,91 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
     await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   }
 
-  // Verify legacy query redirects preserve &module= and &clip=
+  // Verify legacy query redirects preserve &module=, &clip=, and #hash fragments
   await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=cum-tu&module=colloc-make-do`);
   await expect(page).toHaveURL(/\/student\/cum-tu\?.*module=colloc-make-do/);
   await expect(page.getByTestId('phrase-module-workspace')).toBeVisible();
 
-  await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=video&clip=teacher-cafe-order`);
-  await expect(page).toHaveURL(/\/student\/video\?.*clip=teacher-cafe-order/);
+  await page.goto(
+    `/student/tu-luyen?ho-so=${enrollment.id}&che-do=video&clip=teacher-cafe-order#transcript`,
+  );
+  await expect(page).toHaveURL(/\/student\/video\?.*clip=teacher-cafe-order#transcript$/);
   await expect(page.getByTestId('video-drill-player')).toBeVisible();
 
-  // P3-2: Mobile 390px single-row scrollable 7-studio subnav with 0px horizontal overflow and >= 44px touch targets
+  // Keyboard-only rail navigation: Enter navigates cleanly without latching collapsed state on subsequent Tab focus
+  await page.mouse.move(900, 450);
+  const sentenceNavLink = navRail.getByRole('link', { name: 'Chép & dịch câu', exact: true });
+  await sentenceNavLink.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/student\/luyen-cau/);
+  const videoNavLink = navRail.getByRole('link', { name: 'Video & Nói đuổi', exact: true });
+  await videoNavLink.focus();
+  await expect
+    .poll(async () =>
+      navRail.evaluate((el) => ({
+        width: Math.round(el.getBoundingClientRect().width),
+        collapsedAttr: el.getAttribute('data-collapsed-after-click'),
+      })),
+    )
+    .toEqual({ width: 232, collapsedAttr: null });
+
+  // Short laptop viewport (1280x720): bottom theme/profile capsule stays inside viewport while middle nav scrolls cleanly
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/student/hoc-phi?ho-so=${enrollment.id}`);
+  await expect(navRail).toBeVisible();
+  const shortDesktopMetrics = await page.evaluate(() => {
+    const nav = document.querySelector('.learner-rail-nav-capsule');
+    const active = nav?.querySelector('a[aria-current="page"]');
+    const themeBtn = document.querySelector('[data-testid="learner-theme-toggle"]');
+    const profileLink = document.querySelector('aside.learner-fleet-rail a[href="/student/ho-so"]');
+    const nr = nav?.getBoundingClientRect();
+    const ar = active?.getBoundingClientRect();
+    return {
+      themeInViewport: (themeBtn?.getBoundingClientRect().bottom ?? 9999) <= window.innerHeight,
+      profileInViewport:
+        (profileLink?.getBoundingClientRect().bottom ?? 9999) <= window.innerHeight,
+      navScrollable: Boolean(nav && nav.scrollHeight > nav.clientHeight),
+      activeVisibleInNav: Boolean(nr && ar && ar.top >= nr.top - 1 && ar.bottom <= nr.bottom + 1),
+    };
+  });
+  expect(shortDesktopMetrics.themeInViewport).toBe(true);
+  expect(shortDesktopMetrics.profileInViewport).toBe(true);
+  expect(shortDesktopMetrics.navScrollable).toBe(true);
+  expect(shortDesktopMetrics.activeVisibleInNav).toBe(true);
+
+  // P3-2: Mobile 390px single-row scrollable 7-studio subnav with 0px horizontal overflow, >= 44px touch targets, and active pill scrolled into view
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/student/video?ho-so=${enrollment.id}`);
-  await expect(page.getByTestId('video-shadowing-studio')).toBeVisible();
+  await page.goto(`/student/de-thi?ho-so=${enrollment.id}`);
   const subnav = page.getByTestId('mobile-practice-subnav');
   await expect(subnav).toBeVisible();
   await expect(subnav.getByRole('link')).toHaveCount(7);
-  const mobileSubnavMetrics = await page.evaluate(() => {
-    const links = Array.from(
-      document.querySelectorAll('[data-testid="mobile-practice-subnav"] a'),
-    ).map((el) => {
-      const r = el.getBoundingClientRect();
-      return { text: el.textContent?.trim(), w: r.width, h: r.height };
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const nav = document.querySelector('[data-testid="mobile-practice-subnav"]');
+        const nr = nav?.getBoundingClientRect();
+        const active = nav?.querySelector('a[aria-current="page"]');
+        const ar = active?.getBoundingClientRect();
+        const links = Array.from(
+          document.querySelectorAll('[data-testid="mobile-practice-subnav"] a'),
+        ).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent?.trim(), w: r.width, h: r.height };
+        });
+        return {
+          docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          allAtLeast44: links.every((l) => l.w >= 43.5 && l.h >= 43.5),
+          maxHeightOk: Math.max(...links.map((l) => l.h)) <= 52,
+          activeFullyVisible: Boolean(nr && ar && ar.left >= nr.left && ar.right <= nr.right),
+          activeText: active?.textContent?.trim(),
+        };
+      }),
+    )
+    .toEqual({
+      docOverflow: false,
+      allAtLeast44: true,
+      maxHeightOk: true,
+      activeFullyVisible: true,
+      activeText: 'Đề thi',
     });
-    return {
-      docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      allAtLeast44: links.every((l) => l.w >= 43.5 && l.h >= 43.5),
-      maxHeight: Math.max(...links.map((l) => l.h)),
-    };
-  });
-  expect(mobileSubnavMetrics.docOverflow).toBe(false);
-  expect(mobileSubnavMetrics.allAtLeast44).toBe(true);
-  expect(mobileSubnavMetrics.maxHeight).toBeLessThanOrEqual(52);
 });

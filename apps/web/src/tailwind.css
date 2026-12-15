@@ -502,6 +502,7 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
+  flex-shrink: 0;
   overflow: hidden;
   box-shadow: var(--fd-shadow-floating);
   transition:
@@ -513,10 +514,12 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
 
 .learner-rail-nav-capsule {
   gap: 2px;
+  flex: 0 1 auto;
   min-height: 0;
   max-height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -579,6 +582,7 @@ html[data-learner-theme='dark'] [data-workspace-shell='learner'] .learner-aurora
   height: 44px;
   min-height: 44px;
   min-width: 44px;
+  flex-shrink: 0;
   padding: 0;
   border-radius: 9999px;
   overflow: hidden;

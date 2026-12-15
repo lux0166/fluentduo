@@ -343,8 +343,10 @@ function LearnerShellInner({
   const [searchQuery, setSearchQuery] = useState('');
   const [hasOpenedAi, setHasOpenedAi] = useState(isAiVisible);
   const [dismissedRailTip, setDismissedRailTip] = useState<string | null>(null);
-  const [railCollapsedAfterClick, setRailCollapsedAfterClick] = useState(false);
+  const [collapsedNavTarget, setCollapsedNavTarget] = useState<string | null>(null);
   const railRef = useRef<HTMLElement>(null);
+  const navDockRef = useRef<HTMLElement>(null);
+  const mobileSubNavRef = useRef<HTMLElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const lastTriggerRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -393,6 +395,55 @@ function LearnerShellInner({
       active.blur();
     }
   }, [pathname]);
+
+  useEffect(() => {
+    if (isDesktop) {
+      const nav = navDockRef.current;
+      if (!nav || nav.scrollHeight <= nav.clientHeight) return;
+      const active = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+      if (!active) return;
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      if (activeRect.top < navRect.top || activeRect.bottom > navRect.bottom) {
+        const targetTop = Math.max(
+          0,
+          nav.scrollTop + (activeRect.top - navRect.top) - (navRect.height - activeRect.height) / 2,
+        );
+        nav.scrollTo({ top: targetTop, behavior: 'auto' });
+      }
+      return;
+    }
+
+    const mobileNav = mobileSubNavRef.current;
+    if (!mobileNav) return;
+    const centerActivePill = () => {
+      const active = mobileNav.querySelector<HTMLElement>('a[aria-current="page"]');
+      if (!active) return;
+      const navRect = mobileNav.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      const targetLeft = Math.max(
+        0,
+        mobileNav.scrollLeft +
+          (activeRect.left - navRect.left) -
+          (navRect.width - activeRect.width) / 2,
+      );
+      mobileNav.scrollTo({ left: targetLeft, behavior: 'auto' });
+    };
+    centerActivePill();
+    let cancelled = false;
+    const onFontsDone = () => {
+      if (!cancelled) centerActivePill();
+    };
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    if (fonts) {
+      fonts.addEventListener?.('loadingdone', onFontsDone);
+      void fonts.ready.then(onFontsDone);
+    }
+    return () => {
+      cancelled = true;
+      fonts?.removeEventListener?.('loadingdone', onFontsDone);
+    };
+  }, [pathname, isDesktop]);
 
   useEffect(() => {
     if (!isAiVisible) return;
@@ -476,15 +527,15 @@ function LearnerShellInner({
         Đến nội dung chính
       </a>
 
-      <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:h-full md:grid-cols-[60px_minmax(0,1fr)] md:items-stretch md:gap-3 md:px-3 md:py-3">
+      <div className="relative z-10 mx-auto max-w-[1440px] md:grid md:h-full md:grid-cols-[60px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:items-stretch md:gap-3 md:px-3 md:py-3">
         {isDesktop && (
           <aside
             ref={railRef}
-            className="learner-fleet-rail relative z-20 flex h-full flex-col items-start justify-between gap-2 py-0.5"
+            className="learner-fleet-rail relative z-20 flex h-full min-h-0 max-h-full flex-col items-start justify-between gap-2 py-0.5"
             aria-label="Thanh điều hướng nổi"
             onPointerLeave={() => {
               setDismissedRailTip(null);
-              setRailCollapsedAfterClick(false);
+              setCollapsedNavTarget(null);
             }}
           >
             <div className="learner-rail-capsule">
@@ -533,11 +584,13 @@ function LearnerShellInner({
             </div>
 
             <nav
+              ref={navDockRef}
               className="nav-dock learner-rail-capsule learner-rail-nav-capsule"
               data-role="student"
-              data-collapsed-after-click={railCollapsedAfterClick ? 'true' : undefined}
+              data-collapsed-after-click={collapsedNavTarget !== null ? 'true' : undefined}
               aria-label="Điều hướng chính"
-              onPointerLeave={() => setRailCollapsedAfterClick(false)}
+              onPointerLeave={() => setCollapsedNavTarget(null)}
+              onFocus={() => setCollapsedNavTarget(null)}
             >
               {LEARNER_DESKTOP_NAV_GROUPS.map((group, groupIndex) => (
                 <div
@@ -572,8 +625,17 @@ function LearnerShellInner({
                     const idleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
                     const handleRailNavClick = (event: MouseEvent<HTMLAnchorElement>) => {
                       setDismissedRailTip(to);
-                      setRailCollapsedAfterClick(true);
+                      if (event.detail > 0) {
+                        setCollapsedNavTarget(to);
+                      } else {
+                        setCollapsedNavTarget(null);
+                      }
                       event.currentTarget.blur();
+                    };
+                    const handleRailNavPointerEnter = () => {
+                      if (collapsedNavTarget !== null && collapsedNavTarget !== to) {
+                        setCollapsedNavTarget(null);
+                      }
                     };
                     const handleRailNavPointerLeave = () => {
                       if (dismissedRailTip === to) setDismissedRailTip(null);
@@ -588,6 +650,7 @@ function LearnerShellInner({
                         aria-label={title}
                         aria-current="page"
                         onClick={handleRailNavClick}
+                        onPointerEnter={handleRailNavPointerEnter}
                         onPointerLeave={handleRailNavPointerLeave}
                         className={cn(baseClass, activeClass)}
                       >
@@ -603,6 +666,7 @@ function LearnerShellInner({
                         data-tip-dismissed={dismissedRailTip === to ? 'true' : undefined}
                         aria-label={title}
                         onClick={handleRailNavClick}
+                        onPointerEnter={handleRailNavPointerEnter}
                         onPointerLeave={handleRailNavPointerLeave}
                         className={({ isActive }) =>
                           cn(baseClass, isActive ? activeClass : idleClass)
@@ -847,9 +911,10 @@ function LearnerShellInner({
               </div>
               {mobilePracticeSubNav && (
                 <nav
+                  ref={mobileSubNavRef}
                   data-testid="mobile-practice-subnav"
                   aria-label="Phân khu luyện tập"
-                  className="mx-auto flex w-full max-w-[1400px] flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-border/70 px-2.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6"
+                  className="relative mx-auto flex w-full max-w-[1400px] flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-border/70 px-2.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6"
                 >
                   {mobilePracticeSubNav.map((tab) => (
                     <Link

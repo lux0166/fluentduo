@@ -82,9 +82,12 @@ export function isSelfStudySkillPath(pathname: string): boolean {
   return SELF_STUDY_SKILL_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
-export function resolveLegacyPracticeRedirect(searchParams: URLSearchParams): string | null {
-  const modeParam = searchParams.get('che-do');
-  const mucParam = searchParams.get('muc');
+export function resolveLegacyPracticeRedirect(
+  searchParams: URLSearchParams,
+  hash = '',
+): string | null {
+  const modeParam = searchParams.get('che-do')?.trim().toLowerCase() ?? null;
+  const mucParam = searchParams.get('muc')?.trim().toLowerCase() ?? null;
   const modeTarget = modeParam ? LEGACY_PRACTICE_MODE_ROUTES[modeParam] : undefined;
   const mucTarget = !modeTarget && mucParam ? LEGACY_PRACTICE_MODE_ROUTES[mucParam] : undefined;
   const targetPath = modeTarget ?? mucTarget;
@@ -96,7 +99,8 @@ export function resolveLegacyPracticeRedirect(searchParams: URLSearchParams): st
     nextParams.delete('muc');
   }
   const query = nextParams.toString();
-  return query ? `${targetPath}?${query}` : targetPath;
+  const cleanHash = hash && hash !== '#' ? (hash.startsWith('#') ? hash : `#${hash}`) : '';
+  return `${targetPath}${query ? `?${query}` : ''}${cleanHash}`;
 }
 
 export function appendEnrollmentQuery(target: string, enrollmentId: string | null): string {
