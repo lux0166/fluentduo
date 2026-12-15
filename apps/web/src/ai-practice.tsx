@@ -56,6 +56,16 @@ const SentenceDrillStudio = lazy(() =>
     default: m.SentenceDrillStudio,
   })),
 );
+const PhraseStudio = lazy(() =>
+  import('./phrase-studio').then((m) => ({
+    default: m.PhraseStudio,
+  })),
+);
+const VideoShadowingStudio = lazy(() =>
+  import('./video-shadowing-studio').then((m) => ({
+    default: m.VideoShadowingStudio,
+  })),
+);
 
 type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
 type StudySummaryResponse = Output<'/api/v1/ai-practice/study-summary'>;
@@ -141,8 +151,22 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const deepLinks = parsePracticeDeepLinks(searchParams);
   const sentenceDrillDeepLink =
     searchParams.get('che-do') === 'luyen-cau' || searchParams.get('muc') === 'luyen-cau';
-  const [workspaceTab, setWorkspaceTab] = useState<'practice' | 'sentence-drills' | 'conversation'>(
-    sentenceDrillDeepLink ? 'sentence-drills' : deepLinks.activeTab,
+  const phraseStudioDeepLink =
+    searchParams.get('che-do') === 'cum-tu' || searchParams.get('muc') === 'cum-tu';
+  const videoDrillDeepLink =
+    searchParams.get('che-do') === 'video' || searchParams.get('muc') === 'video';
+  const initialPhraseModuleKey = searchParams.get('module') ?? undefined;
+  const initialVideoClipKey = searchParams.get('clip') ?? undefined;
+  const [workspaceTab, setWorkspaceTab] = useState<
+    'practice' | 'sentence-drills' | 'phrases' | 'video-drills' | 'conversation'
+  >(
+    phraseStudioDeepLink
+      ? 'phrases'
+      : videoDrillDeepLink
+        ? 'video-drills'
+        : sentenceDrillDeepLink
+          ? 'sentence-drills'
+          : deepLinks.activeTab,
   );
   const focusTabParam = searchParams.get('muc');
   const effectiveFocusParam = focusTabParam ?? (deepLinks.focusReviewDeck ? 'so-tu' : null);
@@ -244,7 +268,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   }, [focusGoalIdParam, sourceErrorIdParam, initialSkillParam]);
 
   useEffect(() => {
-    if (sentenceDrillDeepLink) {
+    if (phraseStudioDeepLink) {
+      setWorkspaceTab('phrases');
+    } else if (videoDrillDeepLink) {
+      setWorkspaceTab('video-drills');
+    } else if (sentenceDrillDeepLink) {
       setWorkspaceTab('sentence-drills');
     } else if (deepLinks.activeTab === 'conversation') {
       setWorkspaceTab('conversation');
@@ -257,7 +285,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         document.getElementById('practice-review-deck')?.scrollIntoView({ behavior: 'smooth' });
       }, 120);
     }
-  }, [sentenceDrillDeepLink, deepLinks.activeTab, deepLinks.topicHint, deepLinks.focusReviewDeck]);
+  }, [
+    phraseStudioDeepLink,
+    videoDrillDeepLink,
+    sentenceDrillDeepLink,
+    deepLinks.activeTab,
+    deepLinks.topicHint,
+    deepLinks.focusReviewDeck,
+  ]);
 
   useEffect(() => {
     setFocusTab(parseFocusTab(effectiveFocusParam));
@@ -828,7 +863,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           <Tabs
             value={workspaceTab}
             onValueChange={(next) => {
-              if (next === 'practice' || next === 'sentence-drills' || next === 'conversation') {
+              if (
+                next === 'practice' ||
+                next === 'sentence-drills' ||
+                next === 'phrases' ||
+                next === 'video-drills' ||
+                next === 'conversation'
+              ) {
                 setWorkspaceTab(next);
               }
             }}
@@ -838,24 +879,38 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <TabsList
                   aria-label="Chế độ Tự luyện AI"
-                  className="w-full max-w-full flex-wrap rounded-2xl sm:w-fit sm:rounded-full"
+                  className="h-auto w-full max-w-full flex-wrap rounded-2xl sm:w-fit sm:rounded-full"
                 >
                   <TabsTrigger
                     value="practice"
-                    className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
                   >
                     Luyện {skillNames[skill]}
                   </TabsTrigger>
                   <TabsTrigger
                     value="sentence-drills"
                     data-testid="ai-practice-tab-sentence-drills"
-                    className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
                   >
                     Luyện câu 5 phút
                   </TabsTrigger>
                   <TabsTrigger
+                    value="phrases"
+                    data-testid="ai-practice-tab-phrases"
+                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                  >
+                    Cụm từ thực chiến
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="video-drills"
+                    data-testid="ai-practice-tab-video-drills"
+                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                  >
+                    Video &amp; Nói đuổi
+                  </TabsTrigger>
+                  <TabsTrigger
                     value="conversation"
-                    className="min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
+                    className="min-h-11 min-w-0 flex-1 whitespace-normal text-center sm:flex-initial sm:whitespace-nowrap"
                   >
                     Nói 1-1 với AI
                   </TabsTrigger>
@@ -931,6 +986,28 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                   enrollmentId={enrollment.id}
                   canSaveVocab={enrollment.status === 'active'}
                   onCardSaved={handleCardSaved}
+                />
+              </Suspense>
+            </TabsContent>
+
+            <TabsContent value="phrases" className="mt-0">
+              <Suspense fallback={<LoadState />}>
+                <PhraseStudio
+                  enrollmentId={enrollment.id}
+                  canSaveVocab={enrollment.status === 'active'}
+                  onCardSaved={handleCardSaved}
+                  initialModuleKey={initialPhraseModuleKey}
+                />
+              </Suspense>
+            </TabsContent>
+
+            <TabsContent value="video-drills" className="mt-0">
+              <Suspense fallback={<LoadState />}>
+                <VideoShadowingStudio
+                  enrollmentId={enrollment.id}
+                  canSaveVocab={enrollment.status === 'active'}
+                  onCardSaved={handleCardSaved}
+                  initialVideoKey={initialVideoClipKey}
                 />
               </Suspense>
             </TabsContent>

@@ -45,11 +45,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import {
+  EXAM_DIFFICULTY_TIER_OPTIONS,
+  EXAM_SHORTCUT_SKILL_ORDER,
+  EXAM_SKILL_SHORT_LABELS,
   buildExamAttemptLaunchUrl,
   canPracticeExamPaper,
+  collectAvailableExamTaskTypes,
+  computeExamSkillKpis,
   countExamAttemptsByStatus,
   derivePaperSkillShortcuts,
   filterExamAttemptsByStatus,
+  filterExamPapers,
   formatExamPaperDisplay,
   formatExamSkillListShort,
   getResumableExamAttempts,
@@ -59,11 +65,13 @@ import {
   resolveExamAttemptSkills,
   resolveExamTrackLabel,
   type ExamAttempt,
+  type ExamDifficultyTier,
   type ExamHistoryStatusFilter,
   type ExamHubResponse,
   type ExamLaunchMode,
   type ExamPaperSummary,
   type ExamSkill,
+  type ExamTaskTypeId,
   type ExamTrack,
 } from './exams-utils';
 
@@ -279,6 +287,8 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   const activeTab = parseHubTab(params.get('tab'));
   const [trackFilter, setTrackFilter] = useState<'all' | ExamTrack>('all');
   const [skillFilter, setSkillFilter] = useState<'all' | ExamSkill>('all');
+  const [difficultyTier, setDifficultyTier] = useState<ExamDifficultyTier>('all');
+  const [taskTypeFilter, setTaskTypeFilter] = useState<'all' | ExamTaskTypeId>('all');
   const [historyFilter, setHistoryFilter] = useState<ExamHistoryStatusFilter>('all');
   const [modePicker, setModePicker] = useState<ModePickerState | null>(null);
 
@@ -412,11 +422,34 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
     );
   }
 
-  const filteredBank = data.practice_bank.filter((paper) => {
-    if (trackFilter !== 'all' && paper.exam_track !== trackFilter) return false;
-    if (skillFilter !== 'all' && !paper.focus_skills.includes(skillFilter)) return false;
-    return true;
+  const allPapers = [...data.assigned_exams, ...data.ai_exams, ...data.practice_bank];
+  const skillKpis = computeExamSkillKpis(allPapers, data.recent_attempts, skillFilter);
+  const availableTaskTypes = collectAvailableExamTaskTypes(data.practice_bank, skillFilter);
+  const activeTaskTypeFilter: 'all' | ExamTaskTypeId =
+    taskTypeFilter !== 'all' && availableTaskTypes.some((item) => item.id === taskTypeFilter)
+      ? taskTypeFilter
+      : 'all';
+
+  const filteredAssigned =
+    skillFilter === 'all'
+      ? data.assigned_exams
+      : data.assigned_exams.filter((paper) => paper.focus_skills.includes(skillFilter));
+  const filteredAi =
+    skillFilter === 'all'
+      ? data.ai_exams
+      : data.ai_exams.filter((paper) => paper.focus_skills.includes(skillFilter));
+  const filteredBank = filterExamPapers({
+    papers: data.practice_bank,
+    trackFilter,
+    skillFilter,
+    difficultyTier,
+    taskType: activeTaskTypeFilter,
   });
+
+  function selectTopSkill(nextSkill: 'all' | ExamSkill) {
+    setSkillFilter(nextSkill);
+    setTaskTypeFilter('all');
+  }
 
   const resumableAttempts = getResumableExamAttempts(data.recent_attempts, 3);
   const attemptCounts = countExamAttemptsByStatus(data.recent_attempts);
@@ -507,30 +540,80 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         </section>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-xs font-medium text-muted-foreground">Bài được giao</p>
-          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-            {data.summary.pending_assigned}
-          </p>
+      <div className="flex flex-col gap-3">
+        <div
+          role="group"
+          aria-label="Chọn kỹ năng luyện đề"
+          data-testid="exams-skill-switcher"
+          className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-muted/50 p-1.5 sm:w-fit"
+        >
+          {(
+            [
+              { id: 'all' as const, label: 'Tất cả' },
+              ...EXAM_SHORTCUT_SKILL_ORDER.map((skill) => ({
+                id: skill,
+                label: EXAM_SKILL_SHORT_LABELS[skill],
+              })),
+            ] as const
+          ).map((item) => {
+            const active = skillFilter === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                data-testid={`exams-skill-switch-${item.id}`}
+                onClick={() => selectTopSkill(item.id)}
+                className={cn(
+                  'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                  active
+                    ? 'border-border bg-card text-foreground shadow-2xs'
+                    : 'border-transparent bg-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-xs font-medium text-muted-foreground">Điểm trung bình</p>
-          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-            {data.summary.avg_percent !== null ? `${data.summary.avg_percent}%` : 'Chưa có'}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-xs font-medium text-muted-foreground">Lượt đã hoàn thành</p>
-          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-            {data.summary.completed_count}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <p className="m-0 text-xs font-medium text-muted-foreground">Câu sai cần ôn</p>
-          <p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-            {data.summary.wrong_questions_total}
-          </p>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="exams-skill-kpi-strip">
+          <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
+            <p className="m-0 text-xs font-medium text-muted-foreground">Đề có sẵn</p>
+            <p
+              className="mt-1 text-2xl font-semibold text-foreground tabular-nums"
+              data-testid="exams-kpi-available"
+            >
+              {skillKpis.availableCount}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
+            <p className="m-0 text-xs font-medium text-muted-foreground">Đã làm</p>
+            <p
+              className="mt-1 text-2xl font-semibold text-foreground tabular-nums"
+              data-testid="exams-kpi-completed"
+            >
+              {skillKpis.completedCount}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
+            <p className="m-0 text-xs font-medium text-muted-foreground">Điểm gần nhất</p>
+            <p
+              className="mt-1 text-2xl font-semibold text-foreground tabular-nums"
+              data-testid="exams-kpi-latest"
+            >
+              {skillKpis.latestPercent !== null ? `${skillKpis.latestPercent}%` : 'Chưa có'}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
+            <p className="m-0 text-xs font-medium text-muted-foreground">Điểm cao nhất</p>
+            <p
+              className="mt-1 text-2xl font-semibold text-foreground tabular-nums"
+              data-testid="exams-kpi-best"
+            >
+              {skillKpis.bestPercent !== null ? `${skillKpis.bestPercent}%` : 'Chưa có'}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -551,14 +634,15 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         </TabsList>
 
         <TabsContent value="assigned">
-          {data.assigned_exams.length === 0 ? (
+          {filteredAssigned.length === 0 ? (
             <Empty>
-              Giảng viên chưa giao bài kiểm tra nào cho hồ sơ này. Bạn có thể chọn đề ở Kho luyện đề
-              hoặc bấm Tạo đề thi.
+              {data.assigned_exams.length === 0
+                ? 'Giảng viên chưa giao bài kiểm tra nào cho hồ sơ này. Bạn có thể chọn đề ở Kho luyện đề hoặc bấm Tạo đề thi.'
+                : 'Không có đề giảng viên giao cho kỹ năng đang chọn.'}
             </Empty>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {data.assigned_exams.map((paper) => (
+              {filteredAssigned.map((paper) => (
                 <PaperCard
                   key={paper.id}
                   paper={paper}
@@ -585,7 +669,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
             </div>
           )}
 
-          {data.ai_exams.length === 0 ? (
+          {filteredAi.length === 0 ? (
             <Empty
               action={
                 <Button asChild>
@@ -596,12 +680,13 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 </Button>
               }
             >
-              Chưa có đề kiểm tra AI nào. Hệ thống sẽ tạo đề bám sát kỹ năng yếu và bấm giờ nộp bài
-              tự động.
+              {data.ai_exams.length === 0
+                ? 'Chưa có đề kiểm tra AI nào. Hệ thống sẽ tạo đề bám sát kỹ năng yếu và bấm giờ nộp bài tự động.'
+                : 'Không có đề AI nào khớp kỹ năng đang chọn.'}
             </Empty>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {data.ai_exams.map((paper) => (
+              {filteredAi.map((paper) => (
                 <PaperCard
                   key={paper.id}
                   paper={paper}
@@ -616,62 +701,134 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         </TabsContent>
 
         <TabsContent value="bank" className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <ToggleGroup
-              type="single"
-              value={trackFilter}
-              onValueChange={(val) => {
-                if (val) setTrackFilter(val as 'all' | ExamTrack);
-              }}
-              aria-label="Lọc theo kỳ thi"
-              className="flex-wrap"
-            >
-              <ToggleGroupItem value="all" className="min-h-11">
-                Tất cả
-              </ToggleGroupItem>
-              <ToggleGroupItem value="ielts" className="min-h-11">
-                IELTS
-              </ToggleGroupItem>
-              <ToggleGroupItem value="toeic" className="min-h-11">
-                TOEIC
-              </ToggleGroupItem>
-              <ToggleGroupItem value="general" className="min-h-11">
-                Giao tiếp
-              </ToggleGroupItem>
-              <ToggleGroupItem value="cefr" className="min-h-11">
-                CEFR
-              </ToggleGroupItem>
-            </ToggleGroup>
+          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <ToggleGroup
+                type="single"
+                value={trackFilter}
+                onValueChange={(val) => {
+                  if (val) setTrackFilter(val as 'all' | ExamTrack);
+                }}
+                aria-label="Lọc theo kỳ thi"
+                className="flex-wrap"
+              >
+                <ToggleGroupItem value="all" className="min-h-11">
+                  Tất cả
+                </ToggleGroupItem>
+                <ToggleGroupItem value="ielts" className="min-h-11">
+                  IELTS
+                </ToggleGroupItem>
+                <ToggleGroupItem value="toeic" className="min-h-11">
+                  TOEIC
+                </ToggleGroupItem>
+                <ToggleGroupItem value="general" className="min-h-11">
+                  Giao tiếp
+                </ToggleGroupItem>
+                <ToggleGroupItem value="cefr" className="min-h-11">
+                  CEFR
+                </ToggleGroupItem>
+              </ToggleGroup>
 
-            <ToggleGroup
-              type="single"
-              value={skillFilter}
-              onValueChange={(val) => {
-                if (val) setSkillFilter(val as 'all' | ExamSkill);
-              }}
-              aria-label="Lọc theo kỹ năng"
-              className="flex-wrap"
-            >
-              <ToggleGroupItem value="all" className="min-h-11">
-                Mọi kỹ năng
-              </ToggleGroupItem>
-              <ToggleGroupItem value="listening" className="min-h-11">
-                Nghe (L)
-              </ToggleGroupItem>
-              <ToggleGroupItem value="reading" className="min-h-11">
-                Đọc (R)
-              </ToggleGroupItem>
-              <ToggleGroupItem value="writing" className="min-h-11">
-                Viết (W)
-              </ToggleGroupItem>
-              <ToggleGroupItem value="speaking" className="min-h-11">
-                Nói (S)
-              </ToggleGroupItem>
-            </ToggleGroup>
+              <div
+                role="group"
+                aria-label="Lọc theo mức độ"
+                data-testid="exams-difficulty-filter"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {EXAM_DIFFICULTY_TIER_OPTIONS.map((tier) => {
+                  const active = difficultyTier === tier.id;
+                  return (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`exams-difficulty-tier-${tier.id}`}
+                      onClick={() => setDifficultyTier(tier.id)}
+                      className={cn(
+                        'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        active
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-card text-foreground hover:bg-muted',
+                      )}
+                    >
+                      {tier.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {availableTaskTypes.length > 0 && (
+              <div
+                role="group"
+                aria-label="Lọc theo dạng bài"
+                data-testid="exams-task-type-chips"
+                className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-3"
+              >
+                <button
+                  type="button"
+                  aria-pressed={activeTaskTypeFilter === 'all'}
+                  data-testid="exams-task-type-all"
+                  onClick={() => setTaskTypeFilter('all')}
+                  className={cn(
+                    'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                    activeTaskTypeFilter === 'all'
+                      ? 'border-foreground/30 bg-secondary text-secondary-foreground font-semibold'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  Tất cả dạng bài
+                </button>
+                {availableTaskTypes.map((chip) => {
+                  const active = activeTaskTypeFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`exams-task-type-${chip.id}`}
+                      onClick={() => setTaskTypeFilter(active ? 'all' : chip.id)}
+                      className={cn(
+                        'inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                        active
+                          ? 'border-primary bg-primary text-primary-foreground font-semibold'
+                          : 'border-border bg-background text-foreground hover:bg-muted',
+                      )}
+                    >
+                      <span>{chip.label}</span>
+                      <span className="tabular-nums opacity-75">({chip.count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {filteredBank.length === 0 ? (
-            <Empty>Không có đề luyện phù hợp bộ lọc đang chọn.</Empty>
+            <Empty
+              action={
+                (trackFilter !== 'all' ||
+                  skillFilter !== 'all' ||
+                  difficultyTier !== 'all' ||
+                  activeTaskTypeFilter !== 'all') && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setTrackFilter('all');
+                      setSkillFilter('all');
+                      setDifficultyTier('all');
+                      setTaskTypeFilter('all');
+                    }}
+                  >
+                    Đặt lại bộ lọc
+                  </Button>
+                )
+              }
+            >
+              Không có đề luyện phù hợp bộ lọc đang chọn.
+            </Empty>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {filteredBank.map((paper) => (

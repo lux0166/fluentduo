@@ -90,6 +90,9 @@ interface Profile {
   target_description: string;
   timezone: string;
   weekly_study_goal_days: number;
+  daily_study_minutes: number;
+  study_purposes: string[];
+  evening_reminder_enabled: boolean;
   cefr_target: CefrTarget | null;
   target_deadline: string | null;
   preferred_skills: StudySkill[];
@@ -554,19 +557,24 @@ export class AcademicsRepository {
     const row = required(
       (
         await sql.query<Profile>(
-          `SELECT p.user_id,u.display_name,p.contact,p.target_description,p.timezone,p.weekly_study_goal_days,p.cefr_target,to_char(p.target_deadline,'YYYY-MM-DD') AS target_deadline,p.preferred_skills,p.version FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1${lock ? ' FOR UPDATE OF p' : ''}`,
+          `SELECT p.user_id,u.display_name,p.contact,p.target_description,p.timezone,p.weekly_study_goal_days,p.daily_study_minutes,p.study_purposes,p.evening_reminder_enabled,p.cefr_target,to_char(p.target_deadline,'YYYY-MM-DD') AS target_deadline,p.preferred_skills,p.version FROM student_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=$1${lock ? ' FOR UPDATE OF p' : ''}`,
           [studentId],
         )
       ).rows[0],
     );
+    row.daily_study_minutes = row.daily_study_minutes ?? 30;
+    row.study_purposes = Array.isArray(row.study_purposes) ? row.study_purposes : [];
+    row.evening_reminder_enabled = Boolean(row.evening_reminder_enabled ?? false);
     // Always strip private contact PII for teachers; preserve learning goals/CEFR/skills for mentors and active substitute teachers.
     if (!canAdminRead && !owner) {
       row.contact = null;
+      row.evening_reminder_enabled = false;
       if (!mentor && !activeSubstitute) {
         row.target_description = '';
         row.cefr_target = null;
         row.target_deadline = null;
         row.preferred_skills = [];
+        row.study_purposes = [];
       }
     }
     return row;
@@ -624,6 +632,9 @@ export class AcademicsRepository {
            target_deadline=CASE WHEN $8 THEN $9::date ELSE target_deadline END,
            preferred_skills=COALESCE($10,preferred_skills),
            timezone=COALESCE($11,timezone),
+           daily_study_minutes=COALESCE($12,daily_study_minutes),
+           study_purposes=COALESCE($13,study_purposes),
+           evening_reminder_enabled=COALESCE($14,evening_reminder_enabled),
            version=version+1
        WHERE user_id=$1`,
       [
@@ -638,6 +649,9 @@ export class AcademicsRepository {
         input.target_deadline ?? null,
         input.preferred_skills ?? null,
         input.timezone ?? null,
+        input.daily_study_minutes ?? null,
+        input.study_purposes ?? null,
+        input.evening_reminder_enabled ?? null,
       ],
     );
     await appendAudit(tx, actor, 'student.profile_updated', 'student', studentId);

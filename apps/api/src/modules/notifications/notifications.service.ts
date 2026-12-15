@@ -14,6 +14,13 @@ import {
   isEmailCategoryEnabled,
 } from './infrastructure/email-outbox.repository';
 import { EmailOutboxService } from './email-outbox.service';
+import {
+  buildEveningStudyReminderEmail,
+  EVENING_REMINDER_MIN_VN_HOUR,
+  evaluateEveningStudyReminderEligibility,
+  getVietnamDateAndHour,
+  getVietnamDayUtcBounds,
+} from './evening-study-reminder.policy';
 import { NotificationsRepository } from './infrastructure/notifications.repository';
 import { WebPushService } from './web-push.service';
 
@@ -92,6 +99,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       await this.deliverDue();
+      if (typeof this.repo.listEveningStudyReminderCandidates === 'function') {
+        await this.dispatchConditionalEveningStudyReminders();
+      }
     } catch {
       this.logger.error('Notification delivery failed');
     } finally {
@@ -339,6 +349,107 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         await dispatcher.processById(outboxId).catch(() => undefined);
       }
     }
+    return summary;
+  }
+
+  async dispatchConditionalEveningStudyReminders(nowOverride?: Date): Promise<{
+    checked: number;
+    eligible: number;
+    queued: number;
+    skipped_before_19h: boolean;
+  }> {
+    const now = nowOverride ?? this.clock.now();
+    const { dateKey: todayDateKey, hour: vnHour } = getVietnamDateAndHour(now);
+    if (vnHour < EVENING_REMINDER_MIN_VN_HOUR) {
+      return { checked: 0, eligible: 0, queued: 0, skipped_before_19h: true };
+    }
+
+    const { dayStartIso, dayEndExclusiveIso } = getVietnamDayUtcBounds(todayDateKey);
+    const outbox =
+      this.emailOutbox ??
+      new EmailOutboxService(this.db, this.clock, this.pagination, this.outboxRepo, this.config);
+
+    const enqueuedOutboxIds: string[] = [];
+    const summary = await this.db.transaction(async (tx) => {
+      const candidates = await this.repo.listEveningStudyReminderCandidates(
+        tx,
+        todayDateKey,
+        dayStartIso,
+        dayEndExclusiveIso,
+        DELIVERY_BATCH_SIZE,
+      );
+      let eligible = 0;
+      let queued = 0;
+
+      for (const candidate of candidates) {
+        const verdict = evaluateEveningStudyReminderEligibility({
+          now,
+          eveningReminderEnabled: candidate.evening_reminder_enabled,
+          lastEveningReminderDate: candidate.last_evening_reminder_date,
+          todayActivityCount: candidate.today_activity_count,
+          hasEmail: Boolean(candidate.email && candidate.email.trim()),
+        });
+        if (!verdict.eligible) {
+          continue;
+        }
+        eligible += 1;
+
+        const claimed = await this.repo.markEveningReminderSent(
+          tx,
+          candidate.user_id,
+          todayDateKey,
+        );
+        if (!claimed) {
+          continue;
+        }
+
+        const emailContent = buildEveningStudyReminderEmail({
+          userId: candidate.user_id,
+          displayName: candidate.display_name,
+          dailyStudyMinutes: candidate.daily_study_minutes,
+          todayDateKey,
+        });
+        const result = await outbox.enqueue(tx, {
+          userId: candidate.user_id,
+          toEmail: candidate.email,
+          templateKey: 'study.evening_reminder',
+          subject: emailContent.subject,
+          payload: {
+            title: emailContent.title,
+            body: emailContent.body,
+            action_url: emailContent.actionUrl,
+            daily_study_minutes: candidate.daily_study_minutes,
+            date: todayDateKey,
+          },
+          dedupeKey: emailContent.dedupeKey,
+          category: 'learning',
+        });
+        if (result.enqueued) {
+          queued += 1;
+          if (result.id) {
+            enqueuedOutboxIds.push(result.id);
+          }
+        }
+      }
+
+      return {
+        checked: candidates.length,
+        eligible,
+        queued,
+        skipped_before_19h: false,
+      };
+    });
+
+    if (
+      this.config &&
+      this.config.env.SIGNUP_EMAIL_TRANSPORT !== 'disabled' &&
+      enqueuedOutboxIds.length > 0
+    ) {
+      for (const outboxId of enqueuedOutboxIds) {
+        await outbox.processById(outboxId).catch(() => undefined);
+      }
+    }
+
     return summary;
   }
 }

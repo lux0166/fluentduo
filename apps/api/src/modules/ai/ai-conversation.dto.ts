@@ -34,12 +34,22 @@ export const CONVERSATION_ERROR_CATEGORIES = [
 ] as const;
 export type ConversationErrorCategory = (typeof CONVERSATION_ERROR_CATEGORIES)[number];
 
+export const CONVERSATION_CEFR_SPEEDS = ['A2', 'B1', 'B2', 'C1'] as const;
+export type ConversationCefrSpeed = (typeof CONVERSATION_CEFR_SPEEDS)[number];
+
 export const createConversationInput = z
   .object({
     enrollment_id: id,
     scenario_kind: z.enum(CONVERSATION_SCENARIOS).default('weakness_focus'),
     difficulty_band: z.enum(DIFFICULTY_BANDS).default('core'),
     topic_hint: z.string().trim().max(200).optional(),
+    cefr_speed: z.enum(CONVERSATION_CEFR_SPEEDS).optional(),
+    role_description: z
+      .string()
+      .trim()
+      .max(240)
+      .transform((value) => (value === '' ? undefined : value))
+      .optional(),
   })
   .strict();
 export type CreateConversationInput = z.infer<typeof createConversationInput>;
@@ -120,6 +130,11 @@ export const conversationViewOutput = z
     topic_title: z.string(),
     persona_name: z.string(),
     difficulty_band: z.enum(DIFFICULTY_BANDS),
+    cefr_speed: z.enum(CONVERSATION_CEFR_SPEEDS).nullable().optional(),
+    role_description: z.string().nullable().optional(),
+    shared_with_teacher_at: instant.nullable().optional(),
+    error_count: z.number().int().min(0).optional(),
+    duration_seconds: z.number().int().min(0).optional(),
     target_phrases: z.array(z.string()),
     status: z.enum(CONVERSATION_STATUSES),
     turn_count: z.number().int().min(0),
@@ -143,6 +158,14 @@ export const conversationListOutput = z
   })
   .strict();
 export type ConversationListView = z.infer<typeof conversationListOutput>;
+
+export const shareConversationWithTeacherOutput = conversationViewOutput
+  .extend({
+    synced_review_cards_count: z.number().int().min(0),
+    already_shared: z.boolean(),
+  })
+  .strict();
+export type ShareConversationWithTeacherView = z.infer<typeof shareConversationWithTeacherOutput>;
 
 export const conversationAudioOutput = z
   .object({

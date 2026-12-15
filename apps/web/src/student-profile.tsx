@@ -18,6 +18,7 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from './componen
 import { InfoTip } from './components/ui/info-tip';
 import { Input as TextInput } from './components/ui/input';
 import { Textarea } from './components/ui/textarea';
+import { cn } from './lib/utils';
 import {
   Field,
   keepFocusedControlVisible,
@@ -27,6 +28,35 @@ import {
   useFormFocusVisibility,
 } from './ui';
 
+export const DAILY_STUDY_MINUTES_OPTIONS = [15, 30, 45, 60, 90, 120] as const;
+export type DailyStudyMinutesValue = (typeof DAILY_STUDY_MINUTES_OPTIONS)[number];
+
+export const STUDY_PURPOSE_OPTIONS = [
+  'Giao tiếp hằng ngày',
+  'Công việc',
+  'Luyện thi IELTS/TOEIC',
+  'Học thuật',
+  'Du lịch',
+  'Thăng tiến',
+] as const;
+
+const STUDY_PURPOSE_FALLBACK_LABELS: Readonly<Record<string, string>> = {
+  daily_communication: 'Giao tiếp hằng ngày',
+  work: 'Công việc',
+  exam_prep: 'Luyện thi IELTS/TOEIC',
+  academic: 'Học thuật',
+  travel: 'Du lịch',
+  career: 'Thăng tiến',
+};
+
+export function formatStudyPurposeLabel(value: string): string {
+  return STUDY_PURPOSE_FALLBACK_LABELS[value] ?? value;
+}
+
+export function isValidDailyStudyMinutes(value: number): value is DailyStudyMinutesValue {
+  return (DAILY_STUDY_MINUTES_OPTIONS as readonly number[]).includes(value);
+}
+
 export type StudentProfileRecord = Output<'/api/v1/students/{id}'>;
 type Body = Input<'/api/v1/students/{id}', 'patch'>;
 const messages = {
@@ -34,6 +64,8 @@ const messages = {
   contact: 'Thông tin liên hệ không được dài quá 300 ký tự.',
   target_description: 'Mục tiêu học không được dài quá 2.000 ký tự.',
   weekly_study_goal_days: 'Chọn mục tiêu từ 1 đến 7 ngày mỗi tuần.',
+  daily_study_minutes: 'Chọn mục tiêu 15, 30, 45, 60, 90 hoặc 120 phút mỗi ngày.',
+  study_purposes: 'Mục đích học không hợp lệ.',
 };
 
 const CEFR_OPTIONS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
@@ -113,6 +145,13 @@ export function StudentProfileDetails({
   showContact: boolean;
 }) {
   const goalDays = profile.weekly_study_goal_days ?? 4;
+  const dailyMinutes =
+    typeof profile.daily_study_minutes === 'number' &&
+    isValidDailyStudyMinutes(profile.daily_study_minutes)
+      ? profile.daily_study_minutes
+      : 30;
+  const studyPurposes = profile.study_purposes ?? [];
+  const eveningReminderEnabled = Boolean(profile.evening_reminder_enabled);
   const preferredSkills = profile.preferred_skills ?? [];
   return (
     <dl className="detail-list divide-y divide-border text-sm">
@@ -147,14 +186,37 @@ export function StudentProfileDetails({
         </dd>
       </div>
       <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
+        <dt className="text-muted-foreground">Mục đích học</dt>
+        <dd className="font-medium text-foreground" data-testid="student-profile-study-purposes">
+          {studyPurposes.length > 0
+            ? studyPurposes.map(formatStudyPurposeLabel).join(', ')
+            : 'Chưa chọn'}
+        </dd>
+      </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
         <dt className="text-muted-foreground">Múi giờ cá nhân</dt>
         <dd className="font-medium text-foreground tabular-nums">
           {timezoneDisplayLabel(profile.timezone)}
         </dd>
       </div>
-      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[176px_1fr]">
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
+        <dt className="text-muted-foreground">Mục tiêu mỗi ngày</dt>
+        <dd
+          className="font-medium text-foreground tabular-nums"
+          data-testid="student-profile-daily-minutes"
+        >
+          {dailyMinutes} phút/ngày
+        </dd>
+      </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 sm:grid-cols-[176px_1fr]">
         <dt className="text-muted-foreground">Mục tiêu mỗi tuần</dt>
         <dd className="font-medium text-foreground tabular-nums">{goalDays} ngày/tuần</dd>
+      </div>
+      <div className="grid grid-cols-1 gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[176px_1fr]">
+        <dt className="text-muted-foreground">Nhắc học buổi tối (~19h)</dt>
+        <dd className="font-medium text-foreground" data-testid="student-profile-evening-reminder">
+          {eveningReminderEnabled ? 'Đang bật (gửi lúc 19h nếu trong ngày chưa học)' : 'Đang tắt'}
+        </dd>
       </div>
     </dl>
   );
@@ -288,6 +350,12 @@ function ProfileEdit({
     contact: prefill.contact ?? '',
     target_description: prefill.target_description,
     weekly_study_goal_days: prefill.weekly_study_goal_days ?? 4,
+    daily_study_minutes: (typeof prefill.daily_study_minutes === 'number' &&
+    isValidDailyStudyMinutes(prefill.daily_study_minutes)
+      ? prefill.daily_study_minutes
+      : 30) as DailyStudyMinutesValue,
+    study_purposes: [...(prefill.study_purposes ?? [])],
+    evening_reminder_enabled: Boolean(prefill.evening_reminder_enabled),
     cefr_target: (prefill.cefr_target ?? '') as CefrValue | '',
     target_deadline: prefill.target_deadline ?? '',
     preferred_skills: (prefill.preferred_skills ?? []) as SkillValue[],
@@ -321,6 +389,13 @@ function ProfileEdit({
         row.target_description === body.target_description) &&
       (body.weekly_study_goal_days === undefined ||
         (row.weekly_study_goal_days ?? 4) === body.weekly_study_goal_days) &&
+      (body.daily_study_minutes === undefined ||
+        (row.daily_study_minutes ?? 30) === body.daily_study_minutes) &&
+      (body.study_purposes === undefined ||
+        JSON.stringify([...(row.study_purposes ?? [])].sort()) ===
+          JSON.stringify([...body.study_purposes].sort())) &&
+      (body.evening_reminder_enabled === undefined ||
+        Boolean(row.evening_reminder_enabled) === body.evening_reminder_enabled) &&
       (!Object.hasOwn(body, 'cefr_target') || (row.cefr_target ?? null) === body.cefr_target) &&
       (!Object.hasOwn(body, 'target_deadline') ||
         (row.target_deadline ?? null) === body.target_deadline) &&
@@ -348,6 +423,12 @@ function ProfileEdit({
         contact: edit.latest.contact ?? '',
         target_description: edit.latest.target_description,
         weekly_study_goal_days: edit.latest.weekly_study_goal_days ?? 4,
+        daily_study_minutes: (typeof edit.latest.daily_study_minutes === 'number' &&
+        isValidDailyStudyMinutes(edit.latest.daily_study_minutes)
+          ? edit.latest.daily_study_minutes
+          : 30) as DailyStudyMinutesValue,
+        study_purposes: [...(edit.latest.study_purposes ?? [])],
+        evening_reminder_enabled: Boolean(edit.latest.evening_reminder_enabled),
         cefr_target: (edit.latest.cefr_target ?? '') as CefrValue | '',
         target_deadline: edit.latest.target_deadline ?? '',
         preferred_skills: (edit.latest.preferred_skills ?? []) as SkillValue[],
@@ -385,6 +466,12 @@ function ProfileEdit({
             contact = values.contact.trim() || null,
             target = values.target_description.trim();
           const baseGoalDays = baseline.weekly_study_goal_days ?? 4;
+          const baseDailyMinutes = baseline.daily_study_minutes ?? 30;
+          const basePurposes = baseline.study_purposes ?? [];
+          const purposesChanged =
+            JSON.stringify([...values.study_purposes].sort()) !==
+            JSON.stringify([...basePurposes].sort());
+          const baseEveningReminder = Boolean(baseline.evening_reminder_enabled);
           const nextCefr = values.cefr_target || null;
           const nextDeadline = values.target_deadline.trim() || null;
           const baseCefr = baseline.cefr_target ?? null;
@@ -406,11 +493,17 @@ function ProfileEdit({
           ) {
             invalid.weekly_study_goal_days = messages.weekly_study_goal_days;
           }
+          if (!isValidDailyStudyMinutes(values.daily_study_minutes)) {
+            invalid.daily_study_minutes = messages.daily_study_minutes;
+          }
           if (
             displayName === baseline.display_name &&
             contact === baseline.contact &&
             target === baseline.target_description &&
             values.weekly_study_goal_days === baseGoalDays &&
+            values.daily_study_minutes === baseDailyMinutes &&
+            !purposesChanged &&
+            values.evening_reminder_enabled === baseEveningReminder &&
             nextCefr === baseCefr &&
             nextDeadline === baseDeadline &&
             !skillsChanged &&
@@ -428,6 +521,13 @@ function ProfileEdit({
             ...(target !== baseline.target_description && { target_description: target }),
             ...(values.weekly_study_goal_days !== baseGoalDays && {
               weekly_study_goal_days: values.weekly_study_goal_days,
+            }),
+            ...(values.daily_study_minutes !== baseDailyMinutes && {
+              daily_study_minutes: values.daily_study_minutes,
+            }),
+            ...(purposesChanged && { study_purposes: values.study_purposes }),
+            ...(values.evening_reminder_enabled !== baseEveningReminder && {
+              evening_reminder_enabled: values.evening_reminder_enabled,
             }),
             ...(nextCefr !== baseCefr && { cefr_target: nextCefr }),
             ...(nextDeadline !== baseDeadline && { target_deadline: nextDeadline }),
@@ -590,6 +690,99 @@ function ProfileEdit({
             ))}
           </select>
         </Field>
+        <Field
+          id="profile-daily_study_minutes"
+          label="Mục tiêu mỗi ngày"
+          error={errors.daily_study_minutes}
+        >
+          <div
+            id="profile-daily_study_minutes"
+            role="group"
+            aria-label="Chọn mục tiêu mỗi ngày"
+            className="flex flex-wrap gap-2"
+            data-testid="profile-daily-minutes-group"
+          >
+            {DAILY_STUDY_MINUTES_OPTIONS.map((minutes) => {
+              const selected = values.daily_study_minutes === minutes;
+              return (
+                <button
+                  key={minutes}
+                  type="button"
+                  disabled={locked}
+                  aria-pressed={selected}
+                  data-testid={`profile-daily-minutes-${minutes}`}
+                  onClick={() => setValues({ ...values, daily_study_minutes: minutes })}
+                  className={cn(
+                    'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                    selected
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-foreground hover:bg-muted',
+                  )}
+                >
+                  {minutes} phút
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+        <Field id="profile-study_purposes" label="Mục đích học" error={errors.study_purposes}>
+          <div
+            id="profile-study_purposes"
+            role="group"
+            aria-label="Chọn mục đích học"
+            className="flex flex-wrap gap-2"
+            data-testid="profile-study-purposes-group"
+          >
+            {STUDY_PURPOSE_OPTIONS.map((purpose, idx) => {
+              const selected = values.study_purposes.includes(purpose);
+              return (
+                <button
+                  key={purpose}
+                  type="button"
+                  disabled={locked}
+                  aria-pressed={selected}
+                  data-testid={`profile-study-purpose-${idx}`}
+                  onClick={() => {
+                    const next = selected
+                      ? values.study_purposes.filter((item) => item !== purpose)
+                      : [...values.study_purposes, purpose];
+                    setValues({ ...values, study_purposes: next });
+                  }}
+                  className={cn(
+                    'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                    selected
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-foreground hover:bg-muted',
+                  )}
+                >
+                  {purpose}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+        <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-muted/30 p-3.5">
+          <label
+            htmlFor="profile-evening_reminder_enabled"
+            className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-semibold text-foreground"
+          >
+            <span>Nhắc học buổi tối (~19h)</span>
+            <input
+              id="profile-evening_reminder_enabled"
+              type="checkbox"
+              disabled={locked}
+              checked={values.evening_reminder_enabled}
+              data-testid="profile-evening-reminder-toggle"
+              onChange={(event) =>
+                setValues({ ...values, evening_reminder_enabled: event.target.checked })
+              }
+              className="size-4 accent-primary"
+            />
+          </label>
+          <p className="m-0 text-xs text-muted-foreground">
+            Gửi tối đa 1 email lúc 19h nếu trong ngày bạn chưa học.
+          </p>
+        </div>
         <p className="text-xs text-muted-foreground">
           Giáo viên xem được mục tiêu học. Thay đổi tại đây không tự sửa lộ trình đã công bố.
         </p>

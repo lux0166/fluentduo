@@ -205,6 +205,7 @@ export const enrollmentPatch = z
   );
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
 export const STUDY_SKILLS = ['speaking', 'listening', 'reading', 'writing', 'vocabulary'] as const;
+export const DAILY_STUDY_MINUTES_OPTIONS = [15, 30, 45, 60, 90, 120] as const;
 
 export const studentPatch = z
   .object({
@@ -218,6 +219,22 @@ export const studentPatch = z
       .optional(),
     target_description: z.string().trim().max(2000).optional(),
     weekly_study_goal_days: z.number().int().min(1).max(7).optional(),
+    daily_study_minutes: z
+      .union([
+        z.literal(15),
+        z.literal(30),
+        z.literal(45),
+        z.literal(60),
+        z.literal(90),
+        z.literal(120),
+      ])
+      .optional(),
+    study_purposes: z
+      .array(z.string().trim().min(1).max(80))
+      .max(10)
+      .transform((purposes) => [...new Set(purposes)])
+      .optional(),
+    evening_reminder_enabled: z.boolean().optional(),
     cefr_target: z.enum(CEFR_LEVELS).nullable().optional(),
     target_deadline: z.iso.date().nullable().optional(),
     preferred_skills: z
@@ -235,6 +252,9 @@ export const studentPatch = z
       v.contact !== undefined ||
       v.target_description !== undefined ||
       v.weekly_study_goal_days !== undefined ||
+      v.daily_study_minutes !== undefined ||
+      v.study_purposes !== undefined ||
+      v.evening_reminder_enabled !== undefined ||
       v.cefr_target !== undefined ||
       v.target_deadline !== undefined ||
       v.preferred_skills !== undefined ||

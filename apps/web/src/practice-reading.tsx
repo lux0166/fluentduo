@@ -9,7 +9,11 @@ import {
 } from '@tabler/icons-react';
 import { useAction } from './api';
 import type { Output } from './api';
-import { WordLookupPopover, ClickableTextWithLookup } from './components/word-lookup-popover';
+import {
+  WordLookupPopover,
+  ClickableTextWithLookup,
+  SelectionTranslateWrapper,
+} from './components/word-lookup-popover';
 import { errorMessage } from './copy';
 import {
   alignBilingualParagraphs,
@@ -19,7 +23,11 @@ import {
   pickVoiceForAccent,
   type SpeechAccent,
 } from './lib/bilingual-reading-utils';
-import { lookupDictionaryWord, type DictionaryEntry } from './lib/dictionary-api';
+import {
+  isSelectionTranslatable,
+  lookupDictionaryBatch,
+  type DictionaryEntry,
+} from './lib/dictionary-api';
 import { PracticeCardEditor } from './practice-card-editor';
 import type { CardEditorInitial, PlanGoalOption } from './practice-card-editor';
 import { Empty, Notice } from './ui';
@@ -169,38 +177,41 @@ export function PracticeReadingWorkspace({
     }
   }, [latestAttempt?.id]);
 
-  // Fetch real dictionary meanings for key passage terms when bilingual mode or vocab tab is opened.
+  // Preload all passage keyword glosses in one batch call as soon as the reading session opens.
   useEffect(() => {
-    if (readingMode !== 'bilingual' && passageTab !== 'vocab') return;
+    if (keyVocab.length === 0) {
+      setGlossesLoading(false);
+      return;
+    }
     const missing = keyVocab.filter((item) => !vocabGlosses[item.normalized]);
-    if (missing.length === 0) return;
+    if (missing.length === 0) {
+      setGlossesLoading(false);
+      return;
+    }
 
     const controller = new AbortController();
     setGlossesLoading(true);
 
-    void Promise.allSettled(
-      missing.map(async (item) => {
-        const entry = await lookupDictionaryWord(item.word, controller.signal);
-        return { key: item.normalized, entry };
-      }),
-    ).then((settled) => {
-      if (controller.signal.aborted) return;
-      const updates: Record<string, DictionaryEntry> = {};
-      for (const result of settled) {
-        if (result.status === 'fulfilled') {
-          updates[result.value.key] = result.value.entry;
+    void lookupDictionaryBatch(
+      missing.map((item) => item.word),
+      controller.signal,
+    )
+      .then((batch) => {
+        if (controller.signal.aborted) return;
+        if (Object.keys(batch).length > 0) {
+          setVocabGlosses((prev) => ({ ...prev, ...batch }));
         }
-      }
-      if (Object.keys(updates).length > 0) {
-        setVocabGlosses((prev) => ({ ...prev, ...updates }));
-      }
-      setGlossesLoading(false);
-    });
+        setGlossesLoading(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setGlossesLoading(false);
+      });
 
     return () => {
       controller.abort();
     };
-  }, [readingMode, passageTab, keyVocab]);
+  }, [session.id, keyVocab]);
 
   const viewedAttempt: PracticeAttempt | undefined =
     attempts.find((a) => a.attempt_number === viewedAttemptNum) ?? latestAttempt;
@@ -435,8 +446,10 @@ export function PracticeReadingWorkspace({
           onMouseUp={() => {
             if (!canSaveVocab || typeof window === 'undefined') return;
             const picked = window.getSelection()?.toString().trim().slice(0, 120) ?? '';
-            if (picked.length >= 2 && picked.includes(' ')) {
+            if (picked.length >= 2 && picked.includes(' ') && !isSelectionTranslatable(picked)) {
               setQuickSelection(picked);
+            } else {
+              setQuickSelection(null);
             }
           }}
         >
@@ -579,114 +592,127 @@ export function PracticeReadingWorkspace({
           </div>
 
           {passageTab === 'passage' ? (
-            <div className="learner-folio flex flex-col gap-3.5" data-scale={folioScale}>
-              {paragraphs.map((para) => {
-                const isPlaying = playingParagraph === para.index;
-                const isFocused = focusedParagraph === para.index;
-                const paraVocab = keyVocab.filter((item) => item.paragraphIndex === para.index);
-                const paraNotes = paragraphExplanations[para.index] ?? [];
+            <SelectionTranslateWrapper
+              enabled={true}
+              enrollmentId={canSaveVocab ? session.enrollment_id : null}
+              sourceLabel={prompt.passage_title}
+              skill="reading"
+              onSaved={() => {
+                setLocalNotice('Đã lưu đoạn dịch vào sổ tay ôn tập.');
+                onCardSaved?.();
+              }}
+            >
+              <div className="learner-folio flex flex-col gap-3.5" data-scale={folioScale}>
+                {paragraphs.map((para) => {
+                  const isPlaying = playingParagraph === para.index;
+                  const isFocused = focusedParagraph === para.index;
+                  const paraVocab = keyVocab.filter((item) => item.paragraphIndex === para.index);
+                  const paraNotes = paragraphExplanations[para.index] ?? [];
 
-                return (
-                  <div
-                    key={para.index}
-                    id={`reading-paragraph-${session.id}-${para.index}`}
-                    data-testid={`reading-paragraph-${para.index}`}
-                    className={cn(
-                      'flex flex-col gap-2 rounded-2xl border p-3.5 transition-colors duration-150',
-                      isFocused ? 'border-primary bg-muted/35' : 'border-border/75 bg-card/60',
-                    )}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className="inline-flex min-h-7 items-center justify-center rounded-full border border-border bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground tabular-nums"
-                        aria-label={`Đoạn ${para.index}`}
-                      >
-                        [{para.index}]
-                      </span>
-
-                      {ttsSupported && (
-                        <Button
-                          type="button"
-                          variant={isPlaying ? 'default' : 'outline'}
-                          size="sm"
-                          className="rounded-full"
-                          aria-pressed={isPlaying}
-                          data-testid={`reading-paragraph-audio-${para.index}`}
-                          onClick={() => handleToggleParagraphAudio(para.index, para.english)}
-                        >
-                          {isPlaying ? (
-                            <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
-                          ) : (
-                            <IconVolume data-icon="inline-start" aria-hidden="true" />
-                          )}
-                          <span>
-                            {isPlaying ? `Dừng đoạn [${para.index}]` : `Nghe đoạn [${para.index}]`}
-                          </span>
-                        </Button>
+                  return (
+                    <div
+                      key={para.index}
+                      id={`reading-paragraph-${session.id}-${para.index}`}
+                      data-testid={`reading-paragraph-${para.index}`}
+                      className={cn(
+                        'flex flex-col gap-2 rounded-2xl border p-3.5 transition-colors duration-150',
+                        isFocused ? 'border-primary bg-muted/35' : 'border-border/75 bg-card/60',
                       )}
-                    </div>
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className="inline-flex min-h-7 items-center justify-center rounded-full border border-border bg-secondary px-2.5 text-xs font-semibold text-secondary-foreground tabular-nums"
+                          aria-label={`Đoạn ${para.index}`}
+                        >
+                          [{para.index}]
+                        </span>
 
-                    <p className="m-0 min-w-0 whitespace-pre-wrap leading-relaxed text-foreground">
-                      {renderParagraphBody(para.english, para.index)}
-                    </p>
-
-                    {readingMode === 'bilingual' && (
-                      <div
-                        className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
-                        data-testid={`reading-bilingual-support-${para.index}`}
-                      >
-                        {para.vietnamese ? (
-                          <p className="m-0 text-foreground">{para.vietnamese}</p>
-                        ) : (
-                          <>
-                            {paraVocab.length > 0 ? (
-                              <div className="flex flex-col gap-1">
-                                <span className="font-semibold text-foreground">
-                                  Nghĩa từ khóa đoạn [{para.index}]
-                                </span>
-                                <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                                  {paraVocab.map((item) => {
-                                    const entry = vocabGlosses[item.normalized];
-                                    return (
-                                      <li key={item.normalized} className="flex flex-wrap gap-1">
-                                        <span className="font-semibold text-foreground">
-                                          {item.word}
-                                          {entry?.ipa ? ` ${entry.ipa}` : ''}:
-                                        </span>
-                                        <span>
-                                          {entry
-                                            ? entry.primary_meaning_vi
-                                            : glossesLoading
-                                              ? 'Đang tra nghĩa…'
-                                              : 'Chạm vào từ để tra chi tiết.'}
-                                        </span>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
-                              </div>
+                        {ttsSupported && (
+                          <Button
+                            type="button"
+                            variant={isPlaying ? 'default' : 'outline'}
+                            size="sm"
+                            className="rounded-full"
+                            aria-pressed={isPlaying}
+                            data-testid={`reading-paragraph-audio-${para.index}`}
+                            onClick={() => handleToggleParagraphAudio(para.index, para.english)}
+                          >
+                            {isPlaying ? (
+                              <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
                             ) : (
-                              <span>
-                                Chạm bất kỳ từ nào trong đoạn [{para.index}] để tra nghĩa.
-                              </span>
+                              <IconVolume data-icon="inline-start" aria-hidden="true" />
                             )}
-                            {paraNotes.length > 0 && (
-                              <div className="border-t border-border/60 pt-1.5 text-foreground">
-                                {paraNotes.map((note) => (
-                                  <p key={note} className="m-0">
-                                    {note}
-                                  </p>
-                                ))}
-                              </div>
-                            )}
-                          </>
+                            <span>
+                              {isPlaying
+                                ? `Dừng đoạn [${para.index}]`
+                                : `Nghe đoạn [${para.index}]`}
+                            </span>
+                          </Button>
                         )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+
+                      <p className="m-0 min-w-0 whitespace-pre-wrap leading-relaxed text-foreground">
+                        {renderParagraphBody(para.english, para.index)}
+                      </p>
+
+                      {readingMode === 'bilingual' && (
+                        <div
+                          className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
+                          data-testid={`reading-bilingual-support-${para.index}`}
+                        >
+                          {para.vietnamese ? (
+                            <p className="m-0 text-foreground">{para.vietnamese}</p>
+                          ) : (
+                            <>
+                              {paraVocab.length > 0 ? (
+                                <div className="flex flex-col gap-1">
+                                  <span className="font-semibold text-foreground">
+                                    Nghĩa từ khóa đoạn [{para.index}]
+                                  </span>
+                                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                                    {paraVocab.map((item) => {
+                                      const entry = vocabGlosses[item.normalized];
+                                      return (
+                                        <li key={item.normalized} className="flex flex-wrap gap-1">
+                                          <span className="font-semibold text-foreground">
+                                            {item.word}
+                                            {entry?.ipa ? ` ${entry.ipa}` : ''}:
+                                          </span>
+                                          <span>
+                                            {entry
+                                              ? entry.primary_meaning_vi
+                                              : glossesLoading
+                                                ? 'Chạm vào từ để xem nhanh.'
+                                                : 'Chạm vào từ để tra chi tiết.'}
+                                          </span>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                </div>
+                              ) : (
+                                <span>
+                                  Chạm bất kỳ từ nào trong đoạn [{para.index}] để tra nghĩa.
+                                </span>
+                              )}
+                              {paraNotes.length > 0 && (
+                                <div className="border-t border-border/60 pt-1.5 text-foreground">
+                                  {paraNotes.map((note) => (
+                                    <p key={note} className="m-0">
+                                      {note}
+                                    </p>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </SelectionTranslateWrapper>
           ) : (
             <div className="flex flex-col gap-2.5" data-testid="reading-vocab-panel">
               {keyVocab.length === 0 ? (

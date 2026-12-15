@@ -543,7 +543,7 @@ export function SentenceDrillStudio({
                   maxLength={400}
                   value={dictationInput}
                   onChange={(event) => setDictationInput(event.target.value)}
-                  placeholder="Type the English sentence here..."
+                  placeholder="Nhập câu tiếng Anh bạn nghe được..."
                   data-testid="drill-dictation-input"
                   className="min-h-24 text-sm"
                 />
@@ -850,7 +850,7 @@ export function SentenceDrillStudio({
                   maxLength={400}
                   value={translateInput}
                   onChange={(event) => setTranslateInput(event.target.value)}
-                  placeholder="Write your English translation..."
+                  placeholder="Nhập bản dịch tiếng Anh..."
                   data-testid="drill-translate-input"
                   className="min-h-24 text-sm"
                 />

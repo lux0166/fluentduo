@@ -20,7 +20,12 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { WordLookupCard } from '@/components/word-lookup-popover';
-import { isEnglishLookupQuery, normalizeLookupTerm } from '@/lib/dictionary-api';
+import {
+  isEnglishLookupQuery,
+  normalizeLookupTerm,
+  QUICK_CONFUSABLE_PAIRS,
+  readRecentDictionaryLookups,
+} from '@/lib/dictionary-api';
 import { cn } from '@/lib/utils';
 import { allPendingAssignments } from '@/today-tasks';
 import { buildCommandAttentionItems, type CommandAttentionItem } from './learner-command-utils';
@@ -110,6 +115,7 @@ export function LearnerCommandPalette({
   const [attentionLoaded, setAttentionLoaded] = useState(false);
   const [resolvedEnrollmentId, setResolvedEnrollmentId] = useState<string | null>(enrollmentId);
   const [activeLookupWord, setActiveLookupWord] = useState<string | null>(null);
+  const [recentLookups, setRecentLookups] = useState<string[]>([]);
 
   useEffect(() => {
     setResolvedEnrollmentId(enrollmentId);
@@ -120,6 +126,7 @@ export function LearnerCommandPalette({
       setActiveLookupWord(null);
       return;
     }
+    setRecentLookups(readRecentDictionaryLookups());
     const ac = new AbortController();
     let active = true;
 
@@ -236,6 +243,24 @@ export function LearnerCommandPalette({
       matchesQuery(item.subtitle) ||
       matchesQuery(item.badge),
   );
+  const matchingConfusablePairs = !qLower
+    ? QUICK_CONFUSABLE_PAIRS
+    : QUICK_CONFUSABLE_PAIRS.filter(
+        (pair) =>
+          pair.primary.includes(qLower) ||
+          pair.other.includes(qLower) ||
+          pair.label.toLowerCase().includes(qLower),
+      );
+  const matchingRecentLookups = !qLower
+    ? recentLookups
+    : recentLookups.filter((word) => word.toLowerCase().includes(qLower));
+
+  function openDictionaryLookup(term: string) {
+    const clean = normalizeLookupTerm(term);
+    if (!clean) return;
+    onQueryChange(clean);
+    setActiveLookupWord(clean);
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -311,7 +336,15 @@ export function LearnerCommandPalette({
                       enrollmentId={effectiveEnrollmentId}
                       skill="reading"
                       sourceLabel="Tra nhanh Ctrl+K"
-                      onClose={() => setActiveLookupWord(null)}
+                      onWordNavigated={(nextWord) => {
+                        setActiveLookupWord(nextWord);
+                        onQueryChange(nextWord);
+                        setRecentLookups(readRecentDictionaryLookups());
+                      }}
+                      onClose={() => {
+                        setActiveLookupWord(null);
+                        setRecentLookups(readRecentDictionaryLookups());
+                      }}
                     />
                   </div>
                 ) : (
@@ -332,6 +365,55 @@ export function LearnerCommandPalette({
                 )}
               </section>
             )}
+            {!activeLookupWord &&
+              (matchingRecentLookups.length > 0 || matchingConfusablePairs.length > 0) && (
+                <section
+                  aria-label="Tra gần đây và cặp từ dễ nhầm"
+                  data-testid="command-palette-quick-dictionary"
+                  className="flex flex-col gap-3"
+                >
+                  {matchingRecentLookups.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <p className="m-0 text-xs font-semibold text-muted-foreground">Tra gần đây</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {matchingRecentLookups.map((word) => (
+                          <button
+                            key={word}
+                            type="button"
+                            data-testid="command-palette-recent-chip"
+                            onClick={() => openDictionaryLookup(word)}
+                            className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {word}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {matchingConfusablePairs.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <p className="m-0 text-xs font-semibold text-muted-foreground">
+                        Cặp từ dễ nhầm
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {matchingConfusablePairs.map((pair) => (
+                          <button
+                            key={pair.label}
+                            type="button"
+                            data-testid="command-palette-confusable-chip"
+                            onClick={() => openDictionaryLookup(pair.primary)}
+                            className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[color:var(--learner-accent-border)] bg-learner-accent-soft px-3 text-xs font-medium text-[color:var(--learner-accent-ink)] transition-colors hover:bg-learner-teal-soft focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {pair.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
             {filteredAttention.length > 0 && (
               <section aria-label="Cần chú ý ngay" className="flex flex-col gap-2">
                 <p className="text-xs font-semibold text-muted-foreground">Cần chú ý ngay</p>

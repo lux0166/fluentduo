@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant, pageInput, text, version } from '../../bootstrap/input';
+import { httpsPublicUrl, id, instant, pageInput, text, version } from '../../bootstrap/input';
 import { ONBOARDING_STATUSES } from '../academics/onboarding.policy';
 import { ERROR_CATEGORIES, SKILLS } from '../learning/learning.public';
 import {
@@ -715,6 +715,7 @@ export const listReviewCardsQuery = pageInput
     skill: z.enum(ALL_PRACTICE_SKILLS).optional(),
     source_type: z.enum(REVIEW_CARD_SOURCE_TYPES).optional(),
     learning_plan_item_id: id.optional(),
+    deck_name: z.string().trim().min(1).max(80).optional(),
     q: z.string().trim().min(1).max(120).optional(),
     due_only: z
       .enum(['true', 'false'])
@@ -758,6 +759,7 @@ export const reviewCardOutput = z
     answer_back: z.string(),
     example_sentence: z.string().nullable(),
     learning_plan_item_id: id.nullable(),
+    deck_name: z.string().nullable().optional(),
     leitner_box: z.number().int().min(1).max(5),
     due_at: instant,
     last_reviewed_at: instant.nullable(),
@@ -821,6 +823,14 @@ export const reviewCardListOutput = z
   .strict();
 export type ReviewCardListView = z.infer<typeof reviewCardListOutput>;
 
+const optionalDeckNameInput = z
+  .string()
+  .trim()
+  .max(80)
+  .transform((value) => (value === '' ? null : value))
+  .nullable()
+  .optional();
+
 export const createReviewCardInput = z
   .object({
     enrollment_id: id,
@@ -836,6 +846,7 @@ export const createReviewCardInput = z
       .nullable()
       .optional(),
     learning_plan_item_id: id.nullable().optional(),
+    deck_name: optionalDeckNameInput,
   })
   .strict();
 export type CreateReviewCardInput = z.infer<typeof createReviewCardInput>;
@@ -854,6 +865,7 @@ export const patchReviewCardInput = z
     skill: z.enum(PRACTICE_SKILLS).optional(),
     category: z.enum(PRACTICE_ERROR_CATEGORIES).optional(),
     learning_plan_item_id: id.nullable().optional(),
+    deck_name: optionalDeckNameInput,
     status: z.enum(['active', 'archived']).optional(),
     version,
   })
@@ -866,6 +878,7 @@ export const patchReviewCardInput = z
       v.skill !== undefined ||
       v.category !== undefined ||
       v.learning_plan_item_id !== undefined ||
+      v.deck_name !== undefined ||
       v.status !== undefined,
   );
 export type PatchReviewCardInput = z.infer<typeof patchReviewCardInput>;
@@ -1152,6 +1165,14 @@ export const dictionaryCollocationOutput = z
   .strict();
 export type DictionaryCollocation = z.infer<typeof dictionaryCollocationOutput>;
 
+export const dictionaryConfusablePairOutput = z
+  .object({
+    other_word: z.string(),
+    distinction_vi: z.string(),
+  })
+  .strict();
+export type DictionaryConfusablePair = z.infer<typeof dictionaryConfusablePairOutput>;
+
 export const dictionaryLookupOutput = z
   .object({
     word: z.string(),
@@ -1164,10 +1185,335 @@ export const dictionaryLookupOutput = z
     collocations: z.array(dictionaryCollocationOutput),
     word_family: z.array(z.string()),
     vietnamese_pitfall: z.string().nullable(),
+    confusable_pair: dictionaryConfusablePairOutput.nullable(),
     source: z.enum(DICTIONARY_SOURCES),
   })
   .strict();
 export type DictionaryLookupView = z.infer<typeof dictionaryLookupOutput>;
+
+export const dictionaryBatchLookupInput = z
+  .object({
+    words: z.array(z.string().trim().min(1).max(80)).min(1).max(24),
+  })
+  .strict();
+export type DictionaryBatchLookupInput = z.infer<typeof dictionaryBatchLookupInput>;
+
+export const dictionaryBatchLookupOutput = z
+  .object({
+    items: z.record(z.string(), dictionaryLookupOutput),
+  })
+  .strict();
+export type DictionaryBatchLookupView = z.infer<typeof dictionaryBatchLookupOutput>;
+
+export const translateSelectionInput = z
+  .object({
+    text: z.string().trim().min(2).max(500),
+    context_sentence: z.string().trim().max(600).optional(),
+  })
+  .strict();
+export type TranslateSelectionInput = z.infer<typeof translateSelectionInput>;
+
+export const translateSelectionKeyPhraseOutput = z
+  .object({
+    phrase: z.string(),
+    meaning_vi: z.string(),
+  })
+  .strict();
+export type TranslateSelectionKeyPhrase = z.infer<typeof translateSelectionKeyPhraseOutput>;
+
+export const translateSelectionOutput = z
+  .object({
+    source_text: z.string(),
+    translated_vi: z.string().min(1),
+    key_phrases: z.array(translateSelectionKeyPhraseOutput),
+    grammar_note_vi: z.string().nullable(),
+    source: z.enum(['ai_live', 'fallback']),
+  })
+  .strict();
+export type TranslateSelectionView = z.infer<typeof translateSelectionOutput>;
+
+export const PHRASE_MODULE_GROUPS = [
+  'collocations',
+  'phrasal_verbs',
+  'verb_patterns',
+  'sentence_starters',
+] as const;
+export type PhraseModuleGroup = (typeof PHRASE_MODULE_GROUPS)[number];
+
+export const STUDIO_CEFR_LEVELS = ['A2', 'B1', 'B2', 'C1'] as const;
+export type StudioCefrLevel = (typeof STUDIO_CEFR_LEVELS)[number];
+
+export const phraseContrastPairOutput = z
+  .object({
+    wrong_en: z.string(),
+    right_en: z.string(),
+    note_vi: z.string(),
+  })
+  .strict();
+export type PhraseContrastPair = z.infer<typeof phraseContrastPairOutput>;
+
+export const phraseItemOutput = z
+  .object({
+    id: z.string(),
+    phrase_en: z.string(),
+    meaning_vi: z.string(),
+    ipa: z.string().nullable(),
+    example_en: z.string(),
+    example_vi: z.string(),
+    vietnamese_trap_vi: z.string().nullable(),
+  })
+  .strict();
+export type PhraseItem = z.infer<typeof phraseItemOutput>;
+
+export const phrasePracticeQuestionOutput = z
+  .object({
+    id: z.string(),
+    prompt_vi: z.string(),
+    sentence_with_blank: z.string(),
+    options: z.array(z.string()).min(2).max(4),
+    correct_option: z.string(),
+    explanation_vi: z.string(),
+  })
+  .strict();
+export type PhrasePracticeQuestion = z.infer<typeof phrasePracticeQuestionOutput>;
+
+export const phraseUsePromptOutput = z
+  .object({
+    prompt_vi: z.string(),
+    target_phrases: z.array(z.string()).min(1),
+    model_sentences: z.array(z.string()).min(1),
+  })
+  .strict();
+export type PhraseUsePrompt = z.infer<typeof phraseUsePromptOutput>;
+
+export const phraseLearnerSentenceSchema = z
+  .object({
+    phrase_en: z.string().trim().min(1).max(120),
+    sentence_en: z.string().trim().min(3).max(400),
+  })
+  .strict();
+export type PhraseLearnerSentence = z.infer<typeof phraseLearnerSentenceSchema>;
+
+export const listPhraseModulesQuery = z
+  .object({
+    enrollment_id: id,
+    group: z.enum(PHRASE_MODULE_GROUPS).optional(),
+  })
+  .strict();
+export type ListPhraseModulesQuery = z.infer<typeof listPhraseModulesQuery>;
+
+export const phraseModuleItemOutput = z
+  .object({
+    module_key: z.string(),
+    group: z.enum(PHRASE_MODULE_GROUPS),
+    group_label_vi: z.string(),
+    title_vi: z.string(),
+    subtitle_vi: z.string(),
+    cefr_level: z.enum(STUDIO_CEFR_LEVELS),
+    estimated_minutes: z.number().int().positive(),
+    contrast_pair: phraseContrastPairOutput,
+    rules_vi: z.array(z.string()).min(1),
+    phrases: z.array(phraseItemOutput).min(5).max(8),
+    practice_questions: z.array(phrasePracticeQuestionOutput).length(3),
+    use_prompt: phraseUsePromptOutput,
+    completed_steps: z.array(z.number().int().min(1).max(4)),
+    practice_score_pct: z.number().int().min(0).max(100).nullable(),
+    learner_sentences: z.array(phraseLearnerSentenceSchema),
+    assigned_by_teacher_id: id.nullable(),
+    assigned_at: instant.nullable(),
+    assigned_note: z.string().nullable(),
+    completed_at: instant.nullable(),
+    updated_at: instant.nullable(),
+  })
+  .strict();
+export type PhraseModuleItemView = z.infer<typeof phraseModuleItemOutput>;
+
+export const phraseModuleGroupSummaryOutput = z
+  .object({
+    key: z.enum(PHRASE_MODULE_GROUPS),
+    label_vi: z.string(),
+    description_vi: z.string(),
+    contrast_pair: phraseContrastPairOutput,
+    completed_count: z.number().int().nonnegative(),
+    total_count: z.number().int().positive(),
+  })
+  .strict();
+
+export const phraseModulesListOutput = z
+  .object({
+    enrollment_id: id,
+    groups: z.array(phraseModuleGroupSummaryOutput),
+    items: z.array(phraseModuleItemOutput),
+  })
+  .strict();
+export type PhraseModulesListView = z.infer<typeof phraseModulesListOutput>;
+
+export const updatePhraseModuleProgressInput = z
+  .object({
+    enrollment_id: id,
+    completed_steps: z.array(z.number().int().min(1).max(4)).max(4).optional(),
+    practice_score_pct: z.number().int().min(0).max(100).nullable().optional(),
+    learner_sentences: z.array(phraseLearnerSentenceSchema).max(10).optional(),
+    mark_completed: z.boolean().optional(),
+  })
+  .strict();
+export type UpdatePhraseModuleProgressInput = z.infer<typeof updatePhraseModuleProgressInput>;
+
+export const assignPhraseModuleInput = z
+  .object({
+    enrollment_id: id,
+    note: z
+      .string()
+      .trim()
+      .max(500)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+  })
+  .strict();
+export type AssignPhraseModuleInput = z.infer<typeof assignPhraseModuleInput>;
+
+export const VIDEO_DRILL_MODES = [
+  'dictation',
+  'shadowing',
+  'sentence_builder',
+  'comprehension',
+] as const;
+export type VideoDrillMode = (typeof VIDEO_DRILL_MODES)[number];
+
+export const videoDrillSegmentSchema = z
+  .object({
+    start_sec: z.number().min(0).max(3600),
+    end_sec: z.number().min(0.5).max(3600),
+    text_en: z.string().trim().min(2).max(500),
+    text_vi: z.string().trim().min(2).max(500),
+    focus_words: z.array(z.string().trim().min(1).max(60)).min(1).max(8),
+  })
+  .strict()
+  .refine((v) => v.end_sec > v.start_sec, {
+    path: ['end_sec'],
+    message: 'end_sec must be greater than start_sec',
+  });
+export type VideoDrillSegment = z.infer<typeof videoDrillSegmentSchema>;
+
+export const videoDrillQuestionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    prompt_en: z.string().trim().min(4).max(400),
+    prompt_vi: z.string().trim().min(4).max(400),
+    options: z.array(z.string().trim().min(1).max(200)).min(2).max(4),
+    correct_index: z.number().int().min(0).max(3),
+    explanation_vi: z.string().trim().min(4).max(500),
+  })
+  .strict()
+  .refine((v) => v.correct_index < v.options.length, {
+    path: ['correct_index'],
+    message: 'correct_index out of range',
+  });
+export type VideoDrillQuestion = z.infer<typeof videoDrillQuestionSchema>;
+
+export const videoDrillModeProgressOutput = z
+  .object({
+    mode: z.enum(VIDEO_DRILL_MODES),
+    completed_segments: z.number().int().nonnegative(),
+    total_segments: z.number().int().positive(),
+    best_score_pct: z.number().int().min(0).max(100).nullable(),
+    last_segment_index: z.number().int().nonnegative(),
+    attempts_count: z.number().int().nonnegative(),
+    completed_at: instant.nullable(),
+    updated_at: instant.nullable(),
+  })
+  .strict();
+export type VideoDrillModeProgressView = z.infer<typeof videoDrillModeProgressOutput>;
+
+export const videoDrillItemOutput = z
+  .object({
+    video_key: z.string(),
+    title: z.string(),
+    title_vi: z.string(),
+    cefr_level: z.enum(STUDIO_CEFR_LEVELS),
+    topic: z.string(),
+    duration_seconds: z.number().int().positive(),
+    speaker_accent: z.enum(['US', 'UK']),
+    source_url: z.string().nullable(),
+    is_teacher_assigned: z.boolean(),
+    assigned_by_teacher_id: id.nullable(),
+    lesson_id: id.nullable(),
+    teacher_note: z.string().nullable(),
+    segments: z.array(videoDrillSegmentSchema).min(1),
+    questions: z.array(videoDrillQuestionSchema),
+    progress_by_mode: z
+      .object({
+        dictation: videoDrillModeProgressOutput,
+        shadowing: videoDrillModeProgressOutput,
+        sentence_builder: videoDrillModeProgressOutput,
+        comprehension: videoDrillModeProgressOutput,
+      })
+      .strict(),
+  })
+  .strict();
+export type VideoDrillItemView = z.infer<typeof videoDrillItemOutput>;
+
+export const listVideoDrillsQuery = z
+  .object({
+    enrollment_id: id,
+    cefr_level: z.enum(STUDIO_CEFR_LEVELS).optional(),
+  })
+  .strict();
+export type ListVideoDrillsQuery = z.infer<typeof listVideoDrillsQuery>;
+
+export const videoDrillsListOutput = z
+  .object({
+    enrollment_id: id,
+    items: z.array(videoDrillItemOutput),
+  })
+  .strict();
+export type VideoDrillsListView = z.infer<typeof videoDrillsListOutput>;
+
+export const updateVideoDrillProgressInput = z
+  .object({
+    enrollment_id: id,
+    mode: z.enum(VIDEO_DRILL_MODES),
+    completed_segments: z.number().int().min(0).max(200),
+    total_segments: z.number().int().min(1).max(200).optional(),
+    score_pct: z.number().int().min(0).max(100).nullable().optional(),
+    last_segment_index: z.number().int().min(0).max(200).optional(),
+  })
+  .strict();
+export type UpdateVideoDrillProgressInput = z.infer<typeof updateVideoDrillProgressInput>;
+
+export const assignVideoDrillInput = z
+  .object({
+    enrollment_id: id,
+    lesson_id: id.nullable().optional(),
+    video_key: z
+      .string()
+      .trim()
+      .min(2)
+      .max(120)
+      .regex(/^[a-zA-Z0-9_-]+$/)
+      .optional(),
+    title: z.string().trim().min(2).max(200),
+    cefr_level: z.enum(STUDIO_CEFR_LEVELS),
+    topic: z.string().trim().max(120).optional(),
+    duration_seconds: z.number().int().min(10).max(1800).optional(),
+    source_url: z
+      .union([httpsPublicUrl, z.literal('')])
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    teacher_note: z
+      .string()
+      .trim()
+      .max(500)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
+    segments: z.array(videoDrillSegmentSchema).min(1).max(40),
+    questions: z.array(videoDrillQuestionSchema).max(10).default([]),
+  })
+  .strict();
+export type AssignVideoDrillInput = z.infer<typeof assignVideoDrillInput>;
 
 export const SENTENCE_DRILL_SOURCE_KINDS = [
   'lesson_error',

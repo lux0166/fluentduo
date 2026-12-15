@@ -36,6 +36,10 @@ import { AI_REQUEST_TIMEOUT_MS, request, requestFormData, useAction, useLoad } f
 import { formatFileSize } from '../assignment-attachments';
 import { convertAudioBlobToWav } from '../audio-wav-encoder';
 import { useLearnerAside } from '@/components/shell/learner-fleet-aside';
+import {
+  ClickableTextWithLookup,
+  SelectionTranslateWrapper,
+} from '@/components/word-lookup-popover';
 import { LoadState, Notice } from '../ui';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -64,8 +68,10 @@ import {
   computeRubricCriterionPercent,
   formatCountdownSeconds,
   formatExamPaperDisplay,
+  formatLearnerSyncCardsLabel,
   getRemainingSeconds,
   groupExamQuestionsBySkill,
+  isExamPracticeLookupEnabled,
   parseFocusSkillParam,
   resolveExamAttemptModeLabel,
   resolveExamQuestionTip,
@@ -869,6 +875,7 @@ export function ExamRunner() {
 
   const { attempt, paper, questions, attachments = [] } = runnerData;
   const paperDisplay = formatExamPaperDisplay(paper.title, paper.summary);
+  const practiceLookupEnabled = isExamPracticeLookupEnabled(attempt.attempt_mode);
   const adaptiveSummary = attempt.adaptive_summary ?? null;
   const catProgress = adaptiveSummary ? computeCatProgressSummary(adaptiveSummary) : null;
   const isFinished =
@@ -1085,7 +1092,9 @@ export function ExamRunner() {
                     to={`/student/on-tap?ho-so=${encodeURIComponent(attempt.enrollment_id)}&nguon=exam_error`}
                   >
                     <IconCards data-icon="inline-start" aria-hidden="true" />
-                    {syncLoop.fsrsLabel}
+                    {formatLearnerSyncCardsLabel(
+                      attempt.post_submit_summary?.fsrs_cards_created ?? 0,
+                    )}
                   </Link>
                 </Button>
                 {syncLoop.kgSynced && (
@@ -1213,14 +1222,46 @@ export function ExamRunner() {
                     </Badge>
                   </div>
                   <CardTitle className="w-full whitespace-pre-line pt-1 text-left text-base">
-                    {q.prompt}
+                    {practiceLookupEnabled ? (
+                      <SelectionTranslateWrapper
+                        enabled={true}
+                        enrollmentId={attempt.enrollment_id}
+                        skill={q.skill}
+                        sourceLabel={paperDisplay.title}
+                      >
+                        <ClickableTextWithLookup
+                          text={q.prompt}
+                          enrollmentId={attempt.enrollment_id}
+                          skill={q.skill}
+                          sourceLabel={paperDisplay.title}
+                        />
+                      </SelectionTranslateWrapper>
+                    ) : (
+                      q.prompt
+                    )}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2 text-sm">
                   <QuestionAttachmentsBlock attachments={qAttachments} />
                   {q.passage && (
                     <div className="whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-muted-foreground">
-                      {q.passage}
+                      {practiceLookupEnabled ? (
+                        <SelectionTranslateWrapper
+                          enabled={true}
+                          enrollmentId={attempt.enrollment_id}
+                          skill={q.skill}
+                          sourceLabel={paperDisplay.title}
+                        >
+                          <ClickableTextWithLookup
+                            text={q.passage}
+                            enrollmentId={attempt.enrollment_id}
+                            skill={q.skill}
+                            sourceLabel={paperDisplay.title}
+                          />
+                        </SelectionTranslateWrapper>
+                      ) : (
+                        q.passage
+                      )}
                     </div>
                   )}
                   <p className="m-0">
@@ -1243,7 +1284,23 @@ export function ExamRunner() {
                     <Alert>
                       <AlertTitle>Transcript bài nghe</AlertTitle>
                       <AlertDescription className="whitespace-pre-wrap">
-                        {q.transcript}
+                        {practiceLookupEnabled ? (
+                          <SelectionTranslateWrapper
+                            enabled={true}
+                            enrollmentId={attempt.enrollment_id}
+                            skill={q.skill}
+                            sourceLabel={paperDisplay.title}
+                          >
+                            <ClickableTextWithLookup
+                              text={q.transcript}
+                              enrollmentId={attempt.enrollment_id}
+                              skill={q.skill}
+                              sourceLabel={paperDisplay.title}
+                            />
+                          </SelectionTranslateWrapper>
+                        ) : (
+                          q.transcript
+                        )}
                       </AlertDescription>
                     </Alert>
                   )}
@@ -1561,15 +1618,53 @@ export function ExamRunner() {
 
               <QuestionAttachmentsBlock attachments={activeOtherAttachments} />
 
-              {activeQuestion.passage && (
-                <div className="whitespace-pre-wrap rounded-xl border border-border bg-muted/45 p-4 text-sm leading-relaxed text-foreground">
-                  {activeQuestion.passage}
-                </div>
-              )}
+              <div
+                className="flex flex-col gap-4"
+                data-testid="exam-practice-lookup-region"
+                data-practice-lookup={practiceLookupEnabled ? 'enabled' : 'disabled'}
+              >
+                {practiceLookupEnabled ? (
+                  <SelectionTranslateWrapper
+                    enabled={true}
+                    enrollmentId={attempt.enrollment_id}
+                    skill={activeQuestion.skill}
+                    sourceLabel={paperDisplay.title}
+                    className="flex flex-col gap-4"
+                  >
+                    {activeQuestion.passage && (
+                      <div className="whitespace-pre-wrap rounded-xl border border-border bg-muted/45 p-4 text-sm leading-relaxed text-foreground">
+                        <ClickableTextWithLookup
+                          text={activeQuestion.passage}
+                          enrollmentId={attempt.enrollment_id}
+                          skill={activeQuestion.skill}
+                          sourceLabel={paperDisplay.title}
+                        />
+                      </div>
+                    )}
 
-              <p className="m-0 whitespace-pre-line text-base font-semibold leading-snug text-foreground">
-                {activeQuestion.prompt}
-              </p>
+                    <p className="m-0 whitespace-pre-line text-base font-semibold leading-snug text-foreground">
+                      <ClickableTextWithLookup
+                        text={activeQuestion.prompt}
+                        enrollmentId={attempt.enrollment_id}
+                        skill={activeQuestion.skill}
+                        sourceLabel={paperDisplay.title}
+                      />
+                    </p>
+                  </SelectionTranslateWrapper>
+                ) : (
+                  <>
+                    {activeQuestion.passage && (
+                      <div className="whitespace-pre-wrap rounded-xl border border-border bg-muted/45 p-4 text-sm leading-relaxed text-foreground">
+                        {activeQuestion.passage}
+                      </div>
+                    )}
+
+                    <p className="m-0 whitespace-pre-line text-base font-semibold leading-snug text-foreground">
+                      {activeQuestion.prompt}
+                    </p>
+                  </>
+                )}
+              </div>
 
               {(activeQuestion.question_type === 'mcq' ||
                 activeQuestion.question_type === 'true_false') && (
@@ -1718,7 +1813,7 @@ export function ExamRunner() {
                         <AlertDialogDescription>
                           Hệ thống sẽ chốt trình độ CEFR ước lượng dựa trên{' '}
                           {catProgress?.answeredCount ?? 0} câu bạn đã trả lời và đồng bộ thẻ lỗi
-                          vào Sổ từ FSRS.
+                          vào sổ từ ôn tập.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>

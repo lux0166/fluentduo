@@ -58,6 +58,16 @@ export interface ClaimedNotification extends DueNotification {
   entity_type: string | null;
   entity_id: string | null;
 }
+
+export interface EveningStudyReminderCandidate {
+  user_id: string;
+  email: string;
+  display_name: string;
+  daily_study_minutes: number;
+  evening_reminder_enabled: boolean;
+  last_evening_reminder_date: string | null;
+  today_activity_count: number;
+}
 const COLUMNS = `id,lesson_id,dedupe_key,title,body,due_at,status,delivered_at,read_at,action_url,entity_type,entity_id,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 @Injectable()
 export class NotificationsRepository {
@@ -196,5 +206,110 @@ export class NotificationsRepository {
       [today, now],
     );
     return res.rowCount ?? 0;
+  }
+
+  async listEveningStudyReminderCandidates(
+    sql: SqlClient,
+    todayDateKey: string,
+    dayStartIso: string,
+    dayEndExclusiveIso: string,
+    limit = 100,
+  ): Promise<EveningStudyReminderCandidate[]> {
+    return (
+      await sql.query<EveningStudyReminderCandidate>(
+        `SELECT sp.user_id,
+                u.email,
+                u.display_name,
+                sp.daily_study_minutes,
+                sp.evening_reminder_enabled,
+                to_char(sp.last_evening_reminder_date, 'YYYY-MM-DD') AS last_evening_reminder_date,
+                (
+                  SELECT COUNT(*)::int
+                  FROM (
+                    SELECT 1 FROM lessons l
+                    JOIN enrollments e ON e.id = l.enrollment_id
+                    WHERE e.student_id = sp.user_id
+                      AND l.status = 'completed'
+                      AND l.ended_at >= $2::timestamptz
+                      AND l.ended_at < $3::timestamptz
+                    UNION ALL
+                    SELECT 1 FROM submission_attempts sa
+                    JOIN submissions s ON s.id = sa.submission_id
+                    WHERE s.student_id = sp.user_id
+                      AND sa.created_at >= $2::timestamptz
+                      AND sa.created_at < $3::timestamptz
+                    UNION ALL
+                    SELECT 1 FROM ai_practice_attempts pa
+                    JOIN ai_practice_sessions ps ON ps.id = pa.session_id
+                    WHERE ps.student_id = sp.user_id
+                      AND pa.status = 'succeeded'
+                      AND COALESCE(pa.completed_at, pa.created_at) >= $2::timestamptz
+                      AND COALESCE(pa.completed_at, pa.created_at) < $3::timestamptz
+                    UNION ALL
+                    SELECT 1 FROM ai_practice_review_logs rl
+                    WHERE rl.student_id = sp.user_id
+                      AND rl.reviewed_at >= $2::timestamptz
+                      AND rl.reviewed_at < $3::timestamptz
+                    UNION ALL
+                    SELECT 1 FROM exam_attempts ea
+                    WHERE ea.student_id = sp.user_id
+                      AND ea.status IN ('submitted', 'graded')
+                      AND COALESCE(ea.submitted_at, ea.started_at) >= $2::timestamptz
+                      AND COALESCE(ea.submitted_at, ea.started_at) < $3::timestamptz
+                    UNION ALL
+                    SELECT 1 FROM ai_practice_conversations ac
+                    WHERE ac.student_id = sp.user_id
+                      AND (ac.status = 'completed' OR ac.turn_count >= 2)
+                      AND COALESCE(ac.completed_at, ac.created_at) >= $2::timestamptz
+                      AND COALESCE(ac.completed_at, ac.created_at) < $3::timestamptz
+                    UNION ALL
+                    SELECT 1 FROM ai_phrase_practice_progress pp
+                    WHERE pp.student_id = sp.user_id
+                      AND pp.updated_at >= $2::timestamptz
+                      AND pp.updated_at < $3::timestamptz
+                      AND CARDINALITY(pp.completed_steps) > 0
+                    UNION ALL
+                    SELECT 1 FROM ai_video_shadowing_progress vp
+                    WHERE vp.student_id = sp.user_id
+                      AND vp.updated_at >= $2::timestamptz
+                      AND vp.updated_at < $3::timestamptz
+                      AND vp.completed_segments > 0
+                  ) AS today_act
+                ) AS today_activity_count
+         FROM student_profiles sp
+         JOIN users u ON u.id = sp.user_id
+         WHERE u.status = 'active'
+           AND sp.evening_reminder_enabled = TRUE
+           AND (
+             sp.last_evening_reminder_date IS NULL
+             OR to_char(sp.last_evening_reminder_date, 'YYYY-MM-DD') <> $1
+           )
+           AND EXISTS (
+             SELECT 1 FROM enrollments e
+             WHERE e.student_id = sp.user_id AND e.status = 'active'
+           )
+         ORDER BY sp.user_id ASC
+         LIMIT $4`,
+        [todayDateKey, dayStartIso, dayEndExclusiveIso, limit],
+      )
+    ).rows;
+  }
+
+  async markEveningReminderSent(
+    sql: SqlClient,
+    studentId: string,
+    todayDateKey: string,
+  ): Promise<boolean> {
+    const res = await sql.query(
+      `UPDATE student_profiles
+       SET last_evening_reminder_date = $2::date
+       WHERE user_id = $1
+         AND (
+           last_evening_reminder_date IS NULL
+           OR last_evening_reminder_date <> $2::date
+         )`,
+      [studentId, todayDateKey],
+    );
+    return (res.rowCount ?? 0) === 1;
   }
 }

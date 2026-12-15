@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   IconArchive,
   IconBook2,
@@ -7,6 +7,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconEdit,
+  IconFolderPlus,
   IconList,
   IconPlus,
   IconRefresh,
@@ -15,7 +16,7 @@ import {
   IconVolume,
 } from '@tabler/icons-react';
 import { listPath, request, useAction, useLoad } from './api';
-import type { Output } from './api';
+import type { Input as ApiInput, Output } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { usePageCursor } from './cursor-history';
@@ -44,15 +45,28 @@ import {
   getGrammarGuideById,
   type GrammarGuide,
 } from '@/lib/grammar-guide-catalog';
+import {
+  buildVocabDeckList,
+  filterCardsByDeckSelection,
+  readCustomVocabDecks,
+  saveCustomVocabDeck,
+  type VocabDeckSelection,
+} from './lib/dictionary-api';
 import { cn } from './lib/utils';
 import { PracticeActiveRecall } from './practice-recall-panel';
 import type { RecallMode } from './practice-active-recall';
-import { PracticeCardEditor } from './practice-card-editor';
 import type { PlanGoalOption } from './practice-card-editor';
-import { Empty, Field, LoadState, Notice, PageControls } from './ui';
+import { Empty, Field, LoadState, Modal, Notice, PageControls, useFormFocusVisibility } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -61,12 +75,26 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 type ReviewCardListResponse = Output<'/api/v1/ai-practice/review-cards'>;
 type ReviewCard = ReviewCardListResponse['items'][number];
+type CreateCardBody = ApiInput<'/api/v1/ai-practice/review-cards', 'post'>;
+type PatchCardBody = ApiInput<'/api/v1/ai-practice/review-cards/{id}', 'patch'>;
+type CardCategory = CreateCardBody['category'];
 type ReviewCardDecisionResponse = Output<
   '/api/v1/ai-practice/review-cards/{id}/reviews',
   'post',
   200
 >;
 type ReviewCardMutationResponse = Output<'/api/v1/ai-practice/review-cards', 'post', 201>;
+
+const CREATE_NEW_DECK_SENTINEL = '__create_new_deck__';
+
+const CARD_CATEGORY_OPTIONS: ReadonlyArray<{ value: CardCategory; label: string }> = [
+  { value: 'vocabulary', label: 'Từ vựng' },
+  { value: 'grammar', label: 'Ngữ pháp' },
+  { value: 'pronunciation', label: 'Phát âm' },
+  { value: 'fluency', label: 'Độ trôi chảy' },
+  { value: 'comprehension', label: 'Hiểu nội dung' },
+  { value: 'coherence', label: 'Mạch lạc' },
+];
 
 const NOTEBOOK_FILTER_OPTIONS: ReadonlyArray<{
   value: NotebookFilter;
@@ -246,6 +274,296 @@ function FsrsRatingButtons({
   );
 }
 
+function DeckReviewCardModal({
+  enrollmentId,
+  editingCard,
+  initialGoalId,
+  initialDeckName,
+  availableDecks,
+  planGoals,
+  onClose,
+  onSaved,
+}: {
+  enrollmentId: string;
+  editingCard?: ReviewCard | undefined;
+  initialGoalId?: string | undefined;
+  initialDeckName?: string | undefined;
+  availableDecks: readonly string[];
+  planGoals: readonly PlanGoalOption[];
+  onClose: () => void;
+  onSaved: (savedDeckName?: string) => void;
+}) {
+  const isEditing = Boolean(editingCard);
+  const isSyncedCard = Boolean(editingCard && editingCard.source_type !== 'learner_saved');
+  const action = useAction();
+  const visibility = useFormFocusVisibility();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const [promptFront, setPromptFront] = useState(editingCard?.prompt_front ?? '');
+  const [answerBack, setAnswerBack] = useState(editingCard?.answer_back ?? '');
+  const [exampleSentence, setExampleSentence] = useState(editingCard?.example_sentence ?? '');
+  const [skill, setSkill] = useState<Skill>(editingCard?.skill ?? 'speaking');
+  const [category, setCategory] = useState<CardCategory>(editingCard?.category ?? 'vocabulary');
+  const [goalId, setGoalId] = useState<string>(
+    editingCard?.learning_plan_item_id ?? initialGoalId ?? '',
+  );
+  const [deckChoice, setDeckChoice] = useState<string>(
+    editingCard?.deck_name ?? initialDeckName ?? '',
+  );
+  const [newDeckDraft, setNewDeckDraft] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  function validate(): boolean {
+    const next: Record<string, string> = {};
+    if (!isSyncedCard) {
+      const frontTrimmed = promptFront.trim();
+      const backTrimmed = answerBack.trim();
+      const exampleTrimmed = exampleSentence.trim();
+      if (!frontTrimmed || frontTrimmed.length > 500) {
+        next.prompt_front = 'Nhập từ, cụm từ hoặc lỗi cần nhớ (từ 1 đến 500 ký tự).';
+      }
+      if (!backTrimmed || backTrimmed.length > 1000) {
+        next.answer_back = 'Nhập nghĩa hoặc cách diễn đạt đúng (từ 1 đến 1.000 ký tự).';
+      }
+      if (exampleTrimmed.length > 500) {
+        next.example_sentence = 'Câu ví dụ không được vượt quá 500 ký tự.';
+      }
+    }
+    if (deckChoice === CREATE_NEW_DECK_SENTINEL && !newDeckDraft.trim()) {
+      next.deck_name = 'Nhập tên bộ thẻ mới (tối đa 80 ký tự).';
+    }
+    setErrors(next);
+    const firstKey = Object.keys(next)[0];
+    if (firstKey) {
+      document.getElementById(`card-editor-${firstKey}`)?.focus();
+      return false;
+    }
+    return true;
+  }
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (action.busy || !validate()) return;
+
+    const resolvedDeck =
+      deckChoice === CREATE_NEW_DECK_SENTINEL
+        ? newDeckDraft.trim().slice(0, 80)
+        : deckChoice.trim().slice(0, 80);
+
+    void action.run(
+      async () => {
+        if (editingCard) {
+          const nextExample = exampleSentence.trim() || null;
+          const nextGoal = goalId || null;
+          const body: PatchCardBody = isSyncedCard
+            ? {
+                version: editingCard.version ?? 1,
+                learning_plan_item_id: nextGoal,
+                deck_name: resolvedDeck || null,
+              }
+            : {
+                version: editingCard.version ?? 1,
+                prompt_front: promptFront.trim(),
+                answer_back: answerBack.trim(),
+                example_sentence: nextExample,
+                skill,
+                category,
+                learning_plan_item_id: nextGoal,
+                deck_name: resolvedDeck || null,
+              };
+          await action.send<ReviewCardMutationResponse>(
+            `/ai-practice/review-cards/${editingCard.id}`,
+            { method: 'PATCH', body },
+          );
+          onSaved(resolvedDeck || undefined);
+          return;
+        }
+
+        const createBody: CreateCardBody = {
+          enrollment_id: enrollmentId,
+          skill,
+          category,
+          prompt_front: promptFront.trim(),
+          answer_back: answerBack.trim(),
+          ...(exampleSentence.trim() ? { example_sentence: exampleSentence.trim() } : {}),
+          ...(goalId ? { learning_plan_item_id: goalId } : {}),
+          ...(resolvedDeck ? { deck_name: resolvedDeck } : {}),
+        };
+        await action.send<ReviewCardMutationResponse>(
+          '/ai-practice/review-cards',
+          { method: 'POST', body: createBody },
+          true,
+        );
+        onSaved(resolvedDeck || undefined);
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  return (
+    <Modal
+      title={isEditing ? 'Chỉnh sửa thẻ từ vựng' : 'Thêm thẻ vào sổ từ'}
+      initialFocusId={isSyncedCard ? 'card-editor-deck' : 'card-editor-prompt_front'}
+      busy={action.busy}
+      close={onClose}
+    >
+      <form
+        ref={formRef}
+        className="record-modal-form"
+        noValidate
+        {...visibility}
+        onSubmit={handleSubmit}
+      >
+        {action.error && <Notice error>{action.error}</Notice>}
+
+        <Field
+          id="card-editor-prompt_front"
+          label="Mặt trước (Từ / cụm từ / lỗi cần nhớ)"
+          error={errors.prompt_front}
+        >
+          <textarea
+            id="card-editor-prompt_front"
+            rows={2}
+            maxLength={500}
+            disabled={action.busy || isSyncedCard}
+            value={promptFront}
+            onChange={(event) => setPromptFront(event.target.value)}
+          />
+        </Field>
+
+        <Field
+          id="card-editor-answer_back"
+          label="Mặt sau (Nghĩa / diễn đạt chuẩn & giải thích)"
+          error={errors.answer_back}
+        >
+          <textarea
+            id="card-editor-answer_back"
+            rows={3}
+            maxLength={1000}
+            disabled={action.busy || isSyncedCard}
+            value={answerBack}
+            onChange={(event) => setAnswerBack(event.target.value)}
+          />
+        </Field>
+
+        <Field
+          id="card-editor-example_sentence"
+          label="Câu ví dụ chuẩn (tùy chọn)"
+          help="Giúp tạo bài tập điền từ (cloze) và phát âm mẫu."
+          error={errors.example_sentence}
+        >
+          <input
+            id="card-editor-example_sentence"
+            type="text"
+            maxLength={500}
+            disabled={action.busy || isSyncedCard}
+            value={exampleSentence}
+            onChange={(event) => setExampleSentence(event.target.value)}
+          />
+        </Field>
+
+        <Field id="card-editor-deck" label="Bộ thẻ (tùy chọn)" error={errors.deck_name}>
+          <select
+            id="card-editor-deck"
+            disabled={action.busy}
+            value={deckChoice}
+            onChange={(event) => setDeckChoice(event.target.value)}
+          >
+            <option value="">Sổ tay chung</option>
+            {availableDecks.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+            <option value={CREATE_NEW_DECK_SENTINEL}>Tạo bộ thẻ mới…</option>
+          </select>
+        </Field>
+
+        {deckChoice === CREATE_NEW_DECK_SENTINEL && (
+          <Field id="card-editor-deck_name" label="Tên bộ thẻ mới" error={errors.deck_name}>
+            <input
+              id="card-editor-deck_name"
+              type="text"
+              maxLength={80}
+              disabled={action.busy}
+              value={newDeckDraft}
+              placeholder="Ví dụ: IELTS Speaking"
+              onChange={(event) => setNewDeckDraft(event.target.value)}
+            />
+          </Field>
+        )}
+
+        <div className="form-grid">
+          <Field id="card-editor-skill" label="Kỹ năng">
+            <select
+              id="card-editor-skill"
+              disabled={action.busy || isSyncedCard}
+              value={skill}
+              onChange={(event) => setSkill(event.target.value as Skill)}
+            >
+              {assessmentSkills.map((value) => (
+                <option key={value} value={value}>
+                  {skillNames[value]}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field id="card-editor-category" label="Phân loại">
+            <select
+              id="card-editor-category"
+              disabled={action.busy || isSyncedCard}
+              value={category}
+              onChange={(event) => setCategory(event.target.value as CardCategory)}
+            >
+              {CARD_CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        {(planGoals.length > 0 || goalId) && (
+          <Field id="card-editor-goal" label="Gắn với mục tiêu lộ trình (tùy chọn)">
+            <select
+              id="card-editor-goal"
+              disabled={action.busy}
+              value={goalId}
+              onChange={(event) => setGoalId(event.target.value)}
+            >
+              <option value="">Không gắn mục tiêu cụ thể</option>
+              {goalId && !planGoals.some((goal) => goal.id === goalId) && (
+                <option value={goalId}>Mục tiêu lộ trình đang gắn</option>
+              )}
+              {planGoals.map((goal) => (
+                <option key={goal.id} value={goal.id}>
+                  Mục tiêu {goal.sequence_no} ({skillNames[goal.skill]}): {goal.objective}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+
+        <div className="form-actions">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={action.busy}
+            onClick={onClose}
+          >
+            Hủy
+          </button>
+          <button type="submit" className="button primary" disabled={action.busy}>
+            {action.busy ? 'Đang lưu…' : isEditing ? 'Lưu thay đổi' : 'Lưu vào sổ từ'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function PracticeReviewDeck({
   enrollmentId,
   initialSkill = '',
@@ -253,6 +571,7 @@ export function PracticeReviewDeck({
   onReviewed,
   initialDueOnly = false,
   initialGoalId = '',
+  initialDeckName = '',
   planGoals = [],
   vocabDeck = null,
   canMutate = true,
@@ -264,6 +583,7 @@ export function PracticeReviewDeck({
   onReviewed?: (() => void) | undefined;
   initialDueOnly?: boolean;
   initialGoalId?: string | undefined;
+  initialDeckName?: string | undefined;
   planGoals?: readonly PlanGoalOption[];
   vocabDeck?: VocabDeckKpiSource | null | undefined;
   canMutate?: boolean;
@@ -274,6 +594,15 @@ export function PracticeReviewDeck({
   const [status, setStatus] = useState<ReviewCard['status'] | ''>('');
   const [sourceType, setSourceType] = useState<ReviewCard['source_type'] | ''>(initialSourceType);
   const [goalId, setGoalId] = useState<string>(initialGoalId);
+  const [deckSelection, setDeckSelection] = useState<VocabDeckSelection>(() =>
+    initialDeckName ? { kind: 'custom', name: initialDeckName } : { kind: 'all' },
+  );
+  const [customDecks, setCustomDecks] = useState<string[]>(() =>
+    readCustomVocabDecks(enrollmentId),
+  );
+  const [createDeckOpen, setCreateDeckOpen] = useState(false);
+  const [newDeckName, setNewDeckName] = useState('');
+  const [newDeckError, setNewDeckError] = useState('');
   const [notebookFilter, setNotebookFilter] = useState<NotebookFilter>('all');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -284,6 +613,16 @@ export function PracticeReviewDeck({
     guide: GrammarGuide;
     sourceTag: string;
   } | null>(null);
+
+  useEffect(() => {
+    setCustomDecks(readCustomVocabDecks(enrollmentId));
+  }, [enrollmentId]);
+
+  useEffect(() => {
+    if (initialDeckName) {
+      setDeckSelection({ kind: 'custom', name: initialDeckName });
+    }
+  }, [initialDeckName]);
 
   useEffect(() => {
     if (initialSkill) {
@@ -343,6 +682,7 @@ export function PracticeReviewDeck({
     sort: 'due_asc',
     source_type: sourceType || undefined,
     learning_plan_item_id: goalId || undefined,
+    deck_name: deckSelection.kind === 'custom' ? deckSelection.name : undefined,
     q: searchQuery || undefined,
     cursor: pages.cursor,
   });
@@ -350,8 +690,38 @@ export function PracticeReviewDeck({
     request<ReviewCardListResponse>(path, { signal }),
   );
   const nextCursor = result.state === 'ready' ? result.data.next_cursor : null;
-  const rawItems = result.state === 'ready' ? result.data.items : [];
-  const items = filterNotebookCards(rawItems, notebookFilter);
+  const rawItems: ReviewCard[] = result.state === 'ready' ? result.data.items : [];
+
+  useEffect(() => {
+    if (rawItems.length === 0) return;
+    setCustomDecks((prev) => {
+      const seen = new Set(prev.map((d) => d.toLowerCase()));
+      const additions: string[] = [];
+      for (const card of rawItems) {
+        const name = card.deck_name?.trim().slice(0, 80) ?? '';
+        if (!name || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        additions.push(name);
+      }
+      if (additions.length === 0) return prev;
+      return [...prev, ...additions];
+    });
+  }, [rawItems]);
+
+  const deckListItems = useMemo(
+    () => buildVocabDeckList(rawItems, customDecks),
+    [rawItems, customDecks],
+  );
+  const allDeckNames = useMemo(
+    () =>
+      deckListItems
+        .filter((d): d is typeof d & { name: string } => d.kind === 'custom' && Boolean(d.name))
+        .map((d) => d.name),
+    [deckListItems],
+  );
+
+  const deckFilteredItems = filterCardsByDeckSelection(rawItems, deckSelection);
+  const items = filterNotebookCards(deckFilteredItems, notebookFilter);
   const safeIndex = items.length > 0 ? Math.min(focusIndex, items.length - 1) : 0;
   const activeCard = items[safeIndex];
   const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -493,8 +863,75 @@ export function PracticeReviewDeck({
     }
   }
 
+  function handleMoveCardToDeck(card: ReviewCard, nextDeckName: string) {
+    const cleanDeck = nextDeckName.trim().slice(0, 80) || null;
+    if ((card.deck_name ?? null) === cleanDeck) return;
+    setLastFeedback('');
+    void reviewAction.run(
+      async () => {
+        const body: PatchCardBody = {
+          version: card.version ?? 1,
+          deck_name: cleanDeck,
+        };
+        await reviewAction.send<ReviewCardMutationResponse>(
+          `/ai-practice/review-cards/${card.id}`,
+          {
+            method: 'PATCH',
+            body,
+          },
+        );
+        if (cleanDeck) {
+          setCustomDecks(saveCustomVocabDeck(enrollmentId, cleanDeck));
+        }
+        setLastFeedback(
+          cleanDeck ? `Đã chuyển thẻ vào bộ "${cleanDeck}".` : 'Đã chuyển thẻ về Sổ tay chung.',
+        );
+        reload();
+        onReviewed?.();
+      },
+      (caught) => errorMessage(caught),
+    );
+  }
+
+  function handleCreateDeckSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = newDeckName.trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (!trimmed) {
+      setNewDeckError('Nhập tên bộ thẻ (tối đa 80 ký tự).');
+      return;
+    }
+    if (allDeckNames.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) {
+      setNewDeckError('Tên bộ thẻ này đã tồn tại.');
+      return;
+    }
+    const nextDecks = saveCustomVocabDeck(enrollmentId, trimmed);
+    setCustomDecks(nextDecks);
+    setDeckSelection({ kind: 'custom', name: trimmed });
+    setFocusIndex(0);
+    pages.reset();
+    setNewDeckName('');
+    setNewDeckError('');
+    setCreateDeckOpen(false);
+    setLastFeedback(`Đã tạo bộ thẻ "${trimmed}".`);
+  }
+
+  function handleUnifiedReviewToday() {
+    setDeckSelection({ kind: 'all' });
+    setNotebookFilter('all');
+    setDueOnly(true);
+    setViewMode('focus');
+    setFocusIndex(0);
+    pages.reset();
+  }
+
   const hasFilters = Boolean(
-    skill || status || sourceType || goalId || searchQuery || notebookFilter !== 'all',
+    skill ||
+    status ||
+    sourceType ||
+    goalId ||
+    searchQuery ||
+    notebookFilter !== 'all' ||
+    deckSelection.kind !== 'all',
   );
 
   const summary = result.state === 'ready' ? result.data.summary : undefined;
@@ -741,6 +1178,110 @@ export function PracticeReviewDeck({
               </div>
 
               <div
+                className="flex flex-col gap-2.5 rounded-2xl border border-border/75 bg-muted/20 p-3.5"
+                data-testid="vocab-decks-bar"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-foreground">Bộ từ của tôi</span>
+                    <Button
+                      type="button"
+                      variant={deckSelection.kind === 'all' && dueOnly ? 'default' : 'outline'}
+                      size="sm"
+                      data-testid="unified-review-today-btn"
+                      className="rounded-full px-3 text-xs"
+                      onClick={handleUnifiedReviewToday}
+                    >
+                      <span>Ôn tập hôm nay</span>
+                    </Button>
+                  </div>
+                  {canMutate && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="create-deck-btn"
+                      className="rounded-full px-3 text-xs"
+                      onClick={() => {
+                        setNewDeckError('');
+                        setNewDeckName('');
+                        setCreateDeckOpen(true);
+                      }}
+                    >
+                      <IconFolderPlus data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      <span>Tạo bộ thẻ</span>
+                    </Button>
+                  )}
+                </div>
+
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="Lọc theo bộ thẻ"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={deckSelection.kind === 'all'}
+                    data-testid="deck-filter-all"
+                    onClick={() => {
+                      setDeckSelection({ kind: 'all' });
+                      setFocusIndex(0);
+                      pages.reset();
+                    }}
+                    className={cn(
+                      'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                      deckSelection.kind === 'all'
+                        ? 'border-primary bg-primary font-semibold text-primary-foreground'
+                        : 'border-border bg-card text-foreground hover:bg-muted',
+                    )}
+                  >
+                    Tất cả bộ thẻ
+                  </button>
+
+                  {deckListItems.map((deckItem) => {
+                    const isActive =
+                      deckItem.kind === 'auto'
+                        ? deckSelection.kind === 'auto' && deckSelection.key === deckItem.key
+                        : deckSelection.kind === 'custom' &&
+                          deckSelection.name.toLowerCase() === (deckItem.name ?? '').toLowerCase();
+                    return (
+                      <button
+                        key={deckItem.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        data-testid={
+                          deckItem.kind === 'custom'
+                            ? 'deck-filter-custom'
+                            : `deck-filter-${deckItem.key}`
+                        }
+                        data-deck-name={deckItem.name ?? undefined}
+                        onClick={() => {
+                          if (deckItem.kind === 'auto' && deckItem.key) {
+                            setDeckSelection({ kind: 'auto', key: deckItem.key });
+                          } else if (deckItem.name) {
+                            setDeckSelection({ kind: 'custom', name: deckItem.name });
+                          }
+                          setFocusIndex(0);
+                          pages.reset();
+                        }}
+                        className={cn(
+                          'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                          isActive
+                            ? 'border-primary bg-primary font-semibold text-primary-foreground'
+                            : 'border-border bg-card text-foreground hover:bg-muted',
+                        )}
+                      >
+                        <span>{deckItem.label}</span>
+                        {deckItem.count > 0 && (
+                          <span className="tabular-nums opacity-80">({deckItem.count})</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="group"
                 aria-label="Lọc sổ tay học tập"
@@ -889,6 +1430,11 @@ export function PracticeReviewDeck({
                           </Badge>
                           <CardCategoryControl card={activeCard} onOpenGuide={openGrammarGuide} />
                           <Badge variant="secondary">{formatNotebookSourceBadge(activeCard)}</Badge>
+                          {activeCard.deck_name && (
+                            <Badge variant="outline" data-testid="card-deck-badge">
+                              {activeCard.deck_name}
+                            </Badge>
+                          )}
                           <CardStatusBadge card={activeCard} />
                         </div>
 
@@ -1162,6 +1708,11 @@ export function PracticeReviewDeck({
                           </Badge>
                           <CardCategoryControl card={card} onOpenGuide={openGrammarGuide} />
                           <Badge variant="secondary">{formatNotebookSourceBadge(card)}</Badge>
+                          {card.deck_name && (
+                            <Badge variant="outline" data-testid="card-deck-badge">
+                              {card.deck_name}
+                            </Badge>
+                          )}
                           {linkedGoal && (
                             <Badge variant="outline">Mục tiêu {linkedGoal.sequence_no}</Badge>
                           )}
@@ -1217,7 +1768,24 @@ export function PracticeReviewDeck({
                       </div>
 
                       {canMutate && (
-                        <div className="deck-card-manage-row">
+                        <div className="deck-card-manage-row flex flex-wrap items-center gap-2">
+                          <div className="min-w-[140px]">
+                            <NativeSelect
+                              aria-label={`Chuyển bộ thẻ cho ${card.prompt_front.slice(0, 32)}`}
+                              data-testid="card-move-deck-select"
+                              disabled={reviewAction.busy}
+                              value={card.deck_name ?? ''}
+                              onChange={(event) => handleMoveCardToDeck(card, event.target.value)}
+                              className="min-h-11 text-xs"
+                            >
+                              <option value="">Sổ tay chung</option>
+                              {allDeckNames.map((deckName) => (
+                                <option key={deckName} value={deckName}>
+                                  {deckName}
+                                </option>
+                              ))}
+                            </NativeSelect>
+                          </div>
                           {card.source_type === 'learner_saved' && (
                             <Button
                               type="button"
@@ -1256,13 +1824,20 @@ export function PracticeReviewDeck({
       </CardContent>
 
       {editorState.open && (
-        <PracticeCardEditor
+        <DeckReviewCardModal
           enrollmentId={enrollmentId}
           editingCard={editorState.card}
-          initial={goalId ? { learning_plan_item_id: goalId } : undefined}
+          initialGoalId={goalId || undefined}
+          initialDeckName={
+            !editorState.card && deckSelection.kind === 'custom' ? deckSelection.name : undefined
+          }
+          availableDecks={allDeckNames}
           planGoals={planGoals}
           onClose={() => setEditorState({ open: false })}
-          onSaved={() => {
+          onSaved={(savedDeckName) => {
+            if (savedDeckName) {
+              setCustomDecks(saveCustomVocabDeck(enrollmentId, savedDeckName));
+            }
             setLastFeedback(
               editorState.card ? 'Đã cập nhật thẻ từ vựng.' : 'Đã lưu thẻ mới vào sổ từ.',
             );
@@ -1272,6 +1847,57 @@ export function PracticeReviewDeck({
           }}
         />
       )}
+
+      <Dialog open={createDeckOpen} onOpenChange={setCreateDeckOpen}>
+        <DialogContent
+          workspaceShell="learner"
+          data-testid="create-deck-modal"
+          className="w-full max-w-md sm:rounded-2xl"
+        >
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold text-foreground">
+              Tạo bộ thẻ mới
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Phân nhóm thẻ theo chủ đề riêng nhưng vẫn ôn chung lịch nhắc tự động.
+            </DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-3 pt-1" onSubmit={handleCreateDeckSubmit} noValidate>
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="create-deck-name-input"
+                className="text-xs font-semibold text-foreground"
+              >
+                Tên bộ thẻ
+              </label>
+              <Input
+                id="create-deck-name-input"
+                type="text"
+                maxLength={80}
+                value={newDeckName}
+                onChange={(event) => {
+                  setNewDeckName(event.target.value);
+                  if (newDeckError) setNewDeckError('');
+                }}
+                placeholder="Ví dụ: IELTS Speaking, Giao tiếp công sở…"
+              />
+              {newDeckError && (
+                <p className="m-0 text-xs font-medium text-status-danger-fg" role="alert">
+                  {newDeckError}
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setCreateDeckOpen(false)}>
+                Hủy
+              </Button>
+              <Button type="submit" data-testid="create-deck-submit-btn">
+                Tạo bộ thẻ
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <GrammarGuideSheet
         guide={activeGrammarGuide?.guide ?? null}

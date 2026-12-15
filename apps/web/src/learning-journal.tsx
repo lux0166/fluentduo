@@ -45,7 +45,10 @@ import { Button } from './components/ui/button';
 import { Card, CardContent } from './components/ui/card';
 import { InfoTip } from './components/ui/info-tip';
 import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group';
-import { ClickableTextWithLookup } from './components/word-lookup-popover';
+import {
+  ClickableTextWithLookup,
+  SelectionTranslateWrapper,
+} from './components/word-lookup-popover';
 import { cn } from './lib/utils';
 import {
   Empty,
@@ -92,128 +95,135 @@ function JournalLessonNotesPreview({
   }
 
   return (
-    <div
-      data-testid="journal-lesson-notes-preview"
-      className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-muted/25 p-4 text-sm text-foreground"
+    <SelectionTranslateWrapper
+      enabled={true}
+      enrollmentId={enrollmentId}
+      sourceLabel="Nhật ký buổi học 1–1"
+      skill="speaking"
     >
-      {note.summary && (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-muted-foreground">Tổng kết buổi học</span>
-          <p className="m-0 leading-relaxed text-foreground">
-            <ClickableTextWithLookup
-              text={note.summary}
-              enrollmentId={enrollmentId}
-              skill="speaking"
-              sourceLabel="Nhật ký buổi học 1–1"
-            />
-          </p>
-        </div>
-      )}
+      <div
+        data-testid="journal-lesson-notes-preview"
+        className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-muted/25 p-4 text-sm text-foreground"
+      >
+        {note.summary && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-muted-foreground">Tổng kết buổi học</span>
+            <p className="m-0 leading-relaxed text-foreground">
+              <ClickableTextWithLookup
+                text={note.summary}
+                enrollmentId={enrollmentId}
+                skill="speaking"
+                sourceLabel="Nhật ký buổi học 1–1"
+              />
+            </p>
+          </div>
+        )}
 
-      {note.strengths && (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-muted-foreground">Điểm làm tốt</span>
-          <p className="m-0 leading-relaxed text-foreground">
-            <ClickableTextWithLookup
-              text={note.strengths}
-              enrollmentId={enrollmentId}
-              skill="speaking"
-              sourceLabel="Nhật ký buổi học 1–1"
-            />
-          </p>
-        </div>
-      )}
+        {note.strengths && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-muted-foreground">Điểm làm tốt</span>
+            <p className="m-0 leading-relaxed text-foreground">
+              <ClickableTextWithLookup
+                text={note.strengths}
+                enrollmentId={enrollmentId}
+                skill="speaking"
+                sourceLabel="Nhật ký buổi học 1–1"
+              />
+            </p>
+          </div>
+        )}
 
-      {note.improvements && (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-muted-foreground">Phần cần luyện thêm</span>
-          <p className="m-0 leading-relaxed text-foreground">
-            <ClickableTextWithLookup
-              text={note.improvements}
-              enrollmentId={enrollmentId}
-              skill="speaking"
-              sourceLabel="Nhật ký buổi học 1–1"
-            />
-          </p>
-        </div>
-      )}
+        {note.improvements && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-muted-foreground">Phần cần luyện thêm</span>
+            <p className="m-0 leading-relaxed text-foreground">
+              <ClickableTextWithLookup
+                text={note.improvements}
+                enrollmentId={enrollmentId}
+                skill="speaking"
+                sourceLabel="Nhật ký buổi học 1–1"
+              />
+            </p>
+          </div>
+        )}
 
-      {note.takeaways.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-muted-foreground">Cụm từ cần ghi nhớ</span>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {note.takeaways.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-col gap-0.5 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
-              >
-                <span className="font-semibold text-foreground">
-                  <ClickableTextWithLookup
-                    text={item.phrase}
-                    enrollmentId={enrollmentId}
-                    skill="speaking"
-                    sourceLabel="Ghi nhớ buổi học 1–1"
-                  />
-                </span>
-                {item.usage_note && (
-                  <span className="text-muted-foreground">
+        {note.takeaways.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-muted-foreground">Cụm từ cần ghi nhớ</span>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+              {note.takeaways.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-col gap-0.5 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
+                >
+                  <span className="font-semibold text-foreground">
                     <ClickableTextWithLookup
-                      text={item.usage_note}
+                      text={item.phrase}
                       enrollmentId={enrollmentId}
                       skill="speaking"
                       sourceLabel="Ghi nhớ buổi học 1–1"
                     />
                   </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {note.error_items.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-muted-foreground">Lỗi cần sửa</span>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {note.error_items.map((item) => {
-              const skill =
-                item.category === 'pronunciation' || item.category === 'fluency'
-                  ? 'speaking'
-                  : 'writing';
-              return (
-                <li
-                  key={item.id}
-                  className="flex flex-col gap-1 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="text-[11px]">
-                      {errorCategoryLabels[item.category]}
-                    </Badge>
+                  {item.usage_note && (
                     <span className="text-muted-foreground">
                       <ClickableTextWithLookup
-                        text={item.learner_expression}
+                        text={item.usage_note}
                         enrollmentId={enrollmentId}
-                        skill={skill}
-                        sourceLabel="Lỗi buổi học 1–1"
+                        skill="speaking"
+                        sourceLabel="Ghi nhớ buổi học 1–1"
                       />
                     </span>
-                  </div>
-                  <p className="m-0 font-medium text-foreground">
-                    Diễn đạt đúng:{' '}
-                    <ClickableTextWithLookup
-                      text={item.corrected_expression}
-                      enrollmentId={enrollmentId}
-                      skill={skill}
-                      sourceLabel="Diễn đạt chuẩn buổi 1–1"
-                    />
-                  </p>
+                  )}
                 </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-    </div>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {note.error_items.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-muted-foreground">Lỗi cần sửa</span>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+              {note.error_items.map((item) => {
+                const skill =
+                  item.category === 'pronunciation' || item.category === 'fluency'
+                    ? 'speaking'
+                    : 'writing';
+                return (
+                  <li
+                    key={item.id}
+                    className="flex flex-col gap-1 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" className="text-[11px]">
+                        {errorCategoryLabels[item.category]}
+                      </Badge>
+                      <span className="text-muted-foreground">
+                        <ClickableTextWithLookup
+                          text={item.learner_expression}
+                          enrollmentId={enrollmentId}
+                          skill={skill}
+                          sourceLabel="Lỗi buổi học 1–1"
+                        />
+                      </span>
+                    </div>
+                    <p className="m-0 font-medium text-foreground">
+                      Diễn đạt đúng:{' '}
+                      <ClickableTextWithLookup
+                        text={item.corrected_expression}
+                        enrollmentId={enrollmentId}
+                        skill={skill}
+                        sourceLabel="Diễn đạt chuẩn buổi 1–1"
+                      />
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+    </SelectionTranslateWrapper>
   );
 }
 
@@ -830,64 +840,71 @@ export function LearningJournal({ enrollment }: { enrollment: Enrollment }) {
               </Empty>
             ) : (
               <>
-                <ol className="m-0 flex list-none flex-col divide-y divide-border/70 p-0">
-                  {filteredActivities.map((item) => {
-                    const href = resolveStudyActivityHref(item, enrollment.id, 'student');
-                    return (
-                      <li
-                        key={item.id}
-                        className="flex min-w-0 flex-col gap-2.5 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge
-                              variant={STUDY_ACTIVITY_BADGE_VARIANTS[item.kind]}
-                              className="text-[11px]"
-                            >
-                              {STUDY_ACTIVITY_KIND_LABELS[item.kind]}
-                            </Badge>
-                            {item.skill && (
-                              <Badge variant="outline" className="text-[11px]">
-                                {skillNames[item.skill]}
+                <SelectionTranslateWrapper
+                  enabled={true}
+                  enrollmentId={enrollment.id}
+                  sourceLabel="Nhật ký học tập"
+                  skill="reading"
+                >
+                  <ol className="m-0 flex list-none flex-col divide-y divide-border/70 p-0">
+                    {filteredActivities.map((item) => {
+                      const href = resolveStudyActivityHref(item, enrollment.id, 'student');
+                      return (
+                        <li
+                          key={item.id}
+                          className="flex min-w-0 flex-col gap-2.5 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant={STUDY_ACTIVITY_BADGE_VARIANTS[item.kind]}
+                                className="text-[11px]"
+                              >
+                                {STUDY_ACTIVITY_KIND_LABELS[item.kind]}
                               </Badge>
-                            )}
-                            <time
-                              dateTime={item.occurred_at}
-                              className="text-xs text-muted-foreground tabular-nums"
-                            >
-                              {calendarDate(item.occurred_at)} · {timeLabel(item.occurred_at)}
-                            </time>
-                          </div>
-                          <p className="m-0 break-words text-sm font-semibold text-foreground">
-                            <ClickableTextWithLookup
-                              text={item.title}
-                              enrollmentId={enrollment.id}
-                              skill={item.skill ?? 'reading'}
-                              sourceLabel={STUDY_ACTIVITY_KIND_LABELS[item.kind]}
-                            />
-                          </p>
-                          {item.result_label && (
-                            <p className="m-0 text-xs font-medium text-muted-foreground tabular-nums">
-                              {item.result_label}
+                              {item.skill && (
+                                <Badge variant="outline" className="text-[11px]">
+                                  {skillNames[item.skill]}
+                                </Badge>
+                              )}
+                              <time
+                                dateTime={item.occurred_at}
+                                className="text-xs text-muted-foreground tabular-nums"
+                              >
+                                {calendarDate(item.occurred_at)} · {timeLabel(item.occurred_at)}
+                              </time>
+                            </div>
+                            <p className="m-0 break-words text-sm font-semibold text-foreground">
+                              <ClickableTextWithLookup
+                                text={item.title}
+                                enrollmentId={enrollment.id}
+                                skill={item.skill ?? 'reading'}
+                                sourceLabel={STUDY_ACTIVITY_KIND_LABELS[item.kind]}
+                              />
                             </p>
-                          )}
-                        </div>
-
-                        {href && (
-                          <div className="flex shrink-0 items-center">
-                            <Link
-                              to={href}
-                              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                            >
-                              <span>Xem chi tiết</span>
-                              <IconArrowRight size={14} stroke={2} aria-hidden="true" />
-                            </Link>
+                            {item.result_label && (
+                              <p className="m-0 text-xs font-medium text-muted-foreground tabular-nums">
+                                {item.result_label}
+                              </p>
+                            )}
                           </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
+
+                          {href && (
+                            <div className="flex shrink-0 items-center">
+                              <Link
+                                to={href}
+                                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                              >
+                                <span>Xem chi tiết</span>
+                                <IconArrowRight size={14} stroke={2} aria-hidden="true" />
+                              </Link>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </SelectionTranslateWrapper>
                 {activeFilterTotal > filteredActivities.length && (
                   <p className="m-0 border-t border-border/60 pt-2.5 text-xs text-muted-foreground tabular-nums">
                     Đang hiển thị {filteredActivities.length}/{activeFilterTotal} hoạt động gần

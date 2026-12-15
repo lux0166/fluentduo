@@ -135,6 +135,7 @@ export interface ReviewCardUpsertInput {
   answer_back: string;
   example_sentence: string | null;
   learning_plan_item_id?: string | null | undefined;
+  deck_name?: string | null | undefined;
   now: Date;
 }
 
@@ -150,6 +151,7 @@ export interface ReviewCardRow {
   answer_back: string;
   example_sentence: string | null;
   learning_plan_item_id: string | null;
+  deck_name?: string | null;
   leitner_box: number;
   due_at: string;
   last_reviewed_at: string | null;
@@ -194,7 +196,7 @@ const SESSION_COLUMNS = `s.id,s.enrollment_id,s.student_id,s.skill,s.mode,s.rubr
 
 const ATTEMPT_COLUMNS = `a.id,a.session_id,a.attempt_number,a.submission_payload,a.transcript_text,a.ai_feedback_payload,a.rubric_version,a.criteria_evaluated,a.criteria_omitted,a.overall_band_estimate::float8 AS overall_band_estimate,a.grading_mode,a.status,a.provider_name,a.model_name,a.error_code,a.retry_count,${TS('a.created_at', 'created_at')},${TS('a.completed_at', 'completed_at')}`;
 
-const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.fsrs_state,c.fsrs_stability::float8 AS fsrs_stability,c.fsrs_difficulty::float8 AS fsrs_difficulty,c.fsrs_elapsed_days,c.fsrs_scheduled_days,c.fsrs_step,c.version,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
+const REVIEW_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_id,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.deck_name,c.leitner_box,${TS('c.due_at', 'due_at')},${TS('c.last_reviewed_at', 'last_reviewed_at')},c.repetitions,c.lapses,c.status,c.fsrs_state,c.fsrs_stability::float8 AS fsrs_stability,c.fsrs_difficulty::float8 AS fsrs_difficulty,c.fsrs_elapsed_days,c.fsrs_scheduled_days,c.fsrs_step,c.version,${TS('c.created_at', 'created_at')},${TS('c.updated_at', 'updated_at')}`;
 
 const TEACHER_VOCAB_CARD_COLUMNS = `c.id,c.enrollment_id,c.student_id,c.source_type,c.source_lesson_id,c.created_by,c.skill,c.category,c.prompt_front,c.answer_back,c.example_sentence,c.learning_plan_item_id,c.leitner_box,${TS('c.due_at', 'due_at')},c.status,c.version,${TS('c.created_at', 'created_at')}`;
 
@@ -487,6 +489,7 @@ export class AiPracticeRepository {
       skill?: Skill | undefined;
       source_type?: ReviewCardSourceType | undefined;
       learning_plan_item_id?: string | undefined;
+      deck_name?: string | undefined;
       q?: string | undefined;
       due_only?: boolean | undefined;
       as_of_iso: string;
@@ -522,6 +525,7 @@ export class AiPracticeRepository {
              OR c.answer_back ILIKE $9 ESCAPE '\\'
              OR COALESCE(c.example_sentence,'') ILIKE $9 ESCAPE '\\'
            )
+           AND ($13::text IS NULL OR c.deck_name=$13)
            ${cursorClause}
          ${orderClause}
          LIMIT $12`,
@@ -538,6 +542,7 @@ export class AiPracticeRepository {
           afterCursor?.created_at ?? null,
           afterCursor?.id ?? null,
           limit,
+          filter.deck_name ?? null,
         ],
       )
     ).rows;
@@ -702,15 +707,16 @@ export class AiPracticeRepository {
       answer_back: string;
       example_sentence: string | null;
       learning_plan_item_id: string | null;
+      deck_name?: string | null | undefined;
       now: Date;
     },
   ): Promise<ReviewCardRow> {
     await sql.query(
       `INSERT INTO ai_practice_review_cards (
          id,enrollment_id,student_id,source_type,source_id,skill,category,
-         prompt_front,answer_back,example_sentence,learning_plan_item_id,
+         prompt_front,answer_back,example_sentence,learning_plan_item_id,deck_name,
          leitner_box,due_at,repetitions,lapses,status,version,created_at,updated_at
-       ) VALUES ($1,$2,$3,'learner_saved',$1,$4,$5,$6,$7,$8,$9,1,$10,0,0,'active',1,$10,$10)`,
+       ) VALUES ($1,$2,$3,'learner_saved',$1,$4,$5,$6,$7,$8,$9,$11,1,$10,0,0,'active',1,$10,$10)`,
       [
         data.id,
         data.enrollment_id,
@@ -722,6 +728,7 @@ export class AiPracticeRepository {
         data.example_sentence,
         data.learning_plan_item_id,
         data.now,
+        data.deck_name ?? null,
       ],
     );
     const created = await this.findReviewCardById(sql, data.id);
@@ -741,6 +748,8 @@ export class AiPracticeRepository {
       category?: PracticeErrorCategory | undefined;
       has_learning_plan_item_id: boolean;
       learning_plan_item_id: string | null;
+      has_deck_name: boolean;
+      deck_name: string | null;
       status?: 'active' | 'archived' | undefined;
       restore_due_at: Date | null;
       now: Date;
@@ -754,6 +763,7 @@ export class AiPracticeRepository {
            skill=COALESCE($6,skill),
            category=COALESCE($7,category),
            learning_plan_item_id=CASE WHEN $8 THEN $9 ELSE learning_plan_item_id END,
+           deck_name=CASE WHEN $13 THEN $14 ELSE deck_name END,
            status=COALESCE($10,status),
            due_at=COALESCE($11,due_at),
            version=version+1,
@@ -772,6 +782,8 @@ export class AiPracticeRepository {
         data.status ?? null,
         data.restore_due_at,
         data.now,
+        data.has_deck_name,
+        data.deck_name,
       ],
     );
     const updated = await this.findReviewCardById(sql, cardId);

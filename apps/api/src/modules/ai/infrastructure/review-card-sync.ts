@@ -15,6 +15,7 @@ export interface ReviewCardSyncInput {
   answer_back: string;
   example_sentence: string | null;
   learning_plan_item_id?: string | null | undefined;
+  deck_name?: string | null | undefined;
   now: Date;
 }
 
@@ -51,6 +52,7 @@ export async function batchUpsertReviewCards(
   const backs: string[] = [];
   const examples: (string | null)[] = [];
   const goalIds: (string | null)[] = [];
+  const deckNames: (string | null)[] = [];
   const timestamps: Date[] = [];
 
   for (const data of items) {
@@ -59,6 +61,9 @@ export async function batchUpsertReviewCards(
     if (!front || !back) continue;
     const example = data.example_sentence
       ? scrubSensitiveText(data.example_sentence).trim().slice(0, 500) || null
+      : null;
+    const deckName = data.deck_name
+      ? scrubSensitiveText(data.deck_name).trim().slice(0, 80) || null
       : null;
     ids.push(deterministicReviewCardId(data.enrollment_id, data.source_type, data.source_id));
     enrollmentIds.push(data.enrollment_id);
@@ -71,6 +76,7 @@ export async function batchUpsertReviewCards(
     backs.push(back);
     examples.push(example);
     goalIds.push(data.learning_plan_item_id ?? null);
+    deckNames.push(deckName);
     timestamps.push(data.now);
   }
 
@@ -79,21 +85,23 @@ export async function batchUpsertReviewCards(
   await sql.query(
     `INSERT INTO ai_practice_review_cards (
        id,enrollment_id,student_id,source_type,source_id,skill,category,
-       prompt_front,answer_back,example_sentence,learning_plan_item_id,leitner_box,due_at,
+       prompt_front,answer_back,example_sentence,learning_plan_item_id,deck_name,leitner_box,due_at,
        repetitions,lapses,status,version,created_at,updated_at
      )
      SELECT
        t.id,t.enrollment_id,t.student_id,t.source_type,t.source_id,t.skill,t.category,
-       t.prompt_front,t.answer_back,t.example_sentence,t.learning_plan_item_id,1,t.now,
+       t.prompt_front,t.answer_back,t.example_sentence,t.learning_plan_item_id,t.deck_name,1,t.now,
        0,0,'active',1,t.now,t.now
      FROM UNNEST(
        $1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::uuid[],$6::text[],$7::text[],
-       $8::text[],$9::text[],$10::text[],$11::uuid[],$12::timestamptz[]
+       $8::text[],$9::text[],$10::text[],$11::uuid[],$12::text[],$13::timestamptz[]
      ) AS t(
        id,enrollment_id,student_id,source_type,source_id,skill,category,
-       prompt_front,answer_back,example_sentence,learning_plan_item_id,now
+       prompt_front,answer_back,example_sentence,learning_plan_item_id,deck_name,now
      )
-     ON CONFLICT (enrollment_id,source_type,source_id) DO NOTHING`,
+     ON CONFLICT (enrollment_id,source_type,source_id) DO UPDATE
+     SET deck_name = COALESCE(ai_practice_review_cards.deck_name, EXCLUDED.deck_name)
+     WHERE ai_practice_review_cards.deck_name IS NULL AND EXCLUDED.deck_name IS NOT NULL`,
     [
       ids,
       enrollmentIds,
@@ -106,6 +114,7 @@ export async function batchUpsertReviewCards(
       backs,
       examples,
       goalIds,
+      deckNames,
       timestamps,
     ],
   );

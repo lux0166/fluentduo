@@ -1054,3 +1054,263 @@ export function resolveExamAttemptResultSummary(
     badgeVariant: attempt.passed ? 'success' : 'secondary',
   };
 }
+
+export type ExamDifficultyTier = 'all' | 'beginner' | 'intermediate' | 'advanced';
+
+export type ExamTaskTypeId =
+  | 'task_1'
+  | 'task_2'
+  | 'part_1'
+  | 'part_2'
+  | 'part_3'
+  | 'part_4'
+  | 'part_5_7'
+  | 'reading_passage'
+  | 'vocab_grammar'
+  | 'full_mock';
+
+export interface ExamTaskTypeOption {
+  readonly id: ExamTaskTypeId;
+  readonly label: string;
+  readonly count: number;
+}
+
+export interface ExamSkillKpiSummary {
+  readonly availableCount: number;
+  readonly completedCount: number;
+  readonly latestPercent: number | null;
+  readonly bestPercent: number | null;
+}
+
+const DIFFICULTY_TIER_LABELS: Readonly<Record<ExamDifficultyTier, string>> = {
+  all: 'Tất cả',
+  beginner: 'Làm quen',
+  intermediate: 'Trung cấp',
+  advanced: 'Nâng cao',
+};
+
+export const EXAM_DIFFICULTY_TIER_OPTIONS: ReadonlyArray<{
+  id: ExamDifficultyTier;
+  label: string;
+}> = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'beginner', label: 'Làm quen' },
+  { id: 'intermediate', label: 'Trung cấp' },
+  { id: 'advanced', label: 'Nâng cao' },
+];
+
+const EXAM_TASK_TYPE_CATALOG: ReadonlyArray<{ id: ExamTaskTypeId; label: string }> = [
+  { id: 'task_1', label: 'Task 1' },
+  { id: 'task_2', label: 'Task 2' },
+  { id: 'part_1', label: 'Part 1' },
+  { id: 'part_2', label: 'Part 2' },
+  { id: 'part_3', label: 'Part 3' },
+  { id: 'part_4', label: 'Part 4' },
+  { id: 'part_5_7', label: 'Part 5–7' },
+  { id: 'reading_passage', label: 'Đọc hiểu đoạn văn' },
+  { id: 'vocab_grammar', label: 'Từ vựng & Ngữ pháp' },
+  { id: 'full_mock', label: 'Đề tổng hợp' },
+];
+
+export function resolveExamDifficultyTier(
+  cefrLevel: ExamCefrLevel,
+): Exclude<ExamDifficultyTier, 'all'> {
+  if (cefrLevel === 'A1' || cefrLevel === 'A2') return 'beginner';
+  if (cefrLevel === 'C1' || cefrLevel === 'C2') return 'advanced';
+  return 'intermediate';
+}
+
+export function resolveExamDifficultyTierLabel(tier: ExamDifficultyTier): string {
+  return DIFFICULTY_TIER_LABELS[tier];
+}
+
+export function isExamPracticeLookupEnabled(attemptMode: string | null | undefined): boolean {
+  return attemptMode === 'practice';
+}
+
+export function formatLearnerSyncCardsLabel(cardsCreated: number): string {
+  const count = Math.max(0, Math.trunc(cardsCreated));
+  return count > 0 ? `+${count} thẻ ôn tập mới` : 'Không phát sinh thẻ lỗi mới';
+}
+
+export function inferExamPaperTaskTypes(
+  paper: Pick<ExamPaperSummary, 'title' | 'summary' | 'exam_track' | 'focus_skills'>,
+): ExamTaskTypeId[] {
+  const combined = `${paper.title} ${paper.summary ?? ''}`.toLowerCase();
+  const matched = new Set<ExamTaskTypeId>();
+
+  if (
+    /\btask\s*1\b/.test(combined) ||
+    (paper.focus_skills.includes('writing') &&
+      /\b(bar\s+chart|line\s+graph|pie\s+chart|process|table|map|chart|diagram|report|letter)\b/.test(
+        combined,
+      ))
+  ) {
+    matched.add('task_1');
+  }
+  if (
+    /\btask\s*2\b/.test(combined) ||
+    (paper.focus_skills.includes('writing') &&
+      /\b(opinion|discussion|essay|argumentative|advantage|disadvantage)\b/.test(combined))
+  ) {
+    matched.add('task_2');
+  }
+  if (
+    /\bpart\s*1\b/.test(combined) ||
+    (paper.focus_skills.includes('speaking') && /\binterview\b/.test(combined))
+  ) {
+    matched.add('part_1');
+  }
+  if (/\bpart\s*2\b/.test(combined) || /\bcue\s*card\b/.test(combined)) {
+    matched.add('part_2');
+  }
+  if (
+    /\bpart\s*3\b/.test(combined) ||
+    (paper.focus_skills.includes('speaking') && /\bdiscussion\b/.test(combined))
+  ) {
+    matched.add('part_3');
+  }
+  if (/\bpart\s*4\b/.test(combined)) {
+    matched.add('part_4');
+  }
+  if (/\bpart\s*[567]\b/.test(combined) || /\bpart\s*5\s*[-–]\s*7\b/.test(combined)) {
+    matched.add('part_5_7');
+  }
+  if (
+    /\b(passage|reading\s+comprehension|true\s*\/?\s*false|matching\s+headings)\b/.test(combined) ||
+    (paper.focus_skills.includes('reading') &&
+      paper.focus_skills.length === 1 &&
+      !matched.has('part_5_7') &&
+      !/\b(vocabulary|grammar|từ vựng|ngữ pháp)\b/.test(combined))
+  ) {
+    matched.add('reading_passage');
+  }
+  if (/\b(vocabulary|grammar|từ vựng|ngữ pháp)\b/.test(combined)) {
+    matched.add('vocab_grammar');
+  }
+  if (paper.focus_skills.length >= 2 || /\b(full\s+test|mock|tổng hợp)\b/.test(combined)) {
+    matched.add('full_mock');
+  }
+
+  return EXAM_TASK_TYPE_CATALOG.map((item) => item.id).filter((id) => matched.has(id));
+}
+
+export function collectAvailableExamTaskTypes(
+  papers: ReadonlyArray<
+    Pick<ExamPaperSummary, 'title' | 'summary' | 'exam_track' | 'focus_skills'>
+  >,
+  skillFilter: 'all' | ExamSkill,
+): ExamTaskTypeOption[] {
+  const counts = new Map<ExamTaskTypeId, number>();
+  for (const paper of papers) {
+    if (skillFilter !== 'all' && !paper.focus_skills.includes(skillFilter)) continue;
+    for (const taskType of inferExamPaperTaskTypes(paper)) {
+      counts.set(taskType, (counts.get(taskType) ?? 0) + 1);
+    }
+  }
+
+  return EXAM_TASK_TYPE_CATALOG.filter((item) => (counts.get(item.id) ?? 0) > 0).map((item) => ({
+    id: item.id,
+    label: item.label,
+    count: counts.get(item.id) ?? 0,
+  }));
+}
+
+export function filterExamPapers<
+  T extends Pick<
+    ExamPaperSummary,
+    'title' | 'summary' | 'exam_track' | 'cefr_level' | 'focus_skills'
+  >,
+>(input: {
+  papers: readonly T[];
+  trackFilter: 'all' | ExamTrack;
+  skillFilter: 'all' | ExamSkill;
+  difficultyTier: ExamDifficultyTier;
+  taskType: 'all' | ExamTaskTypeId;
+}): T[] {
+  return input.papers.filter((paper) => {
+    if (input.trackFilter !== 'all' && paper.exam_track !== input.trackFilter) return false;
+    if (input.skillFilter !== 'all' && !paper.focus_skills.includes(input.skillFilter))
+      return false;
+    if (
+      input.difficultyTier !== 'all' &&
+      resolveExamDifficultyTier(paper.cefr_level) !== input.difficultyTier
+    ) {
+      return false;
+    }
+    if (input.taskType !== 'all' && !inferExamPaperTaskTypes(paper).includes(input.taskType)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function computeExamSkillKpis(
+  papers: ReadonlyArray<Pick<ExamPaperSummary, 'id' | 'focus_skills'>>,
+  attempts: ReadonlyArray<
+    Pick<
+      ExamAttempt,
+      | 'paper_id'
+      | 'status'
+      | 'started_at'
+      | 'percent_score'
+      | 'post_submit_summary'
+      | 'adaptive_summary'
+    >
+  >,
+  skillFilter: 'all' | ExamSkill,
+): ExamSkillKpiSummary {
+  const uniquePapers = new Map<string, Pick<ExamPaperSummary, 'id' | 'focus_skills'>>();
+  for (const paper of papers) {
+    uniquePapers.set(paper.id, paper);
+  }
+
+  const availableCount =
+    skillFilter === 'all'
+      ? uniquePapers.size
+      : Array.from(uniquePapers.values()).filter((p) => p.focus_skills.includes(skillFilter))
+          .length;
+
+  const finishedSorted = [...attempts]
+    .filter((att) => isSubmittedExamAttemptStatus(att.status))
+    .sort((a, b) => {
+      const aTime = Date.parse(a.post_submit_summary?.completed_at ?? a.started_at);
+      const bTime = Date.parse(b.post_submit_summary?.completed_at ?? b.started_at);
+      return (Number.isFinite(bTime) ? bTime : 0) - (Number.isFinite(aTime) ? aTime : 0);
+    });
+
+  const matchedScores: number[] = [];
+  let completedCount = 0;
+
+  for (const att of finishedSorted) {
+    if (skillFilter === 'all') {
+      completedCount += 1;
+      if (typeof att.percent_score === 'number' && Number.isFinite(att.percent_score)) {
+        matchedScores.push(Math.min(100, Math.max(0, Math.round(att.percent_score))));
+      }
+      continue;
+    }
+
+    const attSkills = resolveExamAttemptSkills(att, uniquePapers);
+    if (!attSkills.includes(skillFilter)) continue;
+
+    completedCount += 1;
+    const rawSkillPct = att.post_submit_summary?.skill_percents?.[skillFilter];
+    if (typeof rawSkillPct === 'number' && Number.isFinite(rawSkillPct)) {
+      matchedScores.push(Math.min(100, Math.max(0, Math.round(rawSkillPct))));
+    } else if (
+      attSkills.length === 1 &&
+      typeof att.percent_score === 'number' &&
+      Number.isFinite(att.percent_score)
+    ) {
+      matchedScores.push(Math.min(100, Math.max(0, Math.round(att.percent_score))));
+    }
+  }
+
+  return {
+    availableCount,
+    completedCount,
+    latestPercent: matchedScores.length > 0 ? (matchedScores[0] ?? null) : null,
+    bestPercent: matchedScores.length > 0 ? Math.max(...matchedScores) : null,
+  };
+}

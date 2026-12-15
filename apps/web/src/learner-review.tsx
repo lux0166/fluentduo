@@ -49,6 +49,7 @@ export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment 
   const initialSourceType = parseSourceFilter(searchParams.get('nguon'));
   const initialDueOnly = searchParams.get('den-han') === '1';
   const initialGoalId = searchParams.get('muc-tieu') ?? '';
+  const initialDeckName = (searchParams.get('bo-the') ?? '').trim().slice(0, 80);
   const initialViewMode = searchParams.get('xem') === 'danh-sach' ? 'list' : 'focus';
 
   const plansLoad = useLoad(`learner-review-plans:${enrollment.id}`, async (signal) => {
@@ -108,6 +109,7 @@ export function LearnerReviewWorkspace({ enrollment }: { enrollment: Enrollment 
         initialSourceType={initialSourceType}
         initialDueOnly={initialDueOnly}
         initialGoalId={initialGoalId}
+        initialDeckName={initialDeckName}
         initialViewMode={initialViewMode}
         planGoals={planGoals}
         vocabDeck={vocabDeck}

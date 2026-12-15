@@ -29,6 +29,8 @@ import type {
   CreatePracticeAttemptInput,
   CreatePracticeSessionInput,
   CreateReviewCardInput,
+  DictionaryBatchLookupInput,
+  DictionaryBatchLookupView,
   DictionaryLookupQuery,
   DictionaryLookupView,
   LessonVocabListView,
@@ -56,6 +58,8 @@ import type {
   StudyActivitiesView,
   StudySummaryView,
   TeacherVocabCardView,
+  TranslateSelectionInput,
+  TranslateSelectionView,
 } from '../ai-practice.dto';
 import { listeningPromptStoredSchema } from '../ai-practice.dto';
 import {
@@ -83,10 +87,15 @@ import {
 import {
   buildDictionaryAiPrompt,
   buildFallbackDictionaryEntry,
+  buildFallbackSelectionTranslation,
+  buildSelectionTranslateAiPrompt,
   DICTIONARY_AI_JSON_SCHEMA,
   lookupCuratedDictionary,
   sanitizeDictionaryWord,
+  sanitizeSelectionText,
+  TRANSLATE_SELECTION_AI_JSON_SCHEMA,
   validateAiDictionaryPayload,
+  validateAiSelectionTranslationPayload,
 } from '../domain/dictionary-policy';
 import { buildSentenceDrills } from '../domain/sentence-drill-policy';
 import {
@@ -170,6 +179,7 @@ function mapReviewCardRow(row: ReviewCardRow, nowOrMs: Date | number): ReviewCar
     answer_back: row.answer_back,
     example_sentence: row.example_sentence,
     learning_plan_item_id: row.learning_plan_item_id,
+    deck_name: row.deck_name ?? null,
     leitner_box: row.leitner_box,
     due_at: row.due_at,
     last_reviewed_at: row.last_reviewed_at,
@@ -756,6 +766,130 @@ export class AiPracticeService {
         },
       });
       return generated.data;
+    } catch {
+      return fallback;
+    }
+  }
+
+  async lookupDictionaryBatch(
+    actor: Actor,
+    input: DictionaryBatchLookupInput,
+  ): Promise<DictionaryBatchLookupView> {
+    const allowedRole =
+      actor.roles.includes('student') ||
+      actor.roles.includes('teacher') ||
+      actor.roles.includes('admin');
+    if (!allowedRole) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+
+    const nowMs = this.clock.now().getTime();
+    await this.dictionaryThrottle.hit(`ai-dictionary:user:${actor.id}`, nowMs);
+
+    const items: Record<string, DictionaryLookupView> = {};
+    for (const rawWord of input.words) {
+      const sanitized = sanitizeDictionaryWord(rawWord);
+      if (!sanitized) continue;
+      if (Object.hasOwn(items, sanitized.normalized)) continue;
+      const curated = lookupCuratedDictionary(sanitized.display);
+      items[sanitized.normalized] =
+        curated ?? buildFallbackDictionaryEntry(sanitized.display, sanitized.normalized);
+    }
+
+    return { items };
+  }
+
+  private async isSelectionTranslateLiveAiConsented(
+    actor: Actor,
+    effective: ResolvedAiConfig,
+  ): Promise<boolean> {
+    if (!actor.roles.includes('student')) {
+      return true;
+    }
+    if (typeof this.db?.query !== 'function') {
+      return effective.consent_default === 'allowed';
+    }
+    try {
+      const res = await this.db.query<{ allowed: boolean | null }>(
+        `SELECT ac.allowed
+         FROM enrollments e
+         LEFT JOIN ai_consents ac ON ac.enrollment_id = e.id
+         WHERE e.student_id = $1 AND e.status = 'active'`,
+        [actor.id],
+      );
+      if (res.rows.length === 0) {
+        return effective.consent_default === 'allowed';
+      }
+      return res.rows.some((row) =>
+        row.allowed === null ? effective.consent_default === 'allowed' : row.allowed,
+      );
+    } catch {
+      return effective.consent_default === 'allowed';
+    }
+  }
+
+  async translateSelection(
+    actor: Actor,
+    input: TranslateSelectionInput,
+  ): Promise<TranslateSelectionView> {
+    const allowedRole =
+      actor.roles.includes('student') ||
+      actor.roles.includes('teacher') ||
+      actor.roles.includes('admin');
+    if (!allowedRole) {
+      throw new AppError(403, 'FORBIDDEN');
+    }
+
+    const nowMs = this.clock.now().getTime();
+    await this.dictionaryThrottle.hit(`ai-dictionary:user:${actor.id}`, nowMs);
+
+    const cleanText = sanitizeSelectionText(input.text);
+    if (!cleanText) {
+      throw new AppError(422, 'VALIDATION_FAILED');
+    }
+    const cleanContext = input.context_sentence
+      ? sanitizeSelectionText(input.context_sentence)
+      : null;
+
+    const fallback = buildFallbackSelectionTranslation(cleanText);
+    const effective = await this.effectiveConfig();
+    if (
+      !effective.ai_enabled ||
+      effective.execution_mode !== 'live' ||
+      typeof this.providers.generateStructuredJson !== 'function'
+    ) {
+      return fallback;
+    }
+
+    const consented = await this.isSelectionTranslateLiveAiConsented(actor, effective);
+    if (!consented) {
+      return fallback;
+    }
+
+    try {
+      await this.dictionaryLiveAiThrottle.hit(`ai-dictionary-live:user:${actor.id}`, nowMs);
+      const prompt = buildSelectionTranslateAiPrompt(cleanText, cleanContext);
+      const generated = await this.providers.generateStructuredJson<TranslateSelectionView>({
+        modelTier: 'fast',
+        routingHint: 'practice_light',
+        maxRetries: 0,
+        retryOnTimeout: false,
+        system: prompt.system,
+        user: prompt.user,
+        schemaName: 'translate_selection_v1',
+        jsonSchema: TRANSLATE_SELECTION_AI_JSON_SCHEMA,
+        temperature: 0.2,
+        maxTokens: 700,
+        fixtureOutput: () => fallback,
+        validate: (raw) => {
+          const checked = validateAiSelectionTranslationPayload(raw, cleanText);
+          if (!checked.ok) {
+            return { ok: false, errorCode: 'AI_INVALID_OUTPUT', reason: checked.reason };
+          }
+          return { ok: true, data: checked.data };
+        },
+      });
+      return generated.data.translated_vi.trim().length > 0 ? generated.data : fallback;
     } catch {
       return fallback;
     }
@@ -2037,6 +2171,7 @@ export class AiPracticeService {
         query.skill ?? null,
         query.source_type ?? null,
         query.learning_plan_item_id ?? null,
+        query.deck_name ?? null,
         query.q ?? null,
         Boolean(query.due_only),
         sort,
@@ -2051,6 +2186,7 @@ export class AiPracticeService {
           skill: query.skill,
           source_type: query.source_type,
           learning_plan_item_id: query.learning_plan_item_id,
+          deck_name: query.deck_name,
           q: query.q,
           due_only: query.due_only,
           as_of_iso: nowIso,
@@ -2131,6 +2267,9 @@ export class AiPracticeService {
         const exampleSentence = input.example_sentence
           ? scrubSensitiveText(input.example_sentence).trim().slice(0, 500) || null
           : null;
+        const deckName = input.deck_name
+          ? scrubSensitiveText(input.deck_name).trim().slice(0, 80) || null
+          : null;
         if (!promptFront || !answerBack) {
           throw new AppError(422, 'VALIDATION_FAILED');
         }
@@ -2149,6 +2288,7 @@ export class AiPracticeService {
             answer_back: answerBack,
             example_sentence: exampleSentence,
             learning_plan_item_id: learningPlanItemId,
+            deck_name: deckName,
             now,
           });
         } catch (error) {
@@ -2268,6 +2408,12 @@ export class AiPracticeService {
           ? scrubSensitiveText(input.example_sentence).trim().slice(0, 500) || null
           : null;
 
+      const hasDeckName = Object.hasOwn(input, 'deck_name');
+      const nextDeckName =
+        hasDeckName && input.deck_name
+          ? scrubSensitiveText(input.deck_name).trim().slice(0, 80) || null
+          : null;
+
       const now = this.clock.now();
       const restoringToActive = card.status === 'archived' && input.status === 'active';
       let updated: ReviewCardRow;
@@ -2281,6 +2427,8 @@ export class AiPracticeService {
           category: input.category,
           has_learning_plan_item_id: hasGoalId,
           learning_plan_item_id: nextGoalId,
+          has_deck_name: hasDeckName,
+          deck_name: nextDeckName,
           status: input.status,
           restore_due_at: restoringToActive ? now : null,
           now,

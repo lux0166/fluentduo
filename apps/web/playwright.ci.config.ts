@@ -33,6 +33,7 @@ export default defineConfig(baseConfig, {
     '**/remaining-workflows.spec.ts',
     '**/resubmit-and-refund.spec.ts',
     '**/sprint5-7-ui.spec.ts',
+    '**/sprint4-5-learning-depth.spec.ts',
     '**/sprint8-audit-fixes.spec.ts',
     '**/student-roadmap-hub.spec.ts',
     '**/study-proof.spec.ts',

@@ -2713,7 +2713,11 @@ test('student runs a 1-on-1 AI conversation, views micro-correction, and saves F
   const microBtn = page.getByRole('button', { name: /Sửa tự nhiên hơn/ });
   await expect(microBtn).toBeVisible();
   await microBtn.click();
-  await expect(page.getByText('I agree this week was busy, and I practiced daily.')).toBeVisible();
+  await expect(
+    page
+      .getByRole('log', { name: 'Lịch sử hội thoại 1-1 với AI' })
+      .getByText('I agree this week was busy, and I practiced daily.'),
+  ).toBeVisible();
   await page.screenshot({
     path: resolve(folder, 'ai-conversation-active-1440.png'),
     fullPage: true,
@@ -2729,7 +2733,7 @@ test('student runs a 1-on-1 AI conversation, views micro-correction, and saves F
   await page.getByRole('button', { name: 'Tổng kết' }).click();
   const debrief = page.getByTestId('conversation-debrief-card');
   await expect(debrief).toBeVisible();
-  await expect(debrief.getByText('+1 thẻ FSRS')).toBeVisible();
+  await expect(debrief.getByText('+1 thẻ ôn tập')).toBeVisible();
   await expect(debrief.getByRole('link', { name: /Bản đồ tri thức/ })).toBeVisible();
   await page.screenshot({
     path: resolve(folder, 'ai-conversation-debrief-1440.png'),

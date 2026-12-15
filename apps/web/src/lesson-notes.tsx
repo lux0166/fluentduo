@@ -26,7 +26,10 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { ClickableTextWithLookup } from '@/components/word-lookup-popover';
+import {
+  ClickableTextWithLookup,
+  SelectionTranslateWrapper,
+} from '@/components/word-lookup-popover';
 import { Input as TextInput } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
@@ -394,32 +397,39 @@ function NoteContent({
   studentEnrollmentId?: string | undefined;
 }) {
   return (
-    <div className="lesson-note-content" data-testid="lesson-note-content">
-      {(['summary', 'strengths', 'improvements'] as const).map(
-        (name) =>
-          note[name] && (
-            <div key={name}>
-              <h3>{labels[name]}</h3>
-              <p>
-                {studentEnrollmentId ? (
-                  <ClickableTextWithLookup
-                    text={note[name]}
-                    enrollmentId={studentEnrollmentId}
-                    skill="speaking"
-                    sourceLabel="Nhận xét buổi học 1–1"
-                  />
-                ) : (
-                  note[name]
-                )}
-              </p>
-            </div>
-          ),
-      )}
-      <StructuredNoteDetails note={note} studentEnrollmentId={studentEnrollmentId} />
-      <p className="muted lesson-note-time">
-        Cập nhật {fullDay(note.updated_at)} · {timeLabel(note.updated_at)}
-      </p>
-    </div>
+    <SelectionTranslateWrapper
+      enabled={Boolean(studentEnrollmentId)}
+      enrollmentId={studentEnrollmentId}
+      sourceLabel="Nhận xét buổi học 1–1"
+      skill="speaking"
+    >
+      <div className="lesson-note-content" data-testid="lesson-note-content">
+        {(['summary', 'strengths', 'improvements'] as const).map(
+          (name) =>
+            note[name] && (
+              <div key={name}>
+                <h3>{labels[name]}</h3>
+                <p>
+                  {studentEnrollmentId ? (
+                    <ClickableTextWithLookup
+                      text={note[name]}
+                      enrollmentId={studentEnrollmentId}
+                      skill="speaking"
+                      sourceLabel="Nhận xét buổi học 1–1"
+                    />
+                  ) : (
+                    note[name]
+                  )}
+                </p>
+              </div>
+            ),
+        )}
+        <StructuredNoteDetails note={note} studentEnrollmentId={studentEnrollmentId} />
+        <p className="muted lesson-note-time">
+          Cập nhật {fullDay(note.updated_at)} · {timeLabel(note.updated_at)}
+        </p>
+      </div>
+    </SelectionTranslateWrapper>
   );
 }
 

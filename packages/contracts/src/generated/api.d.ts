@@ -3656,6 +3656,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-practice/dictionary/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_lookupDictionaryBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/dictionary/translate-selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiPracticeController_translateSelection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-practice/sentence-drills": {
         parameters: {
             query?: never;
@@ -3896,6 +3928,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-practice/phrase-modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiLearningStudioController_listPhraseModules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/phrase-modules/{moduleKey}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["AiLearningStudioController_updatePhraseModuleProgress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/phrase-modules/{moduleKey}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiLearningStudioController_assignPhraseModule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/video-drills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AiLearningStudioController_listVideoDrills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/video-drills/{videoKey}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["AiLearningStudioController_updateVideoDrillProgress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/video-drills/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiLearningStudioController_assignVideoDrill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ai-settings": {
         parameters: {
             query?: never;
@@ -4034,6 +4162,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AiConversationController_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-practice/conversations/{id}/share-with-teacher": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AiConversationController_shareWithTeacher"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7495,6 +7639,9 @@ export interface operations {
                         target_description: string;
                         timezone: string;
                         weekly_study_goal_days: number;
+                        daily_study_minutes?: 15 | 30 | 45 | 60 | 90 | 120;
+                        study_purposes?: string[];
+                        evening_reminder_enabled?: boolean;
                         /** @enum {string|null} */
                         cefr_target?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                         /** Format: date */
@@ -7534,6 +7681,9 @@ export interface operations {
                     contact?: string | null;
                     target_description?: string;
                     weekly_study_goal_days?: number;
+                    daily_study_minutes?: 15 | 30 | 45 | 60 | 90 | 120;
+                    study_purposes?: string[];
+                    evening_reminder_enabled?: boolean;
                     /** @enum {string|null} */
                     cefr_target?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                     /** Format: date */
@@ -7558,6 +7708,9 @@ export interface operations {
                         target_description: string;
                         timezone: string;
                         weekly_study_goal_days: number;
+                        daily_study_minutes?: 15 | 30 | 45 | 60 | 90 | 120;
+                        study_purposes?: string[];
+                        evening_reminder_enabled?: boolean;
                         /** @enum {string|null} */
                         cefr_target?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
                         /** Format: date */
@@ -26212,8 +26365,129 @@ export interface operations {
                         }[];
                         word_family: string[];
                         vietnamese_pitfall: string | null;
+                        confusable_pair: {
+                            other_word: string;
+                            distinction_vi: string;
+                        } | null;
                         /** @enum {string} */
                         source: "lexicon" | "ai_live" | "fallback";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_lookupDictionaryBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    words: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            [key: string]: {
+                                word: string;
+                                normalized: string;
+                                ipa: string;
+                                audio_hint: {
+                                    us: string;
+                                    uk: string;
+                                };
+                                pos: string;
+                                primary_meaning_vi: string;
+                                meanings: {
+                                    pos: string;
+                                    definition_vi: string;
+                                    example_en: string;
+                                    example_vi: string;
+                                }[];
+                                collocations: {
+                                    phrase: string;
+                                    meaning_vi: string;
+                                }[];
+                                word_family: string[];
+                                vietnamese_pitfall: string | null;
+                                confusable_pair: {
+                                    other_word: string;
+                                    distinction_vi: string;
+                                } | null;
+                                /** @enum {string} */
+                                source: "lexicon" | "ai_live" | "fallback";
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiPracticeController_translateSelection: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    context_sentence?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        source_text: string;
+                        translated_vi: string;
+                        key_phrases: {
+                            phrase: string;
+                            meaning_vi: string;
+                        }[];
+                        grammar_note_vi: string | null;
+                        /** @enum {string} */
+                        source: "ai_live" | "fallback";
                     };
                 };
             };
@@ -29128,6 +29402,7 @@ export interface operations {
                 skill?: "listening" | "speaking" | "reading" | "writing";
                 source_type?: "lesson_error" | "lesson_takeaway" | "ai_practice_error" | "learner_saved" | "teacher_pushed" | "exam_error" | "homework_error";
                 learning_plan_item_id?: string;
+                deck_name?: string;
                 q?: string;
                 due_only?: "true" | "false";
                 sort?: "due_asc" | "recent";
@@ -29164,6 +29439,7 @@ export interface operations {
                             example_sentence: string | null;
                             /** Format: uuid */
                             learning_plan_item_id: string | null;
+                            deck_name?: string | null;
                             leitner_box: number;
                             /** Format: date-time */
                             due_at: string;
@@ -29280,6 +29556,7 @@ export interface operations {
                     example_sentence?: string | null;
                     /** Format: uuid */
                     learning_plan_item_id?: string | null;
+                    deck_name?: string | null;
                 };
             };
         };
@@ -29310,6 +29587,7 @@ export interface operations {
                             example_sentence: string | null;
                             /** Format: uuid */
                             learning_plan_item_id: string | null;
+                            deck_name?: string | null;
                             leitner_box: number;
                             /** Format: date-time */
                             due_at: string;
@@ -29424,6 +29702,7 @@ export interface operations {
                     category?: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "comprehension" | "coherence";
                     /** Format: uuid */
                     learning_plan_item_id?: string | null;
+                    deck_name?: string | null;
                     /** @enum {string} */
                     status?: "active" | "archived";
                     version: number;
@@ -29457,6 +29736,7 @@ export interface operations {
                             example_sentence: string | null;
                             /** Format: uuid */
                             learning_plan_item_id: string | null;
+                            deck_name?: string | null;
                             leitner_box: number;
                             /** Format: date-time */
                             due_at: string;
@@ -29597,6 +29877,7 @@ export interface operations {
                             example_sentence: string | null;
                             /** Format: uuid */
                             learning_plan_item_id: string | null;
+                            deck_name?: string | null;
                             leitner_box: number;
                             /** Format: date-time */
                             due_at: string;
@@ -29679,6 +29960,632 @@ export interface operations {
                                 learning_count: number;
                                 review_count: number;
                                 relearning_count: number;
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiLearningStudioController_listPhraseModules: {
+        parameters: {
+            query: {
+                enrollment_id: string;
+                group?: "collocations" | "phrasal_verbs" | "verb_patterns" | "sentence_starters";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        groups: {
+                            /** @enum {string} */
+                            key: "collocations" | "phrasal_verbs" | "verb_patterns" | "sentence_starters";
+                            label_vi: string;
+                            description_vi: string;
+                            contrast_pair: {
+                                wrong_en: string;
+                                right_en: string;
+                                note_vi: string;
+                            };
+                            completed_count: number;
+                            total_count: number;
+                        }[];
+                        items: {
+                            module_key: string;
+                            /** @enum {string} */
+                            group: "collocations" | "phrasal_verbs" | "verb_patterns" | "sentence_starters";
+                            group_label_vi: string;
+                            title_vi: string;
+                            subtitle_vi: string;
+                            /** @enum {string} */
+                            cefr_level: "A2" | "B1" | "B2" | "C1";
+                            estimated_minutes: number;
+                            contrast_pair: {
+                                wrong_en: string;
+                                right_en: string;
+                                note_vi: string;
+                            };
+                            rules_vi: string[];
+                            phrases: {
+                                id: string;
+                                phrase_en: string;
+                                meaning_vi: string;
+                                ipa: string | null;
+                                example_en: string;
+                                example_vi: string;
+                                vietnamese_trap_vi: string | null;
+                            }[];
+                            practice_questions: {
+                                id: string;
+                                prompt_vi: string;
+                                sentence_with_blank: string;
+                                options: string[];
+                                correct_option: string;
+                                explanation_vi: string;
+                            }[];
+                            use_prompt: {
+                                prompt_vi: string;
+                                target_phrases: string[];
+                                model_sentences: string[];
+                            };
+                            completed_steps: number[];
+                            practice_score_pct: number | null;
+                            learner_sentences: {
+                                phrase_en: string;
+                                sentence_en: string;
+                            }[];
+                            /** Format: uuid */
+                            assigned_by_teacher_id: string | null;
+                            /** Format: date-time */
+                            assigned_at: string | null;
+                            assigned_note: string | null;
+                            /** Format: date-time */
+                            completed_at: string | null;
+                            /** Format: date-time */
+                            updated_at: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiLearningStudioController_updatePhraseModuleProgress: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                moduleKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    completed_steps?: number[];
+                    practice_score_pct?: number | null;
+                    learner_sentences?: {
+                        phrase_en: string;
+                        sentence_en: string;
+                    }[];
+                    mark_completed?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        module_key: string;
+                        /** @enum {string} */
+                        group: "collocations" | "phrasal_verbs" | "verb_patterns" | "sentence_starters";
+                        group_label_vi: string;
+                        title_vi: string;
+                        subtitle_vi: string;
+                        /** @enum {string} */
+                        cefr_level: "A2" | "B1" | "B2" | "C1";
+                        estimated_minutes: number;
+                        contrast_pair: {
+                            wrong_en: string;
+                            right_en: string;
+                            note_vi: string;
+                        };
+                        rules_vi: string[];
+                        phrases: {
+                            id: string;
+                            phrase_en: string;
+                            meaning_vi: string;
+                            ipa: string | null;
+                            example_en: string;
+                            example_vi: string;
+                            vietnamese_trap_vi: string | null;
+                        }[];
+                        practice_questions: {
+                            id: string;
+                            prompt_vi: string;
+                            sentence_with_blank: string;
+                            options: string[];
+                            correct_option: string;
+                            explanation_vi: string;
+                        }[];
+                        use_prompt: {
+                            prompt_vi: string;
+                            target_phrases: string[];
+                            model_sentences: string[];
+                        };
+                        completed_steps: number[];
+                        practice_score_pct: number | null;
+                        learner_sentences: {
+                            phrase_en: string;
+                            sentence_en: string;
+                        }[];
+                        /** Format: uuid */
+                        assigned_by_teacher_id: string | null;
+                        /** Format: date-time */
+                        assigned_at: string | null;
+                        assigned_note: string | null;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiLearningStudioController_assignPhraseModule: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                moduleKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    note?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        module_key: string;
+                        /** @enum {string} */
+                        group: "collocations" | "phrasal_verbs" | "verb_patterns" | "sentence_starters";
+                        group_label_vi: string;
+                        title_vi: string;
+                        subtitle_vi: string;
+                        /** @enum {string} */
+                        cefr_level: "A2" | "B1" | "B2" | "C1";
+                        estimated_minutes: number;
+                        contrast_pair: {
+                            wrong_en: string;
+                            right_en: string;
+                            note_vi: string;
+                        };
+                        rules_vi: string[];
+                        phrases: {
+                            id: string;
+                            phrase_en: string;
+                            meaning_vi: string;
+                            ipa: string | null;
+                            example_en: string;
+                            example_vi: string;
+                            vietnamese_trap_vi: string | null;
+                        }[];
+                        practice_questions: {
+                            id: string;
+                            prompt_vi: string;
+                            sentence_with_blank: string;
+                            options: string[];
+                            correct_option: string;
+                            explanation_vi: string;
+                        }[];
+                        use_prompt: {
+                            prompt_vi: string;
+                            target_phrases: string[];
+                            model_sentences: string[];
+                        };
+                        completed_steps: number[];
+                        practice_score_pct: number | null;
+                        learner_sentences: {
+                            phrase_en: string;
+                            sentence_en: string;
+                        }[];
+                        /** Format: uuid */
+                        assigned_by_teacher_id: string | null;
+                        /** Format: date-time */
+                        assigned_at: string | null;
+                        assigned_note: string | null;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiLearningStudioController_listVideoDrills: {
+        parameters: {
+            query: {
+                enrollment_id: string;
+                cefr_level?: "A2" | "B1" | "B2" | "C1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        items: {
+                            video_key: string;
+                            title: string;
+                            title_vi: string;
+                            /** @enum {string} */
+                            cefr_level: "A2" | "B1" | "B2" | "C1";
+                            topic: string;
+                            duration_seconds: number;
+                            /** @enum {string} */
+                            speaker_accent: "US" | "UK";
+                            source_url: string | null;
+                            is_teacher_assigned: boolean;
+                            /** Format: uuid */
+                            assigned_by_teacher_id: string | null;
+                            /** Format: uuid */
+                            lesson_id: string | null;
+                            teacher_note: string | null;
+                            segments: {
+                                start_sec: number;
+                                end_sec: number;
+                                text_en: string;
+                                text_vi: string;
+                                focus_words: string[];
+                            }[];
+                            questions: {
+                                id: string;
+                                prompt_en: string;
+                                prompt_vi: string;
+                                options: string[];
+                                correct_index: number;
+                                explanation_vi: string;
+                            }[];
+                            progress_by_mode: {
+                                dictation: {
+                                    /** @enum {string} */
+                                    mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                    completed_segments: number;
+                                    total_segments: number;
+                                    best_score_pct: number | null;
+                                    last_segment_index: number;
+                                    attempts_count: number;
+                                    /** Format: date-time */
+                                    completed_at: string | null;
+                                    /** Format: date-time */
+                                    updated_at: string | null;
+                                };
+                                shadowing: {
+                                    /** @enum {string} */
+                                    mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                    completed_segments: number;
+                                    total_segments: number;
+                                    best_score_pct: number | null;
+                                    last_segment_index: number;
+                                    attempts_count: number;
+                                    /** Format: date-time */
+                                    completed_at: string | null;
+                                    /** Format: date-time */
+                                    updated_at: string | null;
+                                };
+                                sentence_builder: {
+                                    /** @enum {string} */
+                                    mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                    completed_segments: number;
+                                    total_segments: number;
+                                    best_score_pct: number | null;
+                                    last_segment_index: number;
+                                    attempts_count: number;
+                                    /** Format: date-time */
+                                    completed_at: string | null;
+                                    /** Format: date-time */
+                                    updated_at: string | null;
+                                };
+                                comprehension: {
+                                    /** @enum {string} */
+                                    mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                    completed_segments: number;
+                                    total_segments: number;
+                                    best_score_pct: number | null;
+                                    last_segment_index: number;
+                                    attempts_count: number;
+                                    /** Format: date-time */
+                                    completed_at: string | null;
+                                    /** Format: date-time */
+                                    updated_at: string | null;
+                                };
+                            };
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiLearningStudioController_updateVideoDrillProgress: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                videoKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** @enum {string} */
+                    mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                    completed_segments: number;
+                    total_segments?: number;
+                    score_pct?: number | null;
+                    last_segment_index?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                        completed_segments: number;
+                        total_segments: number;
+                        best_score_pct: number | null;
+                        last_segment_index: number;
+                        attempts_count: number;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        /** Format: date-time */
+                        updated_at: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiLearningStudioController_assignVideoDrill: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    enrollment_id: string;
+                    /** Format: uuid */
+                    lesson_id?: string | null;
+                    video_key?: string;
+                    title: string;
+                    /** @enum {string} */
+                    cefr_level: "A2" | "B1" | "B2" | "C1";
+                    topic?: string;
+                    duration_seconds?: number;
+                    source_url?: string | "" | (null);
+                    teacher_note?: string | null;
+                    segments: {
+                        start_sec: number;
+                        end_sec: number;
+                        text_en: string;
+                        text_vi: string;
+                        focus_words: string[];
+                    }[];
+                    /** @default [] */
+                    questions?: {
+                        id: string;
+                        prompt_en: string;
+                        prompt_vi: string;
+                        options: string[];
+                        correct_index: number;
+                        explanation_vi: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        video_key: string;
+                        title: string;
+                        title_vi: string;
+                        /** @enum {string} */
+                        cefr_level: "A2" | "B1" | "B2" | "C1";
+                        topic: string;
+                        duration_seconds: number;
+                        /** @enum {string} */
+                        speaker_accent: "US" | "UK";
+                        source_url: string | null;
+                        is_teacher_assigned: boolean;
+                        /** Format: uuid */
+                        assigned_by_teacher_id: string | null;
+                        /** Format: uuid */
+                        lesson_id: string | null;
+                        teacher_note: string | null;
+                        segments: {
+                            start_sec: number;
+                            end_sec: number;
+                            text_en: string;
+                            text_vi: string;
+                            focus_words: string[];
+                        }[];
+                        questions: {
+                            id: string;
+                            prompt_en: string;
+                            prompt_vi: string;
+                            options: string[];
+                            correct_index: number;
+                            explanation_vi: string;
+                        }[];
+                        progress_by_mode: {
+                            dictation: {
+                                /** @enum {string} */
+                                mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                completed_segments: number;
+                                total_segments: number;
+                                best_score_pct: number | null;
+                                last_segment_index: number;
+                                attempts_count: number;
+                                /** Format: date-time */
+                                completed_at: string | null;
+                                /** Format: date-time */
+                                updated_at: string | null;
+                            };
+                            shadowing: {
+                                /** @enum {string} */
+                                mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                completed_segments: number;
+                                total_segments: number;
+                                best_score_pct: number | null;
+                                last_segment_index: number;
+                                attempts_count: number;
+                                /** Format: date-time */
+                                completed_at: string | null;
+                                /** Format: date-time */
+                                updated_at: string | null;
+                            };
+                            sentence_builder: {
+                                /** @enum {string} */
+                                mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                completed_segments: number;
+                                total_segments: number;
+                                best_score_pct: number | null;
+                                last_segment_index: number;
+                                attempts_count: number;
+                                /** Format: date-time */
+                                completed_at: string | null;
+                                /** Format: date-time */
+                                updated_at: string | null;
+                            };
+                            comprehension: {
+                                /** @enum {string} */
+                                mode: "dictation" | "shadowing" | "sentence_builder" | "comprehension";
+                                completed_segments: number;
+                                total_segments: number;
+                                best_score_pct: number | null;
+                                last_segment_index: number;
+                                attempts_count: number;
+                                /** Format: date-time */
+                                completed_at: string | null;
+                                /** Format: date-time */
+                                updated_at: string | null;
                             };
                         };
                     };
@@ -30135,6 +31042,13 @@ export interface operations {
                             persona_name: string;
                             /** @enum {string} */
                             difficulty_band: "foundation" | "core" | "stretch";
+                            /** @enum {string|null} */
+                            cefr_speed?: "A2" | "B1" | "B2" | "C1" | null;
+                            role_description?: string | null;
+                            /** Format: date-time */
+                            shared_with_teacher_at?: string | null;
+                            error_count?: number;
+                            duration_seconds?: number;
                             target_phrases: string[];
                             /** @enum {string} */
                             status: "active" | "completed" | "abandoned";
@@ -30233,6 +31147,9 @@ export interface operations {
                      */
                     difficulty_band?: "foundation" | "core" | "stretch";
                     topic_hint?: string;
+                    /** @enum {string} */
+                    cefr_speed?: "A2" | "B1" | "B2" | "C1";
+                    role_description?: string;
                 };
             };
         };
@@ -30255,6 +31172,13 @@ export interface operations {
                         persona_name: string;
                         /** @enum {string} */
                         difficulty_band: "foundation" | "core" | "stretch";
+                        /** @enum {string|null} */
+                        cefr_speed?: "A2" | "B1" | "B2" | "C1" | null;
+                        role_description?: string | null;
+                        /** Format: date-time */
+                        shared_with_teacher_at?: string | null;
+                        error_count?: number;
+                        duration_seconds?: number;
                         target_phrases: string[];
                         /** @enum {string} */
                         status: "active" | "completed" | "abandoned";
@@ -30354,6 +31278,13 @@ export interface operations {
                         persona_name: string;
                         /** @enum {string} */
                         difficulty_band: "foundation" | "core" | "stretch";
+                        /** @enum {string|null} */
+                        cefr_speed?: "A2" | "B1" | "B2" | "C1" | null;
+                        role_description?: string | null;
+                        /** Format: date-time */
+                        shared_with_teacher_at?: string | null;
+                        error_count?: number;
+                        duration_seconds?: number;
                         target_phrases: string[];
                         /** @enum {string} */
                         status: "active" | "completed" | "abandoned";
@@ -30467,6 +31398,13 @@ export interface operations {
                         persona_name: string;
                         /** @enum {string} */
                         difficulty_band: "foundation" | "core" | "stretch";
+                        /** @enum {string|null} */
+                        cefr_speed?: "A2" | "B1" | "B2" | "C1" | null;
+                        role_description?: string | null;
+                        /** Format: date-time */
+                        shared_with_teacher_at?: string | null;
+                        error_count?: number;
+                        duration_seconds?: number;
                         target_phrases: string[];
                         /** @enum {string} */
                         status: "active" | "completed" | "abandoned";
@@ -30577,6 +31515,13 @@ export interface operations {
                         persona_name: string;
                         /** @enum {string} */
                         difficulty_band: "foundation" | "core" | "stretch";
+                        /** @enum {string|null} */
+                        cefr_speed?: "A2" | "B1" | "B2" | "C1" | null;
+                        role_description?: string | null;
+                        /** Format: date-time */
+                        shared_with_teacher_at?: string | null;
+                        error_count?: number;
+                        duration_seconds?: number;
                         target_phrases: string[];
                         /** @enum {string} */
                         status: "active" | "completed" | "abandoned";
@@ -30720,6 +31665,13 @@ export interface operations {
                         persona_name: string;
                         /** @enum {string} */
                         difficulty_band: "foundation" | "core" | "stretch";
+                        /** @enum {string|null} */
+                        cefr_speed?: "A2" | "B1" | "B2" | "C1" | null;
+                        role_description?: string | null;
+                        /** Format: date-time */
+                        shared_with_teacher_at?: string | null;
+                        error_count?: number;
+                        duration_seconds?: number;
                         target_phrases: string[];
                         /** @enum {string} */
                         status: "active" | "completed" | "abandoned";
@@ -30775,6 +31727,116 @@ export interface operations {
                             /** Format: date-time */
                             created_at: string;
                         }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AiConversationController_shareWithTeacher: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        enrollment_id: string;
+                        /** Format: uuid */
+                        student_id: string;
+                        /** @enum {string} */
+                        scenario_kind: "weakness_focus" | "daily_life" | "workplace" | "ielts_speaking" | "free_talk";
+                        topic_title: string;
+                        persona_name: string;
+                        /** @enum {string} */
+                        difficulty_band: "foundation" | "core" | "stretch";
+                        /** @enum {string|null} */
+                        cefr_speed?: "A2" | "B1" | "B2" | "C1" | null;
+                        role_description?: string | null;
+                        /** Format: date-time */
+                        shared_with_teacher_at?: string | null;
+                        error_count?: number;
+                        duration_seconds?: number;
+                        target_phrases: string[];
+                        /** @enum {string} */
+                        status: "active" | "completed" | "abandoned";
+                        turn_count: number;
+                        student_turn_count: number;
+                        max_student_turns: number;
+                        summary_payload: {
+                            estimated_score: number;
+                            scale_max: number;
+                            unit_label: string;
+                            cefr_level: string;
+                            overall_comment_vi: string;
+                            strengths: string[];
+                            errors: {
+                                /** @enum {string} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence";
+                                learner_expression: string;
+                                corrected_expression: string;
+                                explanation: string;
+                            }[];
+                            takeaways: string[];
+                            next_focus_vi: string;
+                            created_review_cards_count: number;
+                        } | null;
+                        /** @enum {string} */
+                        provider_name: "deterministic_fixture" | "openai_compatible" | "gemini_rest";
+                        model_name: string;
+                        version: number;
+                        /** Format: date-time */
+                        created_at: string;
+                        /** Format: date-time */
+                        completed_at: string | null;
+                        turns: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            conversation_id: string;
+                            turn_number: number;
+                            /** @enum {string} */
+                            speaker: "assistant" | "student";
+                            content_text: string;
+                            /** @enum {string|null} */
+                            input_modality: "voice_audio" | "speech_recognition" | "typed" | null;
+                            micro_correction: {
+                                has_error: boolean;
+                                /** @enum {string|null} */
+                                category: "pronunciation" | "grammar" | "vocabulary" | "fluency" | "coherence" | null;
+                                natural_version: string | null;
+                                short_tip_vi: string | null;
+                            } | null;
+                            vietnamese_hint: string | null;
+                            suggested_replies: string[];
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                        synced_review_cards_count: number;
+                        already_shared: boolean;
                     };
                 };
             };

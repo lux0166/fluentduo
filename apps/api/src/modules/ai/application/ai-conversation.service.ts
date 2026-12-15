@@ -15,6 +15,7 @@ import { AppError, required } from '../../../shared/errors/app-error';
 import { Idempotency } from '../../../shared/idempotency/idempotency';
 import { requireFirstPurchasePayment } from '../../academics/first-purchase.policy';
 import { appendAudit } from '../../audit/audit.public';
+import { deliverNotification } from '../../notifications/notifications.public';
 import type {
   ConversationAudioView,
   ConversationListView,
@@ -23,6 +24,7 @@ import type {
   CreateConversationInput,
   ListConversationsQuery,
   SendConversationTurnInput,
+  ShareConversationWithTeacherView,
 } from '../ai-conversation.dto';
 import {
   buildConversationDebriefMessages,
@@ -31,7 +33,9 @@ import {
   buildFixtureConversationDebrief,
   buildFixtureConversationOpening,
   buildFixtureConversationTurn,
+  buildVietnameseRescueTurn,
   deterministicConversationErrorSourceId,
+  isVietnameseRescueRequest,
   MAX_STUDENT_TURNS_PER_CONVERSATION,
   resolvePersonaAndScenario,
   validateConversationDebriefOutput,
@@ -87,7 +91,22 @@ function mapConversationRow(
   turns: readonly ConversationTurnRow[],
 ): ConversationView {
   const mappedTurns = turns.map(mapTurnRow);
-  const studentTurnCount = mappedTurns.filter((t) => t.speaker === 'student').length;
+  const studentTurns = mappedTurns.filter((t) => t.speaker === 'student');
+  const studentTurnCount = studentTurns.length;
+  const turnErrorCount = studentTurns.filter((t) => t.micro_correction?.has_error).length;
+  const errorCount = row.summary_payload ? row.summary_payload.errors.length : turnErrorCount;
+  const startMs = Date.parse(row.created_at);
+  const lastTurn = mappedTurns[mappedTurns.length - 1];
+  const endMs = row.completed_at
+    ? Date.parse(row.completed_at)
+    : lastTurn
+      ? Date.parse(lastTurn.created_at)
+      : startMs;
+  const durationSeconds =
+    Number.isFinite(startMs) && Number.isFinite(endMs)
+      ? Math.max(0, Math.round((endMs - startMs) / 1000))
+      : 0;
+
   return {
     id: row.id,
     enrollment_id: row.enrollment_id,
@@ -96,6 +115,11 @@ function mapConversationRow(
     topic_title: row.topic_title,
     persona_name: row.persona_name,
     difficulty_band: row.difficulty_band,
+    cefr_speed: row.cefr_speed ?? null,
+    role_description: row.role_description ?? null,
+    shared_with_teacher_at: row.shared_with_teacher_at ?? null,
+    error_count: errorCount,
+    duration_seconds: durationSeconds,
     target_phrases: row.target_phrases,
     status: row.status,
     turn_count: row.turn_count,
@@ -233,6 +257,10 @@ export class AiConversationService {
     });
 
     // 2. Call AI provider OUTSIDE DB transaction
+    const cleanRoleDescription = input.role_description
+      ? scrubSensitiveText(input.role_description).trim().slice(0, 240) || null
+      : null;
+
     let openingResult;
     try {
       const prompt = buildConversationOpeningMessages({
@@ -241,6 +269,8 @@ export class AiConversationService {
         difficulty: input.difficulty_band,
         topicTitle: resolved.topicTitle,
         targetPhrases: resolved.targetPhrases,
+        cefrSpeed: input.cefr_speed ?? null,
+        roleDescription: cleanRoleDescription,
         snapshot: preflight.snapshot,
       });
       openingResult = await this.providers.generateStructuredJson({
@@ -303,6 +333,8 @@ export class AiConversationService {
           topic_title: resolved.topicTitle,
           persona_name: resolved.personaName,
           difficulty_band: input.difficulty_band,
+          cefr_speed: input.cefr_speed ?? null,
+          role_description: cleanRoleDescription,
           target_phrases: resolved.targetPhrases,
           provider_name: openingResult.provider,
           model_name: openingResult.model,
@@ -620,37 +652,58 @@ export class AiConversationService {
     );
 
     let aiResult;
-    try {
-      const prompt = buildConversationTurnMessages({
-        personaName: preflight.conv.persona_name,
-        scenarioKind: preflight.conv.scenario_kind,
-        difficulty: preflight.conv.difficulty_band,
-        topicTitle: preflight.conv.topic_title,
-        targetPhrases: preflight.conv.target_phrases,
-        history: preflight.turns.map((t) => ({ speaker: t.speaker, content_text: t.content_text })),
-        learnerInputText: params.learnerText,
-        hasAudioInput: Boolean(params.audioInput),
-        snapshot: preflight.snapshot,
-      });
+    const isRescue = !params.audioInput && isVietnameseRescueRequest(params.learnerText);
+    if (isRescue && params.learnerText) {
+      const lastAssistantTurn = [...preflight.turns]
+        .reverse()
+        .find((t) => t.speaker === 'assistant');
+      aiResult = {
+        data: buildVietnameseRescueTurn({
+          learnerText: params.learnerText,
+          lastAssistantText: lastAssistantTurn?.content_text ?? null,
+          topicTitle: preflight.conv.topic_title,
+          targetPhrases: preflight.conv.target_phrases,
+          cefrSpeed: preflight.conv.cefr_speed ?? null,
+        }),
+      };
+    } else {
+      try {
+        const prompt = buildConversationTurnMessages({
+          personaName: preflight.conv.persona_name,
+          scenarioKind: preflight.conv.scenario_kind,
+          difficulty: preflight.conv.difficulty_band,
+          topicTitle: preflight.conv.topic_title,
+          targetPhrases: preflight.conv.target_phrases,
+          cefrSpeed: preflight.conv.cefr_speed ?? null,
+          roleDescription: preflight.conv.role_description ?? null,
+          history: preflight.turns.map((t) => ({
+            speaker: t.speaker,
+            content_text: t.content_text,
+          })),
+          learnerInputText: params.learnerText,
+          hasAudioInput: Boolean(params.audioInput),
+          snapshot: preflight.snapshot,
+        });
 
-      aiResult = await this.providers.generateStructuredJson({
-        ...prompt,
-        modelTier: 'fast',
-        ...(params.audioInput ? { audioInput: params.audioInput } : {}),
-        temperature: 0.65,
-        fixtureOutput: () =>
-          buildFixtureConversationTurn({
-            learnerText:
-              params.learnerText && params.learnerText.length > 0
-                ? params.learnerText
-                : 'I think daily practice helps me speak more clearly.',
-            studentTurnNumber: preflight.studentTurns + 1,
-            targetPhrases: preflight.conv.target_phrases,
-          }),
-        validate: (raw) => validateConversationTurnOutput(raw),
-      });
-    } catch (error) {
-      this.mapProviderError(error);
+        aiResult = await this.providers.generateStructuredJson({
+          ...prompt,
+          modelTier: 'fast',
+          ...(params.audioInput ? { audioInput: params.audioInput } : {}),
+          temperature: 0.65,
+          fixtureOutput: () =>
+            buildFixtureConversationTurn({
+              learnerText:
+                params.learnerText && params.learnerText.length > 0
+                  ? params.learnerText
+                  : 'I think daily practice helps me speak more clearly.',
+              studentTurnNumber: preflight.studentTurns + 1,
+              targetPhrases: preflight.conv.target_phrases,
+            }),
+          validate: (raw) => validateConversationTurnOutput(raw),
+        });
+      } catch (error) {
+        this.mapProviderError(error);
+      }
     }
 
     const result = await this.idem.execute(
@@ -982,6 +1035,7 @@ export class AiConversationService {
                   1000,
                 ),
               example_sentence: err.corrected_expression.slice(0, 500),
+              deck_name: 'Lỗi nói AI',
               now,
             })),
           );
@@ -1021,5 +1075,94 @@ export class AiConversationService {
     );
 
     return { status: result.status, body: result.body as ConversationView };
+  }
+
+  async shareWithTeacher(
+    actor: Actor,
+    conversationId: string,
+  ): Promise<ShareConversationWithTeacherView> {
+    requireRole(actor, 'student');
+    return this.db.transaction(async (tx) => {
+      const conv = await this.repo.findById(tx, conversationId, 'update');
+      if (!conv || conv.student_id !== actor.id) {
+        throw new AppError(404, 'NOT_FOUND');
+      }
+      const alreadyShared = Boolean(conv.shared_with_teacher_at);
+      const now = this.clock.now();
+      const updated = required(await this.repo.markSharedWithTeacher(tx, conv.id, now));
+      const turns = (await this.repo.listTurns(tx, [conv.id])).get(conv.id) ?? [];
+
+      const summaryErrors = conv.summary_payload?.errors ?? [];
+      const turnErrors = turns
+        .filter((t) => t.speaker === 'student' && t.micro_correction?.has_error)
+        .flatMap((t) => {
+          const corr = t.micro_correction;
+          if (!corr?.has_error || !corr.natural_version) return [];
+          return [
+            {
+              category: corr.category ?? ('grammar' as const),
+              learner_expression: t.content_text,
+              corrected_expression: corr.natural_version,
+              explanation: corr.short_tip_vi ?? 'Diễn đạt tự nhiên hơn trong giao tiếp 1-1.',
+            },
+          ];
+        });
+
+      const errorsToSync = (summaryErrors.length > 0 ? summaryErrors : turnErrors).slice(0, 10);
+      if (errorsToSync.length > 0) {
+        await this.practiceRepo.batchUpsertReviewCards(
+          tx,
+          errorsToSync.map((err, idx) => ({
+            enrollment_id: conv.enrollment_id,
+            student_id: actor.id,
+            source_type: 'ai_practice_error' as const,
+            source_id: deterministicConversationErrorSourceId(conv.id, idx),
+            skill: 'speaking' as const,
+            category: err.category,
+            prompt_front: `Chỉnh lại câu nói: "${err.learner_expression}"`.slice(0, 500),
+            answer_back:
+              `${err.corrected_expression}${err.explanation ? ` — ${err.explanation}` : ''}`.slice(
+                0,
+                1000,
+              ),
+            example_sentence: err.corrected_expression.slice(0, 500),
+            deck_name: 'Lỗi nói AI',
+            now,
+          })),
+        );
+      }
+
+      if (!alreadyShared) {
+        const enrollment = await this.practiceRepo.findEnrollment(tx, conv.enrollment_id);
+        if (enrollment?.mentor_id && enrollment.mentor_id !== actor.id) {
+          await deliverNotification(tx, {
+            userId: enrollment.mentor_id,
+            dedupeKey: `conversation:${conv.id}:shared_with_teacher`,
+            title: 'Học viên vừa chia sẻ buổi luyện nói AI',
+            body: `Có ${errorsToSync.length} điểm cần chỉnh từ buổi luyện nói "${conv.topic_title}" đã được đồng bộ vào bộ thẻ Lỗi nói AI.`,
+            actionUrl: `/teacher/hoc-vien?ho-so=${conv.enrollment_id}`,
+            entityType: 'enrollment',
+            entityId: conv.enrollment_id,
+            now,
+          });
+        }
+        await appendAudit(
+          tx,
+          actor,
+          'ai_practice_conversation.shared_with_teacher',
+          'ai_practice_conversation',
+          conv.id,
+          {
+            synced_review_cards_count: errorsToSync.length,
+          },
+        );
+      }
+
+      return {
+        ...mapConversationRow(updated, turns),
+        synced_review_cards_count: errorsToSync.length,
+        already_shared: alreadyShared,
+      };
+    });
   }
 }

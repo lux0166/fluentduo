@@ -11,7 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiCookieAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiInput, ApiOutput, ApiQueryInput, id, parse } from '../../../bootstrap/input';
 import { actorFrom } from '../../../shared/authorization/actor';
@@ -25,6 +25,7 @@ import {
   createConversationInput,
   listConversationsQuery,
   sendConversationTurnInput,
+  shareConversationWithTeacherOutput,
 } from '../ai-conversation.dto';
 import { AiConversationService } from '../application/ai-conversation.service';
 import { parseAudioAttemptRequest } from '../infrastructure/audio-upload';
@@ -158,5 +159,13 @@ export class AiConversationController {
     );
     response.status(result.status);
     return result.body;
+  }
+
+  @Post(':id/share-with-teacher')
+  @HttpCode(200)
+  @ApiParam({ name: 'id', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiOutput(shareConversationWithTeacherOutput, 200)
+  shareWithTeacher(@Req() req: AuthRequest, @Param('id') conversationId: string) {
+    return this.conversations.shareWithTeacher(actorFrom(req), parse(id, conversationId));
   }
 }

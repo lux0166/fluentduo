@@ -3,6 +3,7 @@ import type { SqlClient } from '../../../shared/database/database';
 import type { DifficultyBand } from '../ai-practice.dto';
 import type { AiProviderName } from '../ai.dto';
 import type {
+  ConversationCefrSpeed,
   ConversationInputModality,
   ConversationScenarioKind,
   ConversationSpeaker,
@@ -22,6 +23,9 @@ export interface ConversationRow {
   topic_title: string;
   persona_name: string;
   difficulty_band: DifficultyBand;
+  cefr_speed?: ConversationCefrSpeed | null;
+  role_description?: string | null;
+  shared_with_teacher_at?: string | null;
   target_phrases: string[];
   status: ConversationStatus;
   turn_count: number;
@@ -46,7 +50,7 @@ export interface ConversationTurnRow {
   created_at: string;
 }
 
-const CONVERSATION_COLUMNS = `id,enrollment_id,student_id,scenario_kind,topic_title,persona_name,difficulty_band,target_phrases,status,turn_count,summary_payload,provider_name,model_name,version,${TS('created_at', 'created_at')},${TS('completed_at', 'completed_at')}`;
+const CONVERSATION_COLUMNS = `id,enrollment_id,student_id,scenario_kind,topic_title,persona_name,difficulty_band,cefr_speed,role_description,${TS('shared_with_teacher_at', 'shared_with_teacher_at')},target_phrases,status,turn_count,summary_payload,provider_name,model_name,version,${TS('created_at', 'created_at')},${TS('completed_at', 'completed_at')}`;
 const TURN_COLUMNS = `id,conversation_id,turn_number,speaker,content_text,input_modality,micro_correction,vietnamese_hint,suggested_replies,${TS('created_at', 'created_at')}`;
 
 @Injectable()
@@ -77,6 +81,8 @@ export class AiConversationRepository {
       topic_title: string;
       persona_name: string;
       difficulty_band: DifficultyBand;
+      cefr_speed?: ConversationCefrSpeed | null | undefined;
+      role_description?: string | null | undefined;
       target_phrases: readonly string[];
       provider_name: AiProviderName;
       model_name: string;
@@ -87,10 +93,10 @@ export class AiConversationRepository {
       await sql.query<ConversationRow>(
         `INSERT INTO ai_practice_conversations (
            id,enrollment_id,student_id,scenario_kind,topic_title,persona_name,
-           difficulty_band,target_phrases,status,turn_count,summary_payload,
+           difficulty_band,cefr_speed,role_description,target_phrases,status,turn_count,summary_payload,
            provider_name,model_name,version,created_at,completed_at
          )
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',0,NULL,$9,$10,1,$11,NULL)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$12,$13,$8,'active',0,NULL,$9,$10,1,$11,NULL)
          RETURNING ${CONVERSATION_COLUMNS}`,
         [
           data.id,
@@ -104,6 +110,8 @@ export class AiConversationRepository {
           data.provider_name,
           data.model_name,
           data.created_at,
+          data.cefr_speed ?? null,
+          data.role_description ?? null,
         ],
       )
     ).rows[0];
@@ -195,6 +203,25 @@ export class AiConversationRepository {
             params.summary_payload ? JSON.stringify(params.summary_payload) : null,
             params.completed_at,
           ],
+        )
+      ).rows[0] ?? null
+    );
+  }
+
+  async markSharedWithTeacher(
+    sql: SqlClient,
+    conversationId: string,
+    sharedAt: Date,
+  ): Promise<ConversationRow | null> {
+    return (
+      (
+        await sql.query<ConversationRow>(
+          `UPDATE ai_practice_conversations
+           SET shared_with_teacher_at = COALESCE(shared_with_teacher_at, $2),
+               version = version + 1
+           WHERE id = $1
+           RETURNING ${CONVERSATION_COLUMNS}`,
+          [conversationId, sharedAt],
         )
       ).rows[0] ?? null
     );

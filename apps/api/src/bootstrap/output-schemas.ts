@@ -118,6 +118,15 @@ export const sessionDeviceListOutput = z
     items: z.array(sessionDeviceOutput),
   })
   .strict();
+export const dailyStudyMinutesOutput = z.union([
+  z.literal(15),
+  z.literal(30),
+  z.literal(45),
+  z.literal(60),
+  z.literal(90),
+  z.literal(120),
+]);
+
 export const studentOutput = z
   .object({
     user_id: id,
@@ -126,6 +135,9 @@ export const studentOutput = z
     target_description: z.string(),
     timezone: z.string(),
     weekly_study_goal_days: z.number().int().min(1).max(7),
+    daily_study_minutes: dailyStudyMinutesOutput.optional(),
+    study_purposes: z.array(z.string()).optional(),
+    evening_reminder_enabled: z.boolean().optional(),
     cefr_target: z.enum(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']).nullable().optional(),
     target_deadline: z.iso.date().nullable().optional(),
     preferred_skills: z

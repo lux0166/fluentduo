@@ -19,6 +19,11 @@ export interface DictionaryAudioHint {
   uk: string;
 }
 
+export interface DictionaryConfusablePair {
+  other_word: string;
+  distinction_vi: string;
+}
+
 export type DictionarySource = 'lexicon' | 'ai_live' | 'fallback';
 
 export interface DictionaryEntry {
@@ -32,7 +37,21 @@ export interface DictionaryEntry {
   collocations: DictionaryCollocation[];
   word_family: string[];
   vietnamese_pitfall?: string | null;
+  confusable_pair?: DictionaryConfusablePair | null;
   source: DictionarySource;
+}
+
+export interface SelectionTranslationPhrase {
+  phrase: string;
+  meaning_vi: string;
+}
+
+export interface SelectionTranslationResult {
+  source_text: string;
+  translated_vi: string;
+  key_phrases: SelectionTranslationPhrase[];
+  grammar_note_vi: string | null;
+  source: 'ai_live' | 'fallback';
 }
 
 export type SpeechAccent = 'US' | 'UK';
@@ -45,11 +64,36 @@ export interface ClickableTextToken {
   normalized?: string;
 }
 
+export interface QuickConfusablePair {
+  primary: string;
+  other: string;
+  label: string;
+}
+
+export const QUICK_CONFUSABLE_PAIRS: readonly QuickConfusablePair[] = [
+  { primary: 'affect', other: 'effect', label: 'affect / effect' },
+  { primary: 'borrow', other: 'lend', label: 'borrow / lend' },
+  { primary: 'raise', other: 'rise', label: 'raise / rise' },
+  { primary: 'advice', other: 'advise', label: 'advice / advise' },
+] as const;
+
 type CreateReviewCardBody = Input<'/api/v1/ai-practice/review-cards', 'post'>;
 type CreateReviewCardResponse = Output<'/api/v1/ai-practice/review-cards', 'post', 201>;
+type BatchDictionaryResponse = Output<'/api/v1/ai-practice/dictionary/batch', 'post'>;
+type TranslateSelectionResponse = Output<
+  '/api/v1/ai-practice/dictionary/translate-selection',
+  'post'
+>;
 
-const MAX_CACHE_ENTRIES = 100;
+const MAX_CACHE_ENTRIES = 120;
+const MAX_SELECTION_CACHE_ENTRIES = 40;
+const MAX_BATCH_WORDS = 24;
+const MAX_RECENT_LOOKUPS = 8;
+const RECENT_LOOKUPS_STORAGE_KEY = 'fluentduo:recent-dictionary-lookups:v1';
+const CUSTOM_DECKS_STORAGE_PREFIX = 'fluentduo:custom-vocab-decks:v1:';
+
 const lookupCache = new Map<string, DictionaryEntry>();
+const selectionTranslationCache = new Map<string, SelectionTranslationResult>();
 
 const ABBREVIATIONS = new Set([
   'mr',
@@ -80,6 +124,7 @@ interface LocalLexiconSeed {
   collocations: DictionaryCollocation[];
   word_family: string[];
   vietnamese_pitfall?: string | null;
+  confusable_pair?: DictionaryConfusablePair | null;
 }
 
 const LOCAL_FALLBACK_LEXICON: Readonly<Record<string, LocalLexiconSeed>> = {
@@ -102,6 +147,11 @@ const LOCAL_FALLBACK_LEXICON: Readonly<Record<string, LocalLexiconSeed>> = {
     word_family: ['resilience', 'resiliently'],
     vietnamese_pitfall:
       'Tránh nhầm với "resistant" (chống lại, không chịu tác động); "resilient" nhấn mạnh khả năng phục hồi.',
+    confusable_pair: {
+      other_word: 'resistant',
+      distinction_vi:
+        '"resilient" là phục hồi nhanh sau áp lực, còn "resistant" là chống chịu hoặc kháng lại tác động.',
+    },
   },
   fluctuate: {
     ipa: '/ˈflʌk.tʃu.eɪt/',
@@ -168,6 +218,11 @@ const LOCAL_FALLBACK_LEXICON: Readonly<Record<string, LocalLexiconSeed>> = {
     word_family: ['effect', 'effective', 'affected'],
     vietnamese_pitfall:
       'Người Việt hay viết "affect to something"; đúng là "affect something" (không cần giới từ "to").',
+    confusable_pair: {
+      other_word: 'effect',
+      distinction_vi:
+        '"affect" thường là động từ (tác động lên), còn "effect" thường là danh từ (kết quả, tác động).',
+    },
   },
   effect: {
     ipa: '/ɪˈfekt/',
@@ -188,6 +243,161 @@ const LOCAL_FALLBACK_LEXICON: Readonly<Record<string, LocalLexiconSeed>> = {
     word_family: ['affect', 'effective', 'effectively'],
     vietnamese_pitfall:
       'Thường dùng với động từ "have" và giới từ "on": "have an effect on", không nhầm với động từ "affect".',
+    confusable_pair: {
+      other_word: 'affect',
+      distinction_vi:
+        '"effect" là danh từ chỉ kết quả ("have an effect on"), còn "affect" là động từ ("affect something").',
+    },
+  },
+  borrow: {
+    ipa: '/ˈbɒr.əʊ/',
+    pos: 'verb',
+    primary_meaning_vi: 'mượn (từ ai đó)',
+    meanings: [
+      {
+        pos: 'verb',
+        definition_vi: 'lấy tạm đồ vật hoặc tiền từ người khác và sẽ trả lại',
+        example_en: 'Can I borrow your charger for ten minutes?',
+        example_vi: 'Tôi mượn sạc của bạn mười phút được không?',
+      },
+    ],
+    collocations: [
+      { phrase: 'borrow from someone', meaning_vi: 'mượn từ ai đó' },
+      { phrase: 'borrow money', meaning_vi: 'vay, mượn tiền' },
+    ],
+    word_family: ['borrower', 'borrowing'],
+    vietnamese_pitfall:
+      'Không nói "borrow me your pen"; dùng "borrow something from someone" hoặc "lend me your pen".',
+    confusable_pair: {
+      other_word: 'lend',
+      distinction_vi:
+        '"borrow" là đi mượn (nhận về), còn "lend" là cho mượn (đưa ra cho người khác).',
+    },
+  },
+  lend: {
+    ipa: '/lend/',
+    pos: 'verb',
+    primary_meaning_vi: 'cho mượn, cho vay',
+    meanings: [
+      {
+        pos: 'verb',
+        definition_vi: 'đưa tạm đồ vật hoặc tiền cho người khác dùng trong một thời gian',
+        example_en: 'Could you lend me your notebook after class?',
+        example_vi: 'Bạn cho mình mượn vở ghi chép sau buổi học được không?',
+      },
+    ],
+    collocations: [
+      { phrase: 'lend someone a hand', meaning_vi: 'giúp ai đó một tay' },
+      { phrase: 'lend money to', meaning_vi: 'cho ai vay tiền' },
+    ],
+    word_family: ['lender', 'lending'],
+    vietnamese_pitfall:
+      'Quá khứ của "lend" là "lent", không thêm "-ed"; đi với hai tân ngữ: "lend me a pen".',
+    confusable_pair: {
+      other_word: 'borrow',
+      distinction_vi:
+        '"lend" là cho ai đó mượn ("lend me a book"), còn "borrow" là mình mượn từ ai ("borrow a book from you").',
+    },
+  },
+  raise: {
+    ipa: '/reɪz/',
+    pos: 'verb',
+    primary_meaning_vi: 'nâng lên, tăng lên, nêu ra (cần tân ngữ)',
+    meanings: [
+      {
+        pos: 'verb',
+        definition_vi: 'đưa cái gì đó lên mức cao hơn hoặc nêu ra một vấn đề',
+        example_en: 'The company plans to raise salaries next quarter.',
+        example_vi: 'Công ty dự kiến tăng lương vào quý tới.',
+      },
+    ],
+    collocations: [
+      { phrase: 'raise a question', meaning_vi: 'nêu ra một câu hỏi' },
+      { phrase: 'raise awareness', meaning_vi: 'nâng cao nhận thức' },
+    ],
+    word_family: ['raised', 'raising'],
+    vietnamese_pitfall:
+      '"raise" là ngoại động từ, luôn cần tân ngữ phía sau ("raise prices", không nói "prices raise").',
+    confusable_pair: {
+      other_word: 'rise',
+      distinction_vi:
+        '"raise" cần tân ngữ (ai đó làm tăng cái gì), còn "rise" là nội động từ (tự tăng lên, không có tân ngữ).',
+    },
+  },
+  rise: {
+    ipa: '/raɪz/',
+    pos: 'verb',
+    primary_meaning_vi: 'tăng lên, mọc lên, đứng dậy (tự xảy ra)',
+    meanings: [
+      {
+        pos: 'verb',
+        definition_vi: 'tự di chuyển lên cao hơn hoặc tăng về số lượng mà không cần tân ngữ',
+        example_en: 'Housing costs continue to rise in major cities.',
+        example_vi: 'Chi phí nhà ở tiếp tục tăng tại các thành phố lớn.',
+      },
+    ],
+    collocations: [
+      { phrase: 'rise sharply', meaning_vi: 'tăng mạnh' },
+      { phrase: 'give rise to', meaning_vi: 'gây ra, dẫn đến' },
+    ],
+    word_family: ['rising', 'risen'],
+    vietnamese_pitfall:
+      'Quá khứ bất quy tắc: rise - rose - risen; không dùng dạng bị động cho "rise".',
+    confusable_pair: {
+      other_word: 'raise',
+      distinction_vi:
+        '"rise" tự tăng lên ("prices rose"), còn "raise" là hành động tác động làm tăng ("they raised prices").',
+    },
+  },
+  advice: {
+    ipa: '/ədˈvaɪs/',
+    pos: 'noun',
+    primary_meaning_vi: 'lời khuyên (danh từ không đếm được)',
+    meanings: [
+      {
+        pos: 'noun',
+        definition_vi: 'ý kiến gợi ý về việc ai đó nên làm trong một tình huống',
+        example_en: 'My teacher gave me practical advice on pronunciation.',
+        example_vi: 'Giáo viên đã cho tôi lời khuyên thực tế về phát âm.',
+      },
+    ],
+    collocations: [
+      { phrase: 'a piece of advice', meaning_vi: 'một lời khuyên' },
+      { phrase: 'follow advice', meaning_vi: 'làm theo lời khuyên' },
+    ],
+    word_family: ['advise', 'adviser', 'advisable'],
+    vietnamese_pitfall:
+      '"advice" không đếm được: không viết "an advice" hay "advices"; dùng "a piece of advice" hoặc "some advice".',
+    confusable_pair: {
+      other_word: 'advise',
+      distinction_vi:
+        '"advice" (đuôi -ce, âm /s/) là danh từ không đếm được, còn "advise" (đuôi -se, âm /z/) là động từ.',
+    },
+  },
+  advise: {
+    ipa: '/ədˈvaɪz/',
+    pos: 'verb',
+    primary_meaning_vi: 'khuyên nhủ, tư vấn',
+    meanings: [
+      {
+        pos: 'verb',
+        definition_vi: 'đưa ra lời khuyên hoặc khuyến nghị cho ai đó làm gì',
+        example_en: 'She advised me to record myself speaking for two minutes daily.',
+        example_vi: 'Cô ấy khuyên tôi tự ghi âm nói hai phút mỗi ngày.',
+      },
+    ],
+    collocations: [
+      { phrase: 'advise someone to do', meaning_vi: 'khuyên ai làm gì' },
+      { phrase: 'advise against', meaning_vi: 'khuyên không nên' },
+    ],
+    word_family: ['advice', 'adviser', 'advisory'],
+    vietnamese_pitfall:
+      'Có tân ngữ thì dùng "advise someone to V", không có tân ngữ thì dùng "advise V-ing".',
+    confusable_pair: {
+      other_word: 'advice',
+      distinction_vi:
+        '"advise" (âm /z/) là động từ khuyên bảo, còn "advice" (âm /s/) là danh từ chỉ lời khuyên.',
+    },
   },
   collaborate: {
     ipa: '/kəˈlæb.ə.reɪt/',
@@ -267,6 +477,26 @@ export function isEnglishLookupQuery(raw: string): boolean {
   if (words.length === 0 || words.length > 4) return false;
   const letterCount = term.replace(/[^A-Za-z]/g, '').length;
   return letterCount >= 2;
+}
+
+const STANDALONE_ENGLISH_WORD_RE = /(?<![\p{L}])[A-Za-z]+(?:['’-][A-Za-z]+)*(?![\p{L}])/gu;
+const ANY_WORD_TOKEN_RE = /[\p{L}]+(?:['’-][\p{L}]+)*/gu;
+
+export function countEnglishWords(text: string): number {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 0;
+  const matches = cleaned.match(STANDALONE_ENGLISH_WORD_RE);
+  return matches ? matches.length : 0;
+}
+
+export function isSelectionTranslatable(text: string): boolean {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (cleaned.length < 2 || cleaned.length > 500) return false;
+  const englishMatches = cleaned.match(STANDALONE_ENGLISH_WORD_RE) ?? [];
+  if (englishMatches.length < 4) return false;
+  const allWordMatches = cleaned.match(ANY_WORD_TOKEN_RE) ?? [];
+  if (allWordMatches.length === 0) return false;
+  return englishMatches.length / allWordMatches.length >= 0.5;
 }
 
 function isSentenceBoundary(text: string, punctIdx: number): boolean {
@@ -401,6 +631,7 @@ export function buildLocalFallbackEntry(rawWord: string): DictionaryEntry {
       collocations: seeded.collocations,
       word_family: seeded.word_family,
       vietnamese_pitfall: seeded.vietnamese_pitfall ?? null,
+      confusable_pair: seeded.confusable_pair ?? null,
       source: 'fallback',
     };
   }
@@ -420,6 +651,7 @@ export function buildLocalFallbackEntry(rawWord: string): DictionaryEntry {
     collocations: [],
     word_family: wordFamily,
     vietnamese_pitfall: null,
+    confusable_pair: null,
     source: 'fallback',
   };
 }
@@ -433,8 +665,27 @@ function cacheEntry(key: string, entry: DictionaryEntry): void {
   }
 }
 
+function cacheSelectionTranslation(key: string, result: SelectionTranslationResult): void {
+  selectionTranslationCache.delete(key);
+  selectionTranslationCache.set(key, result);
+  if (selectionTranslationCache.size > MAX_SELECTION_CACHE_ENTRIES) {
+    const oldestKey = selectionTranslationCache.keys().next().value;
+    if (oldestKey) selectionTranslationCache.delete(oldestKey);
+  }
+}
+
 export function clearDictionaryCache(): void {
   lookupCache.clear();
+  selectionTranslationCache.clear();
+}
+
+function enrichWithLocalConfusable(entry: DictionaryEntry): DictionaryEntry {
+  if (entry.confusable_pair) return entry;
+  const seeded = LOCAL_FALLBACK_LEXICON[entry.normalized.toLowerCase()];
+  if (seeded?.confusable_pair) {
+    return { ...entry, confusable_pair: seeded.confusable_pair };
+  }
+  return entry;
 }
 
 export async function lookupDictionaryWord(
@@ -457,8 +708,9 @@ export async function lookupDictionaryWord(
       signal ? { signal } : {},
     );
     if (res && typeof res.word === 'string' && typeof res.primary_meaning_vi === 'string') {
-      cacheEntry(cacheKey, res);
-      return res;
+      const enriched = enrichWithLocalConfusable(res);
+      cacheEntry(cacheKey, enriched);
+      return enriched;
     }
     return buildLocalFallbackEntry(clean);
   } catch (caught) {
@@ -470,6 +722,392 @@ export async function lookupDictionaryWord(
     }
     return buildLocalFallbackEntry(clean);
   }
+}
+
+export async function lookupDictionaryBatch(
+  words: readonly string[],
+  signal?: AbortSignal,
+): Promise<Record<string, DictionaryEntry>> {
+  const results: Record<string, DictionaryEntry> = {};
+  const missingByKey = new Map<string, string>();
+
+  for (const raw of words) {
+    const clean = normalizeLookupTerm(raw);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    const cached = lookupCache.get(key);
+    if (cached) {
+      results[key] = cached;
+      continue;
+    }
+    if (!missingByKey.has(key) && missingByKey.size < MAX_BATCH_WORDS) {
+      missingByKey.set(key, clean);
+    }
+  }
+
+  if (missingByKey.size === 0) {
+    return results;
+  }
+
+  const missingWords = Array.from(missingByKey.values());
+  try {
+    const res = await request<BatchDictionaryResponse>('/ai-practice/dictionary/batch', {
+      method: 'POST',
+      body: { words: missingWords },
+      ...(signal ? { signal } : {}),
+    });
+    const returned = res && typeof res.items === 'object' && res.items ? res.items : {};
+    for (const [key, original] of missingByKey.entries()) {
+      const candidate = returned[key] ?? returned[original];
+      if (
+        candidate &&
+        typeof candidate.word === 'string' &&
+        typeof candidate.primary_meaning_vi === 'string'
+      ) {
+        const enriched = enrichWithLocalConfusable(candidate);
+        cacheEntry(key, enriched);
+        results[key] = enriched;
+      } else {
+        const fallback = buildLocalFallbackEntry(original);
+        cacheEntry(key, fallback);
+        results[key] = fallback;
+      }
+    }
+    return results;
+  } catch (caught) {
+    if (signal?.aborted || (caught instanceof DOMException && caught.name === 'AbortError')) {
+      throw caught;
+    }
+    if (caught instanceof ApiError && caught.status === 401) {
+      throw caught;
+    }
+    for (const [key, original] of missingByKey.entries()) {
+      results[key] = buildLocalFallbackEntry(original);
+    }
+    return results;
+  }
+}
+
+function buildFallbackSelectionTranslation(sourceText: string): SelectionTranslationResult {
+  const lowered = sourceText.toLowerCase();
+  const keyPhrases: SelectionTranslationPhrase[] = [];
+  for (const [term, seed] of Object.entries(LOCAL_FALLBACK_LEXICON)) {
+    if (lowered.includes(term) && keyPhrases.length < 4) {
+      keyPhrases.push({ phrase: term, meaning_vi: seed.primary_meaning_vi });
+    }
+  }
+  return {
+    source_text: sourceText,
+    translated_vi:
+      'Chưa tải được bản dịch trực tuyến lúc này. Bạn có thể chạm từng từ để xem nghĩa chi tiết hoặc lưu câu vào sổ tay.',
+    key_phrases: keyPhrases,
+    grammar_note_vi: null,
+    source: 'fallback',
+  };
+}
+
+export async function translateSelection(
+  text: string,
+  contextSentence?: string | null,
+  signal?: AbortSignal,
+): Promise<SelectionTranslationResult> {
+  const cleanText = text.replace(/\s+/g, ' ').trim().slice(0, 500);
+  const cleanContext = contextSentence?.replace(/\s+/g, ' ').trim().slice(0, 600) || '';
+  if (!cleanText) {
+    return buildFallbackSelectionTranslation('');
+  }
+
+  const cacheKey = `${cleanText.toLowerCase()}||${cleanContext.toLowerCase()}`;
+  const cached = selectionTranslationCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    const res = await request<TranslateSelectionResponse>(
+      '/ai-practice/dictionary/translate-selection',
+      {
+        method: 'POST',
+        body: {
+          text: cleanText,
+          ...(cleanContext ? { context_sentence: cleanContext } : {}),
+        },
+        ...(signal ? { signal } : {}),
+      },
+    );
+    if (res && typeof res.translated_vi === 'string') {
+      const normalized: SelectionTranslationResult = {
+        source_text: res.source_text || cleanText,
+        translated_vi: res.translated_vi,
+        key_phrases: Array.isArray(res.key_phrases) ? res.key_phrases : [],
+        grammar_note_vi: typeof res.grammar_note_vi === 'string' ? res.grammar_note_vi : null,
+        source: res.source === 'ai_live' ? 'ai_live' : 'fallback',
+      };
+      cacheSelectionTranslation(cacheKey, normalized);
+      return normalized;
+    }
+    return buildFallbackSelectionTranslation(cleanText);
+  } catch (caught) {
+    if (signal?.aborted || (caught instanceof DOMException && caught.name === 'AbortError')) {
+      throw caught;
+    }
+    if (caught instanceof ApiError && caught.status === 401) {
+      throw caught;
+    }
+    return buildFallbackSelectionTranslation(cleanText);
+  }
+}
+
+function getDefaultStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function readRecentDictionaryLookups(storage?: Pick<Storage, 'getItem'> | null): string[] {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return [];
+  try {
+    const raw = store.getItem(RECENT_LOOKUPS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const clean = normalizeLookupTerm(item);
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+      if (out.length >= MAX_RECENT_LOOKUPS) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentDictionaryLookup(
+  word: string,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
+): string[] {
+  const clean = normalizeLookupTerm(word);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  const existing = readRecentDictionaryLookups(store);
+  if (!clean || !isEnglishLookupQuery(clean)) {
+    return existing;
+  }
+  const key = clean.toLowerCase();
+  const next = [clean, ...existing.filter((item) => item.toLowerCase() !== key)].slice(
+    0,
+    MAX_RECENT_LOOKUPS,
+  );
+  if (store) {
+    try {
+      store.setItem(RECENT_LOOKUPS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / privacy errors
+    }
+  }
+  return next;
+}
+
+export function readCustomVocabDecks(
+  enrollmentId: string | null | undefined,
+  storage?: Pick<Storage, 'getItem'> | null,
+): string[] {
+  if (!enrollmentId) return [];
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return [];
+  try {
+    const raw = store.getItem(`${CUSTOM_DECKS_STORAGE_PREFIX}${enrollmentId}`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const clean = item.trim().slice(0, 80);
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomVocabDeck(
+  enrollmentId: string | null | undefined,
+  rawName: string,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
+): string[] {
+  const clean = rawName.trim().replace(/\s+/g, ' ').slice(0, 80);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  const existing = readCustomVocabDecks(enrollmentId, store);
+  if (!enrollmentId || !clean) return existing;
+  const key = clean.toLowerCase();
+  const existingMatch = existing.find((item) => item.toLowerCase() === key);
+  const canonical = existingMatch ?? clean;
+  const next = [canonical, ...existing.filter((item) => item.toLowerCase() !== key)].slice(0, 40);
+  if (store) {
+    try {
+      store.setItem(`${CUSTOM_DECKS_STORAGE_PREFIX}${enrollmentId}`, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return next;
+}
+
+export type AutoDeckKey = 'lesson_1v1' | 'ai_errors';
+
+export type VocabDeckSelection =
+  { kind: 'all' } | { kind: 'auto'; key: AutoDeckKey } | { kind: 'custom'; name: string };
+
+export interface VocabDeckListItem {
+  id: string;
+  label: string;
+  kind: 'auto' | 'custom';
+  key?: AutoDeckKey;
+  name?: string;
+  count: number;
+}
+
+export interface DeckCardLike {
+  source_type: string;
+  deck_name?: string | null | undefined;
+}
+
+export function buildVocabDeckList(
+  cards: readonly DeckCardLike[],
+  customDecks: readonly string[],
+): VocabDeckListItem[] {
+  const lessonCount = cards.filter(
+    (c) => c.source_type === 'lesson_error' || c.source_type === 'lesson_takeaway',
+  ).length;
+  const aiErrorCount = cards.filter(
+    (c) =>
+      c.source_type === 'ai_practice_error' ||
+      (c.deck_name ?? '').trim().toLowerCase() === 'lỗi nói ai',
+  ).length;
+
+  const items: VocabDeckListItem[] = [
+    {
+      id: 'auto:lesson_1v1',
+      label: 'Buổi học 1–1',
+      kind: 'auto',
+      key: 'lesson_1v1',
+      count: lessonCount,
+    },
+    {
+      id: 'auto:ai_errors',
+      label: 'Tự luyện AI',
+      kind: 'auto',
+      key: 'ai_errors',
+      count: aiErrorCount,
+    },
+  ];
+
+  const customCounts = new Map<string, { displayName: string; count: number }>();
+  for (const name of customDecks) {
+    const trimmed = name.trim().slice(0, 80);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!customCounts.has(key)) {
+      customCounts.set(key, { displayName: trimmed, count: 0 });
+    }
+  }
+  for (const card of cards) {
+    const trimmed = card.deck_name?.trim().slice(0, 80) ?? '';
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    const prev = customCounts.get(key);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      customCounts.set(key, { displayName: trimmed, count: 1 });
+    }
+  }
+
+  for (const [key, value] of customCounts.entries()) {
+    items.push({
+      id: `custom:${key}`,
+      label: value.displayName,
+      kind: 'custom',
+      name: value.displayName,
+      count: value.count,
+    });
+  }
+
+  return items;
+}
+
+export function filterCardsByDeckSelection<T extends DeckCardLike>(
+  cards: readonly T[],
+  selection: VocabDeckSelection,
+): T[] {
+  if (selection.kind === 'all') return [...cards];
+  if (selection.kind === 'auto') {
+    if (selection.key === 'lesson_1v1') {
+      return cards.filter(
+        (c) => c.source_type === 'lesson_error' || c.source_type === 'lesson_takeaway',
+      );
+    }
+    return cards.filter(
+      (c) =>
+        c.source_type === 'ai_practice_error' ||
+        (c.deck_name ?? '').trim().toLowerCase() === 'lỗi nói ai',
+    );
+  }
+  const target = selection.name.trim().toLowerCase();
+  return cards.filter((c) => (c.deck_name ?? '').trim().toLowerCase() === target);
+}
+
+export function clampFloatingPopoverPosition(
+  anchorRect: { top: number; bottom: number; left: number; right: number },
+  viewportWidth: number,
+  viewportHeight: number,
+  popoverWidth: number,
+  popoverHeight: number,
+  padding = 12,
+): { top: number; left: number; placement: 'above' | 'below' } {
+  const safeWidth = Math.min(popoverWidth, Math.max(160, viewportWidth - padding * 2));
+  const anchorCenterX = (anchorRect.left + anchorRect.right) / 2;
+  const rawLeft = anchorCenterX - safeWidth / 2;
+  const maxLeft = Math.max(padding, viewportWidth - safeWidth - padding);
+  const left = Math.round(Math.max(padding, Math.min(rawLeft, maxLeft)));
+
+  const spaceBelow = viewportHeight - anchorRect.bottom - padding;
+  const spaceAbove = anchorRect.top - padding;
+  const gap = 8;
+
+  if (spaceBelow >= popoverHeight + gap || spaceBelow >= spaceAbove) {
+    const rawTop = anchorRect.bottom + gap;
+    const maxTop = Math.max(padding, viewportHeight - popoverHeight - padding);
+    return {
+      top: Math.round(Math.max(padding, Math.min(rawTop, maxTop))),
+      left,
+      placement: 'below',
+    };
+  }
+
+  const rawTop = anchorRect.top - popoverHeight - gap;
+  return {
+    top: Math.round(Math.max(padding, rawTop)),
+    left,
+    placement: 'above',
+  };
 }
 
 export function speakWordWithAccent(text: string, accent: SpeechAccent = 'US'): boolean {
@@ -511,6 +1149,7 @@ export function buildReviewCardPayloadFromDictionary(input: {
   exampleSentence?: string | null | undefined;
   skill?: Skill | undefined;
   sourceLabel?: string | undefined;
+  deckName?: string | null | undefined;
 }): CreateReviewCardBody {
   const frontParts = [input.entry.word.trim()];
   if (input.entry.ipa.trim()) {
@@ -537,6 +1176,7 @@ export function buildReviewCardPayloadFromDictionary(input: {
   const rawExample =
     input.exampleSentence?.trim() || input.entry.meanings[0]?.example_en?.trim() || '';
   const exampleSentence = rawExample ? rawExample.slice(0, 500) : undefined;
+  const cleanDeck = input.deckName?.trim().slice(0, 80) || '';
 
   return {
     enrollment_id: input.enrollmentId,
@@ -545,7 +1185,55 @@ export function buildReviewCardPayloadFromDictionary(input: {
     prompt_front: promptFront,
     answer_back: answerBack,
     ...(exampleSentence ? { example_sentence: exampleSentence } : {}),
+    ...(cleanDeck ? { deck_name: cleanDeck } : {}),
   };
+}
+
+export function buildReviewCardPayloadFromSelection(input: {
+  enrollmentId: string;
+  translation: SelectionTranslationResult;
+  contextSentence?: string | null | undefined;
+  skill?: Skill | undefined;
+  sourceLabel?: string | undefined;
+  deckName?: string | null | undefined;
+}): CreateReviewCardBody {
+  const promptFront = input.translation.source_text.trim().slice(0, 500);
+  const backLines: string[] = [input.translation.translated_vi.trim()];
+
+  if (input.translation.key_phrases.length > 0) {
+    const phraseSummary = input.translation.key_phrases
+      .slice(0, 3)
+      .map((item) => `${item.phrase} (${item.meaning_vi})`)
+      .join('; ');
+    backLines.push(`Cụm nổi bật: ${phraseSummary}`);
+  }
+  if (input.translation.grammar_note_vi?.trim()) {
+    backLines.push(`Ngữ pháp: ${input.translation.grammar_note_vi.trim()}`);
+  }
+  if (input.sourceLabel?.trim()) {
+    backLines.push(`Nguồn: ${input.sourceLabel.trim()}`);
+  }
+
+  const answerBack = backLines.join('\n').slice(0, 1000);
+  const rawExample = input.contextSentence?.trim() || promptFront;
+  const exampleSentence = rawExample ? rawExample.slice(0, 500) : undefined;
+  const cleanDeck = input.deckName?.trim().slice(0, 80) || '';
+
+  return {
+    enrollment_id: input.enrollmentId,
+    skill: input.skill ?? 'reading',
+    category: 'vocabulary',
+    prompt_front: promptFront,
+    answer_back: answerBack,
+    ...(exampleSentence ? { example_sentence: exampleSentence } : {}),
+    ...(cleanDeck ? { deck_name: cleanDeck } : {}),
+  };
+}
+
+function makeIdempotencyKey(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 export async function saveWordToReviewDeck(input: {
@@ -554,15 +1242,28 @@ export async function saveWordToReviewDeck(input: {
   exampleSentence?: string | null | undefined;
   skill?: Skill | undefined;
   sourceLabel?: string | undefined;
+  deckName?: string | null | undefined;
 }): Promise<CreateReviewCardResponse> {
   const body = buildReviewCardPayloadFromDictionary(input);
-  const key =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return request<CreateReviewCardResponse>('/ai-practice/review-cards', {
     method: 'POST',
     body,
-    key,
+    key: makeIdempotencyKey(),
+  });
+}
+
+export async function saveSelectionToReviewDeck(input: {
+  enrollmentId: string;
+  translation: SelectionTranslationResult;
+  contextSentence?: string | null | undefined;
+  skill?: Skill | undefined;
+  sourceLabel?: string | undefined;
+  deckName?: string | null | undefined;
+}): Promise<CreateReviewCardResponse> {
+  const body = buildReviewCardPayloadFromSelection(input);
+  return request<CreateReviewCardResponse>('/ai-practice/review-cards', {
+    method: 'POST',
+    body,
+    key: makeIdempotencyKey(),
   });
 }

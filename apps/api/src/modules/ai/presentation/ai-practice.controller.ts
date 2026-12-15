@@ -42,6 +42,8 @@ import {
   createPracticeAttemptInput,
   createPracticeSessionInput,
   createReviewCardInput,
+  dictionaryBatchLookupInput,
+  dictionaryBatchLookupOutput,
   dictionaryLookupOutput,
   dictionaryLookupQuery,
   listeningAudioSynthesisOutput,
@@ -63,6 +65,8 @@ import {
   studyActivitiesQuery,
   studySummaryOutput,
   studySummaryQuery,
+  translateSelectionInput,
+  translateSelectionOutput,
 } from '../ai-practice.dto';
 import { AiCoachService } from '../application/ai-coach.service';
 import { AiPracticeService } from '../application/ai-practice.service';
@@ -115,6 +119,25 @@ export class AiPracticeController {
   @ApiOutput(dictionaryLookupOutput)
   lookupDictionary(@Req() req: AuthRequest, @Query() query: unknown) {
     return this.practice.lookupDictionary(actorFrom(req), parse(dictionaryLookupQuery, query));
+  }
+
+  @Post('dictionary/batch')
+  @HttpCode(200)
+  @ApiInput(dictionaryBatchLookupInput)
+  @ApiOutput(dictionaryBatchLookupOutput, 200)
+  lookupDictionaryBatch(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.practice.lookupDictionaryBatch(
+      actorFrom(req),
+      parse(dictionaryBatchLookupInput, body),
+    );
+  }
+
+  @Post('dictionary/translate-selection')
+  @HttpCode(200)
+  @ApiInput(translateSelectionInput)
+  @ApiOutput(translateSelectionOutput, 200)
+  translateSelection(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.practice.translateSelection(actorFrom(req), parse(translateSelectionInput, body));
   }
 
   @Get('sentence-drills')
