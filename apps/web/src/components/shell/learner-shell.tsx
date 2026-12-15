@@ -669,7 +669,8 @@ function LearnerShellInner({
         <div className="flex min-h-0 min-w-0 flex-col">
           {isDesktop ? (
             <div
-              className={cn('learner-tabs-row shrink-0', folderTabs.length === 0 && 'justify-end')}
+              className="learner-tabs-row shrink-0"
+              data-has-folder-tabs={folderTabs.length > 0 ? 'true' : 'false'}
             >
               {folderTabs.length > 0 && (
                 <nav className="learner-folder-tabs" aria-label="Thẻ phân khu">
@@ -687,7 +688,7 @@ function LearnerShellInner({
               )}
 
               <header
-                className="shell-header shell-header-modern flex shrink-0 items-center gap-1.5 pb-1"
+                className="shell-header shell-header-modern ml-auto flex shrink-0 items-center gap-1.5 pb-1"
                 data-role="student"
               >
                 <Link

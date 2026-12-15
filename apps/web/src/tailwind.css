@@ -770,6 +770,10 @@ html[data-learner-theme='dark']
   min-width: 0;
 }
 
+.learner-tabs-row[data-has-folder-tabs='false'] {
+  justify-content: flex-end;
+}
+
 .learner-folder-tabs {
   display: flex;
   align-items: flex-end;

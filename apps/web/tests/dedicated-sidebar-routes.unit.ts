@@ -206,4 +206,10 @@ test('P3-3 & clean architecture guards: font-sans on Vietnamese gloss box and ze
   assert.equal(aiPracticeSrc.includes('ai-practice-tab-phrases'), false);
   assert.equal(aiPracticeSrc.includes('ai-practice-tab-video-drills'), false);
   assert.equal(/\bFSRS\b/i.test(aiPracticeSrc), false);
+
+  const cssSrc = readFileSync(resolve(srcRoot, 'tailwind.css'), 'utf8');
+  assert.ok(
+    cssSrc.includes(".learner-tabs-row[data-has-folder-tabs='false']"),
+    'Desktop header utility cluster must stay right-aligned when folder tabs are omitted',
+  );
 });
