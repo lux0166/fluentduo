@@ -25,9 +25,11 @@ import { fullDay } from './dates';
 import {
   buildClozePrompt,
   buildMcqChoices,
+  buildMcqDistractorPool,
   checkClozeAnswer,
   formatFsrsIntervalLabel,
   fsrsStateLabel,
+  mergeReviewCardPool,
   normalizeReviewCard,
 } from './learner-fsrs-utils';
 import type { FsrsRating, StudyMode } from './learner-fsrs-utils';
@@ -48,6 +50,7 @@ import {
 import {
   buildVocabDeckList,
   filterCardsByDeckSelection,
+  mergeCustomDeckNames,
   readCustomVocabDecks,
   saveCustomVocabDeck,
   type VocabDeckSelection,
@@ -291,7 +294,7 @@ function DeckReviewCardModal({
   availableDecks: readonly string[];
   planGoals: readonly PlanGoalOption[];
   onClose: () => void;
-  onSaved: (savedDeckName?: string) => void;
+  onSaved: (savedDeckName?: string, savedCard?: ReviewCard) => void;
 }) {
   const isEditing = Boolean(editingCard);
   const isSyncedCard = Boolean(editingCard && editingCard.source_type !== 'learner_saved');
@@ -371,11 +374,11 @@ function DeckReviewCardModal({
                 learning_plan_item_id: nextGoal,
                 deck_name: resolvedDeck || null,
               };
-          await action.send<ReviewCardMutationResponse>(
+          const updated = await action.send<ReviewCardMutationResponse>(
             `/ai-practice/review-cards/${editingCard.id}`,
             { method: 'PATCH', body },
           );
-          onSaved(resolvedDeck || undefined);
+          onSaved(resolvedDeck || undefined, updated?.card);
           return;
         }
 
@@ -389,12 +392,12 @@ function DeckReviewCardModal({
           ...(goalId ? { learning_plan_item_id: goalId } : {}),
           ...(resolvedDeck ? { deck_name: resolvedDeck } : {}),
         };
-        await action.send<ReviewCardMutationResponse>(
+        const created = await action.send<ReviewCardMutationResponse>(
           '/ai-practice/review-cards',
           { method: 'POST', body: createBody },
           true,
         );
-        onSaved(resolvedDeck || undefined);
+        onSaved(resolvedDeck || undefined, created?.card);
       },
       (caught) => errorMessage(caught),
     );
@@ -600,6 +603,8 @@ export function PracticeReviewDeck({
   const [customDecks, setCustomDecks] = useState<string[]>(() =>
     readCustomVocabDecks(enrollmentId),
   );
+  const [allDeckItems, setAllDeckItems] = useState<ReviewCard[]>([]);
+  const [catalogLoadedForEnrollment, setCatalogLoadedForEnrollment] = useState<string | null>(null);
   const [createDeckOpen, setCreateDeckOpen] = useState(false);
   const [newDeckName, setNewDeckName] = useState('');
   const [newDeckError, setNewDeckError] = useState('');
@@ -616,6 +621,8 @@ export function PracticeReviewDeck({
 
   useEffect(() => {
     setCustomDecks(readCustomVocabDecks(enrollmentId));
+    setAllDeckItems([]);
+    setCatalogLoadedForEnrollment(null);
   }, [enrollmentId]);
 
   useEffect(() => {
@@ -691,26 +698,66 @@ export function PracticeReviewDeck({
   );
   const nextCursor = result.state === 'ready' ? result.data.next_cursor : null;
   const rawItems: ReviewCard[] = result.state === 'ready' ? result.data.items : [];
+  const isUnfilteredAllDeckQuery =
+    !dueOnly &&
+    !skill &&
+    !status &&
+    !sourceType &&
+    !goalId &&
+    !searchQuery &&
+    deckSelection.kind === 'all' &&
+    !pages.cursor;
 
   useEffect(() => {
-    if (rawItems.length === 0) return;
-    setCustomDecks((prev) => {
-      const seen = new Set(prev.map((d) => d.toLowerCase()));
-      const additions: string[] = [];
-      for (const card of rawItems) {
-        const name = card.deck_name?.trim().slice(0, 80) ?? '';
-        if (!name || seen.has(name.toLowerCase())) continue;
-        seen.add(name.toLowerCase());
-        additions.push(name);
-      }
-      if (additions.length === 0) return prev;
-      return [...prev, ...additions];
+    if (result.state !== 'ready') return;
+    if (isUnfilteredAllDeckQuery) {
+      setAllDeckItems(result.data.items);
+      setCatalogLoadedForEnrollment(enrollmentId);
+      return;
+    }
+    if (result.data.items.length > 0) {
+      setAllDeckItems((prev) => mergeReviewCardPool(prev, result.data.items));
+    }
+  }, [result, isUnfilteredAllDeckQuery, enrollmentId]);
+
+  useEffect(() => {
+    if (catalogLoadedForEnrollment === enrollmentId || isUnfilteredAllDeckQuery) return;
+    if (deckSelection.kind === 'all') return;
+    const controller = new AbortController();
+    const catalogPath = listPath('/ai-practice/review-cards', {
+      enrollment_id: enrollmentId,
+      limit: '20',
+      sort: 'due_asc',
     });
-  }, [rawItems]);
+    void request<ReviewCardListResponse>(catalogPath, { signal: controller.signal })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setAllDeckItems((prev) => mergeReviewCardPool(data.items, prev));
+        setCatalogLoadedForEnrollment(enrollmentId);
+      })
+      .catch(() => {
+        // Keep current filtered items if catalog prefetch fails.
+      });
+    return () => controller.abort();
+  }, [catalogLoadedForEnrollment, enrollmentId, isUnfilteredAllDeckQuery, deckSelection.kind]);
+
+  const deckCatalogItems = allDeckItems.length > 0 ? allDeckItems : rawItems;
+
+  useEffect(() => {
+    if (deckCatalogItems.length === 0) return;
+    const serverDecks = deckCatalogItems
+      .map((card) => card.deck_name?.trim().slice(0, 80) ?? '')
+      .filter(Boolean);
+    if (serverDecks.length === 0) return;
+    setCustomDecks((prev) => {
+      const merged = mergeCustomDeckNames(prev, serverDecks);
+      return merged.length === prev.length ? prev : merged;
+    });
+  }, [deckCatalogItems]);
 
   const deckListItems = useMemo(
-    () => buildVocabDeckList(rawItems, customDecks),
-    [rawItems, customDecks],
+    () => buildVocabDeckList(deckCatalogItems, customDecks),
+    [deckCatalogItems, customDecks],
   );
   const allDeckNames = useMemo(
     () =>
@@ -722,6 +769,7 @@ export function PracticeReviewDeck({
 
   const deckFilteredItems = filterCardsByDeckSelection(rawItems, deckSelection);
   const items = filterNotebookCards(deckFilteredItems, notebookFilter);
+  const mcqPool = useMemo(() => buildMcqDistractorPool(items, allDeckItems), [items, allDeckItems]);
   const safeIndex = items.length > 0 ? Math.min(focusIndex, items.length - 1) : 0;
   const activeCard = items[safeIndex];
   const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -775,6 +823,9 @@ export function PracticeReviewDeck({
           delete copy[card.id];
           return copy;
         });
+        if (res?.card) {
+          setAllDeckItems((prev) => mergeReviewCardPool(prev, [res.card]));
+        }
         reload();
         onReviewed?.();
       },
@@ -831,7 +882,7 @@ export function PracticeReviewDeck({
     const nextStatus = card.status === 'archived' ? 'active' : 'archived';
     void reviewAction.run(
       async () => {
-        await reviewAction.send<ReviewCardMutationResponse>(
+        const res = await reviewAction.send<ReviewCardMutationResponse>(
           `/ai-practice/review-cards/${card.id}`,
           {
             method: 'PATCH',
@@ -841,6 +892,9 @@ export function PracticeReviewDeck({
             },
           },
         );
+        if (res?.card) {
+          setAllDeckItems((prev) => mergeReviewCardPool(prev, [res.card]));
+        }
         setLastFeedback(
           nextStatus === 'archived'
             ? 'Đã lưu trữ thẻ khỏi hàng đợi ôn tập.'
@@ -873,15 +927,19 @@ export function PracticeReviewDeck({
           version: card.version ?? 1,
           deck_name: cleanDeck,
         };
-        await reviewAction.send<ReviewCardMutationResponse>(
+        const res = await reviewAction.send<ReviewCardMutationResponse>(
           `/ai-practice/review-cards/${card.id}`,
           {
             method: 'PATCH',
             body,
           },
         );
+        if (res?.card) {
+          setAllDeckItems((prev) => mergeReviewCardPool(prev, [res.card]));
+        }
         if (cleanDeck) {
-          setCustomDecks(saveCustomVocabDeck(enrollmentId, cleanDeck));
+          const storedDecks = saveCustomVocabDeck(enrollmentId, cleanDeck);
+          setCustomDecks((prev) => mergeCustomDeckNames(prev, storedDecks));
         }
         setLastFeedback(
           cleanDeck ? `Đã chuyển thẻ vào bộ "${cleanDeck}".` : 'Đã chuyển thẻ về Sổ tay chung.',
@@ -905,7 +963,7 @@ export function PracticeReviewDeck({
       return;
     }
     const nextDecks = saveCustomVocabDeck(enrollmentId, trimmed);
-    setCustomDecks(nextDecks);
+    setCustomDecks((prev) => mergeCustomDeckNames(prev, nextDecks));
     setDeckSelection({ kind: 'custom', name: trimmed });
     setFocusIndex(0);
     pages.reset();
@@ -947,6 +1005,7 @@ export function PracticeReviewDeck({
 
   function handleGrammarCardSaved() {
     setLastFeedback('Đã lưu điểm ngữ pháp vào sổ tay học tập.');
+    setCatalogLoadedForEnrollment(null);
     reload();
     onReviewed?.();
   }
@@ -1021,7 +1080,10 @@ export function PracticeReviewDeck({
               size="icon"
               aria-label="Đồng bộ thẻ"
               title="Đồng bộ thẻ"
-              onClick={reload}
+              onClick={() => {
+                setCatalogLoadedForEnrollment(null);
+                reload();
+              }}
             >
               <IconRefresh aria-hidden="true" />
             </Button>
@@ -1351,7 +1413,8 @@ export function PracticeReviewDeck({
                 const normalized = normalizeReviewCard(activeCard);
                 const skillTheme = LEARNER_SKILL_META[activeCard.skill];
                 const isRevealed = Boolean(revealedIds[activeCard.id]);
-                const mcqChoices = studyMode === 'mcq' ? buildMcqChoices(activeCard, items) : null;
+                const mcqChoices =
+                  studyMode === 'mcq' ? buildMcqChoices(activeCard, mcqPool) : null;
                 const chosenMcqId = selectedMcq[activeCard.id];
                 const chosenMcqObj = mcqChoices?.find((c) => c.id === chosenMcqId);
                 const clozePrompt = studyMode === 'cloze' ? buildClozePrompt(activeCard) : null;
@@ -1854,9 +1917,13 @@ export function PracticeReviewDeck({
           availableDecks={allDeckNames}
           planGoals={planGoals}
           onClose={() => setEditorState({ open: false })}
-          onSaved={(savedDeckName) => {
+          onSaved={(savedDeckName, savedCard) => {
+            if (savedCard) {
+              setAllDeckItems((prev) => mergeReviewCardPool(prev, [savedCard]));
+            }
             if (savedDeckName) {
-              setCustomDecks(saveCustomVocabDeck(enrollmentId, savedDeckName));
+              const storedDecks = saveCustomVocabDeck(enrollmentId, savedDeckName);
+              setCustomDecks((prev) => mergeCustomDeckNames(prev, storedDecks));
             }
             setLastFeedback(
               editorState.card ? 'Đã cập nhật thẻ từ vựng.' : 'Đã lưu thẻ mới vào sổ từ.',

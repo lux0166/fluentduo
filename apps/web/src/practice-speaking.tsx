@@ -921,7 +921,9 @@ export function PracticeSpeakingWorkspace({
                     return (
                       <div key={criterion.criterion_code} className="flex flex-col gap-1">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">{criterion.title}</span>
+                          <span className="text-muted-foreground">
+                            {formatCriterionDisplayTitle(criterion.criterion_code, criterion.title)}
+                          </span>
                           <strong className="font-semibold text-foreground tabular-nums">
                             {criterion.score}
                           </strong>
@@ -936,7 +938,10 @@ export function PracticeSpeakingWorkspace({
                     <div key={omittedCode} className="flex flex-col gap-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-muted-foreground">
-                          {omittedCriterionLabel(omittedCode)}
+                          {formatCriterionDisplayTitle(
+                            omittedCode,
+                            omittedCriterionLabel(omittedCode),
+                          )}
                         </span>
                         <span className="text-muted-foreground">Chưa chấm</span>
                       </div>

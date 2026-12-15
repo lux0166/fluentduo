@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { isAdminWithAnyPermission, requireRole } from '../../../shared/authorization/actor';
 import {
@@ -144,6 +144,7 @@ const MAX_CACHED_TURN_AUDIO_ENTRIES = 128;
 
 @Injectable()
 export class AiConversationService {
+  private readonly logger = new Logger(AiConversationService.name);
   private readonly ttsThrottle: Throttle;
   private readonly turnAudioCache = new Map<string, ConversationAudioView>();
   private readonly inFlightTurnAudio = new Map<string, Promise<ConversationAudioView>>();
@@ -961,36 +962,57 @@ export class AiConversationService {
 
     const scoredTurns = filterOutRescueTurns(preflight.turns);
     const hasStudentTurns = scoredTurns.some((t) => t.speaker === 'student');
-    let debriefData: ReturnType<typeof buildFixtureConversationDebrief> | null = null;
+    type DebriefData = ReturnType<typeof buildFixtureConversationDebrief>;
+    let debriefData: DebriefData | null = null;
     if (hasStudentTurns) {
-      try {
-        const prompt = buildConversationDebriefMessages({
-          topicTitle: preflight.conv.topic_title,
-          rubricScaleMax: preflight.rubric.scale_max,
-          rubricUnitLabel: preflight.rubric.unit_label,
-          turns: scoredTurns,
-          snapshot: preflight.snapshot,
-        });
-        const generated = await this.providers.generateStructuredJson({
-          ...prompt,
-          modelTier: 'fast',
-          temperature: 0.4,
-          fixtureOutput: () =>
-            buildFixtureConversationDebrief({
-              rubricScaleMax: preflight.rubric.scale_max,
-              rubricUnitLabel: preflight.rubric.unit_label,
-              targetPhrases: preflight.conv.target_phrases,
-              turns: scoredTurns,
-            }),
-          validate: (raw) => validateConversationDebriefOutput(raw, preflight.rubric.scale_max),
-        });
-        debriefData = {
-          ...generated.data,
-          errors: filterOutRescueErrors(generated.data.errors),
-        };
-      } catch (error) {
-        this.mapProviderError(error);
+      const prompt = buildConversationDebriefMessages({
+        topicTitle: preflight.conv.topic_title,
+        rubricScaleMax: preflight.rubric.scale_max,
+        rubricUnitLabel: preflight.rubric.unit_label,
+        turns: scoredTurns,
+        snapshot: preflight.snapshot,
+      });
+      let generatedData: DebriefData | null = null;
+      let lastError: unknown = null;
+      for (let attemptIdx = 0; attemptIdx < 2; attemptIdx += 1) {
+        try {
+          const generated = await this.providers.generateStructuredJson({
+            ...prompt,
+            modelTier: 'fast',
+            temperature: attemptIdx === 0 ? 0.4 : 0.2,
+            maxRetries: 0,
+            fixtureOutput: () =>
+              buildFixtureConversationDebrief({
+                rubricScaleMax: preflight.rubric.scale_max,
+                rubricUnitLabel: preflight.rubric.unit_label,
+                targetPhrases: preflight.conv.target_phrases,
+                turns: scoredTurns,
+              }),
+            validate: (raw) => validateConversationDebriefOutput(raw, preflight.rubric.scale_max),
+          });
+          generatedData = generated.data;
+          break;
+        } catch (error) {
+          lastError = error;
+          const code = error instanceof AiProviderException ? error.code : 'AI_PROVIDER_ERROR';
+          const reason = error instanceof Error ? error.message : 'unknown';
+          const shouldRetry =
+            attemptIdx === 0 &&
+            error instanceof AiProviderException &&
+            (error.code === 'AI_INVALID_OUTPUT' || error.retryable);
+          this.logger.warn(
+            `AI conversation ${conversationId} debrief failed (${code}: ${reason})${shouldRetry ? '; retrying once' : ''}`,
+          );
+          if (!shouldRetry) break;
+        }
       }
+      if (!generatedData) {
+        this.mapProviderError(lastError);
+      }
+      debriefData = {
+        ...generatedData,
+        errors: filterOutRescueErrors(generatedData.errors),
+      };
     }
 
     const result = await this.idem.execute(

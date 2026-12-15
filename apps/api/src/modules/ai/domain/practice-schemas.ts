@@ -196,7 +196,11 @@ export function buildWritingPromptJsonSchema(): Record<string, unknown> {
   };
 }
 
-export function buildWritingFeedbackJsonSchema(): Record<string, unknown> {
+const NON_PRONUNCIATION_ERROR_CATEGORIES = PRACTICE_ERROR_CATEGORIES.filter(
+  (category) => category !== 'pronunciation',
+);
+
+function buildFeedbackJsonSchema(errorCategories: readonly string[]): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
@@ -225,7 +229,7 @@ export function buildWritingFeedbackJsonSchema(): Record<string, unknown> {
           additionalProperties: false,
           required: ['category', 'quote', 'correction', 'explanation'],
           properties: {
-            category: { type: 'string', enum: [...PRACTICE_ERROR_CATEGORIES] },
+            category: { type: 'string', enum: [...errorCategories] },
             quote: { type: 'string' },
             correction: { type: 'string' },
             explanation: { type: 'string' },
@@ -238,10 +242,16 @@ export function buildWritingFeedbackJsonSchema(): Record<string, unknown> {
   };
 }
 
+export function buildWritingFeedbackJsonSchema(): Record<string, unknown> {
+  return buildFeedbackJsonSchema(NON_PRONUNCIATION_ERROR_CATEGORIES);
+}
+
 export function buildSpeakingFeedbackJsonSchema(
   includeAudioTranscription = false,
 ): Record<string, unknown> {
-  const base = buildWritingFeedbackJsonSchema();
+  const base = buildFeedbackJsonSchema(
+    includeAudioTranscription ? PRACTICE_ERROR_CATEGORIES : NON_PRONUNCIATION_ERROR_CATEGORIES,
+  );
   if (!includeAudioTranscription) {
     return base;
   }

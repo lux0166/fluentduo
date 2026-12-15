@@ -54,6 +54,7 @@ export interface WordLookupCardProps {
   onSaved?: ((cardId: string) => void) | undefined;
   onClose?: (() => void) | undefined;
   compact?: boolean;
+  scrollBody?: boolean;
 }
 
 export interface WordLookupPopoverProps {
@@ -123,6 +124,7 @@ export function WordLookupCard({
   onSaved,
   onClose,
   compact = false,
+  scrollBody = false,
 }: WordLookupCardProps) {
   const initialCleanWord = normalizeLookupTerm(word);
   const [activeWord, setActiveWord] = useState(initialCleanWord);
@@ -229,7 +231,11 @@ export function WordLookupCard({
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-2.5" aria-busy="true" data-testid="word-lookup-loading">
+      <div
+        className={cn('flex flex-col gap-2.5', scrollBody && 'p-4')}
+        aria-busy="true"
+        data-testid="word-lookup-loading"
+      >
         <div className="flex items-center justify-between gap-2">
           <Skeleton className="h-5 w-28" />
           <Skeleton className="h-5 w-16" />
@@ -243,7 +249,10 @@ export function WordLookupCard({
 
   if (loadError || !entry) {
     return (
-      <div className="flex flex-col gap-2.5" data-testid="word-lookup-error">
+      <div
+        className={cn('flex flex-col gap-2.5', scrollBody && 'p-4')}
+        data-testid="word-lookup-error"
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <IconAlertCircle
@@ -282,221 +291,238 @@ export function WordLookupCard({
 
   return (
     <div
-      className="flex min-w-0 flex-col gap-3"
+      className={cn(
+        'flex min-w-0 flex-col',
+        scrollBody ? 'min-h-0 flex-1 overflow-hidden' : 'gap-3',
+      )}
       data-testid="word-lookup-card"
       data-lookup-word={entry.normalized}
     >
-      {hasNavigatedAway && (
-        <div className="flex items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="-ml-2 h-8 px-2 text-xs text-muted-foreground"
-            onClick={() => navigateToWord(initialCleanWord)}
-          >
-            <IconArrowLeft data-icon="inline-start" stroke={1.8} aria-hidden="true" />
-            <span>Quay lại "{initialCleanWord}"</span>
-          </Button>
-        </div>
-      )}
+      <div
+        className={cn(
+          'flex min-w-0 flex-col gap-3',
+          scrollBody && 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-4',
+        )}
+        data-testid={scrollBody ? 'word-lookup-scroll-body' : undefined}
+      >
+        {hasNavigatedAway && (
+          <div className="flex items-center">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ml-2 h-8 px-2 text-xs text-muted-foreground"
+              onClick={() => navigateToWord(initialCleanWord)}
+            >
+              <IconArrowLeft data-icon="inline-start" stroke={1.8} aria-hidden="true" />
+              <span>Quay lại "{initialCleanWord}"</span>
+            </Button>
+          </div>
+        )}
 
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-semibold tracking-tight text-foreground">
-              {entry.word}
-            </span>
-            {posLabel && (
-              <Badge variant="secondary" className="text-[11px]">
-                {posLabel}
-              </Badge>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-base font-semibold tracking-tight text-foreground">
+                {entry.word}
+              </span>
+              {posLabel && (
+                <Badge variant="secondary" className="text-[11px]">
+                  {posLabel}
+                </Badge>
+              )}
+            </div>
+            {entry.ipa && (
+              <span className="font-mono text-xs text-muted-foreground">{entry.ipa}</span>
             )}
           </div>
-          {entry.ipa && (
-            <span className="font-mono text-xs text-muted-foreground">{entry.ipa}</span>
+
+          {onClose && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="-mt-1 -mr-1 min-h-11 min-w-11 shrink-0 rounded-full"
+              aria-label="Đóng khung tra từ"
+              onClick={onClose}
+            >
+              <IconX stroke={1.8} aria-hidden="true" />
+            </Button>
           )}
         </div>
 
-        {onClose && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="-mt-1 -mr-1 min-h-11 min-w-11 shrink-0 rounded-full"
-            aria-label="Đóng khung tra từ"
-            onClick={onClose}
+        {ttsSupported && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant={speakingAccent === 'US' ? 'default' : 'outline'}
+              size="sm"
+              className="min-h-11 rounded-full px-3 text-xs font-semibold"
+              aria-label={`Nghe phát âm Anh Mỹ cho ${entry.word}`}
+              onClick={() => handleSpeak('US')}
+            >
+              <IconVolume data-icon="inline-start" stroke={1.8} aria-hidden="true" />
+              <span>Nghe US</span>
+            </Button>
+            <Button
+              type="button"
+              variant={speakingAccent === 'UK' ? 'default' : 'outline'}
+              size="sm"
+              className="min-h-11 rounded-full px-3 text-xs font-semibold"
+              aria-label={`Nghe phát âm Anh Anh cho ${entry.word}`}
+              onClick={() => handleSpeak('UK')}
+            >
+              <IconVolume data-icon="inline-start" stroke={1.8} aria-hidden="true" />
+              <span>Nghe UK</span>
+            </Button>
+          </div>
+        )}
+
+        <p className="m-0 text-sm leading-relaxed font-medium text-foreground">
+          {entry.primary_meaning_vi}
+        </p>
+
+        {extraMeanings.length > 0 && (
+          <div className="flex flex-col gap-2 border-t border-border/70 pt-2.5">
+            {extraMeanings.map((meaning, idx) => (
+              <div key={`${meaning.pos}-${idx}`} className="flex flex-col gap-0.5 text-xs">
+                <span className="font-medium text-foreground">{meaning.definition_vi}</span>
+                {meaning.example_en && (
+                  <span className="italic text-muted-foreground">“{meaning.example_en}”</span>
+                )}
+                {meaning.example_vi && (
+                  <span className="text-muted-foreground">{meaning.example_vi}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {confusablePair && (
+          <div
+            className="flex flex-col gap-1.5 rounded-xl border border-[color:var(--learner-accent-border)] bg-learner-accent-soft/60 px-3 py-2.5 text-xs"
+            data-testid="word-lookup-confusable"
           >
-            <IconX stroke={1.8} aria-hidden="true" />
-          </Button>
+            <span className="font-semibold text-[color:var(--learner-accent-ink)]">
+              Cách dùng · Dễ nhầm
+            </span>
+            <p className="m-0 leading-relaxed text-foreground">{confusablePair.distinction_vi}</p>
+            <div className="pt-0.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="word-lookup-confusable-jump"
+                className="h-9 rounded-full bg-card px-3 text-xs font-semibold"
+                onClick={() => navigateToWord(confusablePair.other_word)}
+              >
+                <span>So sánh với "{confusablePair.other_word}"</span>
+                <IconArrowRight data-icon="inline-end" stroke={1.8} aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {topCollocations.length > 0 && (
+          <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5">
+            <span className="text-xs font-semibold text-muted-foreground">Cụm từ thường gặp</span>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
+              {topCollocations.map((col) => (
+                <li key={col.phrase} className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-semibold text-foreground">{col.phrase}</span>
+                  <span className="text-muted-foreground">({col.meaning_vi})</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {relatedWords.length > 0 && (
+          <div
+            className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5"
+            data-testid="word-lookup-family"
+          >
+            <span className="text-xs font-semibold text-muted-foreground">Từ liên quan</span>
+            <div className="flex flex-wrap gap-1.5">
+              {relatedWords.map((related) => (
+                <button
+                  key={related}
+                  type="button"
+                  data-testid="word-lookup-family-chip"
+                  onClick={() => navigateToWord(related)}
+                  className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-border bg-muted/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:border-[color:var(--learner-accent-border)] hover:bg-learner-accent-soft hover:text-[color:var(--learner-accent-ink)] focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {related}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {entry.vietnamese_pitfall && (
+          <div className="flex flex-col gap-1 rounded-xl border border-status-warning-border bg-status-warning-bg/70 px-3 py-2 text-xs text-status-warning-fg">
+            <span className="font-semibold">Lưu ý cho người Việt</span>
+            <p className="m-0 leading-relaxed text-foreground">{entry.vietnamese_pitfall}</p>
+          </div>
+        )}
+
+        {trimmedContext && (
+          <div className="flex flex-col gap-1 rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-xs">
+            <span className="font-semibold text-muted-foreground">Câu ngữ cảnh sẽ lưu</span>
+            <p className="m-0 line-clamp-3 leading-relaxed text-foreground">“{trimmedContext}”</p>
+          </div>
+        )}
+
+        {enrollmentId && !savedCardId && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={deckSelectId} className="text-xs font-medium text-muted-foreground">
+              Bộ thẻ (tùy chọn)
+            </label>
+            <NativeSelect
+              id={deckSelectId}
+              value={selectedDeck}
+              disabled={saving}
+              onChange={(event) => setSelectedDeck(event.target.value)}
+              className="min-h-10 text-xs"
+              data-testid="word-lookup-deck-select"
+            >
+              <option value="">Sổ tay chung</option>
+              {deckChoices.map((deck) => (
+                <option key={deck} value={deck}>
+                  {deck}
+                </option>
+              ))}
+              <option value={CREATE_NEW_DECK_VALUE}>Tạo bộ thẻ mới…</option>
+            </NativeSelect>
+            {selectedDeck === CREATE_NEW_DECK_VALUE && (
+              <Input
+                type="text"
+                maxLength={80}
+                value={newDeckDraft}
+                disabled={saving}
+                onChange={(event) => setNewDeckDraft(event.target.value)}
+                placeholder="Tên bộ thẻ mới (vd: IELTS Speaking)"
+                aria-label="Tên bộ thẻ mới"
+                className="min-h-10 text-xs"
+              />
+            )}
+          </div>
         )}
       </div>
 
-      {ttsSupported && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={speakingAccent === 'US' ? 'default' : 'outline'}
-            size="sm"
-            className="min-h-11 rounded-full px-3 text-xs font-semibold"
-            aria-label={`Nghe phát âm Anh Mỹ cho ${entry.word}`}
-            onClick={() => handleSpeak('US')}
-          >
-            <IconVolume data-icon="inline-start" stroke={1.8} aria-hidden="true" />
-            <span>Nghe US</span>
-          </Button>
-          <Button
-            type="button"
-            variant={speakingAccent === 'UK' ? 'default' : 'outline'}
-            size="sm"
-            className="min-h-11 rounded-full px-3 text-xs font-semibold"
-            aria-label={`Nghe phát âm Anh Anh cho ${entry.word}`}
-            onClick={() => handleSpeak('UK')}
-          >
-            <IconVolume data-icon="inline-start" stroke={1.8} aria-hidden="true" />
-            <span>Nghe UK</span>
-          </Button>
-        </div>
-      )}
+      <div
+        className={cn(
+          'flex flex-col gap-2 border-t border-border/70',
+          scrollBody ? 'shrink-0 bg-popover px-4 py-3' : 'pt-3',
+        )}
+        data-testid="word-lookup-footer"
+      >
+        {saveError && (
+          <p className="m-0 text-xs font-medium text-status-danger-fg" role="alert">
+            {saveError}
+          </p>
+        )}
 
-      <p className="m-0 text-sm leading-relaxed font-medium text-foreground">
-        {entry.primary_meaning_vi}
-      </p>
-
-      {extraMeanings.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-border/70 pt-2.5">
-          {extraMeanings.map((meaning, idx) => (
-            <div key={`${meaning.pos}-${idx}`} className="flex flex-col gap-0.5 text-xs">
-              <span className="font-medium text-foreground">{meaning.definition_vi}</span>
-              {meaning.example_en && (
-                <span className="italic text-muted-foreground">“{meaning.example_en}”</span>
-              )}
-              {meaning.example_vi && (
-                <span className="text-muted-foreground">{meaning.example_vi}</span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {confusablePair && (
-        <div
-          className="flex flex-col gap-1.5 rounded-xl border border-[color:var(--learner-accent-border)] bg-learner-accent-soft/60 px-3 py-2.5 text-xs"
-          data-testid="word-lookup-confusable"
-        >
-          <span className="font-semibold text-[color:var(--learner-accent-ink)]">
-            Cách dùng · Dễ nhầm
-          </span>
-          <p className="m-0 leading-relaxed text-foreground">{confusablePair.distinction_vi}</p>
-          <div className="pt-0.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="word-lookup-confusable-jump"
-              className="h-9 rounded-full bg-card px-3 text-xs font-semibold"
-              onClick={() => navigateToWord(confusablePair.other_word)}
-            >
-              <span>So sánh với "{confusablePair.other_word}"</span>
-              <IconArrowRight data-icon="inline-end" stroke={1.8} aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {topCollocations.length > 0 && (
-        <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5">
-          <span className="text-xs font-semibold text-muted-foreground">Cụm từ thường gặp</span>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
-            {topCollocations.map((col) => (
-              <li key={col.phrase} className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-semibold text-foreground">{col.phrase}</span>
-                <span className="text-muted-foreground">({col.meaning_vi})</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {relatedWords.length > 0 && (
-        <div
-          className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5"
-          data-testid="word-lookup-family"
-        >
-          <span className="text-xs font-semibold text-muted-foreground">Từ liên quan</span>
-          <div className="flex flex-wrap gap-1.5">
-            {relatedWords.map((related) => (
-              <button
-                key={related}
-                type="button"
-                data-testid="word-lookup-family-chip"
-                onClick={() => navigateToWord(related)}
-                className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-border bg-muted/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:border-[color:var(--learner-accent-border)] hover:bg-learner-accent-soft hover:text-[color:var(--learner-accent-ink)] focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {related}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {entry.vietnamese_pitfall && (
-        <div className="flex flex-col gap-1 rounded-xl border border-status-warning-border bg-status-warning-bg/70 px-3 py-2 text-xs text-status-warning-fg">
-          <span className="font-semibold">Lưu ý cho người Việt</span>
-          <p className="m-0 leading-relaxed text-foreground">{entry.vietnamese_pitfall}</p>
-        </div>
-      )}
-
-      {trimmedContext && (
-        <div className="flex flex-col gap-1 rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-xs">
-          <span className="font-semibold text-muted-foreground">Câu ngữ cảnh sẽ lưu</span>
-          <p className="m-0 line-clamp-3 leading-relaxed text-foreground">“{trimmedContext}”</p>
-        </div>
-      )}
-
-      {enrollmentId && !savedCardId && (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={deckSelectId} className="text-xs font-medium text-muted-foreground">
-            Bộ thẻ (tùy chọn)
-          </label>
-          <NativeSelect
-            id={deckSelectId}
-            value={selectedDeck}
-            disabled={saving}
-            onChange={(event) => setSelectedDeck(event.target.value)}
-            className="min-h-10 text-xs"
-            data-testid="word-lookup-deck-select"
-          >
-            <option value="">Sổ tay chung</option>
-            {deckChoices.map((deck) => (
-              <option key={deck} value={deck}>
-                {deck}
-              </option>
-            ))}
-            <option value={CREATE_NEW_DECK_VALUE}>Tạo bộ thẻ mới…</option>
-          </NativeSelect>
-          {selectedDeck === CREATE_NEW_DECK_VALUE && (
-            <Input
-              type="text"
-              maxLength={80}
-              value={newDeckDraft}
-              disabled={saving}
-              onChange={(event) => setNewDeckDraft(event.target.value)}
-              placeholder="Tên bộ thẻ mới (vd: IELTS Speaking)"
-              aria-label="Tên bộ thẻ mới"
-              className="min-h-10 text-xs"
-            />
-          )}
-        </div>
-      )}
-
-      {saveError && (
-        <p className="m-0 text-xs font-medium text-status-danger-fg" role="alert">
-          {saveError}
-        </p>
-      )}
-
-      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 border-t border-border/70 bg-popover px-4 py-3">
         {enrollmentId ? (
           <Button
             type="button"
@@ -550,7 +576,7 @@ export function WordLookupPopover({
         align={align}
         collisionPadding={16}
         workspaceShell={workspaceShell}
-        className="max-h-[min(78dvh,var(--radix-popover-content-available-height,78dvh))] w-[min(350px,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-2xl border-border bg-popover p-4 shadow-lg"
+        className="flex max-h-[min(78dvh,var(--radix-popover-content-available-height,78dvh))] w-[min(350px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border-border bg-popover p-0 shadow-lg"
         data-testid="word-lookup-popover"
       >
         {open && (
@@ -562,6 +588,7 @@ export function WordLookupPopover({
             sourceLabel={sourceLabel}
             onSaved={onSaved}
             onClose={() => onOpenChange(false)}
+            scrollBody
           />
         )}
       </PopoverContent>

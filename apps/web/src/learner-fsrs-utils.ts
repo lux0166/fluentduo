@@ -182,6 +182,39 @@ export function buildMcqChoices(
   return all.sort((a, b) => deterministicScore(card.id, a.id) - deterministicScore(card.id, b.id));
 }
 
+export function mergeReviewCardPool<T extends { id: string }>(
+  cached: readonly T[],
+  incoming: readonly T[],
+): T[] {
+  if (incoming.length === 0) return [...cached];
+  if (cached.length === 0) return [...incoming];
+  const byId = new Map<string, T>();
+  for (const card of cached) {
+    byId.set(card.id, card);
+  }
+  for (const card of incoming) {
+    byId.set(card.id, card);
+  }
+  return [...byId.values()];
+}
+
+export function buildMcqDistractorPool<T extends { id: string }>(
+  filteredItems: readonly T[],
+  allDeckItems: readonly T[],
+): T[] {
+  if (allDeckItems.length === 0) return [...filteredItems];
+  const byId = new Map<string, T>();
+  for (const card of filteredItems) {
+    byId.set(card.id, card);
+  }
+  for (const card of allDeckItems) {
+    if (!byId.has(card.id)) {
+      byId.set(card.id, card);
+    }
+  }
+  return [...byId.values()];
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -1060,6 +1060,23 @@ export function formatDictionaryPosLabel(pos: string): string {
   return raw;
 }
 
+export function mergeCustomDeckNames(
+  existing: readonly string[],
+  incoming: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const raw of [...existing, ...incoming]) {
+    const clean = raw.trim().slice(0, 80);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(clean);
+  }
+  return merged;
+}
+
 export function buildVocabDeckList(
   cards: readonly DeckCardLike[],
   customDecks: readonly string[],
