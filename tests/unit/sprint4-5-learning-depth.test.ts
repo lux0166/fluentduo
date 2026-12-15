@@ -60,6 +60,7 @@ import {
 } from '../../apps/api/src/modules/notifications/evening-study-reminder.policy';
 import { NotificationsRepository } from '../../apps/api/src/modules/notifications/infrastructure/notifications.repository';
 import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service';
+import { expectedPublicTables } from '../helpers/schema';
 
 const ENROLLMENT_ID = '11111111-1111-4111-8111-111111111111';
 const STUDENT_ID = '22222222-2222-4222-8222-222222222222';
@@ -161,6 +162,18 @@ test('0093 migration defines idempotent schema changes for decks, conversations,
     sql,
     /GRANT SELECT, INSERT, UPDATE, DELETE ON[\s\S]*lesson_video_assignments[\s\S]*TO app_writer/i,
   );
+
+  // Schema inventory registration (keeps integration schema/backup/normalization tests aligned)
+  for (const table of [
+    'ai_phrase_practice_progress',
+    'ai_video_shadowing_progress',
+    'lesson_video_assignments',
+  ]) {
+    assert.ok(
+      expectedPublicTables.includes(table),
+      `tests/helpers/schema.ts expectedPublicTables must include ${table}`,
+    );
+  }
 });
 
 // ============================================================================
