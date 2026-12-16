@@ -136,10 +136,18 @@ export function classroomRoomNameForLesson(lessonId: string): string {
   return `fd-lesson-${lessonId}`;
 }
 
-export function isWithinClassroomWindow(startsAt: Date, endsAt: Date, now: Date): boolean {
+export function isWithinClassroomWindow(
+  startsAt: Date,
+  endsAt: Date,
+  now: Date,
+  role: ClassroomParticipantRole = 'teacher',
+): boolean {
   const nowMs = now.getTime();
-  const openAtMs = startsAt.getTime() - CLASSROOM_OPEN_BEFORE_MS;
   const closeAtMs = endsAt.getTime() + CLASSROOM_CLOSE_AFTER_MS;
+  if (role === 'student') {
+    return nowMs <= closeAtMs;
+  }
+  const openAtMs = startsAt.getTime() - CLASSROOM_OPEN_BEFORE_MS;
   return nowMs >= openAtMs && nowMs <= closeAtMs;
 }
 

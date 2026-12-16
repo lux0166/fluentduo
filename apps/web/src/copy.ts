@@ -44,8 +44,7 @@ const errors: Record<string, string> = {
     'Buổi học đã đạt giới hạn đổi giờ tối đa. Hãy liên hệ giáo viên hoặc quản trị nếu cần hỗ trợ.',
   SAME_SLOT: 'Khung giờ mới trùng với giờ học hiện tại. Hãy chọn một khung giờ khác.',
   DISPUTE_WINDOW_CLOSED: 'Đã quá thời hạn báo giáo viên vắng hoặc gửi khiếu nại cho buổi học này.',
-  CLASSROOM_NOT_OPEN_YET:
-    'Phòng học chỉ mở từ 15 phút trước giờ bắt đầu đến 30 phút sau giờ kết thúc buổi học.',
+  CLASSROOM_NOT_OPEN_YET: 'Phòng học chưa mở hoặc đã đóng sau khi buổi học kết thúc 30 phút.',
   DISPUTE_ALREADY_EXISTS: 'Buổi học này đã có khiếu nại trước đó.',
   DISPUTE_ALREADY_RESOLVED: 'Khiếu nại này đã được xử lý trước đó.',
   INVALID_SERIES_CADENCE: 'Lịch lặp hàng tuần yêu cầu từ 2 đến 12 tuần liên tiếp cùng khung giờ.',

@@ -766,7 +766,7 @@ export function ClassroomRoomPage({
   const loadedLesson = lessonLoad.result.state === 'ready' ? lessonLoad.result.data.lesson : null;
   const loadedEnrollment =
     lessonLoad.result.state === 'ready' ? lessonLoad.result.data.enrollment : null;
-  const windowState = loadedLesson ? getClassroomWindowState(loadedLesson, nowMs) : null;
+  const windowState = loadedLesson ? getClassroomWindowState(loadedLesson, nowMs, role) : null;
 
   useEffect(() => {
     const intervalMs = windowState?.state === 'open' ? 1_000 : 15_000;
@@ -2194,7 +2194,7 @@ export function ClassroomRoomPage({
                   void controllerRef.current.reconnect().catch(() => undefined);
                 } else if (
                   windowState?.state === 'open' &&
-                  getClassroomWindowState(lesson, nextNow).state === 'open'
+                  getClassroomWindowState(lesson, nextNow, role).state === 'open'
                 ) {
                   tokenLoad.reload();
                 }

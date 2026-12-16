@@ -124,17 +124,61 @@ async function setupLessonFixture() {
   };
 }
 
-test('F13: classroom token window [starts_at-15m, ends_at+30m], 3rd user 404, webhook HMAC & attendance/recording', async () => {
+test('F13: student early classroom entry, teacher [starts_at-15m, ends_at+30m] window, 3rd user 404, webhook HMAC & attendance/recording', async () => {
   const f = await setupLessonFixture();
 
-  // 3 hours before lesson -> 409 CLASSROOM_NOT_OPEN_YET
+  // 3 hours before lesson -> teacher blocked with 409 CLASSROOM_NOT_OPEN_YET, student can enter early
   ctx.clock.instant = new Date('2026-10-25T07:00:00.000Z');
-  const earlyRes = await f.studentClient.request(
+  const teacherEarlyRes = await f.teacherClient.request(
     'POST',
     `/api/v1/lessons/${f.lessonId}/classroom/token`,
   );
-  assert.equal(earlyRes.status, 409);
-  assert.equal((earlyRes.body as { code: string }).code, 'CLASSROOM_NOT_OPEN_YET');
+  assert.equal(teacherEarlyRes.status, 409);
+  assert.equal((teacherEarlyRes.body as { code: string }).code, 'CLASSROOM_NOT_OPEN_YET');
+
+  const studentEarlyTokenRes = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/token`,
+  );
+  assert.equal(studentEarlyTokenRes.status, 200);
+  const earlyStudentBody = studentEarlyTokenRes.body as {
+    provider: string;
+    room_url: string;
+    token: string;
+    expires_at: string;
+  };
+  assert.equal(earlyStudentBody.provider, 'livekit');
+  assert.ok(earlyStudentBody.token.split('.').length === 3);
+  assert.ok(Date.parse(earlyStudentBody.expires_at) > ctx.clock.instant.getTime());
+
+  const teacherEarlyPresenceRes = await f.teacherClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/presence`,
+    { action: 'join' },
+  );
+  assert.equal(teacherEarlyPresenceRes.status, 409);
+  assert.equal((teacherEarlyPresenceRes.body as { code: string }).code, 'CLASSROOM_NOT_OPEN_YET');
+
+  const studentEarlyPresenceRes = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/presence`,
+    { action: 'join' },
+  );
+  assert.equal(studentEarlyPresenceRes.status, 200);
+
+  const studentEarlySignalRes = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/signals`,
+    { kind: 'media_state', payload: { audio: false, video: false, screen: false } },
+  );
+  assert.equal(studentEarlySignalRes.status, 200);
+
+  const studentEarlyLeaveRes = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/presence`,
+    { action: 'leave' },
+  );
+  assert.equal(studentEarlyLeaveRes.status, 200);
 
   // Inside window (10 minutes before start)
   ctx.clock.instant = new Date('2026-10-25T09:50:00.000Z');
@@ -292,7 +336,8 @@ test('F13: classroom token window [starts_at-15m, ends_at+30m], 3rd user 404, we
     };
     events: Array<{ event_type: string; role: string }>;
   };
-  assert.equal(attBody.events.length, 4);
+  // 2 early presence events (join + leave at 07:00) + 4 webhook events (student + teacher)
+  assert.equal(attBody.events.length, 6);
   assert.equal(attBody.summary.student.total_present_seconds, 2700);
   assert.equal(attBody.summary.teacher.total_present_seconds, 3600);
 

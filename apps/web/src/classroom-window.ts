@@ -12,6 +12,7 @@ export type ClassroomWindowState =
 export function getClassroomWindowState(
   lesson: Pick<Lesson, 'starts_at' | 'ends_at' | 'status'>,
   nowMs: number = Date.now(),
+  role: 'student' | 'teacher' = 'teacher',
 ): ClassroomWindowState {
   if (lesson.status === 'cancelled') {
     return { state: 'cancelled' };
@@ -24,7 +25,7 @@ export function getClassroomWindowState(
   const opensAtMs = startMs - CLASSROOM_OPEN_BEFORE_START_MS;
   const closesAtMs = endMs + CLASSROOM_CLOSE_AFTER_END_MS;
 
-  if (nowMs < opensAtMs) {
+  if (role !== 'student' && nowMs < opensAtMs) {
     return {
       state: 'too_early',
       opensAtIso: new Date(opensAtMs).toISOString(),

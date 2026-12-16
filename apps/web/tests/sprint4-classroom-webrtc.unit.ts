@@ -92,6 +92,10 @@ test('formatLessonTimer displays pre-start countdown, live elapsed progress, and
   assert.equal(before.phase, 'upcoming');
   assert.match(before.label, /09:30/);
 
+  const farEarly = formatLessonTimer(start, end, Date.parse('2026-12-10T06:30:00.000Z'));
+  assert.equal(farEarly.phase, 'upcoming');
+  assert.equal(farEarly.label, 'Bắt đầu sau 3 giờ 30 phút');
+
   const live = formatLessonTimer(start, end, Date.parse('2026-12-10T10:15:05.000Z'));
   assert.equal(live.phase, 'live');
   assert.match(live.label, /15:05/);

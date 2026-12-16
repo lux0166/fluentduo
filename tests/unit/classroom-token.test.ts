@@ -101,6 +101,24 @@ test('isWithinClassroomWindow enforces exact [starts_at - 15m, ends_at + 30m] bo
     isWithinClassroomWindow(startsAt, endsAt, new Date('2026-10-25T11:30:00.001Z')),
     false,
   );
+
+  // Students can enter early at any time prior to ends_at + 30m, while still blocked after close
+  assert.equal(
+    isWithinClassroomWindow(startsAt, endsAt, new Date('2026-10-23T06:00:00.000Z'), 'student'),
+    true,
+  );
+  assert.equal(
+    isWithinClassroomWindow(startsAt, endsAt, new Date('2026-10-25T09:44:59.999Z'), 'student'),
+    true,
+  );
+  assert.equal(
+    isWithinClassroomWindow(startsAt, endsAt, new Date('2026-10-25T11:30:00.000Z'), 'student'),
+    true,
+  );
+  assert.equal(
+    isWithinClassroomWindow(startsAt, endsAt, new Date('2026-10-25T11:30:00.001Z'), 'student'),
+    false,
+  );
 });
 
 test('signHs256Jwt and verifyHs256Jwt sign, verify, reject tampered tokens and expired tokens', () => {

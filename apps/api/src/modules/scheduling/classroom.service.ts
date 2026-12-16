@@ -328,11 +328,13 @@ export class ClassroomService {
       const now = this.clock.now();
       const startsAt = new Date(lesson.starts_at);
       const endsAt = new Date(lesson.ends_at);
-      if (!isWithinClassroomWindow(startsAt, endsAt, now)) {
+      if (!isWithinClassroomWindow(startsAt, endsAt, now, lesson.role)) {
         throw new AppError(
           409,
           'CLASSROOM_NOT_OPEN_YET',
-          'Classroom is only open from 15 minutes before start until 30 minutes after end',
+          lesson.role === 'student'
+            ? 'Classroom has closed 30 minutes after the lesson ended'
+            : 'Classroom is only open from 15 minutes before start until 30 minutes after end',
         );
       }
 
@@ -375,11 +377,20 @@ export class ClassroomService {
       if (lesson.status === 'cancelled') {
         throw new AppError(409, 'INVALID_STATE', 'Cancelled lessons cannot exchange signals');
       }
-      if (!isWithinClassroomWindow(new Date(lesson.starts_at), new Date(lesson.ends_at), now)) {
+      if (
+        !isWithinClassroomWindow(
+          new Date(lesson.starts_at),
+          new Date(lesson.ends_at),
+          now,
+          lesson.role,
+        )
+      ) {
         throw new AppError(
           409,
           'CLASSROOM_NOT_OPEN_YET',
-          'Classroom is only open from 15 minutes before start until 30 minutes after end',
+          lesson.role === 'student'
+            ? 'Classroom has closed 30 minutes after the lesson ended'
+            : 'Classroom is only open from 15 minutes before start until 30 minutes after end',
         );
       }
       return lesson;
@@ -427,12 +438,19 @@ export class ClassroomService {
       }
       if (
         input.action !== 'leave' &&
-        !isWithinClassroomWindow(new Date(lesson.starts_at), new Date(lesson.ends_at), now)
+        !isWithinClassroomWindow(
+          new Date(lesson.starts_at),
+          new Date(lesson.ends_at),
+          now,
+          lesson.role,
+        )
       ) {
         throw new AppError(
           409,
           'CLASSROOM_NOT_OPEN_YET',
-          'Classroom is only open from 15 minutes before start until 30 minutes after end',
+          lesson.role === 'student'
+            ? 'Classroom has closed 30 minutes after the lesson ended'
+            : 'Classroom is only open from 15 minutes before start until 30 minutes after end',
         );
       }
 

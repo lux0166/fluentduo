@@ -193,6 +193,28 @@ test('V3-04: getClassroomWindowState matches server 15m pre-open and 30m post-en
     ).state,
     'cancelled',
   );
+
+  // Student can enter early at any time before ends_at + 30m, while closed/cancelled still apply
+  assert.equal(
+    getClassroomWindowState(lesson, Date.parse('2026-12-07T08:00:00.000Z'), 'student').state,
+    'open',
+  );
+  assert.equal(
+    getClassroomWindowState(lesson, Date.parse('2026-12-09T09:20:00.000Z'), 'student').state,
+    'open',
+  );
+  assert.equal(
+    getClassroomWindowState(lesson, Date.parse('2026-12-09T11:31:00.000Z'), 'student').state,
+    'closed',
+  );
+  assert.equal(
+    getClassroomWindowState(
+      { starts_at: startsAt, ends_at: endsAt, status: 'cancelled' },
+      Date.parse('2026-12-09T09:00:00.000Z'),
+      'student',
+    ).state,
+    'cancelled',
+  );
 });
 
 test('V3-09: resolveDistinctDailyTip suppresses tips duplicating daily plan steps and keeps unique tips', () => {

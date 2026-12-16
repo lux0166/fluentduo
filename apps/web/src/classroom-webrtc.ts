@@ -3,6 +3,7 @@ import type {
   ClassroomSignalBody,
   ClassroomTokenResponse,
 } from './classroom-booking-api';
+import { formatWaitDurationVi } from './classroom-window';
 
 export type ClassroomParticipantRole = 'student' | 'teacher';
 export type ClassroomConnectionMode = 'webrtc_p2p' | 'external_provider' | 'fallback';
@@ -104,6 +105,12 @@ export function formatLessonTimer(
   const durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60_000));
   if (nowMs < startMs) {
     const remainingSec = Math.ceil((startMs - nowMs) / 1000);
+    if (remainingSec >= 3600) {
+      return {
+        phase: 'upcoming',
+        label: `Bắt đầu sau ${formatWaitDurationVi(Math.ceil(remainingSec / 60))}`,
+      };
+    }
     return { phase: 'upcoming', label: `Bắt đầu sau ${formatMmSs(remainingSec)}` };
   }
   if (nowMs <= endMs) {
