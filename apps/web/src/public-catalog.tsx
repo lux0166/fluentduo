@@ -1113,7 +1113,7 @@ export function PublicTeacherDetailPage() {
             {/* 6. Resume / Certifications */}
             {normalizedCertifications.length > 0 && (
               <section
-                className="teacher-detail-section"
+                className="legal-section teacher-detail-section"
                 data-testid="teacher-detail-certifications"
               >
                 <h2>Chứng chỉ &amp; Hồ sơ</h2>
@@ -1125,12 +1125,11 @@ export function PublicTeacherDetailPage() {
                     <li key={`${cert.title}-${idx}`} className="teacher-resume-row">
                       <span className="teacher-resume-year">{cert.year ?? 'Đã cấp'}</span>
                       <div className="flex flex-col gap-0.5">
-                        <strong className="text-sm font-semibold text-[var(--lp-text)]">
-                          {cert.title}
-                        </strong>
-                        {cert.issuer && (
-                          <span className="text-xs text-[var(--lp-text-muted)]">{cert.issuer}</span>
-                        )}
+                        <span className="text-sm text-[var(--lp-text)]">
+                          <strong className="font-semibold">{cert.title}</strong>
+                          {cert.issuer ? ` — ${cert.issuer}` : ''}
+                          {cert.year ? ` (${cert.year})` : ''}
+                        </span>
                         <span className="teacher-verified-pill">
                           <IconCircleCheck size={15} aria-hidden="true" />
                           Chứng chỉ đã xác thực
