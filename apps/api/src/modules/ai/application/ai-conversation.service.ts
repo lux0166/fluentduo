@@ -697,7 +697,7 @@ export class AiConversationService {
           ...prompt,
           modelTier: 'fast',
           ...(params.audioInput ? { audioInput: params.audioInput } : {}),
-          temperature: 0.65,
+          temperature: params.audioInput ? 0.3 : 0.65,
           fixtureOutput: () =>
             buildFixtureConversationTurn({
               learnerText:

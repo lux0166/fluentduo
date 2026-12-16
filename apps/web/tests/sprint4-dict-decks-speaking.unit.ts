@@ -34,6 +34,7 @@ import {
   formatConversationDuration,
   getCefrPlaybackRate,
   IELTS_SPEAKING_TOPICS,
+  isMeaningfulMicroCorrection,
   mapCefrToDifficultyBand,
   RESCUE_MESSAGE_TEXT,
   ROLEPLAY_PRESETS,
@@ -506,6 +507,7 @@ test('PracticeSpeakingWorkspace hides native file input with sr-only while keepi
   assert.match(inputTag, /type="file"/);
   assert.match(inputTag, /class="[^"]*\bsr-only\b[^"]*"/);
   assert.match(inputTag, /class="[^"]*\bpeer\b[^"]*"/);
+  assert.match(inputTag, /class="[^"]*\bmin-h-0\b[^"]*"/);
   assert.match(inputTag, /id="speaking-audio-file-2cd838d4-775d-4491-83b2-2af8648cf2ec"/);
   assert.doesNotMatch(inputTag, /max-width:\s*100%/i);
 
@@ -525,4 +527,42 @@ test('PracticeSpeakingWorkspace hides native file input with sr-only while keepi
     }),
   );
   assert.equal(browserOnlyHtml.includes('speaking-audio-file-input'), false);
+
+  // Client-side micro-correction dedup suppresses identical or dangling cut-off cards
+  assert.equal(isMeaningfulMicroCorrection('I am agree.', 'I agree.'), true);
+  assert.equal(isMeaningfulMicroCorrection('I like coffee', 'I like coffee.'), false);
+  assert.equal(
+    isMeaningfulMicroCorrection(
+      'I usually prepare for stand-up. I usually-',
+      'I usually prepare for my stand-up. I usually-',
+    ),
+    false,
+  );
+  assert.equal(
+    extractLiveMicroCorrections([
+      {
+        id: 'dup-1',
+        speaker: 'student',
+        content_text: 'I usually prepare for stand-up. I usually-',
+        micro_correction: {
+          has_error: true,
+          category: 'grammar',
+          natural_version: 'I usually prepare for stand-up. I usually-',
+          short_tip_vi: 'Lặp từ.',
+        },
+      },
+      {
+        id: 'real-1',
+        speaker: 'student',
+        content_text: 'I am agree with that.',
+        micro_correction: {
+          has_error: true,
+          category: 'grammar',
+          natural_version: 'I agree with that.',
+          short_tip_vi: 'Bỏ "am" trước động từ "agree".',
+        },
+      },
+    ]).length,
+    1,
+  );
 });

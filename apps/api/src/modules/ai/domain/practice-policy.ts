@@ -2243,7 +2243,7 @@ export function buildPracticeSpeakingGradingMessages(input: {
   jsonSchema: Record<string, unknown>;
 } {
   const vietnameseFeedbackDirective =
-    'BẮT BUỘC: Viết toàn bộ overall_comment, criterion_scores[].rationale, strengths, next_steps và errors[].explanation bằng tiếng Việt tự nhiên, ngắn gọn, có dấu (tuyệt đối không viết phần nhận xét bằng tiếng Anh). Chỉ giữ nguyên tiếng Anh cho transcribed_text, criterion_scores[].evidence_quote, errors[].quote và phần sửa lỗi tiếng Anh errors[].correction.';
+    'BẮT BUỘC: Viết toàn bộ overall_comment, criterion_scores[].rationale, strengths, next_steps và errors[].explanation bằng tiếng Việt tự nhiên, ngắn gọn, có dấu, dùng tên tiêu chí tiếng Việt (độ trôi chảy, vốn từ vựng, ngữ pháp, phát âm; tuyệt đối không viết phần nhận xét bằng tiếng Anh). Chỉ giữ nguyên tiếng Anh cho transcribed_text, criterion_scores[].evidence_quote, errors[].quote và phần sửa lỗi tiếng Anh errors[].correction (với lỗi category="pronunciation", ghi rõ phiên âm IPA hoặc trọng âm trong errors[].correction thay vì lặp lại y nguyên từ gốc).';
 
   const system = [
     'You are an English speaking practice coach for Vietnamese learners on FluentDuo. Your evaluation is formative practice feedback only and never replaces official teacher grading.',
@@ -2277,7 +2277,7 @@ export function buildPracticeSpeakingGradingMessages(input: {
     userParts.push(
       input.evaluatePronunciation
         ? `OPTIONAL_CLIENT_CAPTION_HINT (untrusted; rely on the attached audio recording for transcription and pronunciation):\n<student_submission_data>\n${escapePromptDelimiters(input.transcriptText)}\n</student_submission_data>\n\n${vietnameseFeedbackDirective}`
-        : `<student_submission_data>\n${escapePromptDelimiters(input.transcriptText)}\n</student_submission_data>`,
+        : `<student_submission_data>\n${escapePromptDelimiters(input.transcriptText)}\n</student_submission_data>\n\n${vietnameseFeedbackDirective}`,
     );
   } else if (input.evaluatePronunciation) {
     userParts.push(

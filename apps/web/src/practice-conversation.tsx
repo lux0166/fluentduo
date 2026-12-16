@@ -32,6 +32,7 @@ import {
   formatConversationDuration,
   formatTurnProgressLabel,
   getCefrPlaybackRate,
+  isMeaningfulMicroCorrection,
   mapCefrToDifficultyBand,
   RESCUE_MESSAGE_TEXT,
   ROLEPLAY_PRESETS,
@@ -1245,7 +1246,11 @@ export function PracticeConversationWorkspace({
                   const isAssistant = turn.speaker === 'assistant';
                   const hintOpen = Boolean(revealedHints[turn.id]);
                   const hasMicroFix = Boolean(
-                    turn.micro_correction?.has_error && turn.micro_correction.natural_version,
+                    turn.micro_correction?.has_error &&
+                    isMeaningfulMicroCorrection(
+                      turn.content_text,
+                      turn.micro_correction.natural_version,
+                    ),
                   );
                   const fixOpen = Boolean(revealedCorrections[turn.id]);
 

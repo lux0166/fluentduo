@@ -798,6 +798,16 @@ test('buildPracticeSpeakingGradingMessages enforces natural Vietnamese feedback 
     evaluatedCriteria: criteria,
   });
   assert.match(audioWithHint.user, /BẮT BUỘC.*tiếng Việt tự nhiên/i);
+  assert.match(audioWithHint.user, /IPA/i);
+
+  const textOnly = buildPracticeSpeakingGradingMessages({
+    promptPayload,
+    transcriptText: 'I worked with three engineers on a web app.',
+    evaluatePronunciation: false,
+    rubric,
+    evaluatedCriteria: criteria.slice(0, 1),
+  });
+  assert.match(textOnly.user, /BẮT BUỘC.*tiếng Việt tự nhiên/i);
 
   const schema = buildSpeakingFeedbackJsonSchema(true);
   const props = schema['properties'] as Record<string, Record<string, unknown>>;
@@ -810,4 +820,284 @@ test('buildPracticeSpeakingGradingMessages enforces natural Vietnamese feedback 
   ] as Record<string, Record<string, unknown>>;
   assert.match(String(critProps['rationale']?.['description'] ?? ''), /tiếng Việt/i);
   assert.match(String(critProps['evidence_quote']?.['description'] ?? ''), /English/i);
+  const errProps = (props['errors']?.['items'] as Record<string, unknown>)['properties'] as Record<
+    string,
+    Record<string, unknown>
+  >;
+  assert.match(String(errProps['correction']?.['description'] ?? ''), /IPA/i);
+});
+
+test('executeOpenAiTtsAudio bounds per-attempt timeout so hung NVCF attempts retry cleanly and logs status=200 on mid-stream body failure', async () => {
+  const warnLogs: string[] = [];
+  const origStdoutWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+    warnLogs.push(
+      typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8'),
+    );
+    return (origStdoutWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
+  }) as typeof process.stdout.write;
+
+  const hangUntilAbort = (signal: AbortSignal | null | undefined) =>
+    new Promise<Response>((_resolve, reject) => {
+      const keepalive = setTimeout(() => reject(new Error('never-aborted')), 5000);
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(keepalive);
+          reject(
+            signal.reason instanceof Error
+              ? signal.reason
+              : Object.assign(new Error('Aborted'), { name: 'TimeoutError' }),
+          );
+        },
+        { once: true },
+      );
+    });
+
+  try {
+    // 1. Multi-speaker NVCF segment 0 hangs on attempt 1, times out within per-attempt cap, and recovers on attempt 2
+    const attemptsByText = new Map<string, number>();
+    const res = await executeOpenAiTtsAudio({
+      ttsApiUrl: NVCF_MAGPIE_URL,
+      apiKey: 'test-key',
+      model: 'nvidia/magpie-tts-multilingual',
+      voice: NVIDIA_MAGPIE_EN_VOICES[0],
+      scriptText: '',
+      segments: [
+        { speaker_label: 'Host', text: 'Hung segment' },
+        { speaker_label: 'Guest', text: 'Healthy segment' },
+      ],
+      timeoutMs: 500,
+      maxRetries: 2,
+      retryDelayMs: 5,
+      dnsLookup: publicDnsLookup,
+      fetchFn: async (_input, init) => {
+        const ct = new Headers(init?.headers).get('content-type') ?? '';
+        const text = parseMultipartStringFields(String(init?.body ?? ''), ct)['text'] ?? '';
+        const count = (attemptsByText.get(text) ?? 0) + 1;
+        attemptsByText.set(text, count);
+        if (text === 'Hung segment' && count === 1) {
+          return hangUntilAbort(init?.signal);
+        }
+        return new Response(new Uint8Array(makeTestToneWav(0.5, 22050)), {
+          status: 200,
+          headers: { 'content-type': 'audio/wav' },
+        });
+      },
+    });
+    assert.equal(attemptsByText.get('Hung segment'), 2);
+    assert.equal(attemptsByText.get('Healthy segment'), 1);
+    assert.equal(res.buffer.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.ok(
+      warnLogs.some(
+        (line) =>
+          line.includes('code=AI_PROVIDER_TIMEOUT') &&
+          line.includes('attempt=1/3') &&
+          line.includes('willRetry=true'),
+      ),
+    );
+
+    // 2. HTTP 200 mid-stream body error logs status=200 and retries cleanly
+    let streamCalls = 0;
+    const streamRecovered = await executeOpenAiTtsAudio({
+      ttsApiUrl: NVCF_MAGPIE_URL,
+      apiKey: 'test-key',
+      model: 'nvidia/magpie-tts-multilingual',
+      voice: NVIDIA_MAGPIE_EN_VOICES[0],
+      scriptText: 'Stream drop test',
+      timeoutMs: 2000,
+      maxRetries: 1,
+      retryDelayMs: 5,
+      dnsLookup: publicDnsLookup,
+      fetchFn: async () => {
+        streamCalls += 1;
+        if (streamCalls === 1) {
+          const brokenStream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(Object.assign(new Error('socket reset'), { code: 'ECONNRESET' }));
+            },
+          });
+          return new Response(brokenStream, {
+            status: 200,
+            headers: { 'content-type': 'audio/wav' },
+          });
+        }
+        return new Response(new Uint8Array(makeTestToneWav(0.6, 22050)), {
+          status: 200,
+          headers: { 'content-type': 'audio/wav' },
+        });
+      },
+    });
+    assert.equal(streamCalls, 2);
+    assert.equal(streamRecovered.buffer.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.ok(
+      warnLogs.some((line) => line.includes('status=200') && line.includes('willRetry=true')),
+    );
+  } finally {
+    process.stdout.write = origStdoutWrite;
+  }
+});
+
+test('AiProviderRegistry.generateStructuredJson recovers from audioInput attempt-1 timeout and rejects stale settings rotation before retry dispatch', async () => {
+  const wavBase64 = makeTestToneWav(0.6, 16000).toString('base64');
+  const schema = {
+    type: 'object',
+    properties: { transcript: { type: 'string' }, ok: { type: 'boolean' } },
+    required: ['transcript', 'ok'],
+    additionalProperties: false,
+  };
+  const validateOk = (raw: unknown) => {
+    const rec = raw as { transcript?: unknown; ok?: unknown };
+    if (rec?.ok === true && typeof rec.transcript === 'string' && rec.transcript.length > 0) {
+      return { ok: true as const, data: { transcript: rec.transcript, ok: true } };
+    }
+    return {
+      ok: false as const,
+      errorCode: 'AI_INVALID_OUTPUT' as const,
+      reason: 'schema mismatch',
+    };
+  };
+
+  const makeTimeoutConfig = (timeoutMs: number) =>
+    new AppConfig({
+      NODE_ENV: 'test',
+      APP_ORIGIN: 'https://www.fluentduo.tech',
+      DATABASE_URL: 'postgresql://postgres:postgres@127.0.0.1:5432/fluentduo_test',
+      CSRF_SECRET: 'test-csrf-secret-value-at-least-32-chars',
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: NVIDIA_NIM_URL,
+      AI_API_KEY: 'test-key',
+      AI_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      AI_AUDIO_MODE: 'provider_audio',
+      AI_AUDIO_PROVIDER: 'openai_compatible',
+      AI_AUDIO_API_URL: NVIDIA_NIM_URL,
+      AI_AUDIO_MODEL: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+      AI_TIMEOUT_MS: String(timeoutMs),
+    });
+
+  // 1. Timeout on attempt 1 recovers on attempt 2 within shared cfg.timeout_ms budget
+  let timeoutCalls = 0;
+  const timeoutRegistry = new AiProviderRegistry(
+    makeTimeoutConfig(1000),
+    async (_input, init) => {
+      timeoutCalls += 1;
+      if (timeoutCalls === 1) {
+        return new Promise<Response>((_resolve, reject) => {
+          const keepalive = setTimeout(() => reject(new Error('never-aborted')), 5000);
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(keepalive);
+              reject(
+                init.signal?.reason instanceof Error
+                  ? init.signal.reason
+                  : Object.assign(new Error('Aborted'), { name: 'TimeoutError' }),
+              );
+            },
+            { once: true },
+          );
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({ transcript: 'Recovered after timeout', ok: true }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 75, completion_tokens: 12 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+    undefined,
+    publicDnsLookup,
+  );
+  const recovered = await timeoutRegistry.generateStructuredJson({
+    schemaName: 'audio_timeout_retry',
+    jsonSchema: schema,
+    system: 'Transcribe audio.',
+    user: 'Listen.',
+    audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+    fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+    validate: validateOk,
+  });
+  assert.equal(timeoutCalls, 2);
+  assert.equal(recovered.data.transcript, 'Recovered after timeout');
+
+  // 2. Concurrent AI settings rotation between attempt 1 and attempt 2 aborts with AI_DISABLED
+  let activeVersion = 1;
+  let activeModel = 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
+  let rotatedFetchCalls = 0;
+  const buildSettingsSnapshot = () => ({
+    ai_enabled: true,
+    execution_mode: 'live' as const,
+    provider: 'openai_compatible' as const,
+    api_url: NVIDIA_NIM_URL,
+    api_key: 'test-key',
+    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    fast_model: null,
+    fallback_model: null,
+    reasoning_effort: 'low' as const,
+    reasoning_effort_configured: false,
+    audio_mode: 'provider_audio' as const,
+    audio_provider: 'openai_compatible' as const,
+    audio_provider_explicit: true,
+    audio_api_url: NVIDIA_NIM_URL,
+    audio_api_key: 'test-key',
+    audio_model: activeModel,
+    audio_tts_model: null,
+    tts_api_url: null,
+    tts_model: null,
+    tts_voice: null,
+    timeout_ms: 15000,
+    daily_user_limit: 50,
+    consent_default: 'allowed' as const,
+    version: activeVersion,
+    fastChannel: null,
+    fastRouting: null,
+  });
+  const rotatingSettings = {
+    getEffective: async () => buildSettingsSnapshot(),
+    getEffectiveSync: () => buildSettingsSnapshot(),
+    withLockedSettings: async <T>(fn: (tx: never, current: unknown) => Promise<T>): Promise<T> =>
+      fn(undefined as never, buildSettingsSnapshot()),
+  };
+  const rotatingRegistry = new AiProviderRegistry(
+    makeTimeoutConfig(15000),
+    async () => {
+      rotatedFetchCalls += 1;
+      // Admin rotates audio model while attempt 1 is in flight
+      activeVersion = 2;
+      activeModel = 'nvidia/new-audio-model';
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ invalid: true }) } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+    rotatingSettings as never,
+    publicDnsLookup,
+  );
+  await assert.rejects(
+    rotatingRegistry.generateStructuredJson({
+      schemaName: 'audio_settings_rotated',
+      jsonSchema: schema,
+      system: 'Transcribe audio.',
+      user: 'Listen.',
+      audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+      fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+      validate: validateOk,
+    }),
+    (err: unknown) =>
+      err instanceof AiProviderException &&
+      err.code === 'AI_DISABLED' &&
+      err.message.includes('Provider audio settings changed'),
+  );
+  assert.equal(rotatedFetchCalls, 1, 'Attempt 2 must be blocked before dispatching stale config');
 });

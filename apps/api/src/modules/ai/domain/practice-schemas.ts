@@ -246,7 +246,8 @@ function buildFeedbackJsonSchema(errorCategories: readonly string[]): Record<str
             },
             correction: {
               type: 'string',
-              description: 'Natural corrected English version',
+              description:
+                'Natural corrected English version (for pronunciation errors, include clear IPA/stress guide such as "immediately /ɪˈmiː.di.ət.li/" instead of repeating the bare word unchanged)',
             },
             explanation: {
               type: 'string',

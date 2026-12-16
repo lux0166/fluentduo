@@ -238,4 +238,24 @@ test('validateConversationTurnOutput drops redundant identical or empty micro_co
   if (contractionRes.ok) {
     assert.equal(contractionRes.data.micro_correction.has_error, true);
   }
+
+  // 7. Dangling cut-off fragment in natural_version even with minor wording edits -> dropped
+  const danglingCutoffRes = validateConversationTurnOutput({
+    ...baseTurn,
+    micro_correction: {
+      has_error: true,
+      category: 'fluency',
+      natural_version: 'I usually prepare for my daily stand-up meeting. I usually-',
+      short_tip_vi: 'Hoàn thành câu còn dang dở.',
+    },
+  });
+  assert.equal(danglingCutoffRes.ok, true);
+  if (danglingCutoffRes.ok) {
+    assert.deepEqual(danglingCutoffRes.data.micro_correction, {
+      has_error: false,
+      category: null,
+      natural_version: null,
+      short_tip_vi: null,
+    });
+  }
 });

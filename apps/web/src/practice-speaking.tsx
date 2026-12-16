@@ -857,7 +857,7 @@ export function PracticeSpeakingWorkspace({
                   disabled={!canSubmitAttempt || submitAction.busy || waitingForCapture}
                   onChange={handleAudioFileSelected}
                   data-testid="speaking-audio-file-input"
-                  className="peer sr-only"
+                  className="peer sr-only min-h-0"
                 />
                 <label
                   htmlFor={`speaking-audio-file-${session.id}`}

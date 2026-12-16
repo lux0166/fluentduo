@@ -449,11 +449,18 @@ export class AiPracticeWorkerService implements OnModuleInit, OnModuleDestroy {
         rubric,
         evaluatedCriteria,
       });
+      const effectivePromptMessages =
+        claimed.retry_count > 0
+          ? {
+              ...promptMessages,
+              system: `${promptMessages.system}\n\nSTRICT SCHEMA RETRY: Return ONLY a single valid JSON object matching every required field, type, and constraint in the JSON Schema.`,
+            }
+          : promptMessages;
 
       let graded: StructuredJsonResult<SpeakingFeedbackPayload>;
       try {
         graded = await this.providers.generateStructuredJson({
-          ...promptMessages,
+          ...effectivePromptMessages,
           ...(audioInput && { audioInput }),
           temperature: 0.2,
           maxRetries: 0,

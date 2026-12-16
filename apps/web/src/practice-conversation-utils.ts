@@ -296,6 +296,32 @@ export interface LiveMicroCorrectionItem {
   tipVi: string;
 }
 
+function normalizeForMicroCorrectionCompare(text: string): string {
+  return text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}']+/gu, ' ')
+    .replace(/(?:^|(?<=\s))'+|'+(?=\s|$)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isMeaningfulMicroCorrection(
+  learnerText: string,
+  naturalVersion: string | null | undefined,
+): boolean {
+  const trimmedNatural = naturalVersion?.trim() ?? '';
+  if (!trimmedNatural || /[-\u2013\u2014]\s*$/.test(trimmedNatural)) {
+    return false;
+  }
+  const comparableNatural = normalizeForMicroCorrectionCompare(trimmedNatural);
+  if (!comparableNatural) return false;
+  return comparableNatural !== normalizeForMicroCorrectionCompare(learnerText);
+}
+
 export function extractLiveMicroCorrections(
   turns: readonly MicroCorrectionTurnLike[],
 ): LiveMicroCorrectionItem[] {
@@ -303,11 +329,14 @@ export function extractLiveMicroCorrections(
   for (const turn of turns) {
     if (turn.speaker !== 'student') continue;
     const fix = turn.micro_correction;
-    if (!fix?.has_error || !fix.natural_version?.trim()) continue;
+    if (!fix?.has_error || !isMeaningfulMicroCorrection(turn.content_text, fix.natural_version)) {
+      continue;
+    }
+    const naturalVersion = fix.natural_version?.trim() ?? '';
     out.push({
       turnId: turn.id,
       learnerText: turn.content_text,
-      naturalVersion: fix.natural_version.trim(),
+      naturalVersion,
       category: fix.category ?? 'grammar',
       tipVi: fix.short_tip_vi?.trim() ?? '',
     });

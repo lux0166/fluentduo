@@ -2341,6 +2341,7 @@ async function fetchOpenAiTtsSingleWav(params: {
   maxRetries?: number | undefined;
   retryDelayMs?: number | undefined;
   segmentIndex?: number | undefined;
+  isMultiSpeaker?: boolean | undefined;
   signal?: AbortSignal | undefined;
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
@@ -2407,17 +2408,22 @@ async function fetchOpenAiTtsSingleWav(params: {
     let upstreamStatus: number | null = null;
     let retryAfterHeader: string | null = null;
     let errorSnippet = '';
+    const maxSingleAttemptCapMs = params.isMultiSpeaker ? 15_000 : 25_000;
+    const attemptTimeoutMs =
+      attempt < maxRetries && remainingMs >= 200
+        ? Math.max(50, Math.min(Math.floor(remainingMs * 0.6), maxSingleAttemptCapMs))
+        : remainingMs;
 
     try {
       const response = await performSafeRuntimeFetch(params.ttsApiUrl, requestInit, {
         fetchFn: params.fetchFn,
         dnsLookup: params.dnsLookup,
-        timeoutMs: remainingMs,
+        timeoutMs: attemptTimeoutMs,
         signal: params.signal,
       });
+      upstreamStatus = response.status;
 
       if (!response.ok) {
-        upstreamStatus = response.status;
         retryAfterHeader = response.headers.get('retry-after');
         errorSnippet = normalizeWhitespace(await readErrorBodySnippet(response)).slice(0, 200);
         mappedError = new AiProviderException(
@@ -2429,6 +2435,13 @@ async function fetchOpenAiTtsSingleWav(params: {
         try {
           return await readResponseBytesWithLimit(response, MAX_OPENAI_TTS_AUDIO_BYTES);
         } catch (bodyError) {
+          if (params.signal?.aborted) {
+            throw new AiProviderException(
+              'AI_PROVIDER_TIMEOUT',
+              'Live OpenAI TTS request cancelled',
+              false,
+            );
+          }
           if (bodyError instanceof AiProviderException) {
             mappedError = bodyError;
           } else {
@@ -2577,6 +2590,7 @@ export async function executeOpenAiTtsAudio(params: {
             maxRetries: params.maxRetries,
             retryDelayMs: params.retryDelayMs,
             segmentIndex: idx,
+            isMultiSpeaker: true,
             signal: cancelController.signal,
             fetchFn: params.fetchFn,
             dnsLookup: params.dnsLookup,
@@ -2619,6 +2633,7 @@ export async function executeOpenAiTtsAudio(params: {
       maxRetries: params.maxRetries,
       retryDelayMs: params.retryDelayMs,
       segmentIndex: 0,
+      isMultiSpeaker: false,
       fetchFn: params.fetchFn,
       dnsLookup: params.dnsLookup,
     });
@@ -3103,6 +3118,12 @@ export class AiProviderRegistry {
             true,
           );
         }
+        const attemptTimeoutMs =
+          attempt + 1 < maxAudioAttempts &&
+          request.retryOnTimeout !== false &&
+          remainingMs > minBudgetForRetryMs * 2
+            ? Math.floor(remainingMs * 0.6)
+            : remainingMs;
 
         let attemptError: AiProviderException | null = null;
         let isValidationRetry = false;
@@ -3113,7 +3134,7 @@ export class AiProviderRegistry {
                   baseUrl: audioTarget.apiUrl,
                   apiKey: audioTarget.apiKey,
                   model: audioTarget.model,
-                  timeoutMs: remainingMs,
+                  timeoutMs: attemptTimeoutMs,
                   fetchFn: fetchImpl,
                   dnsLookup: this.dnsLookup,
                   dispatch,
@@ -3129,7 +3150,7 @@ export class AiProviderRegistry {
                       ? cfg.reasoning_effort
                       : undefined,
                   skipJsonSchema: isNvidiaNimUrl(audioTarget.apiUrl) ? true : undefined,
-                  timeoutMs: remainingMs,
+                  timeoutMs: attemptTimeoutMs,
                   fetchFn: fetchImpl,
                   dnsLookup: this.dnsLookup,
                   dispatch,
