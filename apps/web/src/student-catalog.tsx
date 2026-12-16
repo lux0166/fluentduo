@@ -50,6 +50,7 @@ import {
   resolvePreferredTeacherId,
   type PlacementTarget,
 } from './trial-offer';
+import { formatTeacherLanguages, TeacherAvatar } from './components/teacher-avatar';
 import { cn } from './lib/utils';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
@@ -385,8 +386,42 @@ function EnrollCourseModal({
 
             {!teachers.length && <NoAvailableTeachersNotice />}
 
-            {selectedTeacher?.bio && (
-              <p className="text-sm text-muted-foreground">{selectedTeacher.bio}</p>
+            {selectedTeacher && (
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3">
+                <TeacherAvatar
+                  name={selectedTeacher.display_name}
+                  avatarUrl={selectedTeacher.avatar_url}
+                  size="md"
+                />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-sm font-semibold text-foreground">
+                      {selectedTeacher.display_name}
+                    </span>
+                    {typeof selectedTeacher.experience_years === 'number' &&
+                      selectedTeacher.experience_years > 0 && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {selectedTeacher.experience_years} năm KN
+                        </span>
+                      )}
+                    {selectedTeacher.languages?.length ? (
+                      <span className="text-xs text-muted-foreground">
+                        · {formatTeacherLanguages(selectedTeacher.languages)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {selectedTeacher.headline && (
+                    <p className="m-0 text-xs font-medium text-foreground/90">
+                      {selectedTeacher.headline}
+                    </p>
+                  )}
+                  {selectedTeacher.bio && (
+                    <p className="m-0 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {selectedTeacher.bio}
+                    </p>
+                  )}
+                </div>
+              </div>
             )}
 
             {selectedTeacher && (

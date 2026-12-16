@@ -8124,6 +8124,11 @@ export interface operations {
                             timezone: string;
                             /** Format: date-time */
                             created_at: string;
+                            avatar_url?: string | null;
+                            experience_years?: number;
+                            languages?: string[];
+                            avg_rating?: number | null;
+                            review_count?: number;
                             upcoming_slots_count?: number;
                             /** Format: date-time */
                             next_slot_at?: string | null;

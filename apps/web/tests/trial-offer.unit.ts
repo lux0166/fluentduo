@@ -6,6 +6,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { clearSessionToken, type Enrollment } from '../src/api';
+import {
+  extractTeacherSpecialtyTags,
+  formatTeacherLanguages,
+  TeacherAvatar,
+  teacherNameInitials,
+} from '../src/components/teacher-avatar';
+import { filterRankedTeachersBySpecialty } from '../src/trial-booking-panel';
 import { getUserInitials } from '../src/components/shell/user-initials';
 import { recommendCoursesForPlacement } from '../src/curriculum-recommendation';
 import { EnrollmentChangeActions } from '../src/enrollment-change-modal';
@@ -1320,4 +1327,68 @@ test('trial UAT fixes: C1/C2 placement sync, priority skill status, zero-hour po
     label: 'Còn 5 buổi',
     isWarning: false,
   });
+});
+
+test('teacher portrait cards: TeacherAvatar, metadata formatters, and specialty filter work cleanly', () => {
+  assert.equal(teacherNameInitials('Cô Lê Phương Linh'), 'LL');
+  assert.equal(teacherNameInitials('Thầy Bùi Tiến Dũng'), 'BD');
+  assert.equal(teacherNameInitials(''), 'GV');
+  assert.equal(formatTeacherLanguages(['vi', 'en']), 'Tiếng Việt, Tiếng Anh');
+  assert.deepEqual(
+    extractTeacherSpecialtyTags('IELTS Speaking, IELTS Writing, Tiếng Anh học thuật, Phát âm', 3),
+    ['IELTS Speaking', 'IELTS Writing', 'Tiếng Anh học thuật'],
+  );
+
+  const imgHtml = renderToStaticMarkup(
+    createElement(TeacherAvatar, {
+      name: 'Cô Lê Phương Linh',
+      avatarUrl: '/api/v1/public/teachers/abc/avatar',
+      size: 'lg',
+    }),
+  );
+  assert.ok(imgHtml.includes('<img'));
+  assert.ok(imgHtml.includes('src="/api/v1/public/teachers/abc/avatar"'));
+  assert.ok(imgHtml.includes('alt="Cô Lê Phương Linh"'));
+
+  const fallbackHtml = renderToStaticMarkup(
+    createElement(TeacherAvatar, {
+      name: 'Cô Võ Khánh Vy',
+      avatarUrl: null,
+      size: 'md',
+    }),
+  );
+  assert.equal(fallbackHtml.includes('<img'), false);
+  assert.ok(fallbackHtml.includes('VV'));
+
+  const ranked = [
+    {
+      teacher: {
+        display_name: 'Cô Lê Phương Linh',
+        headline: 'IELTS 8.5 Speaking & Writing',
+        specialties: 'IELTS Speaking, IELTS Writing',
+        bio: 'Luyện thi IELTS',
+      },
+      matched: true,
+    },
+    {
+      teacher: {
+        display_name: 'Thầy Bùi Tiến Dũng',
+        headline: 'Phỏng vấn & Công sở',
+        specialties: 'Phỏng vấn xin việc, Công sở',
+        bio: 'Huấn luyện phỏng vấn',
+      },
+      matched: false,
+    },
+  ];
+  assert.equal(filterRankedTeachersBySpecialty(ranked, 'all').length, 2);
+  assert.equal(filterRankedTeachersBySpecialty(ranked, 'ielts').length, 1);
+  assert.equal(
+    filterRankedTeachersBySpecialty(ranked, 'ielts')[0]?.teacher.display_name,
+    'Cô Lê Phương Linh',
+  );
+  assert.equal(filterRankedTeachersBySpecialty(ranked, 'career').length, 1);
+  assert.equal(
+    filterRankedTeachersBySpecialty(ranked, 'career')[0]?.teacher.display_name,
+    'Thầy Bùi Tiến Dũng',
+  );
 });

@@ -29,6 +29,11 @@ import {
   type PlacementTarget,
   type TrialOfferResult,
 } from './trial-offer';
+import {
+  extractTeacherSpecialtyTags,
+  formatTeacherLanguages,
+  TeacherAvatar,
+} from './components/teacher-avatar';
 import { cn } from './lib/utils';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
@@ -40,6 +45,35 @@ type StudentCatalog = Output<'/api/v1/student/catalog'>;
 type CatalogCourse = StudentCatalog['items'][number];
 type TeacherOption = Output<'/api/v1/teachers'>['items'][number];
 type EnrollmentRequest = Output<'/api/v1/student/enrollment-request', 'post', 201>;
+
+const TEACHER_FILTER_OPTIONS = [
+  { id: 'all', label: 'Tất cả', pattern: null },
+  { id: 'ielts', label: 'IELTS / TOEIC', pattern: /ielts|toeic|học thuật/i },
+  {
+    id: 'career',
+    label: 'Công việc',
+    pattern: /công sở|công việc|phỏng vấn|doanh nghiệp|quản lý|thuyết trình|đàm phán|\bit\b/i,
+  },
+  {
+    id: 'comm',
+    label: 'Giao tiếp',
+    pattern: /giao tiếp|hằng ngày|du lịch|đời sống|nền tảng|mất gốc/i,
+  },
+  { id: 'pronun', label: 'Phát âm', pattern: /phát âm|shadowing/i },
+] as const;
+
+type TeacherFilterId = (typeof TEACHER_FILTER_OPTIONS)[number]['id'];
+
+export function filterRankedTeachersBySpecialty<
+  T extends { display_name: string; headline?: string | null; specialties?: string; bio?: string },
+>(ranked: readonly { teacher: T; matched: boolean }[], filterId: TeacherFilterId) {
+  const option = TEACHER_FILTER_OPTIONS.find((item) => item.id === filterId);
+  if (!option || !option.pattern) return ranked;
+  const regex = option.pattern;
+  return ranked.filter(({ teacher }) =>
+    regex.test(`${teacher.headline ?? ''} ${teacher.specialties ?? ''} ${teacher.bio ?? ''}`),
+  );
+}
 
 const TRIAL_SCHEDULE_BODY_PREFIX = 'Khung giờ rảnh mong muốn cho buổi học thử 1-1: ';
 
@@ -258,6 +292,7 @@ export function InlineTrialBookingPanel({
   const durationMinutes = offer.course.lesson_duration_minutes ?? 60;
   const viewerTimezone = getUserTimezone();
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
+  const [specialtyFilter, setSpecialtyFilter] = useState<TeacherFilterId>('all');
   const [selectedDay, setSelectedDay] = useState('');
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -292,6 +327,11 @@ export function InlineTrialBookingPanel({
   const rankedTeachers = useMemo(
     () => rankTeachersForPlacement(teachers, placement),
     [teachers, placement],
+  );
+
+  const visibleTeachers = useMemo(
+    () => filterRankedTeachersBySpecialty(rankedTeachers, specialtyFilter),
+    [rankedTeachers, specialtyFilter],
   );
 
   const hasKnownCounts = useMemo(
@@ -474,61 +514,178 @@ export function InlineTrialBookingPanel({
           />
         ) : (
           <>
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-muted-foreground">Giáo viên</span>
-              <div
-                role="group"
-                aria-label="Chọn giáo viên học thử"
-                className={rankedTeachers.length > 1 ? 'grid gap-2 sm:grid-cols-2' : 'grid gap-2'}
-              >
-                {rankedTeachers.map(({ teacher }) => {
-                  const isSelected = teacher.id === selectedTeacherId;
-                  const slotCount = teacher.upcoming_slots_count;
-                  const hasCount = typeof slotCount === 'number';
-                  const noSlots = hasCount && slotCount === 0;
-                  return (
-                    <button
-                      key={teacher.id}
-                      type="button"
-                      disabled={action.busy || noSlots}
-                      aria-pressed={isSelected}
-                      data-testid={`trial-teacher-option-${teacher.id}`}
-                      onClick={() => {
-                        setSelectedTeacherId(teacher.id);
-                        setSelectedDay('');
-                        setSelectedSlotKey('');
-                        action.clearError();
-                      }}
-                      className={cn(
-                        'flex min-h-11 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
-                        isSelected
-                          ? 'border-primary bg-learner-accent-soft/60 text-foreground'
-                          : 'border-border bg-card text-foreground hover:bg-muted/60',
-                      )}
-                    >
-                      <span className="truncate font-semibold">{teacher.display_name}</span>
-                      {hasCount && (
-                        <span
-                          className={cn(
-                            'shrink-0 tabular-nums',
-                            noSlots
-                              ? 'text-muted-foreground'
-                              : isSelected
-                                ? 'font-semibold text-[color:var(--learner-accent-ink)]'
-                                : 'font-medium text-primary',
-                          )}
-                        >
-                          {formatTeacherSlotAvailability(slotCount)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold tracking-tight text-foreground">
+                  Chọn giáo viên 1–1
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {visibleTeachers.length === rankedTeachers.length
+                    ? `${rankedTeachers.length} giáo viên`
+                    : `${visibleTeachers.length}/${rankedTeachers.length} giáo viên`}
+                </span>
               </div>
-              {selectedTeacher && (selectedTeacher.headline || selectedTeacher.bio) && (
-                <p className="m-0 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                  {selectedTeacher.headline || selectedTeacher.bio}
-                </p>
+
+              {rankedTeachers.length >= 4 && (
+                <div
+                  role="group"
+                  aria-label="Lọc giáo viên theo chuyên môn"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {TEACHER_FILTER_OPTIONS.map((opt) => {
+                    const active = opt.id === specialtyFilter;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSpecialtyFilter(opt.id)}
+                        className={cn(
+                          'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                          active
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-border bg-card text-foreground hover:bg-muted/60',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {visibleTeachers.length === 0 ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+                  <span>Chưa có giáo viên khớp bộ lọc này.</span>
+                  <button
+                    type="button"
+                    onClick={() => setSpecialtyFilter('all')}
+                    className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-primary underline underline-offset-4"
+                  >
+                    Xem tất cả
+                  </button>
+                </div>
+              ) : (
+                <div
+                  role="group"
+                  aria-label="Chọn giáo viên học thử"
+                  className={cn(
+                    'flex flex-col gap-2.5',
+                    visibleTeachers.length > 3 && 'max-h-[380px] overflow-y-auto pr-1',
+                  )}
+                >
+                  {visibleTeachers.map(({ teacher, matched }) => {
+                    const isSelected = teacher.id === selectedTeacherId;
+                    const slotCount = teacher.upcoming_slots_count;
+                    const hasCount = typeof slotCount === 'number';
+                    const noSlots = hasCount && slotCount === 0;
+                    const tags = extractTeacherSpecialtyTags(teacher.specialties, 3);
+                    const languagesText = formatTeacherLanguages(teacher.languages);
+                    const metaItems: string[] = [];
+                    if (typeof teacher.avg_rating === 'number') {
+                      metaItems.push(
+                        teacher.review_count
+                          ? `★ ${teacher.avg_rating.toFixed(1)} (${teacher.review_count})`
+                          : `★ ${teacher.avg_rating.toFixed(1)}`,
+                      );
+                    }
+                    if (
+                      typeof teacher.experience_years === 'number' &&
+                      teacher.experience_years > 0
+                    ) {
+                      metaItems.push(`${teacher.experience_years} năm KN`);
+                    }
+                    if (languagesText) {
+                      metaItems.push(languagesText);
+                    }
+                    return (
+                      <button
+                        key={teacher.id}
+                        type="button"
+                        disabled={action.busy || noSlots}
+                        aria-pressed={isSelected}
+                        data-testid={`trial-teacher-option-${teacher.id}`}
+                        onClick={() => {
+                          setSelectedTeacherId(teacher.id);
+                          setSelectedDay('');
+                          setSelectedSlotKey('');
+                          action.clearError();
+                        }}
+                        className={cn(
+                          'flex min-h-11 w-full min-w-0 cursor-pointer items-start gap-3.5 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                          isSelected
+                            ? 'border-primary bg-learner-accent-soft/50 text-foreground ring-1 ring-primary/20'
+                            : 'border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted/40',
+                        )}
+                      >
+                        <TeacherAvatar
+                          name={teacher.display_name}
+                          avatarUrl={teacher.avatar_url}
+                          size="lg"
+                        />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold text-foreground">
+                                {teacher.display_name}
+                              </span>
+                              {matched && (
+                                <span className="shrink-0 rounded-full bg-learner-accent-soft px-2 py-0.5 text-[11px] font-semibold text-[color:var(--learner-accent-ink)]">
+                                  Phù hợp
+                                </span>
+                              )}
+                            </div>
+                            {hasCount && (
+                              <span
+                                className={cn(
+                                  'shrink-0 text-xs tabular-nums',
+                                  noSlots
+                                    ? 'text-muted-foreground'
+                                    : isSelected
+                                      ? 'font-semibold text-[color:var(--learner-accent-ink)]'
+                                      : 'font-medium text-primary',
+                                )}
+                              >
+                                {formatTeacherSlotAvailability(slotCount)}
+                              </span>
+                            )}
+                          </div>
+
+                          {metaItems.length > 0 && (
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {metaItems.join(' · ')}
+                            </span>
+                          )}
+
+                          {teacher.headline && (
+                            <span className="line-clamp-1 text-xs font-medium text-foreground/90">
+                              {teacher.headline}
+                            </span>
+                          )}
+
+                          {tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {tags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {teacher.bio && (
+                            <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                              {teacher.bio}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
 

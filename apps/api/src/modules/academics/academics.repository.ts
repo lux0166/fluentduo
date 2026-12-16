@@ -126,6 +126,22 @@ export interface AdminTeacherProfile extends TeacherProfile {
   profile_url: string | null;
   hourly_rate_vnd: number | null;
 }
+export interface TeacherListItem {
+  id: string;
+  display_name: string;
+  headline: string | null;
+  bio: string;
+  specialties: string;
+  timezone: string;
+  created_at: Date | string;
+  avatar_url?: string | null | undefined;
+  experience_years?: number | undefined;
+  languages?: string[] | undefined;
+  avg_rating?: number | null | undefined;
+  review_count?: number | undefined;
+  upcoming_slots_count?: number | undefined;
+  next_slot_at?: string | null | undefined;
+}
 export interface PublicTeacher {
   id: string;
   display_name: string;
@@ -938,7 +954,7 @@ export class AcademicsRepository {
     const requireMeetingRoom = input.requireDefaultMeetingUrl ?? false;
     const requireVisibility = input.requireApprovedPublicOrMentor ?? false;
     const viewerStudentId = input.viewerStudentId ?? null;
-    const rows = (
+    const rows: TeacherListItem[] = (
       await this.db.query<{
         id: string;
         display_name: string;
@@ -947,8 +963,18 @@ export class AcademicsRepository {
         specialties: string;
         timezone: string;
         created_at: Date;
+        avatar_r2_key: string | null;
+        is_listed_publicly: boolean;
+        profile_review_status: ProfileReviewStatus;
+        experience_years: number;
+        languages: unknown;
+        avg_rating: string | number | null;
+        review_count: number;
       }>(
-        `SELECT u.id,u.display_name,p.headline,p.bio,p.specialties,p.timezone,to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+        `SELECT u.id,u.display_name,p.headline,p.bio,p.specialties,p.timezone,
+                p.avatar_r2_key,p.is_listed_publicly,p.profile_review_status,
+                p.experience_years,p.languages,p.avg_rating,p.review_count,
+                to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
          FROM teacher_profiles p
          JOIN users u ON p.user_id=u.id
          WHERE u.status='active'
@@ -984,7 +1010,17 @@ export class AcademicsRepository {
           viewerStudentId,
         ],
       )
-    ).rows;
+    ).rows.map(
+      ({ avatar_r2_key, is_listed_publicly, profile_review_status, avg_rating, ...rest }) => ({
+        ...rest,
+        languages: Array.isArray(rest.languages) ? (rest.languages as string[]) : ['vi', 'en'],
+        avatar_url:
+          is_listed_publicly && profile_review_status === 'approved'
+            ? publicAvatarUrl(rest.id, avatar_r2_key)
+            : null,
+        avg_rating: avg_rating === null ? null : Number(avg_rating),
+      }),
+    );
     return this.pages.page(rows, input.limit, scope);
   }
   async publicTeachers(input: z.infer<typeof publicTeacherQuery>) {

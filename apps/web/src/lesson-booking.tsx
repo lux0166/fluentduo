@@ -32,6 +32,11 @@ import {
   TextLink,
   WeekControls,
 } from './ui';
+import {
+  extractTeacherSpecialtyTags,
+  formatTeacherLanguages,
+  TeacherAvatar,
+} from './components/teacher-avatar';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -569,18 +574,61 @@ export function LessonBooking({
               </Field>
             </div>
 
-            {selectedTeacher &&
-              (selectedTeacher.bio ||
-                (selectedTeacher.timezone && selectedTeacher.timezone !== viewerTimezone)) && (
-                <p className="text-xs text-muted-foreground">
-                  {selectedTeacher.bio && <span>{selectedTeacher.bio} </span>}
-                  {selectedTeacher.timezone && selectedTeacher.timezone !== viewerTimezone && (
-                    <span>
-                      Múi giờ của giáo viên: {timezoneDisplayLabel(selectedTeacher.timezone)}.
+            {selectedTeacher && (
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3">
+                <TeacherAvatar
+                  name={selectedTeacher.display_name}
+                  avatarUrl={selectedTeacher.avatar_url}
+                  size="md"
+                />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-sm font-semibold text-foreground">
+                      {selectedTeacher.display_name}
                     </span>
+                    {typeof selectedTeacher.experience_years === 'number' &&
+                      selectedTeacher.experience_years > 0 && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {selectedTeacher.experience_years} năm KN
+                        </span>
+                      )}
+                    {selectedTeacher.languages?.length ? (
+                      <span className="text-xs text-muted-foreground">
+                        · {formatTeacherLanguages(selectedTeacher.languages)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {selectedTeacher.headline && (
+                    <p className="m-0 text-xs font-medium text-foreground/90">
+                      {selectedTeacher.headline}
+                    </p>
                   )}
-                </p>
-              )}
+                  {extractTeacherSpecialtyTags(selectedTeacher.specialties, 3).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {extractTeacherSpecialtyTags(selectedTeacher.specialties, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {(selectedTeacher.bio ||
+                    (selectedTeacher.timezone && selectedTeacher.timezone !== viewerTimezone)) && (
+                    <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                      {selectedTeacher.bio && <span>{selectedTeacher.bio} </span>}
+                      {selectedTeacher.timezone && selectedTeacher.timezone !== viewerTimezone && (
+                        <span>
+                          Múi giờ của giáo viên: {timezoneDisplayLabel(selectedTeacher.timezone)}.
+                        </span>
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
             {options && (
               <div className="flex flex-wrap gap-2">
                 <Badge variant="secondary">Thời lượng: {lessonDurationMinutes} phút/buổi</Badge>
