@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import type https from 'node:https';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import { safeOutboundFetch } from '../../apps/api/src/modules/ai/infrastructure/ai-fetch';
 import {
   AiProviderRegistry,
+  encodeMultipartFormFields,
   executeOpenAiTtsAudio,
   isNvidiaNvcfTtsUrl,
   NVIDIA_MAGPIE_EN_VOICES,
@@ -37,9 +43,27 @@ function makeTestToneWav(durationSeconds = 0.8, sampleRate = 22050): Buffer {
   return buf;
 }
 
+function parseMultipartStringFields(body: string, contentType: string): Record<string, string> {
+  const match = /boundary=([^\s;]+)/i.exec(contentType);
+  assert.ok(match && match[1], `Missing multipart boundary in ${contentType}`);
+  const boundary = match[1];
+  const parts = body.split(`--${boundary}`);
+  const fields: Record<string, string> = {};
+  for (const part of parts) {
+    const headerEnd = part.indexOf('\r\n\r\n');
+    if (headerEnd < 0) continue;
+    const headerBlock = part.slice(0, headerEnd);
+    const nameMatch = /name="([^"]+)"/.exec(headerBlock);
+    if (!nameMatch || !nameMatch[1]) continue;
+    const rawValue = part.slice(headerEnd + 4);
+    fields[nameMatch[1]] = rawValue.replace(/\r\n$/, '');
+  }
+  return fields;
+}
+
 const publicDnsLookup = async () => [{ address: '203.0.113.10', family: 4 }];
 
-test('NVIDIA NVCF TTS URL detector and voice language parser handle valid and invalid inputs safely', () => {
+test('NVIDIA NVCF TTS URL detector, language parser, and multipart serializer handle inputs safely', () => {
   assert.equal(isNvidiaNvcfTtsUrl(NVCF_MAGPIE_URL), true);
   assert.equal(
     isNvidiaNvcfTtsUrl('https://sub.invocation.api.nvcf.nvidia.com/v1/audio/synthesize'),
@@ -62,12 +86,84 @@ test('NVIDIA NVCF TTS URL detector and voice language parser handle valid and in
   assert.equal(resolveNvcfTtsLanguage('Magpie-Multilingual.VI-VN.Mia'), 'vi-VN');
   assert.equal(resolveNvcfTtsLanguage('Magpie-Multilingual.FR-FR.Jason'), 'fr-FR');
   assert.equal(resolveNvcfTtsLanguage('alloy'), 'en-US');
+
+  const encoded = encodeMultipartFormFields(
+    [
+      ['text', 'Xin chào FluentDuo!'],
+      ['language', 'en-US'],
+    ],
+    'TestBoundary123',
+  );
+  assert.equal(encoded.contentType, 'multipart/form-data; boundary=TestBoundary123');
+  assert.equal(encoded.contentLength, Buffer.byteLength(encoded.body, 'utf8'));
+  assert.ok(
+    encoded.contentLength > encoded.body.length,
+    'UTF-8 byte length must account for accents',
+  );
+  const parsed = parseMultipartStringFields(encoded.body, encoded.contentType);
+  assert.deepEqual(parsed, { text: 'Xin chào FluentDuo!', language: 'en-US' });
 });
 
-test('executeOpenAiTtsAudio sends multipart FormData and assigns distinct Magpie voices on NVIDIA NVCF TTS', async () => {
+test('safeOutboundFetch transmits serialized multipart/form-data body over DNS-pinned node:https', async () => {
+  const encoded = encodeMultipartFormFields([
+    ['text', 'Hello from DNS-pinned HTTPS'],
+    ['voice', NVIDIA_MAGPIE_EN_VOICES[0]],
+  ]);
+  let capturedBody = '';
+  let capturedHeaders: Record<string, string> = {};
+
+  const mockHttpsRequest = ((
+    options: https.RequestOptions,
+    callback?: (res: IncomingMessage) => void,
+  ) => {
+    capturedHeaders = (options.headers as Record<string, string>) ?? {};
+    const req = new EventEmitter() as ClientRequest;
+    req.end = ((chunk?: unknown) => {
+      if (typeof chunk === 'string') capturedBody += chunk;
+      else if (Buffer.isBuffer(chunk)) capturedBody += chunk.toString('utf8');
+      const passThrough = new PassThrough();
+      const resStream = passThrough as unknown as IncomingMessage;
+      resStream.statusCode = 200;
+      resStream.headers = { 'content-type': 'audio/wav' };
+      callback?.(resStream);
+      passThrough.end(makeTestToneWav(0.6, 22050));
+      return req;
+    }) as ClientRequest['end'];
+    req.destroy = (() => req) as ClientRequest['destroy'];
+    return req;
+  }) as unknown as typeof https.request;
+
+  const response = await safeOutboundFetch(
+    NVCF_MAGPIE_URL,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': encoded.contentType,
+        'Content-Length': String(encoded.contentLength),
+        Authorization: 'Bearer test-key',
+      },
+      body: encoded.body,
+    },
+    {
+      dnsLookup: publicDnsLookup,
+      httpsRequest: mockHttpsRequest,
+      timeoutMs: 5000,
+    },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(capturedHeaders['Content-Type'], encoded.contentType);
+  assert.equal(capturedHeaders['Content-Length'], String(encoded.contentLength));
+  const fields = parseMultipartStringFields(capturedBody, encoded.contentType);
+  assert.equal(fields['text'], 'Hello from DNS-pinned HTTPS');
+  assert.equal(fields['voice'], NVIDIA_MAGPIE_EN_VOICES[0]);
+});
+
+test('executeOpenAiTtsAudio sends string multipart/form-data and assigns distinct Magpie voices on NVIDIA NVCF TTS', async () => {
   const captured: Array<{
     url: string;
     contentTypeHeader: string | null;
+    contentLengthHeader: string | null;
     auth: string | null;
     fields: Record<string, string>;
   }> = [];
@@ -75,14 +171,19 @@ test('executeOpenAiTtsAudio sends multipart FormData and assigns distinct Magpie
   const mockFetch: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const headers = new Headers(init?.headers);
-    assert.ok(init?.body instanceof FormData, 'Expected FormData body for NVIDIA NVCF TTS');
-    const fields: Record<string, string> = {};
-    for (const [k, v] of init.body.entries()) {
-      fields[k] = String(v);
-    }
+    const contentType = headers.get('content-type') ?? '';
+    const rawBody = init?.body;
+    assert.equal(
+      typeof rawBody,
+      'string',
+      'Body must be a serialized string so DNS-pinned https.request forwards it',
+    );
+    assert.match(contentType, /^multipart\/form-data; boundary=/i);
+    const fields = parseMultipartStringFields(String(rawBody), contentType);
     captured.push({
       url,
-      contentTypeHeader: headers.get('content-type'),
+      contentTypeHeader: contentType,
+      contentLengthHeader: headers.get('content-length'),
       auth: headers.get('authorization'),
       fields,
     });
@@ -111,7 +212,7 @@ test('executeOpenAiTtsAudio sends multipart FormData and assigns distinct Magpie
   assert.equal(captured.length, 2);
   for (const call of captured) {
     assert.equal(call.url, NVCF_MAGPIE_URL);
-    assert.equal(call.contentTypeHeader, null, 'Must not hardcode JSON content-type for FormData');
+    assert.ok(Number(call.contentLengthHeader) > 0);
     assert.equal(call.auth, 'Bearer test-key');
     assert.equal(call.fields['language'], 'en-US');
     assert.equal(call.fields['encoding'], 'LINEAR_PCM');
@@ -157,8 +258,11 @@ test('AiProviderRegistry honors explicit AI_TTS_API_URL over AI_AUDIO_API_URL an
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url === NVCF_MAGPIE_URL) {
       capturedTtsUrl = url;
-      assert.ok(init?.body instanceof FormData);
-      capturedTtsVoice = String(init.body.get('voice') ?? '');
+      const contentType = new Headers(init?.headers).get('content-type') ?? '';
+      const rawBody = init?.body;
+      assert.equal(typeof rawBody, 'string');
+      const fields = parseMultipartStringFields(String(rawBody), contentType);
+      capturedTtsVoice = fields['voice'] ?? '';
       return new Response(new Uint8Array(makeTestToneWav(0.8, 22050)), {
         status: 200,
         headers: { 'content-type': 'audio/wav' },
@@ -185,7 +289,6 @@ test('AiProviderRegistry honors explicit AI_TTS_API_URL over AI_AUDIO_API_URL an
 
   const service = new AiProviderRegistry(config, mockFetch, undefined, publicDnsLookup);
 
-  // 1. TTS must hit explicit AI_TTS_API_URL (not AI_AUDIO_API_URL) and default to Magpie Mia voice
   const synth = await service.synthesizeListeningAudio({
     sessionId: '00000000-0000-4000-8000-000000000099',
     audioScript: 'Hello and welcome to FluentDuo.',
@@ -195,7 +298,6 @@ test('AiProviderRegistry honors explicit AI_TTS_API_URL over AI_AUDIO_API_URL an
   assert.equal(capturedTtsVoice, NVIDIA_MAGPIE_EN_VOICES[0]);
   assert.equal(synth.mimeType, 'audio/wav');
 
-  // 2. Audio input grading on NVIDIA NIM must send Nemotron Omni + enable_thinking:false + json_object
   const wav = makeTestToneWav(0.6, 16000);
   const graded = await service.generateStructuredJson({
     schemaName: 'audio_probe',

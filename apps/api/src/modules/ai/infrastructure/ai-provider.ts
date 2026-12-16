@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   AppConfig,
@@ -2073,6 +2074,26 @@ export function resolveNvcfTtsLanguage(voice: string): string {
   return 'en-US';
 }
 
+export function encodeMultipartFormFields(
+  fields: ReadonlyArray<readonly [string, string]>,
+  boundary = `----FluentDuoBoundary${randomBytes(12).toString('hex')}`,
+): { contentType: string; body: string; contentLength: number } {
+  const chunks: string[] = [];
+  for (const [name, value] of fields) {
+    const safeName = name.replace(/["\r\n]/g, '');
+    chunks.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${safeName}"\r\n\r\n${value}\r\n`,
+    );
+  }
+  chunks.push(`--${boundary}--\r\n`);
+  const body = chunks.join('');
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    body,
+    contentLength: Buffer.byteLength(body, 'utf8'),
+  };
+}
+
 function uniqueSpeakerLabels(
   segments: ReadonlyArray<{ speaker_label: string; text: string }> | undefined,
 ): string[] {
@@ -2295,18 +2316,22 @@ async function fetchOpenAiTtsSingleWav(params: {
   const isNvcf = isNvidiaNvcfTtsUrl(params.ttsApiUrl);
   let requestInit: RequestInit;
   if (isNvcf) {
-    const form = new FormData();
-    form.append('text', params.inputText);
-    form.append('language', resolveNvcfTtsLanguage(params.voice));
-    form.append('voice', params.voice);
-    form.append('encoding', 'LINEAR_PCM');
-    form.append('sample_rate_hz', '22050');
+    // safeOutboundFetch uses DNS-pinned node:https which forwards string/Buffer bodies (not FormData objects).
+    const multipart = encodeMultipartFormFields([
+      ['text', params.inputText],
+      ['language', resolveNvcfTtsLanguage(params.voice)],
+      ['voice', params.voice],
+      ['encoding', 'LINEAR_PCM'],
+      ['sample_rate_hz', '22050'],
+    ]);
     requestInit = {
       method: 'POST',
       headers: {
+        'Content-Type': multipart.contentType,
+        'Content-Length': String(multipart.contentLength),
         Authorization: `Bearer ${params.apiKey}`,
       },
-      body: form,
+      body: multipart.body,
     };
   } else {
     requestInit = {
