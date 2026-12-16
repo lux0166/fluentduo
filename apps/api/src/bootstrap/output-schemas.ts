@@ -187,6 +187,8 @@ export const teacherOutput = z
     avatar_url: z.string().nullable().optional(),
     experience_years: count.optional(),
     languages: z.array(z.string()).optional(),
+    certifications: z.array(certificationItemOutput).optional(),
+    intro_video_url: z.string().nullable().optional(),
     avg_rating: z.number().min(0).max(5).nullable().optional(),
     review_count: count.optional(),
     upcoming_slots_count: count.optional(),

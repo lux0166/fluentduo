@@ -8376,6 +8376,35 @@
                               "type": "string"
                             }
                           },
+                          "certifications": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "title": {
+                                  "type": "string"
+                                },
+                                "issuer": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "year": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "title"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "intro_video_url": {
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "avg_rating": {
                             "nullable": true,
                             "type": "number",

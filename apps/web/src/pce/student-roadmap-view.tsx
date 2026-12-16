@@ -381,49 +381,43 @@ export function StudentRoadmapContent({
       >
         <div className="pce-hairline-frame">
           <div className="pce-hairline-hero" data-pricing-cols={resolvedPricingCols}>
-            <div className="pce-hairline-editorial flex min-w-0 flex-col justify-between gap-5 bg-card p-5 sm:p-7">
-              <div className="flex flex-col gap-5">
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h1 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-tight">
+            <div className="pce-hairline-editorial flex min-w-0 flex-col gap-4 bg-card p-5 sm:p-6">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl sm:leading-tight">
                       {plan?.title ?? 'Lộ trình đề xuất cho bạn'}
                     </h1>
-                    {headerActions && (
-                      <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
                     <span className="pce-cefr-badge">
                       {framework.entry_cefr} → {framework.target_cefr}
                     </span>
                     {plan?.total_weeks ? (
-                      <span className="font-medium tabular-nums">
+                      <span className="text-xs font-medium text-muted-foreground tabular-nums">
                         Dự kiến {plan.total_weeks} tuần
                       </span>
                     ) : null}
                     {plan?.weekly_cadence?.sessions_per_week ? (
-                      <span className="font-medium tabular-nums">
+                      <span className="text-xs font-medium text-muted-foreground tabular-nums">
                         · {plan.weekly_cadence.sessions_per_week} buổi/tuần
                       </span>
                     ) : null}
                   </div>
+                  {showEvaluationCard && renderEditorialAiEvaluation()}
                 </div>
 
-                {showEvaluationCard && (
-                  <>
-                    <Separator />
-                    {renderEditorialAiEvaluation()}
-                  </>
-                )}
+                <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-end">
+                  {headerActions && (
+                    <div className="flex shrink-0 items-center gap-1.5">{headerActions}</div>
+                  )}
+                  <Link
+                    to={assessmentHref}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-sm py-2 text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Xem hồ sơ năng lực &amp; các chặng học</span>
+                    <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
-
-              <Link
-                to={assessmentHref}
-                className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-sm py-2 text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>Xem hồ sơ năng lực &amp; các chặng học</span>
-                <IconArrowRight size={14} stroke={1.85} aria-hidden="true" />
-              </Link>
             </div>
 
             {leadSlot}

@@ -137,6 +137,8 @@ export interface TeacherListItem {
   avatar_url?: string | null | undefined;
   experience_years?: number | undefined;
   languages?: string[] | undefined;
+  certifications?: CertificationItem[] | undefined;
+  intro_video_url?: string | null | undefined;
   avg_rating?: number | null | undefined;
   review_count?: number | undefined;
   upcoming_slots_count?: number | undefined;
@@ -968,12 +970,14 @@ export class AcademicsRepository {
         profile_review_status: ProfileReviewStatus;
         experience_years: number;
         languages: unknown;
+        certifications: unknown;
+        intro_video_url: string | null;
         avg_rating: string | number | null;
         review_count: number;
       }>(
         `SELECT u.id,u.display_name,p.headline,p.bio,p.specialties,p.timezone,
                 p.avatar_r2_key,p.is_listed_publicly,p.profile_review_status,
-                p.experience_years,p.languages,p.avg_rating,p.review_count,
+                p.experience_years,p.languages,p.certifications,p.intro_video_url,p.avg_rating,p.review_count,
                 to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
          FROM teacher_profiles p
          JOIN users u ON p.user_id=u.id
@@ -1014,6 +1018,7 @@ export class AcademicsRepository {
       ({ avatar_r2_key, is_listed_publicly, profile_review_status, avg_rating, ...rest }) => ({
         ...rest,
         languages: Array.isArray(rest.languages) ? (rest.languages as string[]) : ['vi', 'en'],
+        certifications: normalizeCertifications(rest.certifications),
         avatar_url:
           is_listed_publicly && profile_review_status === 'approved'
             ? publicAvatarUrl(rest.id, avatar_r2_key)

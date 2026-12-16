@@ -8127,6 +8127,12 @@ export interface operations {
                             avatar_url?: string | null;
                             experience_years?: number;
                             languages?: string[];
+                            certifications?: {
+                                title: string;
+                                issuer?: string | null;
+                                year?: number | null;
+                            }[];
+                            intro_video_url?: string | null;
                             avg_rating?: number | null;
                             review_count?: number;
                             upcoming_slots_count?: number;

@@ -7,8 +7,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { clearSessionToken, type Enrollment } from '../src/api';
 import {
+  buildSevenDayScheduleColumns,
+  computeReviewStarHistogram,
+  describeTeacherSpecialty,
   extractTeacherSpecialtyTags,
   formatTeacherLanguages,
+  resolveTeacherYoutubeEmbedUrl,
+  sortTeachersForDiscovery,
   TeacherAvatar,
   teacherNameInitials,
 } from '../src/components/teacher-avatar';
@@ -1391,4 +1396,80 @@ test('teacher portrait cards: TeacherAvatar, metadata formatters, and specialty 
     filterRankedTeachersBySpecialty(ranked, 'career')[0]?.teacher.display_name,
     'Thầy Bùi Tiến Dũng',
   );
+});
+
+test('teacher discovery & detail helpers: YouTube embed parser, discovery sort, review histogram, and 7-day schedule columns', () => {
+  assert.equal(
+    resolveTeacherYoutubeEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0',
+  );
+  assert.equal(
+    resolveTeacherYoutubeEmbedUrl('https://youtu.be/abc123XYZ_9?t=15'),
+    'https://www.youtube-nocookie.com/embed/abc123XYZ_9?rel=0',
+  );
+  assert.equal(
+    resolveTeacherYoutubeEmbedUrl('https://m.youtube.com/shorts/shortID99'),
+    'https://www.youtube-nocookie.com/embed/shortID99?rel=0',
+  );
+  assert.equal(resolveTeacherYoutubeEmbedUrl('https://vimeo.com/123456789'), null);
+  assert.equal(resolveTeacherYoutubeEmbedUrl('javascript:alert(1)'), null);
+  assert.equal(resolveTeacherYoutubeEmbedUrl(null), null);
+
+  const items = [
+    { id: 'a', experience_years: 4, avg_rating: 4.5, review_count: 10 },
+    { id: 'b', experience_years: 9, avg_rating: null, review_count: 0 },
+    { id: 'c', experience_years: 6, avg_rating: 4.9, review_count: 3 },
+  ];
+  assert.deepEqual(
+    sortTeachersForDiscovery(items, 'default').map((x) => x.id),
+    ['a', 'b', 'c'],
+  );
+  assert.deepEqual(
+    sortTeachersForDiscovery(items, 'experience').map((x) => x.id),
+    ['b', 'c', 'a'],
+  );
+  assert.deepEqual(
+    sortTeachersForDiscovery(items, 'rating').map((x) => x.id),
+    ['c', 'a', 'b'],
+  );
+
+  const histogram = computeReviewStarHistogram([
+    { satisfaction: 5 },
+    { satisfaction: 5 },
+    { satisfaction: 5 },
+    { satisfaction: 4 },
+  ]);
+  assert.deepEqual(histogram, [
+    { star: 5, count: 3, percentage: 75 },
+    { star: 4, count: 1, percentage: 25 },
+    { star: 3, count: 0, percentage: 0 },
+    { star: 2, count: 0, percentage: 0 },
+    { star: 1, count: 0, percentage: 0 },
+  ]);
+  assert.equal(
+    computeReviewStarHistogram([]).every((b) => b.count === 0 && b.percentage === 0),
+    true,
+  );
+
+  const cols = buildSevenDayScheduleColumns([
+    { dayKey: '2026-12-16', slots: ['09:00', '14:00'] },
+    { dayKey: '2026-12-18', slots: ['19:00'] },
+  ]);
+  assert.equal(cols.length, 7);
+  assert.deepEqual(
+    cols.map((c) => [c.dayKey, c.slots.length]),
+    [
+      ['2026-12-16', 2],
+      ['2026-12-17', 0],
+      ['2026-12-18', 1],
+      ['2026-12-19', 0],
+      ['2026-12-20', 0],
+      ['2026-12-21', 0],
+      ['2026-12-22', 0],
+    ],
+  );
+
+  assert.ok(describeTeacherSpecialty('IELTS Speaking').includes('IELTS'));
+  assert.ok(describeTeacherSpecialty('Tiếng Anh công việc').includes('email'));
+  assert.ok(describeTeacherSpecialty('Kỹ năng khác').includes('CEFR'));
 });

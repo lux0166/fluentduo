@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { IconArrowRight, IconRefresh } from '@tabler/icons-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { IconArrowRight, IconAward, IconExternalLink, IconRefresh } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
 import { loadScheduleLimits, resolveSlotQueryRangeMs } from './availability-data';
@@ -32,8 +32,12 @@ import {
 import {
   extractTeacherSpecialtyTags,
   formatTeacherLanguages,
+  resolveTeacherYoutubeEmbedUrl,
+  sortTeachersForDiscovery,
   TeacherAvatar,
+  type TeacherDiscoverySort,
 } from './components/teacher-avatar';
+import { normalizeTeacherCertifications } from './teacher-certifications';
 import { cn } from './lib/utils';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
@@ -289,10 +293,13 @@ export function InlineTrialBookingPanel({
   placement: PlacementTarget;
 }) {
   const navigate = useNavigate();
+  const newTabHintId = useId();
   const durationMinutes = offer.course.lesson_duration_minutes ?? 60;
   const viewerTimezone = getUserTimezone();
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
   const [specialtyFilter, setSpecialtyFilter] = useState<TeacherFilterId>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<TeacherDiscoverySort>('default');
   const [selectedDay, setSelectedDay] = useState('');
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -329,10 +336,30 @@ export function InlineTrialBookingPanel({
     [teachers, placement],
   );
 
-  const visibleTeachers = useMemo(
-    () => filterRankedTeachersBySpecialty(rankedTeachers, specialtyFilter),
-    [rankedTeachers, specialtyFilter],
-  );
+  const visibleTeachers = useMemo(() => {
+    const bySpecialty = filterRankedTeachersBySpecialty(rankedTeachers, specialtyFilter);
+    const q = searchQuery.trim().toLowerCase();
+    const byQuery = q
+      ? bySpecialty.filter(({ teacher }) => {
+          const certsText = normalizeTeacherCertifications(teacher.certifications)
+            .map((c) => `${c.title} ${c.issuer ?? ''}`)
+            .join(' ');
+          return `${teacher.display_name} ${teacher.headline ?? ''} ${teacher.specialties ?? ''} ${teacher.bio ?? ''} ${certsText}`
+            .toLowerCase()
+            .includes(q);
+        })
+      : bySpecialty;
+    if (sortBy === 'default') return byQuery;
+    const sorted = sortTeachersForDiscovery(
+      byQuery.map((entry) => entry.teacher),
+      sortBy,
+    );
+    const matchedById = new Map(byQuery.map((entry) => [entry.teacher.id, entry.matched]));
+    return sorted.map((teacher) => ({
+      teacher,
+      matched: matchedById.get(teacher.id) ?? false,
+    }));
+  }, [rankedTeachers, specialtyFilter, searchQuery, sortBy]);
 
   const hasKnownCounts = useMemo(
     () =>
@@ -513,120 +540,160 @@ export function InlineTrialBookingPanel({
             rechecking={teachersLoad.result.state !== 'ready'}
           />
         ) : (
-          <>
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold tracking-tight text-foreground">
-                  Chọn giáo viên 1–1
-                </span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {visibleTeachers.length === rankedTeachers.length
-                    ? `${rankedTeachers.length} giáo viên`
-                    : `${visibleTeachers.length}/${rankedTeachers.length} giáo viên`}
-                </span>
-              </div>
-
-              {rankedTeachers.length >= 4 && (
-                <div
-                  role="group"
-                  aria-label="Lọc giáo viên theo chuyên môn"
-                  className="flex flex-wrap gap-1.5"
-                >
-                  {TEACHER_FILTER_OPTIONS.map((opt) => {
-                    const active = opt.id === specialtyFilter;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setSpecialtyFilter(opt.id)}
-                        className={cn(
-                          'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
-                          active
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-card text-foreground hover:bg-muted/60',
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {visibleTeachers.length === 0 ? (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                  <span>Chưa có giáo viên khớp bộ lọc này.</span>
-                  <button
-                    type="button"
-                    onClick={() => setSpecialtyFilter('all')}
-                    className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-primary underline underline-offset-4"
+          <div className="flex flex-col gap-4">
+            {rankedTeachers.length >= 4 && (
+              <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/20 p-3.5">
+                <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_13rem]">
+                  <input
+                    id="trial-teacher-search"
+                    type="search"
+                    aria-label="Tìm giáo viên học thử"
+                    placeholder="Tìm theo tên giáo viên, IELTS, giao tiếp, chứng chỉ…"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    className="min-h-11 w-full rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <select
+                    id="trial-teacher-sort"
+                    aria-label="Sắp xếp danh sách giáo viên"
+                    value={sortBy}
+                    onChange={(event) => setSortBy(event.target.value as TeacherDiscoverySort)}
+                    className="min-h-11 w-full rounded-lg border border-input bg-card px-3 py-2 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Xem tất cả
-                  </button>
+                    <option value="default">Phù hợp lộ trình nhất</option>
+                    <option value="experience">Kinh nghiệm cao nhất</option>
+                    <option value="rating">Đánh giá cao nhất</option>
+                  </select>
                 </div>
-              ) : (
-                <div
-                  role="group"
-                  aria-label="Chọn giáo viên học thử"
-                  className={cn(
-                    'flex flex-col gap-2.5',
-                    visibleTeachers.length > 3 && 'max-h-[410px] overflow-y-auto pr-1.5',
-                  )}
-                >
-                  {visibleTeachers.map(({ teacher, matched }) => {
-                    const isSelected = teacher.id === selectedTeacherId;
-                    const slotCount = teacher.upcoming_slots_count;
-                    const hasCount = typeof slotCount === 'number';
-                    const noSlots = hasCount && slotCount === 0;
-                    const tags = extractTeacherSpecialtyTags(teacher.specialties, 3);
-                    const languagesText = formatTeacherLanguages(teacher.languages);
-                    const metaItems: string[] = [];
-                    if (typeof teacher.avg_rating === 'number') {
-                      metaItems.push(
-                        teacher.review_count
-                          ? `★ ${teacher.avg_rating.toFixed(1)} (${teacher.review_count})`
-                          : `★ ${teacher.avg_rating.toFixed(1)}`,
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="group"
+                    aria-label="Lọc giáo viên theo chuyên môn"
+                    className="flex flex-wrap gap-1.5"
+                  >
+                    {TEACHER_FILTER_OPTIONS.map((opt) => {
+                      const active = opt.id === specialtyFilter;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSpecialtyFilter(opt.id)}
+                          className={cn(
+                            'inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                            active
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-card text-foreground hover:bg-muted/60',
+                          )}
+                        >
+                          {opt.label}
+                        </button>
                       );
-                    }
-                    if (
-                      typeof teacher.experience_years === 'number' &&
-                      teacher.experience_years > 0
-                    ) {
-                      metaItems.push(`${teacher.experience_years} năm KN`);
-                    }
-                    if (languagesText) {
-                      metaItems.push(languagesText);
-                    }
-                    return (
-                      <button
-                        key={teacher.id}
-                        type="button"
-                        disabled={action.busy || noSlots}
-                        aria-pressed={isSelected}
-                        data-testid={`trial-teacher-option-${teacher.id}`}
-                        onClick={() => {
-                          setSelectedTeacherId(teacher.id);
-                          setSelectedDay('');
-                          setSelectedSlotKey('');
-                          action.clearError();
-                        }}
-                        className={cn(
-                          'flex min-h-11 w-full shrink-0 min-w-0 cursor-pointer items-start gap-3.5 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
-                          isSelected
-                            ? 'border-primary bg-learner-accent-soft/50 text-foreground ring-1 ring-primary/20'
-                            : 'border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted/40',
-                        )}
-                      >
-                        <TeacherAvatar
-                          name={teacher.display_name}
-                          avatarUrl={teacher.avatar_url}
-                          size="lg"
-                        />
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <span className="truncate text-sm font-semibold text-foreground">
+                    })}
+                  </div>
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    {visibleTeachers.length === rankedTeachers.length
+                      ? `${rankedTeachers.length} giáo viên`
+                      : `${visibleTeachers.length}/${rankedTeachers.length} giáo viên`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22.5rem] lg:items-start">
+              <div className="flex min-w-0 flex-col gap-3">
+                {rankedTeachers.length < 4 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold tracking-tight text-foreground">
+                      Chọn giáo viên 1–1
+                    </span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {rankedTeachers.length} giáo viên
+                    </span>
+                  </div>
+                )}
+
+                {visibleTeachers.length === 0 ? (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+                    <span>Chưa có giáo viên khớp bộ lọc hiện tại.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpecialtyFilter('all');
+                        setSearchQuery('');
+                      }}
+                      className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-primary underline underline-offset-4"
+                    >
+                      Xóa bộ lọc
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    role="group"
+                    aria-label="Chọn giáo viên học thử"
+                    className={cn(
+                      'flex flex-col gap-3',
+                      visibleTeachers.length > 4 && 'max-h-[540px] overflow-y-auto pr-1.5',
+                    )}
+                  >
+                    {visibleTeachers.map(({ teacher, matched }) => {
+                      const isSelected = teacher.id === selectedTeacherId;
+                      const slotCount = teacher.upcoming_slots_count;
+                      const hasCount = typeof slotCount === 'number';
+                      const noSlots = hasCount && slotCount === 0;
+                      const tags = extractTeacherSpecialtyTags(teacher.specialties, 3);
+                      const certs = normalizeTeacherCertifications(teacher.certifications).slice(
+                        0,
+                        2,
+                      );
+                      const languagesText = formatTeacherLanguages(teacher.languages);
+                      const metaItems: string[] = [];
+                      if (typeof teacher.avg_rating === 'number') {
+                        metaItems.push(
+                          teacher.review_count
+                            ? `★ ${teacher.avg_rating.toFixed(1)} (${teacher.review_count})`
+                            : `★ ${teacher.avg_rating.toFixed(1)}`,
+                        );
+                      }
+                      if (
+                        typeof teacher.experience_years === 'number' &&
+                        teacher.experience_years > 0
+                      ) {
+                        metaItems.push(`${teacher.experience_years} năm KN`);
+                      }
+                      if (languagesText) {
+                        metaItems.push(languagesText);
+                      }
+                      return (
+                        <button
+                          key={teacher.id}
+                          type="button"
+                          disabled={action.busy || noSlots}
+                          aria-pressed={isSelected}
+                          data-testid={`trial-teacher-option-${teacher.id}`}
+                          onClick={() => {
+                            setSelectedTeacherId(teacher.id);
+                            setSelectedDay('');
+                            setSelectedSlotKey('');
+                            action.clearError();
+                          }}
+                          className={cn(
+                            'flex min-h-11 w-full shrink-0 min-w-0 cursor-pointer flex-col gap-3.5 rounded-xl border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 sm:flex-row sm:items-start',
+                            isSelected
+                              ? 'border-primary bg-learner-accent-soft/45 text-foreground ring-1 ring-primary/25'
+                              : 'border-border bg-card text-foreground hover:border-primary/45 hover:bg-muted/35',
+                          )}
+                        >
+                          <TeacherAvatar
+                            name={teacher.display_name}
+                            avatarUrl={teacher.avatar_url}
+                            size="xl"
+                          />
+
+                          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-base font-semibold text-foreground">
                                 {teacher.display_name}
                               </span>
                               {matched && (
@@ -635,189 +702,296 @@ export function InlineTrialBookingPanel({
                                 </span>
                               )}
                             </div>
-                            {hasCount && (
-                              <span
-                                className={cn(
-                                  'shrink-0 text-xs tabular-nums',
-                                  noSlots
-                                    ? 'text-muted-foreground'
-                                    : isSelected
-                                      ? 'font-semibold text-[color:var(--learner-accent-ink)]'
-                                      : 'font-medium text-primary',
-                                )}
-                              >
-                                {formatTeacherSlotAvailability(slotCount)}
+
+                            {teacher.headline && (
+                              <span className="line-clamp-1 text-xs font-semibold text-primary">
+                                {teacher.headline}
+                              </span>
+                            )}
+
+                            {metaItems.length > 0 && (
+                              <span className="text-xs text-muted-foreground tabular-nums">
+                                {metaItems.join(' · ')}
+                              </span>
+                            )}
+
+                            {(certs.length > 0 || tags.length > 0) && (
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                {certs.map((cert) => (
+                                  <span
+                                    key={`${cert.title}-${cert.issuer ?? ''}`}
+                                    className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/8 px-2 py-0.5 text-[11px] font-semibold text-foreground"
+                                  >
+                                    <IconAward size={12} aria-hidden="true" />
+                                    {cert.title}
+                                  </span>
+                                ))}
+                                {tags.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {teacher.bio && (
+                              <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                                {teacher.bio}
                               </span>
                             )}
                           </div>
 
-                          {metaItems.length > 0 && (
-                            <span className="text-xs text-muted-foreground tabular-nums">
-                              {metaItems.join(' · ')}
-                            </span>
-                          )}
-
-                          {teacher.headline && (
-                            <span className="line-clamp-1 text-xs font-medium text-foreground/90">
-                              {teacher.headline}
-                            </span>
-                          )}
-
-                          {tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {tags.map((tag) => (
+                          <div className="flex shrink-0 flex-row items-center justify-between gap-2 border-t border-border pt-2.5 sm:w-36 sm:flex-col sm:items-end sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3.5">
+                            <div className="flex flex-col sm:items-end">
+                              <span className="text-base font-bold text-foreground tabular-nums">
+                                0 ₫
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                Học thử · {durationMinutes} phút
+                              </span>
+                              {hasCount && (
                                 <span
-                                  key={tag}
-                                  className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                  className={cn(
+                                    'mt-1 text-xs tabular-nums',
+                                    noSlots
+                                      ? 'text-muted-foreground'
+                                      : isSelected
+                                        ? 'font-semibold text-[color:var(--learner-accent-ink)]'
+                                        : 'font-medium text-primary',
+                                  )}
                                 >
-                                  {tag}
+                                  {formatTeacherSlotAvailability(slotCount)}
                                 </span>
-                              ))}
+                              )}
                             </div>
-                          )}
 
-                          {teacher.bio && (
-                            <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                              {teacher.bio}
+                            <span
+                              className={cn(
+                                'inline-flex items-center rounded-lg px-2.5 py-1.5 text-xs font-semibold',
+                                isSelected
+                                  ? 'bg-primary text-primary-foreground'
+                                  : 'border border-border bg-card text-foreground',
+                              )}
+                            >
+                              {isSelected ? 'Đang chọn' : 'Chọn lịch'}
                             </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Khung giờ rảnh</span>
-                <span className="text-[11px] text-muted-foreground">
-                  {formatFriendlyTimezone(viewerTimezone)}
-                </span>
-              </div>
-
-              {slotsLoad.result.state === 'loading' ? (
-                <div className="flex flex-col gap-2" aria-busy="true">
-                  <Skeleton className="h-11 w-full" />
-                  <Skeleton className="h-20 w-full" />
-                </div>
-              ) : slotsLoad.result.state === 'error' ? (
-                <div className="flex flex-col gap-2">
-                  <Notice error>{slotsLoad.result.message}</Notice>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11 self-start font-medium"
-                    onClick={handleRecheck}
-                  >
-                    Tải lại khung giờ
-                  </Button>
-                </div>
-              ) : dayGroups.length === 0 ? (
-                <p className="m-0 text-xs text-muted-foreground">
-                  Giáo viên này tạm hết lịch trống. Chọn giáo viên khác phía trên.
-                </p>
-              ) : (
-                <>
-                  <div
-                    role="group"
-                    aria-label="Chọn ngày học thử"
-                    className="flex flex-wrap gap-1.5"
-                  >
-                    {dayGroups.map((group) => {
-                      const isSelected = group.dayKey === activeDayGroup?.dayKey;
-                      return (
-                        <button
-                          key={group.dayKey}
-                          type="button"
-                          disabled={action.busy}
-                          aria-pressed={isSelected}
-                          data-testid={`trial-day-option-${group.dayKey}`}
-                          onClick={() => {
-                            setSelectedDay(group.dayKey);
-                            const first = group.slots[0];
-                            setSelectedSlotKey(
-                              first ? `${first.availability_id}:${first.starts_at}` : '',
-                            );
-                            action.clearError();
-                          }}
-                          className={cn(
-                            'inline-flex min-h-11 cursor-pointer items-center rounded-lg border px-3 py-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
-                            isSelected
-                              ? 'border-primary bg-primary text-primary-foreground'
-                              : 'border-border bg-card text-foreground hover:bg-muted/60',
-                          )}
-                        >
-                          {formatCompactTrialDay(group.dayKey, viewerTimezone)}
+                          </div>
                         </button>
                       );
                     })}
                   </div>
+                )}
+              </div>
 
-                  {activeDayGroup && (
-                    <div
-                      role="group"
-                      aria-label="Chọn giờ học thử"
-                      className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-                    >
-                      {activeDayGroup.slots.map((slot) => {
-                        const key = `${slot.availability_id}:${slot.starts_at}`;
-                        const isSelected = key === selectedSlotKey;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            disabled={action.busy}
-                            aria-pressed={isSelected}
-                            data-testid="trial-slot-option"
-                            onClick={() => {
-                              setSelectedSlotKey(key);
-                              action.clearError();
-                            }}
-                            className={cn(
-                              'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-2.5 py-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
-                              isSelected
-                                ? 'border-primary bg-learner-accent-soft text-[color:var(--learner-accent-ink)] font-semibold'
-                                : 'border-border bg-card text-foreground hover:bg-muted/60',
-                            )}
-                          >
-                            {timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            {action.error && <Notice error>{action.error}</Notice>}
-
-            <div className="mt-auto flex flex-col gap-2 pt-1">
-              <Button
-                type="button"
-                size="sm"
-                className="min-h-11 w-full justify-between font-medium"
-                disabled={action.busy || !selectedTeacher || !selectedSlot}
-                data-testid="trial-inline-submit"
-                onClick={handleBookTrial}
+              <aside
+                aria-label="Lịch rảnh và xác nhận đặt học thử"
+                data-testid="trial-sticky-scheduler"
+                className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-muted/20 p-4 lg:sticky lg:top-6"
               >
-                <span>
-                  {action.busy
-                    ? 'Đang đặt lịch học thử…'
-                    : selectedSlot && activeDayGroup
-                      ? `Đặt lịch thử · ${formatCompactTrialDay(activeDayGroup.dayKey, viewerTimezone)} ${timeLabelInTimezone(selectedSlot.starts_at, viewerTimezone)}`
-                      : 'Chọn khung giờ để đặt lịch'}
-                </span>
-                <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
-              </Button>
-              <p className="m-0 text-xs text-muted-foreground">
-                Miễn phí · giáo viên xác nhận Nói &amp; Viết và chốt lộ trình sau buổi học.
-              </p>
+                {selectedTeacher &&
+                  (() => {
+                    const embedUrl = resolveTeacherYoutubeEmbedUrl(selectedTeacher.intro_video_url);
+                    const selectedCerts = normalizeTeacherCertifications(
+                      selectedTeacher.certifications,
+                    );
+                    return (
+                      <div className="flex flex-col gap-3 border-b border-border pb-3.5">
+                        {embedUrl && (
+                          <div className="aspect-video w-full overflow-hidden rounded-lg border border-border bg-muted">
+                            <iframe
+                              src={embedUrl}
+                              title={`Video giới thiệu ${selectedTeacher.display_name}`}
+                              className="h-full w-full border-0"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          </div>
+                        )}
+                        <div className="flex items-start gap-3">
+                          <TeacherAvatar
+                            name={selectedTeacher.display_name}
+                            avatarUrl={selectedTeacher.avatar_url}
+                            size="md"
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="text-[11px] font-semibold tracking-wide text-primary uppercase">
+                              Giáo viên đã chọn
+                            </span>
+                            <span className="truncate text-sm font-semibold text-foreground">
+                              {selectedTeacher.display_name}
+                            </span>
+                            {selectedTeacher.headline && (
+                              <span className="line-clamp-2 text-xs text-muted-foreground">
+                                {selectedTeacher.headline}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {selectedCerts.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedCerts.map((cert) => (
+                              <span
+                                key={`${cert.title}-${cert.year ?? ''}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
+                              >
+                                <IconAward size={12} aria-hidden="true" />
+                                {cert.title}
+                                {cert.year ? ` (${cert.year})` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <Link
+                          to={`/giao-vien/${selectedTeacher.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-describedby={newTabHintId}
+                          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span>Xem hồ sơ chi tiết</span>
+                          <IconExternalLink size={14} aria-hidden="true" />
+                        </Link>
+                        <span id={newTabHintId} className="sr-only">
+                          Mở trong tab mới
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">Khung giờ rảnh</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {formatFriendlyTimezone(viewerTimezone)}
+                    </span>
+                  </div>
+
+                  {slotsLoad.result.state === 'loading' ? (
+                    <div className="flex flex-col gap-2" aria-busy="true">
+                      <Skeleton className="h-11 w-full" />
+                      <Skeleton className="h-24 w-full" />
+                    </div>
+                  ) : slotsLoad.result.state === 'error' ? (
+                    <div className="flex flex-col gap-2">
+                      <Notice error>{slotsLoad.result.message}</Notice>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 self-start font-medium"
+                        onClick={handleRecheck}
+                      >
+                        Tải lại khung giờ
+                      </Button>
+                    </div>
+                  ) : dayGroups.length === 0 ? (
+                    <p className="m-0 text-xs text-muted-foreground">
+                      Giáo viên này tạm hết lịch trống. Chọn giáo viên khác bên trái.
+                    </p>
+                  ) : (
+                    <>
+                      <div
+                        role="group"
+                        aria-label="Chọn ngày học thử"
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {dayGroups.map((group) => {
+                          const isSelected = group.dayKey === activeDayGroup?.dayKey;
+                          return (
+                            <button
+                              key={group.dayKey}
+                              type="button"
+                              disabled={action.busy}
+                              aria-pressed={isSelected}
+                              data-testid={`trial-day-option-${group.dayKey}`}
+                              onClick={() => {
+                                setSelectedDay(group.dayKey);
+                                const first = group.slots[0];
+                                setSelectedSlotKey(
+                                  first ? `${first.availability_id}:${first.starts_at}` : '',
+                                );
+                                action.clearError();
+                              }}
+                              className={cn(
+                                'inline-flex min-h-11 cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                                isSelected
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-border bg-card text-foreground hover:bg-muted/60',
+                              )}
+                            >
+                              {formatCompactTrialDay(group.dayKey, viewerTimezone)}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activeDayGroup && (
+                        <div
+                          role="group"
+                          aria-label="Chọn giờ học thử"
+                          className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto pr-1"
+                        >
+                          {activeDayGroup.slots.map((slot) => {
+                            const key = `${slot.availability_id}:${slot.starts_at}`;
+                            const isSelected = key === selectedSlotKey;
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                disabled={action.busy}
+                                aria-pressed={isSelected}
+                                data-testid="trial-slot-option"
+                                onClick={() => {
+                                  setSelectedSlotKey(key);
+                                  action.clearError();
+                                }}
+                                className={cn(
+                                  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-2 py-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                                  isSelected
+                                    ? 'border-primary bg-learner-accent-soft font-semibold text-[color:var(--learner-accent-ink)]'
+                                    : 'border-border bg-card text-foreground hover:bg-muted/60',
+                                )}
+                              >
+                                {timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {action.error && <Notice error>{action.error}</Notice>}
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="min-h-11 w-full justify-between font-medium"
+                    disabled={action.busy || !selectedTeacher || !selectedSlot}
+                    data-testid="trial-inline-submit"
+                    onClick={handleBookTrial}
+                  >
+                    <span>
+                      {action.busy
+                        ? 'Đang đặt lịch học thử…'
+                        : selectedSlot && activeDayGroup
+                          ? `Đặt lịch thử · ${formatCompactTrialDay(activeDayGroup.dayKey, viewerTimezone)} ${timeLabelInTimezone(selectedSlot.starts_at, viewerTimezone)}`
+                          : 'Chọn khung giờ để đặt lịch'}
+                    </span>
+                    <IconArrowRight data-icon="inline-end" stroke={1.85} aria-hidden="true" />
+                  </Button>
+                  <p className="m-0 text-xs text-muted-foreground">
+                    Miễn phí · giáo viên xác nhận Nói &amp; Viết và chốt lộ trình sau buổi học.
+                  </p>
+                </div>
+              </aside>
             </div>
-          </>
+          </div>
         )}
       </div>
     </section>

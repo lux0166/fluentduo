@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   IconArrowLeft,
@@ -6,15 +6,29 @@ import {
   IconAward,
   IconBook,
   IconCalendarEvent,
+  IconChevronDown,
+  IconCircleCheck,
   IconClock,
   IconPlayerPlay,
+  IconShieldCheck,
   IconStar,
   IconStarFilled,
   IconUsers,
+  IconVideo,
+  IconWorld,
 } from '@tabler/icons-react';
 import { request, safeHttpsUrl, useLoad } from './api';
 import type { Output } from './api';
 import { getUserInitials } from './components/shell/user-initials';
+import {
+  buildSevenDayScheduleColumns,
+  computeReviewStarHistogram,
+  describeTeacherSpecialty,
+  extractTeacherSpecialtyTags,
+  resolveTeacherYoutubeEmbedUrl,
+  sortTeachersForDiscovery,
+  type TeacherDiscoverySort,
+} from './components/teacher-avatar';
 import {
   getPublicTeacherAvailabilityPreview,
   getPublicTeacherReviews,
@@ -27,6 +41,8 @@ import {
   calendarDate,
   fullDayInTimezone,
   getUserTimezone,
+  midnightInTimezone,
+  timeLabelInTimezone,
   timeRangeInTimezone,
   timezoneDisplayLabel,
 } from './dates';
@@ -316,6 +332,10 @@ export function PublicTeachersPage() {
   const [specialty, setSpecialty] = useState('');
   const [language, setLanguage] = useState('');
   const [minRating, setMinRating] = useState('');
+  const [sortBy, setSortBy] = useState<TeacherDiscoverySort>('default');
+  const [activeTeacherId, setActiveTeacherId] = useState('');
+  const [selectedPreviewDay, setSelectedPreviewDay] = useState('');
+  const viewerTimezone = getUserTimezone();
 
   useEffect(() => {
     document.title = 'Đội ngũ giáo viên · FluentDuo';
@@ -334,7 +354,47 @@ export function PublicTeachersPage() {
     }),
   );
 
-  const items: PublicTeacher[] = loaded.result.state === 'ready' ? loaded.result.data.items : [];
+  const rawItems: PublicTeacher[] = useMemo(
+    () => (loaded.result.state === 'ready' ? loaded.result.data.items : []),
+    [loaded.result],
+  );
+  const items = useMemo(() => sortTeachersForDiscovery(rawItems, sortBy), [rawItems, sortBy]);
+
+  const activeTeacher = items.find((teacher) => teacher.id === activeTeacherId) ?? items[0] ?? null;
+
+  useEffect(() => {
+    if (!activeTeacher) return;
+    if (activeTeacher.id !== activeTeacherId) {
+      setActiveTeacherId(activeTeacher.id);
+    }
+    setSelectedPreviewDay('');
+  }, [activeTeacher, activeTeacherId]);
+
+  const previewLoad = useLoad(
+    activeTeacher ? `public-catalog-preview:${activeTeacher.id}` : 'public-catalog-preview:none',
+    async (signal) => {
+      if (!activeTeacher) return null;
+      try {
+        return await getPublicTeacherAvailabilityPreview(activeTeacher.id, 7, undefined, signal);
+      } catch (caught) {
+        if (signal.aborted) throw caught;
+        return null;
+      }
+    },
+    { retainOnReload: true },
+  );
+
+  const previewData = previewLoad.result.state === 'ready' ? previewLoad.result.data : null;
+  const previewDays = useMemo(
+    () => (previewData ? groupPreviewSlotsByDay(previewData.slots, viewerTimezone) : []),
+    [previewData, viewerTimezone],
+  );
+  const activePreviewDay =
+    previewDays.find((day) => day.dayKey === selectedPreviewDay) ?? previewDays[0] ?? null;
+  const activeEmbedUrl = resolveTeacherYoutubeEmbedUrl(activeTeacher?.intro_video_url);
+  const activeCertifications = activeTeacher
+    ? normalizeTeacherCertifications(activeTeacher.certifications)
+    : [];
 
   return (
     <PublicPage
@@ -351,8 +411,8 @@ export function PublicTeachersPage() {
           </Link>
           <h1 className="public-title">Đội ngũ giáo viên FluentDuo</h1>
           <p className="catalog-lead">
-            Xem chuyên môn, kinh nghiệm giảng dạy, chứng chỉ và đánh giá thực tế từ học viên trước
-            khi đăng ký lộ trình học.
+            So sánh chuyên môn, chứng chỉ, kinh nghiệm và xem trước khung giờ rảnh của từng giáo
+            viên trước khi đặt buổi học thử 1–1 miễn phí.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -408,6 +468,17 @@ export function PublicTeachersPage() {
             <option value="4">Từ 4.0 ★</option>
           </select>
         </Field>
+        <Field id="public-teacher-sort" label="Sắp xếp">
+          <select
+            id="public-teacher-sort"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as TeacherDiscoverySort)}
+          >
+            <option value="default">Mặc định</option>
+            <option value="experience">Kinh nghiệm cao nhất</option>
+            <option value="rating">Đánh giá cao nhất</option>
+          </select>
+        </Field>
       </section>
 
       {loaded.result.state !== 'ready' ? (
@@ -420,81 +491,229 @@ export function PublicTeachersPage() {
       ) : items.length === 0 ? (
         <Empty>Chưa có giáo viên nào phù hợp với bộ lọc hiện tại.</Empty>
       ) : (
-        <div className="catalog-grid">
-          {items.map((teacher) => (
-            <article key={teacher.id} className="catalog-card">
-              <div className="flex flex-col gap-3">
-                <div className="teacher-card-head">
-                  {teacher.avatar_url ? (
-                    <img
-                      src={teacher.avatar_url}
-                      alt={teacher.display_name}
-                      className="teacher-avatar"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <span className="teacher-avatar-fallback" aria-hidden="true">
-                      {initialsOf(teacher.display_name)}
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <h2 className="catalog-card-title">
-                      <Link className="catalog-card-title-link" to={`/giao-vien/${teacher.id}`}>
-                        {teacher.display_name}
-                      </Link>
-                    </h2>
-                    {teacher.headline && (
-                      <p className="text-sm font-semibold text-[var(--lp-action)]">
-                        {teacher.headline}
-                      </p>
+        <div className="teacher-discovery-layout">
+          <div className="teacher-discovery-list">
+            {items.map((teacher) => {
+              const isActive = teacher.id === activeTeacher?.id;
+              const certs = normalizeTeacherCertifications(teacher.certifications).slice(0, 2);
+              const specTags = extractTeacherSpecialtyTags(teacher.specialties, 3);
+              return (
+                <article
+                  key={teacher.id}
+                  data-testid={`public-teacher-card-${teacher.id}`}
+                  className={`teacher-discovery-card${isActive ? ' is-active' : ''}`}
+                  onMouseEnter={() => setActiveTeacherId(teacher.id)}
+                  onFocus={() => setActiveTeacherId(teacher.id)}
+                >
+                  <div>
+                    {teacher.avatar_url ? (
+                      <img
+                        src={teacher.avatar_url}
+                        alt={teacher.display_name}
+                        className="teacher-discovery-photo"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span className="teacher-discovery-photo-fallback" aria-hidden="true">
+                        {initialsOf(teacher.display_name)}
+                      </span>
                     )}
                   </div>
-                </div>
 
-                <div className="catalog-badges">
-                  <span className="catalog-badge">
-                    <IconUsers size={13} aria-hidden="true" />
-                    {teacher.experience_years} năm kinh nghiệm
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <div className="flex flex-col gap-0.5">
+                      <h2 className="catalog-card-title">
+                        <Link className="catalog-card-title-link" to={`/giao-vien/${teacher.id}`}>
+                          {teacher.display_name}
+                        </Link>
+                      </h2>
+                      {teacher.headline && (
+                        <p className="text-sm font-semibold text-[var(--lp-action)]">
+                          {teacher.headline}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="catalog-badges">
+                      <span className="catalog-badge">
+                        <IconUsers size={13} aria-hidden="true" />
+                        {teacher.experience_years} năm kinh nghiệm
+                      </span>
+                      {teacher.languages.map((lang) => (
+                        <span key={lang} className="catalog-badge">
+                          {languageLabel(lang)}
+                        </span>
+                      ))}
+                      {certs.map((cert) => (
+                        <span key={`${cert.title}-${cert.issuer ?? ''}`} className="catalog-badge">
+                          <IconAward size={13} aria-hidden="true" />
+                          {cert.title}
+                        </span>
+                      ))}
+                    </div>
+
+                    {specTags.length > 0 && (
+                      <p className="text-xs font-medium text-[var(--lp-text)]">
+                        Chuyên môn: {specTags.join(' · ')}
+                      </p>
+                    )}
+
+                    <p className="line-clamp-2 text-sm text-[var(--lp-text-muted)]">
+                      {teacher.bio || 'Giáo viên hướng dẫn lộ trình tiếng Anh 1 kèm 1.'}
+                    </p>
+                  </div>
+
+                  <div className="teacher-discovery-aside">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div>
+                        <span className="catalog-price">0 ₫</span>
+                        <span className="block text-xs text-[var(--lp-text-muted)]">
+                          Học thử 1–1 · 60 phút
+                        </span>
+                      </div>
+                      {teacher.avg_rating !== null && (
+                        <span className="catalog-badge catalog-badge-accent">
+                          <IconStarFilled size={13} aria-hidden="true" />
+                          {teacher.avg_rating.toFixed(1)} ({teacher.review_count})
+                        </span>
+                      )}
+                    </div>
+
+                    <Link className="journey-button button-primary" to="/dang-ky">
+                      Đăng ký học
+                      <IconArrowRight size={16} aria-hidden="true" />
+                    </Link>
+                    <Link className="journey-button button-outline" to={`/giao-vien/${teacher.id}`}>
+                      Xem hồ sơ
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {activeTeacher && (
+            <aside
+              className="teacher-preview-sticky"
+              aria-label="Xem nhanh lịch rảnh giảng viên"
+              data-testid="public-teacher-sticky-preview"
+            >
+              <div className="teacher-preview-stage">
+                {activeEmbedUrl ? (
+                  <iframe
+                    src={activeEmbedUrl}
+                    title={`Video giới thiệu giảng viên`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : activeTeacher.avatar_url ? (
+                  <img src={activeTeacher.avatar_url} alt="" loading="lazy" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-3xl font-extrabold text-[var(--lp-text)]">
+                    {initialsOf(activeTeacher.display_name)}
+                  </div>
+                )}
+                <span className="teacher-preview-pill">Học thử 1–1 miễn phí · 0 ₫</span>
+              </div>
+
+              {activeCertifications.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-bold tracking-wide text-[var(--lp-text-muted)] uppercase">
+                    Chứng chỉ xác thực
                   </span>
-                  {teacher.avg_rating !== null && (
-                    <span className="catalog-badge catalog-badge-accent">
-                      <IconStarFilled size={13} aria-hidden="true" />
-                      {teacher.avg_rating.toFixed(1)} ({teacher.review_count})
-                    </span>
-                  )}
-                  {teacher.languages.map((lang) => (
-                    <span key={lang} className="catalog-badge">
-                      {languageLabel(lang)}
-                    </span>
-                  ))}
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeCertifications.map((cert) => (
+                      <span key={`${cert.title}-${cert.year ?? ''}`} className="catalog-badge">
+                        <IconAward size={12} aria-hidden="true" />
+                        {cert.title}
+                        {cert.year ? ` (${cert.year})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--lp-text)]">
+                    <IconCalendarEvent size={15} aria-hidden="true" />
+                    Lịch trống 7 ngày tới
+                  </span>
+                  <span className="text-[11px] text-[var(--lp-text-muted)] tabular-nums">
+                    {timezoneDisplayLabel(viewerTimezone)}
+                  </span>
                 </div>
 
-                {teacher.specialties && (
-                  <p className="text-sm font-medium text-[var(--lp-text)]">
-                    Chuyên môn: {teacher.specialties}
+                {previewLoad.result.state === 'loading' ? (
+                  <p className="text-xs text-[var(--lp-text-muted)]">Đang tải khung giờ trống…</p>
+                ) : previewDays.length > 0 ? (
+                  <>
+                    <div
+                      className="teacher-preview-days"
+                      role="group"
+                      aria-label="Chọn ngày xem trước"
+                    >
+                      {previewDays.slice(0, 5).map((day) => {
+                        const selected = day.dayKey === activePreviewDay?.dayKey;
+                        return (
+                          <button
+                            key={day.dayKey}
+                            type="button"
+                            className="teacher-preview-day-btn"
+                            aria-pressed={selected}
+                            onClick={() => setSelectedPreviewDay(day.dayKey)}
+                          >
+                            {day.dayKey.slice(8, 10)}/{day.dayKey.slice(5, 7)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {activePreviewDay && (
+                      <div className="teacher-preview-slots">
+                        {activePreviewDay.slots.slice(0, 12).map((slot) => (
+                          <span key={slot.starts_at} className="teacher-preview-slot-chip">
+                            {timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-[var(--lp-text-muted)]">
+                    Đăng ký tài khoản để chọn khung giờ rảnh trực tiếp với giảng viên.
                   </p>
                 )}
-
-                <p className="text-sm text-[var(--lp-text-muted)]">
-                  {teacher.bio || 'Giáo viên hướng dẫn lộ trình tiếng Anh 1 kèm 1.'}
-                </p>
               </div>
 
-              <div className="catalog-actions">
-                <Link className="journey-button button-outline" to={`/giao-vien/${teacher.id}`}>
-                  Xem hồ sơ
+              <div className="teacher-preview-actions">
+                <Link className="journey-button button-primary" to="/hoc-thu">
+                  Đặt buổi học thử 0 ₫
+                  <IconArrowRight size={16} aria-hidden="true" />
                 </Link>
-                <Link className="journey-button button-primary" to="/dang-ky">
-                  Đăng ký học
-                  <IconArrowRight size={18} aria-hidden="true" />
+                <Link
+                  className="journey-button button-outline"
+                  to={`/giao-vien/${activeTeacher.id}`}
+                >
+                  Chi tiết &amp; đánh giá
                 </Link>
               </div>
-            </article>
-          ))}
+            </aside>
+          )}
         </div>
       )}
     </PublicPage>
   );
+}
+
+function shortWeekdayInTimezone(dayKey: string, tz: string): string {
+  try {
+    return new Intl.DateTimeFormat('vi-VN', {
+      timeZone: tz,
+      weekday: 'short',
+    }).format(new Date(midnightInTimezone(dayKey, tz)));
+  } catch {
+    return '';
+  }
 }
 
 export function PublicTeacherDetailPage() {
@@ -503,12 +722,14 @@ export function PublicTeacherDetailPage() {
   const [extraReviews, setExtraReviews] = useState<PublicTeacherReviewItem[]>([]);
   const [extraCursor, setExtraCursor] = useState<string | null | undefined>(undefined);
   const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
+  const [scheduleExpanded, setScheduleExpanded] = useState(false);
 
   useEffect(() => {
     document.title = 'Hồ sơ giáo viên · FluentDuo';
     window.scrollTo(0, 0);
     setExtraReviews([]);
     setExtraCursor(undefined);
+    setScheduleExpanded(false);
   }, [id]);
 
   const loaded = useLoad(`public-teacher:${id ?? ''}`, (signal) =>
@@ -539,17 +760,22 @@ export function PublicTeacherDetailPage() {
 
   const teacher = loaded.result.state === 'ready' ? loaded.result.data : undefined;
   const safeVideo = safeHttpsUrl(teacher?.intro_video_url);
+  const introEmbedUrl = resolveTeacherYoutubeEmbedUrl(teacher?.intro_video_url);
   const normalizedCertifications = normalizeTeacherCertifications(teacher?.certifications);
+  const specialtyTags = extractTeacherSpecialtyTags(teacher?.specialties, 8);
   const previewData = previewLoad.result.state === 'ready' ? previewLoad.result.data : null;
   const reviewsData = reviewsLoad.result.state === 'ready' ? reviewsLoad.result.data : null;
   const groupedPreviewDays = previewData
     ? groupPreviewSlotsByDay(previewData.slots, viewerTimezone)
     : [];
+  const sevenDayColumns = buildSevenDayScheduleColumns(groupedPreviewDays);
+  const hasCollapsedSlots = sevenDayColumns.some((col) => col.slots.length > 6);
   const allReviews: PublicTeacherReviewItem[] = (() => {
     const initial = reviewsData?.items ?? [];
     const seen = new Set(initial.map((r) => r.id));
     return [...initial, ...extraReviews.filter((r) => !seen.has(r.id))];
   })();
+  const reviewHistogram = computeReviewStarHistogram(allReviews);
   const reviewsNextCursor =
     extraCursor !== undefined ? extraCursor : (reviewsData?.next_cursor ?? null);
   const syncedAvgRating = reviewsData?.avg_rating ?? teacher?.avg_rating ?? null;
@@ -587,221 +813,475 @@ export function PublicTeacherDetailPage() {
           })}
         />
       ) : (
-        <article className="teacher-detail-card">
-          <div className="flex flex-wrap items-start justify-between gap-6">
-            <div className="teacher-card-head">
-              {teacher.avatar_url ? (
-                <img
-                  src={teacher.avatar_url}
-                  alt={teacher.display_name}
-                  className="teacher-avatar"
-                />
-              ) : (
-                <span className="teacher-avatar-fallback" aria-hidden="true">
-                  {initialsOf(teacher.display_name)}
-                </span>
-              )}
-              <div>
-                <h1 className="public-title">{teacher.display_name}</h1>
-                {teacher.headline && (
-                  <p className="mt-1 text-lg font-semibold text-[var(--lp-action)]">
-                    {teacher.headline}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <Link className="journey-button button-primary" to="/dang-ky">
-              Đăng ký học
-              <IconArrowRight size={18} aria-hidden="true" />
-            </Link>
-          </div>
-
-          <div className="catalog-badges">
-            <span className="catalog-badge">{teacher.experience_years} năm kinh nghiệm</span>
-            <span className="catalog-badge">Múi giờ: {timezoneDisplayLabel(teacher.timezone)}</span>
-            {syncedAvgRating !== null && (
-              <span className="catalog-badge catalog-badge-accent">
-                <StarRatingRow rating={syncedAvgRating} size={13} />
-                <span className="tabular-nums">
-                  {syncedAvgRating.toFixed(1)} · {syncedReviewCount} đánh giá
-                </span>
-              </span>
-            )}
-            {teacher.languages.map((lang) => (
-              <span key={lang} className="catalog-badge">
-                {languageLabel(lang)}
-              </span>
-            ))}
-          </div>
-
-          {teacher.specialties && (
-            <section className="legal-section">
-              <h2>Chuyên môn giảng dạy</h2>
-              <p>{teacher.specialties}</p>
-            </section>
-          )}
-
-          <section className="legal-section">
-            <h2>Giới thiệu</h2>
-            <p className="whitespace-pre-wrap">{teacher.bio || 'Chưa có mô tả chi tiết.'}</p>
-          </section>
-
-          {normalizedCertifications.length > 0 && (
-            <section className="legal-section">
-              <h2>Chứng chỉ chuyên môn</h2>
-              <ul>
-                {normalizedCertifications.map((cert, idx) => (
-                  <li key={`${cert.title}-${idx}`} className="flex items-center gap-2">
-                    <IconAward size={16} aria-hidden="true" />
-                    <span>
-                      <strong>{cert.title}</strong>
-                      {cert.issuer ? ` — ${cert.issuer}` : ''}
-                      {cert.year ? ` (${cert.year})` : ''}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {safeVideo && (
-            <section className="legal-section">
-              <h2>Video giới thiệu</h2>
-              <p>
-                <a
-                  href={safeVideo.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-describedby="intro-video-new-tab"
-                  className="journey-text-link"
-                >
-                  <IconPlayerPlay size={16} aria-hidden="true" />
-                  Xem video giới thiệu ({safeVideo.host})
-                </a>
-                <span id="intro-video-new-tab" className="visually-hidden">
-                  Mở liên kết video trong thẻ mới
-                </span>
-              </p>
-            </section>
-          )}
-
-          <section className="legal-section" data-testid="public-teacher-availability-preview">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <IconCalendarEvent size={18} stroke={1.75} aria-hidden="true" />
-                <h2>Khung giờ trống 7 ngày tới</h2>
-              </div>
-              <span className="text-xs text-[var(--lp-text-muted)] tabular-nums">
-                Hiển thị theo {timezoneDisplayLabel(viewerTimezone)}
-                {previewData ? ` · ${previewData.duration_minutes} phút/buổi` : ''}
-              </span>
-            </div>
-            {previewLoad.result.state === 'loading' ? (
-              <LoadState />
-            ) : groupedPreviewDays.length === 0 ? (
-              <p className="text-sm text-[var(--lp-text-muted)]">
-                Giáo viên hiện chưa mở khung giờ trống nào trong 7 ngày tới. Bạn vẫn có thể đăng ký
-                học để được sắp xếp lịch phù hợp.
-              </p>
-            ) : (
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {groupedPreviewDays.map((group) => (
-                  <div
-                    key={group.dayKey}
-                    className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card/60 p-3.5"
-                  >
-                    <h3 className="m-0 text-sm font-semibold text-[var(--lp-text)]">
-                      {fullDayInTimezone(group.dayKey, viewerTimezone)}
-                    </h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      {group.slots.slice(0, 8).map((slot) => (
-                        <span key={slot.starts_at} className="catalog-badge tabular-nums">
-                          {timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}
-                        </span>
-                      ))}
-                      {group.slots.length > 8 && (
-                        <span className="text-xs text-[var(--lp-text-muted)]">
-                          +{group.slots.length - 8} khung giờ khác
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Link className="journey-button button-primary" to="/hoc-thu">
-                Đặt buổi học thử với lịch này
-                <IconArrowRight size={18} aria-hidden="true" />
-              </Link>
-            </div>
-          </section>
-
-          <section className="legal-section" data-testid="public-teacher-reviews">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2>Đánh giá xác thực từ học viên</h2>
-              {syncedAvgRating !== null && (
-                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--lp-text)] tabular-nums">
-                  <StarRatingRow rating={syncedAvgRating} size={15} />
-                  <span>
-                    {syncedAvgRating.toFixed(1)} / 5 ({syncedReviewCount} đánh giá)
+        <div className="teacher-detail-layout">
+          <article className="teacher-detail-main">
+            {/* 1. Hero & Trust Highlights */}
+            <section className="teacher-detail-hero">
+              <div className="teacher-detail-hero-top">
+                {teacher.avatar_url ? (
+                  <img
+                    src={teacher.avatar_url}
+                    alt={teacher.display_name}
+                    className="teacher-detail-photo"
+                  />
+                ) : (
+                  <span className="teacher-detail-photo-fallback" aria-hidden="true">
+                    {initialsOf(teacher.display_name)}
                   </span>
+                )}
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="public-title m-0">{teacher.display_name}</h1>
+                    <IconCircleCheck
+                      size={22}
+                      className="shrink-0 text-[var(--lp-action)]"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  {teacher.headline && (
+                    <p className="m-0 text-base font-medium leading-relaxed text-[var(--lp-text-muted)]">
+                      {teacher.headline}
+                    </p>
+                  )}
                 </div>
-              )}
-            </div>
-            {reviewsLoad.result.state === 'loading' ? (
-              <LoadState />
-            ) : allReviews.length === 0 ? (
-              <p className="text-sm text-[var(--lp-text-muted)]">
-                Chưa có nhận xét công khai nào từ học viên cho giáo viên này.
+              </div>
+
+              <div className="teacher-detail-highlights">
+                <div className="teacher-detail-highlight-row">
+                  <IconAward
+                    size={20}
+                    className="mt-0.5 text-[var(--lp-action)]"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="m-0 text-sm font-semibold text-[var(--lp-text)]">
+                      {teacher.experience_years} năm kinh nghiệm giảng dạy
+                    </p>
+                    <p className="m-0 text-xs text-[var(--lp-text-muted)]">
+                      {normalizedCertifications.length > 0
+                        ? `${normalizedCertifications.length} chứng chỉ chuyên môn đã được xác thực trên hệ thống.`
+                        : 'Hướng dẫn lộ trình tiếng Anh 1–1 theo khung năng lực CEFR.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="teacher-detail-highlight-row">
+                  <IconShieldCheck
+                    size={20}
+                    className="mt-0.5 text-[var(--lp-action)]"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="m-0 text-sm font-semibold text-[var(--lp-text)]">
+                      Học thử 1–1 miễn phí 0 ₫
+                    </p>
+                    <p className="m-0 text-xs text-[var(--lp-text-muted)]">
+                      Trải nghiệm 60 phút kiểm tra phản xạ giao tiếp và chốt lộ trình học cá nhân
+                      hóa.
+                    </p>
+                  </div>
+                </div>
+                <div className="teacher-detail-highlight-row">
+                  <IconBook
+                    size={20}
+                    className="mt-0.5 text-[var(--lp-action)]"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="m-0 text-sm font-semibold text-[var(--lp-text)]">
+                      Giảng dạy tiếng Anh 1–1 trực tuyến
+                    </p>
+                    <p className="m-0 text-xs text-[var(--lp-text-muted)]">
+                      Phòng học tích hợp video trực tiếp, bảng trắng tương tác và ghi nhận tiến độ
+                      sau buổi học.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 2. About me */}
+            <section className="teacher-detail-section">
+              <h2>Giới thiệu</h2>
+              <p className="m-0 whitespace-pre-wrap text-sm leading-7 text-[var(--lp-text)]">
+                {teacher.bio || 'Chưa có mô tả chi tiết.'}
               </p>
-            ) : (
-              <div className="mt-3 flex flex-col gap-3">
-                <ol className="m-0 flex list-none flex-col gap-3 p-0">
-                  {allReviews.map((review) => (
-                    <li
-                      key={review.id}
-                      className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card/60 p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-[var(--lp-text)]">
-                            {review.reviewer_name}
+            </section>
+
+            {/* 3. I speak */}
+            {teacher.languages.length > 0 && (
+              <section className="teacher-detail-section">
+                <h2>Ngôn ngữ giảng dạy</h2>
+                <div className="teacher-lang-list">
+                  {teacher.languages.map((lang) => {
+                    const lower = lang.toLowerCase();
+                    const roleTag =
+                      lower === 'en'
+                        ? 'Ngôn ngữ giảng dạy'
+                        : lower === 'vi'
+                          ? 'Hỗ trợ giải thích'
+                          : 'Ngôn ngữ giao tiếp';
+                    return (
+                      <div key={lang} className="teacher-lang-item">
+                        <span>{languageLabel(lang)}</span>
+                        <span className="teacher-lang-pill">{roleTag}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* 4. What my students say */}
+            <section className="teacher-detail-section" data-testid="public-teacher-reviews">
+              <h2>Đánh giá xác thực từ học viên</h2>
+              {reviewsLoad.result.state === 'loading' ? (
+                <LoadState />
+              ) : allReviews.length === 0 ? (
+                <p className="m-0 text-sm text-[var(--lp-text-muted)]">
+                  Chưa có nhận xét công khai nào từ học viên cho giáo viên này. Nhận xét chỉ hiển
+                  thị từ học viên đã hoàn thành buổi học 1–1.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-5">
+                  {syncedAvgRating !== null && (
+                    <div className="teacher-review-summary">
+                      <div className="flex flex-col gap-1.5">
+                        <span className="teacher-review-score-big">
+                          {syncedAvgRating.toFixed(1)}
+                        </span>
+                        <StarRatingRow rating={syncedAvgRating} size={16} />
+                        <span className="text-xs text-[var(--lp-text-muted)] tabular-nums">
+                          {syncedReviewCount} đánh giá
+                        </span>
+                      </div>
+                      <div className="teacher-histogram" aria-label="Phân bố điểm đánh giá">
+                        {reviewHistogram.map((bucket) => (
+                          <div key={bucket.star} className="teacher-histogram-row">
+                            <span>{bucket.star}</span>
+                            <div className="teacher-histogram-track">
+                              <div
+                                className="teacher-histogram-fill"
+                                style={{ width: `${bucket.percentage}%` }}
+                              />
+                            </div>
+                            <span className="text-right">({bucket.count})</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <ol className="m-0 grid list-none grid-cols-1 gap-4 p-0 md:grid-cols-2">
+                    {allReviews.map((review) => (
+                      <li
+                        key={review.id}
+                        className="flex flex-col gap-2.5 rounded-xl border border-[var(--lp-border-subtle)] bg-[var(--lp-bg)]/50 p-4"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--lp-navy-mist)] text-xs font-bold text-[var(--lp-text)]"
+                          >
+                            {initialsOf(review.reviewer_name)}
                           </span>
+                          <div className="min-w-0">
+                            <p className="m-0 truncate text-sm font-semibold text-[var(--lp-text)]">
+                              {review.reviewer_name}
+                            </p>
+                            <p className="m-0 text-xs text-[var(--lp-text-muted)] tabular-nums">
+                              {calendarDate(review.created_at)}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
                           <StarRatingRow rating={review.satisfaction} size={13} />
                           <span className="text-xs font-medium text-[var(--lp-text-muted)] tabular-nums">
                             {review.satisfaction}/5 · Phù hợp {review.content_fit}/5
                           </span>
                         </div>
-                        <span className="text-xs text-[var(--lp-text-muted)] tabular-nums">
-                          {calendarDate(review.created_at)}
+                        {review.comment && (
+                          <p className="m-0 whitespace-pre-wrap text-sm leading-relaxed text-[var(--lp-text)]">
+                            {review.comment}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+
+                  {reviewsNextCursor && (
+                    <div>
+                      <button
+                        type="button"
+                        className="journey-button button-outline"
+                        disabled={loadingMoreReviews}
+                        onClick={() => void handleLoadMoreReviews()}
+                      >
+                        {loadingMoreReviews ? 'Đang tải thêm…' : 'Xem thêm đánh giá'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 5. Schedule (7-column Mon–Sun style grid) */}
+            <section
+              className="teacher-detail-section"
+              data-testid="public-teacher-availability-preview"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <IconCalendarEvent size={20} stroke={1.75} aria-hidden="true" />
+                  <h2>Khung giờ trống 7 ngày tới</h2>
+                </div>
+                <span className="text-xs text-[var(--lp-text-muted)] tabular-nums">
+                  {timezoneDisplayLabel(viewerTimezone)}
+                  {previewData ? ` · ${previewData.duration_minutes} phút/buổi` : ''}
+                </span>
+              </div>
+
+              {previewLoad.result.state === 'loading' ? (
+                <LoadState />
+              ) : groupedPreviewDays.length === 0 ? (
+                <p className="m-0 text-sm text-[var(--lp-text-muted)]">
+                  Giáo viên hiện chưa mở khung giờ trống nào trong 7 ngày tới. Bạn vẫn có thể đăng
+                  ký học để được sắp xếp lịch phù hợp.
+                </p>
+              ) : (
+                <>
+                  <div className="teacher-schedule-grid" data-testid="teacher-detail-schedule-grid">
+                    {sevenDayColumns.map((col) => {
+                      const visibleSlots = scheduleExpanded ? col.slots : col.slots.slice(0, 6);
+                      const dayLabel = fullDayInTimezone(col.dayKey, viewerTimezone);
+                      return (
+                        <div
+                          key={col.dayKey}
+                          className={`teacher-schedule-col${col.slots.length > 0 ? ' has-slots' : ''}`}
+                        >
+                          <div className="teacher-schedule-day-head" title={dayLabel}>
+                            <span className="teacher-schedule-weekday">
+                              {shortWeekdayInTimezone(col.dayKey, viewerTimezone)}
+                            </span>
+                            <span className="teacher-schedule-date">
+                              {col.dayKey.slice(8, 10)}/{col.dayKey.slice(5, 7)}
+                            </span>
+                          </div>
+                          {visibleSlots.length === 0 ? (
+                            <span
+                              className="text-xs text-[var(--lp-text-muted)]"
+                              aria-label="Không có khung giờ trống"
+                            >
+                              —
+                            </span>
+                          ) : (
+                            <div
+                              className={`teacher-schedule-col-slots${scheduleExpanded ? ' is-expanded' : ''}`}
+                            >
+                              {visibleSlots.map((slot) => (
+                                <Link
+                                  key={slot.starts_at}
+                                  to="/hoc-thu"
+                                  className="teacher-schedule-slot"
+                                  title={`${dayLabel} · ${timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}`}
+                                >
+                                  {timeLabelInTimezone(slot.starts_at, viewerTimezone)}
+                                </Link>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {hasCollapsedSlots && (
+                    <div className="flex justify-center pt-1">
+                      <button
+                        type="button"
+                        className="journey-button button-outline"
+                        aria-expanded={scheduleExpanded}
+                        onClick={() => setScheduleExpanded((prev) => !prev)}
+                      >
+                        {scheduleExpanded ? 'Thu gọn lịch trống' : 'Xem toàn bộ lịch'}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+
+            {/* 6. Resume / Certifications */}
+            {normalizedCertifications.length > 0 && (
+              <section
+                className="teacher-detail-section"
+                data-testid="teacher-detail-certifications"
+              >
+                <h2>Chứng chỉ &amp; Hồ sơ</h2>
+                <div className="teacher-resume-tabbar">
+                  <span className="teacher-resume-tab">Chứng chỉ chuyên môn</span>
+                </div>
+                <ul className="teacher-resume-list">
+                  {normalizedCertifications.map((cert, idx) => (
+                    <li key={`${cert.title}-${idx}`} className="teacher-resume-row">
+                      <span className="teacher-resume-year">{cert.year ?? 'Đã cấp'}</span>
+                      <div className="flex flex-col gap-0.5">
+                        <strong className="text-sm font-semibold text-[var(--lp-text)]">
+                          {cert.title}
+                        </strong>
+                        {cert.issuer && (
+                          <span className="text-xs text-[var(--lp-text-muted)]">{cert.issuer}</span>
+                        )}
+                        <span className="teacher-verified-pill">
+                          <IconCircleCheck size={15} aria-hidden="true" />
+                          Chứng chỉ đã xác thực
                         </span>
                       </div>
-                      {review.comment && (
-                        <p className="m-0 whitespace-pre-wrap text-sm leading-relaxed text-[var(--lp-text)]">
-                          {review.comment}
-                        </p>
-                      )}
                     </li>
                   ))}
-                </ol>
-                {reviewsNextCursor && (
-                  <div>
-                    <button
-                      type="button"
-                      className="journey-button button-outline"
-                      disabled={loadingMoreReviews}
-                      onClick={() => void handleLoadMoreReviews()}
-                    >
-                      {loadingMoreReviews ? 'Đang tải thêm…' : 'Xem thêm đánh giá'}
-                    </button>
+                </ul>
+              </section>
+            )}
+
+            {/* 7. My specialties */}
+            {teacher.specialties && (
+              <section className="teacher-detail-section" data-testid="teacher-detail-specialties">
+                <h2>Chuyên môn giảng dạy</h2>
+                {specialtyTags.length > 0 ? (
+                  <div className="teacher-specialty-list">
+                    {specialtyTags.map((tag, idx) => (
+                      <details key={tag} className="teacher-specialty-item" open={idx === 0}>
+                        <summary className="teacher-specialty-summary">
+                          <span>{tag}</span>
+                          <IconChevronDown
+                            size={18}
+                            className="teacher-specialty-chevron"
+                            aria-hidden="true"
+                          />
+                        </summary>
+                        <p className="teacher-specialty-body">{describeTeacherSpecialty(tag)}</p>
+                      </details>
+                    ))}
                   </div>
+                ) : (
+                  <p className="m-0 text-sm text-[var(--lp-text)]">{teacher.specialties}</p>
                 )}
+              </section>
+            )}
+          </article>
+
+          {/* Right Sticky Booking Card */}
+          <aside
+            className="teacher-preview-sticky"
+            aria-label="Đặt lịch học với giáo viên"
+            data-testid="public-teacher-detail-sticky"
+          >
+            <div className="teacher-preview-stage">
+              {introEmbedUrl ? (
+                <iframe
+                  src={introEmbedUrl}
+                  title={`Video giới thiệu ${teacher.display_name}`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : teacher.avatar_url ? (
+                <img src={teacher.avatar_url} alt="" loading="lazy" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-3xl font-extrabold text-[var(--lp-text)]">
+                  {initialsOf(teacher.display_name)}
+                </div>
+              )}
+              <span className="teacher-preview-pill">Học thử 1–1 miễn phí · 0 ₫</span>
+            </div>
+
+            {safeVideo && !introEmbedUrl && (
+              <div>
+                <a
+                  href={safeVideo.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-describedby="intro-video-new-tab"
+                  className="journey-text-link text-xs"
+                >
+                  <IconPlayerPlay size={15} aria-hidden="true" />
+                  Xem video giới thiệu ({safeVideo.host})
+                </a>
+                <span id="intro-video-new-tab" className="visually-hidden">
+                  Mở liên kết video trong thẻ mới
+                </span>
               </div>
             )}
-          </section>
-        </article>
+
+            <div className="teacher-detail-sticky-stats">
+              {syncedAvgRating !== null ? (
+                <>
+                  <div className="teacher-detail-stat-cell">
+                    <span className="teacher-detail-stat-value">
+                      <IconStarFilled
+                        size={15}
+                        className="text-[var(--lp-action)]"
+                        aria-hidden="true"
+                      />
+                      {syncedAvgRating.toFixed(1)}
+                    </span>
+                    <span className="teacher-detail-stat-label">{syncedReviewCount} đánh giá</span>
+                  </div>
+                  <div className="teacher-detail-stat-cell">
+                    <span className="teacher-detail-stat-value">
+                      {teacher.experience_years} năm
+                    </span>
+                    <span className="teacher-detail-stat-label">Kinh nghiệm</span>
+                  </div>
+                  <div className="teacher-detail-stat-cell">
+                    <span className="teacher-detail-stat-value">0 ₫</span>
+                    <span className="teacher-detail-stat-label">Học thử 60p</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="teacher-detail-stat-cell">
+                    <span className="teacher-detail-stat-value">
+                      {teacher.experience_years} năm
+                    </span>
+                    <span className="teacher-detail-stat-label">Kinh nghiệm</span>
+                  </div>
+                  <div className="teacher-detail-stat-cell">
+                    <span className="teacher-detail-stat-value">60 phút</span>
+                    <span className="teacher-detail-stat-label">Buổi học 1–1</span>
+                  </div>
+                  <div className="teacher-detail-stat-cell">
+                    <span className="teacher-detail-stat-value">0 ₫</span>
+                    <span className="teacher-detail-stat-label">Buổi học thử</span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="teacher-preview-actions">
+              <Link className="journey-button button-primary" to="/dang-ky">
+                Đăng ký học
+                <IconArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <Link className="journey-button button-outline" to="/hoc-thu">
+                Đặt buổi học thử 0 ₫
+              </Link>
+            </div>
+
+            <div className="teacher-detail-facts">
+              <div className="teacher-detail-fact-item">
+                <IconWorld size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>Múi giờ: {timezoneDisplayLabel(teacher.timezone)}</span>
+              </div>
+              <div className="teacher-detail-fact-item">
+                <IconVideo size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>Lớp trực tuyến 1–1 tích hợp video &amp; bảng trắng</span>
+              </div>
+              <div className="teacher-detail-fact-item">
+                <IconClock size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>Hỗ trợ chọn lịch linh hoạt 7 ngày trong tuần</span>
+              </div>
+            </div>
+          </aside>
+        </div>
       )}
     </PublicPage>
   );

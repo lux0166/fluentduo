@@ -475,7 +475,7 @@ function EnrollCourseModal({
                         </div>
                         {activeDayGroup && (
                           <div
-                            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+                            className="grid max-h-44 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3"
                             role="group"
                             aria-label="Chọn giờ"
                           >
