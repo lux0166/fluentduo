@@ -156,14 +156,13 @@ test('EnrollCourseModal retains error notice and refetches slots/teachers on 409
   });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/student/de-xuat/khoa-hoc');
-  await page.getByRole('button', { name: 'Học thử 1-1 miễn phí' }).click();
+  await page.goto('/student/de-xuat');
 
   // Wait for first slot 09:00–10:00 (02:00 UTC in GMT+7) and second slot 10:00–11:00
   await expect(page.getByRole('button', { name: /^09:00/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^10:00/ })).toBeVisible();
 
-  await page.getByRole('button', { name: /Đặt buổi học thử/ }).click();
+  await page.getByTestId('trial-inline-submit').click();
 
   // Error banner stays visible AND both teachersLoad + slotsLoad refetched with conflicted slot removed
   await expect(page.getByRole('alert')).toBeVisible();

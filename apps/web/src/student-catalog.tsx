@@ -620,12 +620,24 @@ export function StudentCatalogPage({
   const hocThuParam = searchParams.get('hoc-thu');
   const goiParam = searchParams.get('goi');
   const giaoVienParam = searchParams.get('giao-vien');
+  const isPreEnrollmentCatalog = isStudentPreEnrollmentPath(pathname);
 
   useEffect(() => {
     if (result.state !== 'ready') return;
     if (!hocThuParam && !goiParam) return;
     const { items: loadedItems, trial_used: loadedTrialUsed } = result.data.catalog;
     const hasEnrolled = loadedItems.some((c) => c.already_enrolled);
+    if (isPreEnrollmentCatalog && hocThuParam && !goiParam) {
+      if (!loadedTrialUsed) {
+        void navigate(studentPreEnrollmentPath, { replace: true });
+        return;
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete('hoc-thu');
+      next.delete('giao-vien');
+      setSearchParams(next, { replace: true });
+      return;
+    }
     const targetId = hocThuParam ?? goiParam;
     const matchedCourse = loadedItems.find((c) => c.id === targetId && !c.already_enrolled);
     const blockedFreeTrial = Boolean(
@@ -646,7 +658,16 @@ export function StudentCatalogPage({
     next.delete('goi');
     next.delete('giao-vien');
     setSearchParams(next, { replace: true });
-  }, [result, hocThuParam, goiParam, giaoVienParam, searchParams, setSearchParams]);
+  }, [
+    result,
+    hocThuParam,
+    goiParam,
+    giaoVienParam,
+    isPreEnrollmentCatalog,
+    navigate,
+    searchParams,
+    setSearchParams,
+  ]);
 
   if (result.state === 'loading') return <LoadState />;
   if (result.state === 'error') return <LoadState message={result.message} retry={reload} />;
@@ -839,25 +860,41 @@ export function StudentCatalogPage({
                 Học thử 1-1 miễn phí
               </Button>
             ) : canOfferTrial && !isFreeTrialOnly ? (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="rounded-xl font-medium"
-                  onClick={() => setModalTarget({ course, initialRequestKind: 'trial' })}
-                >
-                  Học thử 1-1 miễn phí
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-xl font-medium"
-                  onClick={() => setModalTarget({ course, initialRequestKind: paidRequestKind })}
-                >
-                  Chọn gói học
-                </Button>
-              </>
+              isPreEnrollmentCatalog ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-xl font-medium"
+                    onClick={() => setModalTarget({ course, initialRequestKind: paidRequestKind })}
+                  >
+                    Chọn gói học
+                  </Button>
+                  <Button variant="outline" size="sm" className="rounded-xl font-medium" asChild>
+                    <Link to={studentPreEnrollmentPath}>Học thử 1-1 miễn phí</Link>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-xl font-medium"
+                    onClick={() => setModalTarget({ course, initialRequestKind: 'trial' })}
+                  >
+                    Học thử 1-1 miễn phí
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-xl font-medium"
+                    onClick={() => setModalTarget({ course, initialRequestKind: paidRequestKind })}
+                  >
+                    Chọn gói học
+                  </Button>
+                </>
+              )
             ) : (
               <Button
                 type="button"
@@ -878,7 +915,7 @@ export function StudentCatalogPage({
   return (
     <div className="flex flex-col gap-5" data-testid="student-catalog-page">
       <Heading
-        title="Khóa học & Học thử 1-1"
+        title={isPreEnrollmentCatalog ? 'Khóa học 1–1 chính thức' : 'Khóa học & Học thử 1-1'}
         description={resolveCatalogHeaderDescription(trialUsed)}
         aside={
           <div className="flex flex-wrap gap-2">
@@ -942,22 +979,49 @@ export function StudentCatalogPage({
         <Empty>Hiện chưa có khóa học nào mở ghi danh.</Empty>
       ) : (
         <>
-          {freeTrialCourses.length > 0 && (
-            <section className="flex flex-col gap-3" aria-label="Gói học thử 1-1 miễn phí">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold text-foreground">
-                  Trải nghiệm học thử 1–1 miễn phí (0 ₫)
-                </h2>
-                <span className="text-xs text-muted-foreground">
-                  {trialUsed
-                    ? 'Bạn đã sử dụng quyền lợi 1 buổi học thử 1–1 miễn phí.'
-                    : 'Mỗi học viên được tặng 1 buổi học thử 1–1 miễn phí (0 ₫).'}
-                </span>
+          {isPreEnrollmentCatalog ? (
+            !trialUsed && freeTrialCourses.length > 0 ? (
+              <div
+                data-testid="catalog-trial-redirect-banner"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-learner-accent-soft px-4 py-3.5"
+              >
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-semibold text-foreground">
+                    Chưa sẵn sàng chọn gói dài hạn? Bạn có 1 buổi học thử 1–1 miễn phí (0 ₫)
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    So sánh giáo viên, xem hồ sơ chi tiết và chọn khung giờ trực tiếp tại trang Đề
+                    xuất.
+                  </span>
+                </div>
+                <Button variant="outline" size="sm" className="rounded-xl font-semibold" asChild>
+                  <Link to={studentPreEnrollmentPath}>Chọn giáo viên học thử</Link>
+                </Button>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {freeTrialCourses.map(renderCourseCard)}
-              </div>
-            </section>
+            ) : trialUsed && freeTrialCourses.length > 0 ? (
+              <p className="m-0 text-xs text-muted-foreground">
+                Bạn đã sử dụng quyền lợi 1 buổi học thử 1–1 miễn phí. Hãy chọn gói học chính thức
+                phù hợp bên dưới.
+              </p>
+            ) : null
+          ) : (
+            freeTrialCourses.length > 0 && (
+              <section className="flex flex-col gap-3" aria-label="Gói học thử 1-1 miễn phí">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold text-foreground">
+                    Trải nghiệm học thử 1–1 miễn phí (0 ₫)
+                  </h2>
+                  <span className="text-xs text-muted-foreground">
+                    {trialUsed
+                      ? 'Bạn đã sử dụng quyền lợi 1 buổi học thử 1–1 miễn phí.'
+                      : 'Mỗi học viên được tặng 1 buổi học thử 1–1 miễn phí (0 ₫).'}
+                  </span>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {freeTrialCourses.map(renderCourseCard)}
+                </div>
+              </section>
+            )
           )}
 
           {paidCourses.length > 0 && (

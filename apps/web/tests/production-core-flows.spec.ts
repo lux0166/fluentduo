@@ -392,7 +392,7 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
   await expect(preNav.getByRole('link')).toHaveCount(2);
   await expect(preNav.getByRole('link', { name: 'Đề xuất', exact: true })).toBeVisible();
   await expect(preNav.getByRole('link', { name: 'Lộ trình', exact: true })).toHaveCount(0);
-  await expect(preNav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
+  await expect(preNav.getByRole('link', { name: 'Khóa học', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toHaveCount(0);
   await expect(page.getByTestId('personalized-curriculum-card')).toHaveCount(0);
 
@@ -402,10 +402,10 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
   await page.getByLabel('Trình độ hiện tại').selectOption('B1');
   await expect(page.getByText(/Chặng 3: Phản biện tình huống · Bài 9/)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Học thử 1-1 miễn phí' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Giáo viên phụ trách').selectOption(teacherId);
-  await dialog.getByRole('button', { name: /Đặt buổi học thử/ }).click();
+  await page.getByRole('link', { name: 'Học thử 1-1 miễn phí' }).click();
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
+  await page.getByTestId(`trial-teacher-option-${teacherId}`).click();
+  await page.getByTestId('trial-inline-submit').click();
 
   await expect(page).toHaveURL(new RegExp(`/student/lich-hoc\\?ho-so=${enrollmentId}&dat=1$`));
   expect(submittedBody).toEqual({

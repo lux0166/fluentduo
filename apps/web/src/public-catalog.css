@@ -869,11 +869,11 @@
   margin-top: 0.3rem;
   font-size: 0.78rem;
   font-weight: 600;
-  color: #0f766e;
+  color: #c2410c;
 }
 
 .dark .fd-public .teacher-verified-pill {
-  color: #5eead4;
+  color: #fdba74;
 }
 
 /* Specialties Accordion */

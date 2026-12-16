@@ -50,6 +50,7 @@ import {
   studentPreEnrollmentCatalogPath,
   studentPreEnrollmentPath,
   studentPreEnrollmentRoadmapPath,
+  studentPreEnrollmentTeacherPath,
   useStudentEnrollmentGate,
 } from '../src/student-enrollment-gate';
 import {
@@ -730,6 +731,14 @@ test('student-enrollment-gate path helpers resolve pre-enrollment and enrolled r
   );
   assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/lo-trinh'), studentPreEnrollmentPath);
   assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/khoa-hoc', '?hoc-thu=trial-1'), null);
+  assert.equal(
+    resolvePreEnrollmentRedirect(studentPreEnrollmentTeacherPath('teacher-42'), ''),
+    null,
+  );
+  assert.equal(
+    studentPreEnrollmentTeacherPath('teacher-42'),
+    '/student/de-xuat/giao-vien/teacher-42',
+  );
   assert.equal(resolvePreEnrollmentRedirect('/student/de-xuat/foo'), studentPreEnrollmentPath);
   assert.equal(resolvePreEnrollmentRedirect('/student/khoa-hoc'), studentPreEnrollmentCatalogPath);
   assert.equal(

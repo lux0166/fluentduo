@@ -9,6 +9,7 @@ import { cn } from './lib/utils';
 import {
   studentPreEnrollmentCatalogPath,
   studentPreEnrollmentPath,
+  studentPreEnrollmentTeacherBasePath,
 } from './student-enrollment-gate';
 import { StudentStartPanel } from './trial-offer-cta';
 import { Brand, LoadState, Notice } from './ui';
@@ -17,9 +18,15 @@ const StudentCatalogPage = lazy(() =>
   import('./student-catalog').then((module) => ({ default: module.StudentCatalogPage })),
 );
 
+const StudentTeacherDetailPage = lazy(() =>
+  import('./student-teacher-detail').then((module) => ({
+    default: module.StudentTeacherDetailPage,
+  })),
+);
+
 const preEnrollmentNavItems = [
   [studentPreEnrollmentPath, 'Đề xuất'],
-  [studentPreEnrollmentCatalogPath, 'Khóa học & Học thử'],
+  [studentPreEnrollmentCatalogPath, 'Khóa học'],
 ] as const;
 
 const accountItemClass =
@@ -143,14 +150,18 @@ export function StudentPreEnrollmentPage({
                 key={to}
                 to={to}
                 end={to === studentPreEnrollmentPath}
-                className={({ isActive }) =>
-                  cn(
+                className={({ isActive }) => {
+                  const active =
+                    isActive ||
+                    (to === studentPreEnrollmentPath &&
+                      pathname.startsWith(studentPreEnrollmentTeacherBasePath + '/'));
+                  return cn(
                     'inline-flex min-h-11 items-center rounded-full px-3 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring sm:px-3.5 sm:text-[0.8125rem]',
-                    isActive
+                    active
                       ? 'bg-learner-accent-soft font-semibold text-[color:var(--learner-accent-ink)]'
                       : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
-                  )
-                }
+                  );
+                }}
               >
                 {label}
               </NavLink>
@@ -196,6 +207,10 @@ export function StudentPreEnrollmentPage({
                   catalogPath={studentPreEnrollmentCatalogPath}
                 />
               }
+            />
+            <Route
+              path={studentPreEnrollmentTeacherBasePath + '/:teacherId'}
+              element={<StudentTeacherDetailPage userId={user.id} />}
             />
             <Route
               path={studentPreEnrollmentCatalogPath}

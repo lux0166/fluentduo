@@ -383,6 +383,29 @@ html[data-learner-theme='dark'] body:has([data-workspace-shell='pre-enrollment']
   background-image: none;
 }
 
+/* Pre-enrollment discovery, teacher detail & catalog shell uses Brand Orange (no green/teal) */
+[data-workspace-shell='pre-enrollment'] {
+  --background: #faf8f5;
+  --primary: #c2410c;
+  --primary-foreground: #ffffff;
+  --ring: #c2410c;
+  --fd-color-focus: #c2410c;
+  --fd-color-accent: #c2410c;
+  --fd-color-accent-text: #9a3412;
+  --fd-color-accent-soft: #fff7ed;
+  --learner-accent-soft: #fff7ed;
+  --learner-accent-ink: #9a3412;
+  --learner-accent-border: #fed7aa;
+  --learner-teal: #c2410c;
+  --learner-teal-soft: #ffedd5;
+  --brand-navy: #c2410c;
+  --brand-coral: #c2410c;
+  --status-info-bg: #fff7ed;
+  --status-info-fg: #9a3412;
+  --status-info-border: #fed7aa;
+  --fd-shadow-primary: 0 1px 2px rgb(194 65 12 / 0.22);
+}
+
 html[data-learner-theme='dark'] [data-workspace-shell='learner'],
 html[data-learner-theme='dark'] [data-workspace-shell='pre-enrollment'] {
   --background: #0d0e0d;
@@ -484,6 +507,31 @@ html[data-learner-theme='dark'] [data-workspace-shell='pre-enrollment'] {
   background-image: radial-gradient(
     60% 42% at 52% 0%,
     rgb(92 130 68 / 0.14) 0%,
+    rgb(13 14 13 / 0) 72%
+  );
+}
+
+html[data-learner-theme='dark'] [data-workspace-shell='pre-enrollment'] {
+  --primary: #fb923c;
+  --primary-foreground: #1c1008;
+  --ring: #fb923c;
+  --fd-color-focus: #fb923c;
+  --fd-color-accent: #fb923c;
+  --fd-color-accent-text: #fed7aa;
+  --fd-color-accent-soft: #2c1608;
+  --learner-accent-soft: #2c1608;
+  --learner-accent-ink: #fed7aa;
+  --learner-accent-border: #7c2d12;
+  --learner-teal: #fb923c;
+  --learner-teal-soft: #2c1608;
+  --brand-navy: #fb923c;
+  --brand-coral: #ff7856;
+  --status-info-bg: #2c1608;
+  --status-info-fg: #fed7aa;
+  --status-info-border: #7c2d12;
+  background-image: radial-gradient(
+    60% 42% at 52% 0%,
+    rgb(251 146 60 / 0.08) 0%,
     rgb(13 14 13 / 0) 72%
   );
 }

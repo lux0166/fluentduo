@@ -660,7 +660,7 @@ test('direct post-assessment landing opens standalone /student/de-xuat with 1x d
   await expect(nav.getByRole('link')).toHaveCount(2);
   await expect(nav.getByRole('link', { name: 'Đề xuất', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Lộ trình', exact: true })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: 'Khóa học & Học thử', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Khóa học', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toHaveCount(0);
 
   // Minimal AccountDropdown: only Đổi mật khẩu, Giới thiệu FluentDuo, Đăng xuất; portaled content keeps zero learner shell leakage
@@ -881,7 +881,7 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
   // Stale-while-revalidate regression: advancing past 30s TTL must never freeze on loading spinner during SPA navigation
   await page
     .getByTestId('pre-enrollment-nav')
-    .getByRole('link', { name: 'Khóa học & Học thử', exact: true })
+    .getByRole('link', { name: 'Khóa học', exact: true })
     .click();
   await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
   await page.evaluate(() => {
@@ -896,12 +896,12 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
   await expect(page.getByText('Đang kiểm tra trạng thái hồ sơ học…')).toHaveCount(0);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
 
-  // Deep link /student/khoa-hoc?hoc-thu=... redirects to /student/de-xuat/khoa-hoc preserving param & auto-opening trial modal
+  // Deep link /student/khoa-hoc?hoc-thu=... redirects cleanly to /student/de-xuat Master–Detail trial flow (no redundant trial modal)
   await page.goto(`/student/khoa-hoc?hoc-thu=${trialCourseId}`);
-  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
+  await expect(page).toHaveURL(/\/student\/de-xuat$/);
   await expectStandalonePreEnrollmentShell(page);
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('trial-offer-card')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Deep link /student/khoa-hoc?goi=... redirects to /student/de-xuat/khoa-hoc preserving paid package param
   await page.goto(`/student/khoa-hoc?goi=${paidCourseId}`);
@@ -927,15 +927,19 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
   await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
   await expectStandalonePreEnrollmentShell(page);
   await expect(page.getByTestId('personalized-curriculum-card')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Đã dùng lượt học thử' })).toBeDisabled();
+  await expect(
+    page.getByText('Bạn đã sử dụng quyền lợi 1 buổi học thử 1–1 miễn phí.', { exact: false }),
+  ).toBeVisible();
   const paidEnrollBtn = page.getByRole('button', { name: 'Đăng ký học' });
   await expect(paidEnrollBtn).toBeVisible();
   await expect(paidEnrollBtn).toBeEnabled();
 
-  // Deep link ?hoc-thu=<free-course-id> when trial_used=true must redirect to standalone catalog and NOT open checkout modal
+  // Deep link ?hoc-thu=<free-course-id> when trial_used=true must stay on standalone catalog and NOT open checkout modal
   await page.goto(`/student/khoa-hoc?hoc-thu=${trialCourseId}`);
   await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
-  await expect(page.getByRole('button', { name: 'Đã dùng lượt học thử' })).toBeDisabled();
+  await expect(
+    page.getByText('Bạn đã sử dụng quyền lợi 1 buổi học thử 1–1 miễn phí.', { exact: false }),
+  ).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Case (d): framework === null -> clean fallback card renders alongside trial offer card on /student/de-xuat
@@ -2073,4 +2077,202 @@ test('V3 trial user regressions: free trial billing, early classroom wait, unifi
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(mobileOverflow).toBe(false);
+});
+
+test('in-shell /student/de-xuat/giao-vien/:id renders Brand Orange 2-column sticky detail, selects 7-col slot, and books trial directly without leaving student shell', async ({
+  page,
+}) => {
+  let enrolled = false;
+  const bookedPayloads: Array<Record<string, unknown>> = [];
+  const slotAStart = new Date(Date.now() + 28 * 3_600_000);
+  const slotAEnd = new Date(slotAStart.getTime() + 3_600_000);
+  const slotBStart = new Date(Date.now() + 52 * 3_600_000);
+  const slotBEnd = new Date(slotBStart.getTime() + 3_600_000);
+  const slotBId = '00000000-0000-4000-8000-000000000899';
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path === '/api/v1/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (path === '/api/v1/enrollments') {
+      return route.fulfill({
+        json: {
+          items: enrolled
+            ? [
+                {
+                  id: '00000000-0000-4000-8000-000000000777',
+                  student_id: studentId,
+                  mentor_id: matchedTeacherId,
+                  course_id: trialCourseId,
+                  course_title_snapshot: 'Học thử 1-1 miễn phí',
+                  package_units_snapshot: 1,
+                  agreed_price_vnd: 0,
+                  onboarding_policy_snapshot: 'flexible',
+                  onboarding_status: 'not_applicable',
+                  status: 'active',
+                  version: 1,
+                  created_at: '2026-10-01T00:00:00Z',
+                  student_display_name: studentUser.display_name,
+                  mentor_display_name: 'Cô Lan Anh',
+                },
+              ]
+            : [],
+          next_cursor: null,
+        },
+      });
+    }
+    if (path === '/api/v1/student/first-conversation') {
+      return route.fulfill({
+        json: {
+          available: true,
+          step: 'completed',
+          offer_pending: false,
+          answers: { goal: 'work' },
+          goal_hint: null,
+          guidance: null,
+          proposal: {
+            headline: 'Giao tiếp công việc A2 → B1',
+            reason: 'Đề xuất theo đầu vào.',
+            activities: [],
+          },
+          version: 4,
+          assessment_enabled: true,
+          assessment_mode: 'full',
+          assessment_satisfied: true,
+          assessment_revision: 1,
+          assessment_pending: false,
+          assessment_consent: false,
+          stage1_framework_id: frameworkId,
+        },
+      });
+    }
+    if (path === '/api/v1/student/catalog') {
+      return route.fulfill({ json: makeCatalog({ trialUsed: false }) });
+    }
+    if (path === '/api/v1/student/pce/roadmap') {
+      return route.fulfill({ json: makeSampleRoadmap(null) });
+    }
+    if (path === '/api/v1/teachers') {
+      return route.fulfill({ json: makeTeachers() });
+    }
+    if (path === `/api/v1/public/teachers/${matchedTeacherId}`) {
+      return route.fulfill({
+        json: {
+          id: matchedTeacherId,
+          display_name: 'Cô Lan Anh',
+          headline: 'Giảng viên Business English & A2–B2',
+          bio: '7 năm hướng dẫn giao tiếp công việc 1–1 thực chiến.',
+          specialties: 'Tiếng Anh công việc, Phỏng vấn, Giao tiếp',
+          experience_years: 7,
+          languages: ['vi', 'en'],
+          certifications: [{ title: 'CELTA', issuer: 'Cambridge', year: 2021 }, 'IELTS 8.5'],
+          intro_video_url: null,
+          avatar_url: null,
+          timezone: 'Asia/Ho_Chi_Minh',
+          avg_rating: 4.9,
+          review_count: 2,
+          created_at: '2026-10-01T00:00:00Z',
+        },
+      });
+    }
+    if (path === `/api/v1/public/teachers/${matchedTeacherId}/reviews`) {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: 'rev-1',
+              reviewer_name: 'Học viên A',
+              satisfaction: 5,
+              content_fit: 5,
+              comment: 'Cô sửa phát âm rất rõ và bám sát tình huống công việc.',
+              created_at: '2026-12-01T00:00:00Z',
+            },
+          ],
+          next_cursor: null,
+          avg_rating: 4.9,
+          review_count: 2,
+        },
+      });
+    }
+    if (path === '/api/v1/lesson-slots') {
+      return route.fulfill({
+        json: [
+          {
+            availability_id: slotId,
+            teacher_id: matchedTeacherId,
+            starts_at: slotAStart.toISOString(),
+            ends_at: slotAEnd.toISOString(),
+          },
+          {
+            availability_id: slotBId,
+            teacher_id: matchedTeacherId,
+            starts_at: slotBStart.toISOString(),
+            ends_at: slotBEnd.toISOString(),
+          },
+        ],
+      });
+    }
+    if (path === '/api/v1/student/enrollment-request' && req.method() === 'POST') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      bookedPayloads.push(body);
+      enrolled = true;
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: '00000000-0000-4000-8000-000000000778',
+          enrollment_id: '00000000-0000-4000-8000-000000000777',
+          booked_lesson_id: '00000000-0000-4000-8000-000000000779',
+          request_kind: 'trial',
+          status: 'approved',
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/student/de-xuat');
+  await expectStandalonePreEnrollmentShell(page);
+
+  // Confirm Brand Orange primary token (no green/teal) on pre-enrollment shell
+  const primaryBg = await page.getByTestId('trial-inline-submit').evaluate((el) => {
+    return getComputedStyle(el).backgroundColor;
+  });
+  expect(primaryBg).toBe('rgb(194, 65, 12)');
+
+  // Click Xem hồ sơ chi tiết -> stays inside student pre-enrollment shell at /student/de-xuat/giao-vien/:id
+  await page.getByTestId('trial-sticky-view-profile').click();
+  await expect(page).toHaveURL(new RegExp(`/student/de-xuat/giao-vien/${matchedTeacherId}$`));
+  await expectStandalonePreEnrollmentShell(page);
+  await expect(page.getByTestId('student-teacher-detail-page')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cô Lan Anh' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Đăng ký học' })).toHaveCount(0);
+  await expect(page.getByTestId('student-detail-schedule-grid')).toBeVisible();
+  await expect(page.getByTestId('student-teacher-detail-certifications')).toContainText('CELTA');
+  await expect(page.getByTestId('student-teacher-detail-specialties')).toContainText(
+    'Tiếng Anh công việc',
+  );
+
+  // Pick second slot directly inside 7-col grid and book trial from sticky card
+  const slotButtons = page.getByTestId('student-detail-schedule-slot');
+  await expect(slotButtons).toHaveCount(2);
+  await slotButtons.nth(1).click();
+  await expect(slotButtons.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('student-detail-book-trial').click();
+
+  await expect(page).toHaveURL(/\/student$/);
+  expect(bookedPayloads).toEqual([
+    {
+      course_id: trialCourseId,
+      mentor_id: matchedTeacherId,
+      request_kind: 'trial',
+      initial_slot: {
+        availability_id: slotBId,
+        starts_at: slotBStart.toISOString(),
+      },
+    },
+  ]);
 });

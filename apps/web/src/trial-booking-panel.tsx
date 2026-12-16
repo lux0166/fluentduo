@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { IconArrowRight, IconAward, IconExternalLink, IconRefresh } from '@tabler/icons-react';
+import { IconArrowRight, IconAward, IconRefresh } from '@tabler/icons-react';
 import { collectPages, request, useAction, useLoad } from './api';
 import type { Output, Slot } from './api';
 import { loadScheduleLimits, resolveSlotQueryRangeMs } from './availability-data';
@@ -13,7 +13,7 @@ import {
 } from './dates';
 import { invalidateFirstConversationCache } from './first-conversation-data';
 import { invalidateStudentPceRoadmapCache } from './pce/pce-data';
-import { markStudentEnrolled } from './student-enrollment-gate';
+import { markStudentEnrolled, studentPreEnrollmentTeacherPath } from './student-enrollment-gate';
 import {
   TICKET_STATUS_LABELS,
   TICKET_STATUS_VARIANT,
@@ -293,7 +293,6 @@ export function InlineTrialBookingPanel({
   placement: PlacementTarget;
 }) {
   const navigate = useNavigate();
-  const newTabHintId = useId();
   const durationMinutes = offer.course.lesson_duration_minutes ?? 60;
   const viewerTimezone = getUserTimezone();
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
@@ -666,85 +665,90 @@ export function InlineTrialBookingPanel({
                         metaItems.push(languagesText);
                       }
                       return (
-                        <button
+                        <div
                           key={teacher.id}
-                          type="button"
-                          disabled={action.busy || noSlots}
-                          aria-pressed={isSelected}
-                          data-testid={`trial-teacher-option-${teacher.id}`}
-                          onClick={() => {
-                            setSelectedTeacherId(teacher.id);
-                            setSelectedDay('');
-                            setSelectedSlotKey('');
-                            action.clearError();
-                          }}
                           className={cn(
-                            'flex min-h-11 w-full shrink-0 min-w-0 cursor-pointer flex-col gap-3.5 rounded-xl border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 sm:flex-row sm:items-start',
+                            'flex w-full shrink-0 min-w-0 flex-col gap-3 rounded-xl border p-4 transition-colors sm:flex-row sm:items-stretch',
                             isSelected
-                              ? 'border-primary bg-learner-accent-soft/45 text-foreground ring-1 ring-primary/25'
+                              ? 'border-primary bg-learner-accent-soft/55 text-foreground ring-1 ring-primary/25'
                               : 'border-border bg-card text-foreground hover:border-primary/45 hover:bg-muted/35',
+                            noSlots && 'opacity-55',
                           )}
                         >
-                          <TeacherAvatar
-                            name={teacher.display_name}
-                            avatarUrl={teacher.avatar_url}
-                            size="xl"
-                          />
+                          <button
+                            type="button"
+                            disabled={action.busy || noSlots}
+                            aria-pressed={isSelected}
+                            data-testid={`trial-teacher-option-${teacher.id}`}
+                            onClick={() => {
+                              setSelectedTeacherId(teacher.id);
+                              setSelectedDay('');
+                              setSelectedSlotKey('');
+                              action.clearError();
+                            }}
+                            className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col gap-3.5 text-left focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed sm:flex-row sm:items-start"
+                          >
+                            <TeacherAvatar
+                              name={teacher.display_name}
+                              avatarUrl={teacher.avatar_url}
+                              size="xl"
+                            />
 
-                          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-base font-semibold text-foreground">
-                                {teacher.display_name}
-                              </span>
-                              {matched && (
-                                <span className="shrink-0 rounded-full bg-learner-accent-soft px-2 py-0.5 text-[11px] font-semibold text-[color:var(--learner-accent-ink)]">
-                                  Phù hợp
+                            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-base font-semibold text-foreground">
+                                  {teacher.display_name}
+                                </span>
+                                {matched && (
+                                  <span className="shrink-0 rounded-full bg-learner-accent-soft px-2 py-0.5 text-[11px] font-semibold text-[color:var(--learner-accent-ink)]">
+                                    Phù hợp
+                                  </span>
+                                )}
+                              </div>
+
+                              {teacher.headline && (
+                                <span className="line-clamp-1 text-xs font-semibold text-primary">
+                                  {teacher.headline}
+                                </span>
+                              )}
+
+                              {metaItems.length > 0 && (
+                                <span className="text-xs text-muted-foreground tabular-nums">
+                                  {metaItems.join(' · ')}
+                                </span>
+                              )}
+
+                              {(certs.length > 0 || tags.length > 0) && (
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {certs.map((cert) => (
+                                    <span
+                                      key={`${cert.title}-${cert.issuer ?? ''}`}
+                                      className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/8 px-2 py-0.5 text-[11px] font-semibold text-foreground"
+                                    >
+                                      <IconAward size={12} aria-hidden="true" />
+                                      {cert.title}
+                                    </span>
+                                  ))}
+                                  {tags.map((tag) => (
+                                    <span
+                                      key={tag}
+                                      className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                    >
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              {teacher.bio && (
+                                <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                                  {teacher.bio}
                                 </span>
                               )}
                             </div>
+                          </button>
 
-                            {teacher.headline && (
-                              <span className="line-clamp-1 text-xs font-semibold text-primary">
-                                {teacher.headline}
-                              </span>
-                            )}
-
-                            {metaItems.length > 0 && (
-                              <span className="text-xs text-muted-foreground tabular-nums">
-                                {metaItems.join(' · ')}
-                              </span>
-                            )}
-
-                            {(certs.length > 0 || tags.length > 0) && (
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                {certs.map((cert) => (
-                                  <span
-                                    key={`${cert.title}-${cert.issuer ?? ''}`}
-                                    className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/8 px-2 py-0.5 text-[11px] font-semibold text-foreground"
-                                  >
-                                    <IconAward size={12} aria-hidden="true" />
-                                    {cert.title}
-                                  </span>
-                                ))}
-                                {tags.map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                                  >
-                                    {tag}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {teacher.bio && (
-                              <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                                {teacher.bio}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex shrink-0 flex-row items-center justify-between gap-2 border-t border-border pt-2.5 sm:w-36 sm:flex-col sm:items-end sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3.5">
+                          <div className="flex shrink-0 flex-row items-center justify-between gap-2 border-t border-border pt-2.5 sm:w-36 sm:flex-col sm:items-stretch sm:justify-between sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3.5">
                             <div className="flex flex-col sm:items-end">
                               <span className="text-base font-bold text-foreground tabular-nums">
                                 0 ₫
@@ -768,18 +772,34 @@ export function InlineTrialBookingPanel({
                               )}
                             </div>
 
-                            <span
-                              className={cn(
-                                'inline-flex items-center rounded-lg px-2.5 py-1.5 text-xs font-semibold',
-                                isSelected
-                                  ? 'bg-primary text-primary-foreground'
-                                  : 'border border-border bg-card text-foreground',
-                              )}
-                            >
-                              {isSelected ? 'Đang chọn' : 'Chọn lịch'}
-                            </span>
+                            <div className="flex flex-row items-center gap-1.5 sm:flex-col sm:items-stretch">
+                              <button
+                                type="button"
+                                disabled={action.busy || noSlots}
+                                onClick={() => {
+                                  setSelectedTeacherId(teacher.id);
+                                  setSelectedDay('');
+                                  setSelectedSlotKey('');
+                                  action.clearError();
+                                }}
+                                className={cn(
+                                  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
+                                  isSelected
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'border border-border bg-card text-foreground hover:border-primary/45 hover:bg-learner-accent-soft',
+                                )}
+                              >
+                                {isSelected ? 'Đang chọn' : 'Chọn lịch'}
+                              </button>
+                              <Link
+                                to={studentPreEnrollmentTeacherPath(teacher.id)}
+                                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-learner-accent-soft hover:text-[color:var(--learner-accent-ink)] focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                Xem hồ sơ
+                              </Link>
+                            </div>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -845,18 +865,13 @@ export function InlineTrialBookingPanel({
                           </div>
                         )}
                         <Link
-                          to={`/giao-vien/${selectedTeacher.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-describedby={newTabHintId}
-                          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                          to={studentPreEnrollmentTeacherPath(selectedTeacher.id)}
+                          data-testid="trial-sticky-view-profile"
+                          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-learner-accent-soft hover:text-[color:var(--learner-accent-ink)] focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span>Xem hồ sơ chi tiết</span>
-                          <IconExternalLink size={14} aria-hidden="true" />
+                          <IconArrowRight size={14} aria-hidden="true" />
                         </Link>
-                        <span id={newTabHintId} className="sr-only">
-                          Mở trong tab mới
-                        </span>
                       </div>
                     );
                   })()}

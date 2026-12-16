@@ -9,6 +9,11 @@ import {
 export const studentPreEnrollmentPath = '/student/de-xuat';
 export const studentPreEnrollmentRoadmapPath = studentPreEnrollmentPath + '/lo-trinh';
 export const studentPreEnrollmentCatalogPath = studentPreEnrollmentPath + '/khoa-hoc';
+export const studentPreEnrollmentTeacherBasePath = studentPreEnrollmentPath + '/giao-vien';
+
+export function studentPreEnrollmentTeacherPath(teacherId: string): string {
+  return studentPreEnrollmentTeacherBasePath + '/' + encodeURIComponent(teacherId);
+}
 
 function normalizePath(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith('/')) {
@@ -41,6 +46,9 @@ export function resolvePreEnrollmentRedirect(pathname: string, search = ''): str
     return hasCatalogOfferParams(qs) ? studentPreEnrollmentCatalogPath + qs : null;
   }
   if (clean === studentPreEnrollmentCatalogPath) {
+    return null;
+  }
+  if (clean.startsWith(studentPreEnrollmentTeacherBasePath + '/')) {
     return null;
   }
   if (clean === '/student/khoa-hoc' || clean === '/student/mua-buoi-dau') {
