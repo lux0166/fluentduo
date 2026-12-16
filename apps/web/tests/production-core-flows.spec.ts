@@ -404,8 +404,9 @@ test('learner catalog recommends starting lesson by CEFR and starts free 1-1 tri
 
   await page.getByRole('link', { name: 'Học thử 1-1 miễn phí' }).click();
   await expect(page).toHaveURL(/\/student\/de-xuat$/);
-  await page.getByTestId(`trial-teacher-option-${teacherId}`).click();
-  await page.getByTestId('trial-inline-submit').click();
+  await page.getByTestId(`trial-teacher-book-btn-${teacherId}`).click();
+  await expect(page.getByTestId('book-trial-slot-modal')).toBeVisible();
+  await page.getByTestId('trial-popup-confirm').click();
 
   await expect(page).toHaveURL(new RegExp(`/student/lich-hoc\\?ho-so=${enrollmentId}&dat=1$`));
   expect(submittedBody).toEqual({

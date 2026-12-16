@@ -460,13 +460,13 @@ test('proposal CTA completes onboarding via PATCH, opens preselected 1-unit tria
   await expect(trialPanel.getByText(/8 buổi/)).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // Matched teacher with A2 & Business specialties ranks first and is auto-selected inline
+  // Matched teacher with A2 & Business specialties ranks first and is auto-selected; single popup handles slot selection
   const matchedOption = trialPanel.getByTestId(`trial-teacher-option-${matchedTeacherId}`);
   const generalOption = trialPanel.getByTestId(`trial-teacher-option-${generalTeacherId}`);
   await expect(matchedOption).toHaveAttribute('aria-pressed', 'true');
   await expect(generalOption).toHaveAttribute('aria-pressed', 'false');
-  await expect(trialPanel.getByTestId('trial-slot-option').first()).toBeVisible();
-  await expect(trialPanel.getByTestId('trial-inline-submit')).toBeEnabled();
+  await expect(trialPanel.getByTestId('trial-slot-option')).toHaveCount(0);
+  await expect(trialPanel.getByTestId('trial-sticky-open-popup')).toBeEnabled();
 });
 
 test('direct post-assessment landing opens standalone /student/de-xuat with 1x deduped fetches, zero LearnerShell chrome, minimal account menu, and Dark Mode AA contrast', async ({
@@ -636,9 +636,9 @@ test('direct post-assessment landing opens standalone /student/de-xuat with 1x d
   expect(roadmapRequestsOnStudent).toBe(1);
   expect(firstConvRequestsOnStudent).toBe(1);
 
-  // Content integrity: inline 1-step trial booking + compact paid strip + clean Alex summary, ZERO radar/stages/eyebrow/jargon clutter
+  // Content integrity: Preply-style teacher preview + popup booking + compact paid strip + clean Alex summary, ZERO radar/stages/eyebrow/jargon clutter
   await expect(trialCard.getByRole('heading', { name: 'Đặt buổi học thử miễn phí' })).toBeVisible();
-  await expect(trialCard.getByTestId('trial-inline-submit')).toBeEnabled();
+  await expect(trialCard.getByTestId('trial-sticky-open-popup')).toBeEnabled();
   await expect(paidCard.getByText('Tiếng Anh Công Việc A2 → B1')).toBeVisible();
   await expect(paidCard.getByText(/12 buổi 1–1/)).toBeVisible();
   await expect(paidCard.getByText(/3\.600\.000/)).toBeVisible();
@@ -849,7 +849,7 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
   await expect(page).toHaveURL(/\/student\/de-xuat$/);
   await expectStandalonePreEnrollmentShell(page);
   await expect(page.getByTestId('trial-offer-card')).toBeVisible();
-  await expect(page.getByTestId('trial-inline-submit')).toBeEnabled();
+  await expect(page.getByTestId('trial-sticky-open-popup')).toBeEnabled();
   await expect(page.getByTestId('recommended-paid-package-card')).toBeVisible();
   await expect(page.getByTestId('pce-student-roadmap')).toBeVisible();
   await expect(page.getByText(/Liên hệ quản trị/)).toHaveCount(0);
@@ -1280,13 +1280,16 @@ test('inline 1-step trial booking skips 0-slot teacher, recovers from 409 slot c
   );
   await expect(page.getByTestId(`trial-teacher-option-${matchedTeacherId}`)).toBeDisabled();
 
-  // 3. First submit hits 409 SLOT_CONFLICT -> stays on /student/de-xuat, shows error, reloads slots
-  await page.getByTestId('trial-inline-submit').click();
+  // 3. Open booking popup -> first submit hits 409 SLOT_CONFLICT -> stays on /student/de-xuat, shows error, reloads slots
+  await page.getByTestId('trial-sticky-open-popup').click();
+  const popup = page.getByTestId('book-trial-slot-modal');
+  await expect(popup).toBeVisible();
+  await popup.getByTestId('trial-popup-confirm').click();
   await expect(page).toHaveURL(/\/student\/de-xuat$/);
-  await expect(page.getByText(/Khung giờ này không còn trống/)).toBeVisible();
+  await expect(popup.getByText(/Khung giờ này không còn trống/)).toBeVisible();
 
-  // 4. Retry books atomically with initial_slot and lands directly on /student
-  await page.getByTestId('trial-inline-submit').click();
+  // 4. Retry inside popup books atomically with initial_slot and lands directly on /student
+  await popup.getByTestId('trial-popup-confirm').click();
   await expect(page).toHaveURL(/\/student$/);
   await expect(page.locator('[data-workspace-shell="learner"]')).toBeVisible();
   await expect(page.getByTestId('trial-booked-notice')).toBeVisible();
@@ -2237,8 +2240,9 @@ test('in-shell /student/de-xuat/giao-vien/:id renders Brand Orange 2-column stic
   await page.goto('/student/de-xuat');
   await expectStandalonePreEnrollmentShell(page);
 
-  // Confirm Brand Orange primary token (no green/teal) on pre-enrollment shell
-  const primaryBg = await page.getByTestId('trial-inline-submit').evaluate((el) => {
+  // Confirm Brand Orange primary token (no green/teal) and ZERO duplicate inline slot grid on sticky panel
+  await expect(page.getByTestId('trial-slot-option')).toHaveCount(0);
+  const primaryBg = await page.getByTestId('trial-sticky-open-popup').evaluate((el) => {
     return getComputedStyle(el).backgroundColor;
   });
   expect(primaryBg).toBe('rgb(194, 65, 12)');

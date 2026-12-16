@@ -398,6 +398,7 @@ export function BookTrialSlotModal({
   userId,
   initialDay,
   initialSlotKey,
+  onConflict,
   onClose,
 }: {
   teacher: TrialPopupTeacher;
@@ -406,6 +407,7 @@ export function BookTrialSlotModal({
   userId: string;
   initialDay?: string | undefined;
   initialSlotKey?: string | undefined;
+  onConflict?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -499,18 +501,22 @@ export function BookTrialSlotModal({
     if (!selectedSlot || action.busy) return;
     void action.run(async () => {
       try {
-        const saved = await action.send<EnrollmentRequest>('/student/enrollment-request', {
-          method: 'POST',
-          body: {
-            course_id: courseId,
-            mentor_id: teacher.id,
-            request_kind: 'trial',
-            initial_slot: {
-              availability_id: selectedSlot.availability_id,
-              starts_at: selectedSlot.starts_at,
+        const saved = await action.send<EnrollmentRequest>(
+          '/student/enrollment-request',
+          {
+            method: 'POST',
+            body: {
+              course_id: courseId,
+              mentor_id: teacher.id,
+              request_kind: 'trial',
+              initial_slot: {
+                availability_id: selectedSlot.availability_id,
+                starts_at: selectedSlot.starts_at,
+              },
             },
           },
-        });
+          true,
+        );
         invalidateFirstConversationCache();
         invalidateStudentPceRoadmapCache();
         if (saved.enrollment_id) {
@@ -538,6 +544,7 @@ export function BookTrialSlotModal({
         if (caught instanceof ApiError && caught.code === 'SLOT_CONFLICT') {
           setSelectedSlotKey('');
           slotsLoad.reload();
+          onConflict?.();
         }
         throw caught;
       }

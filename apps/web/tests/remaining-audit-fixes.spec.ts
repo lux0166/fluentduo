@@ -157,17 +157,20 @@ test('EnrollCourseModal retains error notice and refetches slots/teachers on 409
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/student/de-xuat');
+  await page.getByTestId(`trial-teacher-book-btn-${teacherAId}`).click();
+  const popup = page.getByTestId('book-trial-slot-modal');
+  await expect(popup).toBeVisible();
 
-  // Wait for first slot 09:00–10:00 (02:00 UTC in GMT+7) and second slot 10:00–11:00
-  await expect(page.getByRole('button', { name: /^09:00/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^10:00/ })).toBeVisible();
+  // Wait for first slot 09:00 and second slot 10:00 inside Sáng group
+  await expect(popup.getByRole('button', { name: '09:00', exact: true })).toBeVisible();
+  await expect(popup.getByRole('button', { name: '10:00', exact: true })).toBeVisible();
 
-  await page.getByTestId('trial-inline-submit').click();
+  await popup.getByTestId('trial-popup-confirm').click();
 
   // Error banner stays visible AND both teachersLoad + slotsLoad refetched with conflicted slot removed
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^09:00/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^10:00/ })).toHaveAttribute(
+  await expect(popup.getByRole('alert')).toBeVisible();
+  await expect(popup.getByRole('button', { name: '09:00', exact: true })).toHaveCount(0);
+  await expect(popup.getByRole('button', { name: '10:00', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
