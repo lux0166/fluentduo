@@ -9,10 +9,10 @@ import {
 } from '../src/curriculum-recommendation';
 
 test('isPlacementCefrLevel validates supported placement levels strictly', () => {
-  for (const valid of ['A1', 'A2', 'B1', 'B2']) {
+  for (const valid of ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']) {
     assert.equal(isPlacementCefrLevel(valid), true);
   }
-  for (const invalid of ['Pre-A1', 'C1', 'C2', '', null, undefined, 123]) {
+  for (const invalid of ['Pre-A1', 'C3', '', null, undefined, 123]) {
     assert.equal(isPlacementCefrLevel(invalid), false);
   }
 });

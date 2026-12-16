@@ -3176,9 +3176,9 @@ test('LearnerScheduleTimetable handles high-density early slots, error footer ga
   // Error state MUST NOT display misleading (0) counts in the footer
   await expect(timetable.getByText('Đã đặt (0)', { exact: true })).toHaveCount(0);
   await expect(timetable.getByText('Đã hoàn thành (0)', { exact: true })).toHaveCount(0);
-  // 0 credits hides Đặt buổi học and shows warning link to /student/hoc-phi
+  // 0 available + 1 reserved hides Đặt buổi học and shows reserved-credits link to /student/hoc-phi
   await expect(page.getByRole('link', { name: 'Đặt buổi học', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Còn 0 buổi', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: '1 buổi đang giữ chỗ', exact: true })).toHaveAttribute(
     'href',
     `/student/hoc-phi?ho-so=${enrollmentId}`,
   );

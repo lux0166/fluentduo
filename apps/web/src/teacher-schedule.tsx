@@ -758,63 +758,51 @@ export function TeachingSchedule({ user }: { user: User }) {
       <div className="schedule-coverage-track">
         <div className="schedule-coverage-callout">
           {coverageStats.needsAttentionCount > 0 ? (
-            <>
-              <span>
-                {[
-                  coverageStats.missingLinkCount > 0
-                    ? `${coverageStats.missingLinkCount} buổi sắp tới chưa có liên kết phòng học`
-                    : '',
-                  coverageStats.overdueCount > 0
-                    ? `${coverageStats.overdueCount} buổi đã qua giờ chờ xác nhận kết thúc`
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}{' '}
-                · Nhấn vào buổi trên lịch để kiểm tra.
-              </span>
-              {coverageStats.missingLinkCount > 0 && (
-                <button
-                  type="button"
-                  className="button secondary schedule-bulk-link-btn"
-                  disabled={bulkAction.busy}
-                  onClick={() => {
-                    setNotice('');
-                    setBulkMissingDefaultUrl(false);
-                    void bulkAction.run(
-                      async () => {
-                        const res = await bulkAction.send<
-                          Output<'/api/v1/lessons/bulk-meeting-link', 'post', 200>
-                        >(
-                          '/lessons/bulk-meeting-link',
-                          { method: 'POST', body: { only_missing: true } },
-                          true,
-                        );
-                        setNotice(`Đã gán link phòng học cho ${res.updated_count} buổi.`);
-                        reload();
-                      },
-                      (error) => {
-                        if (errorCode(error) === 'DEFAULT_MEETING_URL_NOT_SET') {
-                          setBulkMissingDefaultUrl(true);
-                          return '';
-                        }
-                        return errorMessage(error);
-                      },
-                    );
-                  }}
-                >
-                  {bulkAction.busy
-                    ? 'Đang gán…'
-                    : `Gán link mặc định (${coverageStats.missingLinkCount})`}
-                </button>
-              )}
-            </>
+            <span>
+              {`${coverageStats.overdueCount} buổi đã qua giờ chờ xác nhận kết thúc · Nhấn vào buổi trên lịch để kiểm tra.`}
+            </span>
           ) : (
             <span>
               <IconCheck size={14} aria-hidden="true" />{' '}
               {coverageStats.scheduledCount > 0
-                ? `Tất cả buổi sắp tới đã có liên kết phòng học · ${availCountLabel}`
+                ? `Phòng học trực tuyến 1–1 đã sẵn sàng · ${availCountLabel}`
                 : `Hiện có ${availCountLabel} · Nhấn vùng trống hoặc Thêm giờ rảnh để mở thêm ca`}
             </span>
+          )}
+          {coverageStats.missingLinkCount > 0 && (
+            <button
+              type="button"
+              className="button secondary schedule-bulk-link-btn"
+              disabled={bulkAction.busy}
+              onClick={() => {
+                setNotice('');
+                setBulkMissingDefaultUrl(false);
+                void bulkAction.run(
+                  async () => {
+                    const res = await bulkAction.send<
+                      Output<'/api/v1/lessons/bulk-meeting-link', 'post', 200>
+                    >(
+                      '/lessons/bulk-meeting-link',
+                      { method: 'POST', body: { only_missing: true } },
+                      true,
+                    );
+                    setNotice(`Đã gán link phòng học cho ${res.updated_count} buổi.`);
+                    reload();
+                  },
+                  (error) => {
+                    if (errorCode(error) === 'DEFAULT_MEETING_URL_NOT_SET') {
+                      setBulkMissingDefaultUrl(true);
+                      return '';
+                    }
+                    return errorMessage(error);
+                  },
+                );
+              }}
+            >
+              {bulkAction.busy
+                ? 'Đang gán…'
+                : `Gán link mặc định (${coverageStats.missingLinkCount})`}
+            </button>
           )}
         </div>
       </div>

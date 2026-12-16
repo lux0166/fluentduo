@@ -1808,8 +1808,16 @@ export function parseTopicsText(raw: string): string[] {
 export function mapCefrToPlacementLevel(
   cefr: string | null | undefined,
 ): PlacementCefrLevel | null {
-  if (cefr === 'A1' || cefr === 'A2' || cefr === 'B1' || cefr === 'B2') return cefr;
-  if (cefr === 'C1' || cefr === 'C2') return 'B2';
+  if (
+    cefr === 'A1' ||
+    cefr === 'A2' ||
+    cefr === 'B1' ||
+    cefr === 'B2' ||
+    cefr === 'C1' ||
+    cefr === 'C2'
+  ) {
+    return cefr;
+  }
   return null;
 }
 

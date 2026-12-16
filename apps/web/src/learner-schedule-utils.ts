@@ -356,3 +356,18 @@ export function resolveStudentBookingBlock(params: {
   }
   return undefined;
 }
+
+export function formatScheduleCreditBadge(
+  availableCredits: number,
+  reservedCredits: number,
+): { label: string; isWarning: boolean } {
+  const available = Math.max(0, Math.trunc(availableCredits));
+  const reserved = Math.max(0, Math.trunc(reservedCredits));
+  if (available === 0 && reserved > 0) {
+    return { label: `${reserved} buổi đang giữ chỗ`, isWarning: false };
+  }
+  if (available === 0) {
+    return { label: 'Còn 0 buổi', isWarning: true };
+  }
+  return { label: `Còn ${available} buổi`, isWarning: false };
+}

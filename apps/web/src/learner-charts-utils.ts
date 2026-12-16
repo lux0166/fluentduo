@@ -335,3 +335,18 @@ export function selectPriorityMeasuredSkill(
   }
   return [...measured].sort((a, b) => a.latest - b.latest)[0]?.skill;
 }
+
+/**
+ * Resolves a human status label for the highlighted measured skill on the learner dashboard
+ * so high scores (e.g. 100/100) are never mislabelled as "Cần cải thiện".
+ */
+export function resolvePrioritySkillStatusLabel(
+  score: number,
+  scale: { scale_min: number; scale_max: number },
+): string {
+  const span = scale.scale_max - scale.scale_min;
+  const ratio = span > 0 ? (score - scale.scale_min) / span : 0;
+  if (ratio >= 0.85) return 'Đang giữ tốt';
+  if (ratio >= 0.7) return 'Khá ổn';
+  return 'Cần cải thiện';
+}

@@ -9,7 +9,17 @@ import { clearSessionToken, type Enrollment } from '../src/api';
 import { getUserInitials } from '../src/components/shell/user-initials';
 import { recommendCoursesForPlacement } from '../src/curriculum-recommendation';
 import { EnrollmentChangeActions } from '../src/enrollment-change-modal';
-import { resolveStudentBookingBlock } from '../src/learner-schedule-utils';
+import {
+  formatScheduleCreditBadge,
+  resolveStudentBookingBlock,
+} from '../src/learner-schedule-utils';
+import { resolvePrioritySkillStatusLabel } from '../src/learner-charts-utils';
+import {
+  formatLandingBookingPolicyAnswer,
+  formatLandingCancellationPolicyAnswer,
+  formatLessonCancellationHint,
+  formatTrialBookingPolicySummary,
+} from '../src/platform-policy';
 import {
   invalidateFirstConversationCache,
   loadFirstConversation,
@@ -38,6 +48,7 @@ import {
 import {
   complimentaryTrialUnits,
   formatCompactTrialDay,
+  formatTeacherSlotAvailability,
   groupSlotsByDay,
   placementFromRoadmap,
   rankTeachersForPlacement,
@@ -51,7 +62,7 @@ import {
   resolveTrialOffer,
   type TrialOfferCourse,
 } from '../src/trial-offer';
-import type { PceRoadmapResponse } from '../src/pce/pce-data';
+import { mapCefrToPlacementLevel, type PceRoadmapResponse } from '../src/pce/pce-data';
 
 function makeCourse(overrides: Partial<TrialOfferCourse> & { id: string }): TrialOfferCourse {
   return {
@@ -1227,4 +1238,86 @@ test('TrialOfferCard and RecommendedPaidPackageCard use calm @efferd/pricing-2 h
   assert.ok(paidStripHtml.includes('data-testid="recommended-paid-package-card"'));
   assert.ok(paidStripHtml.includes('4.800.000'));
   assert.ok(paidStripHtml.includes('Xem gói &amp; học phí'));
+});
+
+test('trial UAT fixes: C1/C2 placement sync, priority skill status, zero-hour policy copy, slot cap, and schedule credit badge', () => {
+  // 1a. C1/C2 levels are preserved accurately instead of collapsing into B2
+  assert.equal(mapCefrToPlacementLevel('C1'), 'C1');
+  assert.equal(mapCefrToPlacementLevel('C2'), 'C2');
+  assert.equal(mapCefrToPlacementLevel('B1'), 'B1');
+  assert.equal(mapCefrToPlacementLevel('unknown'), null);
+
+  // 1b. High skill scores are never labelled "Cần cải thiện"
+  const scale100 = { scale_min: 0, scale_max: 100 };
+  const scaleIelts = { scale_min: 0, scale_max: 9 };
+  assert.equal(resolvePrioritySkillStatusLabel(100, scale100), 'Đang giữ tốt');
+  assert.equal(resolvePrioritySkillStatusLabel(85, scale100), 'Đang giữ tốt');
+  assert.equal(resolvePrioritySkillStatusLabel(75, scale100), 'Khá ổn');
+  assert.equal(resolvePrioritySkillStatusLabel(25, scale100), 'Cần cải thiện');
+  assert.equal(resolvePrioritySkillStatusLabel(8, scaleIelts), 'Đang giữ tốt');
+  assert.equal(resolvePrioritySkillStatusLabel(5.5, scaleIelts), 'Cần cải thiện');
+
+  // 3. Zero-hour demo policy copy reads naturally while preserving exact positive-hour text
+  const zeroSummary = formatTrialBookingPolicySummary({
+    min_advance_booking_hours: 0,
+    max_booking_days: 60,
+    refund_notice_hours: 0,
+  });
+  assert.equal(zeroSummary.includes('0 giờ'), false);
+  assert.ok(zeroSummary.includes('linh hoạt kể cả sát giờ học'));
+  assert.ok(zeroSummary.includes('hủy miễn phí trước giờ bắt đầu'));
+
+  const positiveSummary = formatTrialBookingPolicySummary({
+    min_advance_booking_hours: 3,
+    max_booking_days: 45,
+    refund_notice_hours: 24,
+  });
+  assert.ok(positiveSummary.includes('tối thiểu 3 giờ, tối đa 45 ngày; hủy miễn phí trước 24 giờ'));
+
+  assert.equal(formatLessonCancellationHint(0).includes('0 giờ'), false);
+  assert.ok(formatLessonCancellationHint(0).includes('trước giờ bắt đầu'));
+  assert.ok(formatLessonCancellationHint(12).includes('trước 12 giờ'));
+
+  assert.equal(
+    formatLandingBookingPolicyAnswer({
+      min_advance_booking_hours: 0,
+      max_booking_days: 60,
+    }).includes('0 giờ'),
+    false,
+  );
+  assert.equal(
+    formatLandingCancellationPolicyAnswer({
+      refund_notice_hours: 0,
+      reschedule_notice_hours: 0,
+      max_student_reschedules: 3,
+    }).includes('0 giờ'),
+    false,
+  );
+  assert.ok(
+    formatLandingCancellationPolicyAnswer({
+      refund_notice_hours: 24,
+      reschedule_notice_hours: 12,
+      max_student_reschedules: 2,
+    }).includes('Hủy trước giờ bắt đầu từ 24 giờ'),
+  );
+
+  // 4a. Teacher slot count caps cleanly at 99+
+  assert.equal(formatTeacherSlotAvailability(0), 'Hết lịch');
+  assert.equal(formatTeacherSlotAvailability(14), '14 giờ trống');
+  assert.equal(formatTeacherSlotAvailability(99), '99 giờ trống');
+  assert.equal(formatTeacherSlotAvailability(1000), '99+ giờ trống');
+
+  // 4b. Schedule credit badge distinguishes reserved trial/lesson credits from genuinely empty balance
+  assert.deepEqual(formatScheduleCreditBadge(0, 1), {
+    label: '1 buổi đang giữ chỗ',
+    isWarning: false,
+  });
+  assert.deepEqual(formatScheduleCreditBadge(0, 0), {
+    label: 'Còn 0 buổi',
+    isWarning: true,
+  });
+  assert.deepEqual(formatScheduleCreditBadge(5, 1), {
+    label: 'Còn 5 buổi',
+    isWarning: false,
+  });
 });

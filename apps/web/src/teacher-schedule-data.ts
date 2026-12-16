@@ -140,7 +140,11 @@ export interface ScheduleCoverageStats {
   needsAttentionCount: number;
 }
 
-/** Summarize scheduled-lesson readiness without conflating overdue lessons with upcoming missing links. */
+/**
+ * Summarize scheduled-lesson readiness.
+ * Built-in 1-1 live classrooms work without an external meeting_url, so only overdue
+ * lessons need attention; missingLinkCount remains tracked for the optional backup-link helper.
+ */
 export function computeScheduleCoverage(
   lessons: readonly Pick<Lesson, 'status' | 'ends_at' | 'meeting_url'>[],
   nowMs: number,
@@ -157,10 +161,9 @@ export function computeScheduleCoverage(
     const isOverdue = Number.isFinite(endMs) && nowMs >= endMs;
     if (isOverdue) {
       overdueCount += 1;
-    } else if (!hasLink) {
-      missingLinkCount += 1;
     } else {
       readyCount += 1;
+      if (!hasLink) missingLinkCount += 1;
     }
   }
   return {
@@ -168,11 +171,11 @@ export function computeScheduleCoverage(
     readyCount,
     missingLinkCount,
     overdueCount,
-    needsAttentionCount: scheduledCount - readyCount,
+    needsAttentionCount: overdueCount,
   };
 }
 
-/** Classify a lesson into its visual timeline state based on status, time, and meeting link. */
+/** Classify a lesson into its visual timeline state based on status and time. */
 export function classifyLessonStatus(
   lesson: Pick<Lesson, 'status' | 'starts_at' | 'ends_at' | 'meeting_url'>,
   nowMs: number,
@@ -192,7 +195,7 @@ export function classifyLessonStatus(
   if (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && nowMs < endMs) {
     return 'in_progress';
   }
-  if ((Number.isFinite(endMs) && nowMs >= endMs) || !safeHttpsUrl(lesson.meeting_url)) {
+  if (Number.isFinite(endMs) && nowMs >= endMs) {
     return 'needs_attention';
   }
   return 'scheduled';

@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
-import { usePlatformPolicy, type PlatformPolicy } from './platform-policy';
+import {
+  formatLandingBookingPolicyAnswer,
+  formatLandingCancellationPolicyAnswer,
+  usePlatformPolicy,
+  type PlatformPolicy,
+} from './platform-policy';
 import { PublicHeader } from './public-header';
 import { useLandingMotion } from './landing-motion';
 import { JourneyRoadmap } from './landing-journey-roadmap';
@@ -14,11 +19,11 @@ function buildFaqs(policy: PlatformPolicy | undefined) {
     : 'Mỗi buổi học diễn ra theo hình thức trực tuyến 1–1 với thời lượng hiển thị cụ thể theo từng khóa học. Lịch học hỗ trợ hiển thị theo múi giờ người học.';
 
   const bookingAnswer = policy
-    ? `Bạn có thể đặt buổi học trước ít nhất ${policy.min_advance_booking_hours} giờ và tối đa ${policy.max_booking_days} ngày, với giáo viên có khung giờ còn trống. Hồ sơ cần đang học và còn ít nhất 1 buổi.`
+    ? formatLandingBookingPolicyAnswer(policy)
     : 'Bạn có thể đặt lịch trong khung thời gian cho phép hiện hành của hệ thống với giáo viên có khung giờ còn trống. Hồ sơ cần đang học và còn ít nhất 1 buổi.';
 
   const cancellationAnswer = policy
-    ? `Hủy trước giờ bắt đầu từ ${policy.refund_notice_hours} giờ trở lên: buổi đã giữ chỗ được trả về số buổi còn lại. Hủy khi còn dưới ${policy.refund_notice_hours} giờ: buổi học được tính là đã sử dụng. Đổi giờ học áp dụng trước giờ bắt đầu ít nhất ${policy.reschedule_notice_hours} giờ (tối đa ${policy.max_student_reschedules} lần). Bạn luôn thấy cảnh báo rõ trước khi xác nhận.`
+    ? formatLandingCancellationPolicyAnswer(policy)
     : 'Hủy đúng mốc thông báo trước giờ bắt đầu theo cấu hình vận hành hiện hành sẽ được hoàn trả nguyên vẹn vào số buổi còn lại; hủy muộn sau mốc thông báo sẽ được tính là đã sử dụng. Bạn luôn thấy cảnh báo rõ trước khi xác nhận.';
 
   return [

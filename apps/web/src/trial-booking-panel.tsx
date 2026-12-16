@@ -22,6 +22,7 @@ import {
 } from './support-tickets';
 import {
   formatCompactTrialDay,
+  formatTeacherSlotAvailability,
   groupSlotsByDay,
   rankTeachersForPlacement,
   resolvePreferredTeacherId,
@@ -517,7 +518,7 @@ export function InlineTrialBookingPanel({
                                 : 'font-medium text-primary',
                           )}
                         >
-                          {noSlots ? 'Hết lịch' : `${slotCount} giờ trống`}
+                          {formatTeacherSlotAvailability(slotCount)}
                         </span>
                       )}
                     </button>

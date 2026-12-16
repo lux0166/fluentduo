@@ -1,6 +1,6 @@
 import type { TrialTrackId } from './trial-lesson-data';
 
-export type PlacementCefrLevel = 'A1' | 'A2' | 'B1' | 'B2';
+export type PlacementCefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 
 export interface SyllabusModuleInput {
   title: string;
@@ -50,7 +50,14 @@ const TRACK_KEYWORDS: Readonly<Record<TrialTrackId, RegExp>> = {
 };
 
 export function isPlacementCefrLevel(value: unknown): value is PlacementCefrLevel {
-  return value === 'A1' || value === 'A2' || value === 'B1' || value === 'B2';
+  return (
+    value === 'A1' ||
+    value === 'A2' ||
+    value === 'B1' ||
+    value === 'B2' ||
+    value === 'C1' ||
+    value === 'C2'
+  );
 }
 
 export function computeStartingLesson(

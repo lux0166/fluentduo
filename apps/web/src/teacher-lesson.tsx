@@ -329,7 +329,8 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
                     </>
                   ) : (
                     <p className="muted">
-                      Chưa có liên kết phòng học. Thêm liên kết để học viên tham gia.
+                      Phòng học trực tuyến 1–1 FluentDuo đã sẵn sàng. Có thể thêm liên kết ngoài làm
+                      dự phòng.
                     </p>
                   );
                 })()}

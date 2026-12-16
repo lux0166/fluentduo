@@ -17,7 +17,7 @@ import {
   isPlacementCefrLevel,
   type PlacementCefrLevel,
 } from './curriculum-recommendation';
-import { usePlatformPolicy } from './platform-policy';
+import { formatTrialBookingPolicySummary, usePlatformPolicy } from './platform-policy';
 import { PublicCatalogFooter, renderNoWrapOneOnOne } from './public-catalog';
 import { PublicPage } from './public-page';
 import { formatVnd } from './billing-types';
@@ -39,6 +39,8 @@ const CEFR_FILTER_OPTIONS: readonly { value: '' | PlacementCefrLevel; label: str
   { value: 'A2', label: 'A2 · Sơ trung cấp' },
   { value: 'B1', label: 'B1 · Trung cấp' },
   { value: 'B2', label: 'B2 · Trung cao cấp' },
+  { value: 'C1', label: 'C1 · Cao cấp' },
+  { value: 'C2', label: 'C2 · Thành thạo' },
 ];
 
 export function TrialLessonPage() {
@@ -167,7 +169,7 @@ export function TrialLessonPage() {
               <h3>Đặt lịch buổi học thử với giáo viên</h3>
               <p>
                 {policy
-                  ? `Chọn giáo viên còn giờ trống (đặt trước tối thiểu ${policy.min_advance_booking_hours} giờ, tối đa ${policy.max_booking_days} ngày; hủy miễn phí trước ${policy.refund_notice_hours} giờ).`
+                  ? formatTrialBookingPolicySummary(policy)
                   : 'Chọn giáo viên đang mở lịch trống phù hợp với mục tiêu và thời gian học của bạn.'}
               </p>
             </div>

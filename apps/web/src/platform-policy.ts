@@ -155,3 +155,56 @@ export function loadPlatformPolicy(signal: AbortSignal): Promise<PlatformPolicy>
 export function usePlatformPolicy() {
   return useLoad('public:platform-policy', loadPlatformPolicy, { retainOnReload: true });
 }
+
+export function formatTrialBookingPolicySummary(
+  policy: Pick<
+    PlatformPolicy,
+    'min_advance_booking_hours' | 'max_booking_days' | 'refund_notice_hours'
+  >,
+): string {
+  const leadPhrase =
+    policy.min_advance_booking_hours > 0
+      ? `đặt trước tối thiểu ${policy.min_advance_booking_hours} giờ, tối đa ${policy.max_booking_days} ngày`
+      : `đặt linh hoạt kể cả sát giờ học, tối đa ${policy.max_booking_days} ngày`;
+  const refundPhrase =
+    policy.refund_notice_hours > 0
+      ? `hủy miễn phí trước ${policy.refund_notice_hours} giờ`
+      : 'hủy miễn phí trước giờ bắt đầu';
+  return `Chọn giáo viên còn giờ trống (${leadPhrase}; ${refundPhrase}).`;
+}
+
+export function formatLessonCancellationHint(refundNoticeHours: number | null | undefined): string {
+  if (refundNoticeHours == null) {
+    return 'Xin vắng (hủy) đúng thời hạn thông báo sẽ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để chuyển sang lịch mới ngay.';
+  }
+  if (refundNoticeHours <= 0) {
+    return 'Xin vắng (hủy) trước giờ bắt đầu được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để chuyển sang lịch mới ngay.';
+  }
+  return `Xin vắng (hủy) trước ${refundNoticeHours} giờ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để chuyển sang lịch mới ngay.`;
+}
+
+export function formatLandingBookingPolicyAnswer(
+  policy: Pick<PlatformPolicy, 'min_advance_booking_hours' | 'max_booking_days'>,
+): string {
+  if (policy.min_advance_booking_hours <= 0) {
+    return `Bạn có thể đặt buổi học linh hoạt kể cả sát giờ học và tối đa ${policy.max_booking_days} ngày, với giáo viên có khung giờ còn trống. Hồ sơ cần đang học và còn ít nhất 1 buổi.`;
+  }
+  return `Bạn có thể đặt buổi học trước ít nhất ${policy.min_advance_booking_hours} giờ và tối đa ${policy.max_booking_days} ngày, với giáo viên có khung giờ còn trống. Hồ sơ cần đang học và còn ít nhất 1 buổi.`;
+}
+
+export function formatLandingCancellationPolicyAnswer(
+  policy: Pick<
+    PlatformPolicy,
+    'refund_notice_hours' | 'reschedule_notice_hours' | 'max_student_reschedules'
+  >,
+): string {
+  const cancelPart =
+    policy.refund_notice_hours > 0
+      ? `Hủy trước giờ bắt đầu từ ${policy.refund_notice_hours} giờ trở lên: buổi đã giữ chỗ được trả về số buổi còn lại. Hủy khi còn dưới ${policy.refund_notice_hours} giờ: buổi học được tính là đã sử dụng.`
+      : 'Hủy trước giờ bắt đầu: buổi đã giữ chỗ được trả về số buổi còn lại.';
+  const reschedulePart =
+    policy.reschedule_notice_hours > 0
+      ? `Đổi giờ học áp dụng trước giờ bắt đầu ít nhất ${policy.reschedule_notice_hours} giờ (tối đa ${policy.max_student_reschedules} lần).`
+      : `Đổi giờ học áp dụng linh hoạt trước giờ bắt đầu (tối đa ${policy.max_student_reschedules} lần).`;
+  return `${cancelPart} ${reschedulePart} Bạn luôn thấy cảnh báo rõ trước khi xác nhận.`;
+}

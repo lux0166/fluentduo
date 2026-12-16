@@ -49,6 +49,7 @@ import {
 import {
   buildTimetableModel,
   countActiveLessons,
+  formatScheduleCreditBadge,
   formatStudyDuration,
   formatWeekHeading,
   lessonPeriod,
@@ -1389,26 +1390,33 @@ export function LearnerScheduleTimetable({
               <IconDownload data-icon="inline-start" stroke={1.75} aria-hidden="true" />
               <span>{icsAction.busy ? 'Đang tải…' : 'Tải lịch .ics'}</span>
             </Button>
-            {availableCredits !== undefined && (
-              <Button
-                asChild
-                variant="outline"
-                className={cn(
-                  'rounded-full px-3.5 text-xs font-semibold tabular-nums',
-                  availableCredits === 0
-                    ? 'border-status-warning-border bg-status-warning-bg text-status-warning-fg hover:bg-status-warning-bg'
-                    : 'border-border bg-card text-foreground hover:bg-accent',
-                )}
-              >
-                <Link
-                  to={buildWithEnrollment('/student/hoc-phi', enrollment)}
-                  title="Xem học phí và số buổi còn lại"
-                >
-                  <IconWallet data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                  <span>Còn {availableCredits} buổi</span>
-                </Link>
-              </Button>
-            )}
+            {availableCredits !== undefined &&
+              (() => {
+                const creditBadge = formatScheduleCreditBadge(
+                  availableCredits,
+                  credits?.reserved ?? 0,
+                );
+                return (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className={cn(
+                      'rounded-full px-3.5 text-xs font-semibold tabular-nums',
+                      creditBadge.isWarning
+                        ? 'border-status-warning-border bg-status-warning-bg text-status-warning-fg hover:bg-status-warning-bg'
+                        : 'border-border bg-card text-foreground hover:bg-accent',
+                    )}
+                  >
+                    <Link
+                      to={buildWithEnrollment('/student/hoc-phi', enrollment)}
+                      title="Xem học phí và số buổi còn lại"
+                    >
+                      <IconWallet data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                      <span>{creditBadge.label}</span>
+                    </Link>
+                  </Button>
+                );
+              })()}
             {bookingLabel && (
               <Button asChild className="rounded-full px-5">
                 <Link to={buildWithEnrollment('/student/lich-hoc', enrollment, 'dat=1')}>

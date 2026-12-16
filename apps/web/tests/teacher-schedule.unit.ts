@@ -46,12 +46,13 @@ test('classifyLessonStatus distinguishes scheduled, in_progress, needs_attention
     ),
     'scheduled',
   );
+  // Upcoming lesson without optional external meeting_url is still ready via built-in 1-1 classroom
   assert.equal(
     classifyLessonStatus(
       { status: 'scheduled', starts_at: start, ends_at: end, meeting_url: null },
       before,
     ),
-    'needs_attention',
+    'scheduled',
   );
   assert.equal(
     classifyLessonStatus(
@@ -131,10 +132,10 @@ test('computeScheduleCoverage separates overdue lessons from upcoming missing-li
   );
   assert.deepEqual(stats, {
     scheduledCount: 4,
-    readyCount: 1,
+    readyCount: 2,
     missingLinkCount: 1,
     overdueCount: 2,
-    needsAttentionCount: 3,
+    needsAttentionCount: 2,
   });
 });
 

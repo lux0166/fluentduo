@@ -291,6 +291,12 @@ export function formatCompactTrialDay(dayKey: string, tz: string = VIETNAM_TIMEZ
   }
 }
 
+export function formatTeacherSlotAvailability(slotCount: number): string {
+  if (!Number.isFinite(slotCount) || slotCount <= 0) return 'Hết lịch';
+  if (slotCount > 99) return '99+ giờ trống';
+  return `${Math.trunc(slotCount)} giờ trống`;
+}
+
 export function resolveJourneyRoadmapSubtitle(
   currentModule: { moduleIndex: number; title: string } | null | undefined,
   reservedCredits: number,

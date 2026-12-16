@@ -77,6 +77,7 @@ import {
 } from './student-practice-studios';
 import type { RecommendationsResponse } from './learner-dashboard';
 import { parseScheduleWeek } from './learner-schedule-utils';
+import { formatLessonCancellationHint } from './platform-policy';
 import { findBaselineAssessment } from './learner-charts-utils';
 import {
   resolveRubricMetadata,
@@ -897,14 +898,6 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                       )
                     );
                   })()}
-                  {!safeHttpsUrl(lesson.meeting_url) &&
-                    lesson.status === 'scheduled' &&
-                    !lessonEnded && (
-                      <p className="text-sm text-muted-foreground">
-                        Giáo viên chưa thêm liên kết phòng học. Nếu sắp đến giờ học, hãy liên hệ
-                        FluentDuo để được hỗ trợ.
-                      </p>
-                    )}
                   {canReschedule && (
                     <Button
                       type="button"
@@ -936,9 +929,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
               )}
               {lesson.status === 'scheduled' && (canReschedule || policy?.cancellation) && (
                 <p className="text-xs text-muted-foreground">
-                  {policy?.refund_notice_hours != null
-                    ? `Xin vắng (hủy) trước ${policy.refund_notice_hours} giờ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để chuyển sang lịch mới ngay.`
-                    : 'Xin vắng (hủy) đúng thời hạn thông báo sẽ được hoàn buổi để đặt học bù; hoặc chọn Đổi giờ học để chuyển sang lịch mới ngay.'}
+                  {formatLessonCancellationHint(policy?.refund_notice_hours)}
                 </p>
               )}
               <LessonDisputeActions

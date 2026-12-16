@@ -44,6 +44,7 @@ import {
 import {
   complimentaryTrialUnits,
   formatCompactTrialDay,
+  formatTeacherSlotAvailability,
   groupSlotsByDay,
   rankTeachersForPlacement,
   resolvePreferredTeacherId,
@@ -73,6 +74,8 @@ const CEFR_LEVEL_OPTIONS: readonly { value: PlacementCefrLevel; label: string }[
   { value: 'A2', label: 'A2 - Sơ trung cấp' },
   { value: 'B1', label: 'B1 - Trung cấp' },
   { value: 'B2', label: 'B2 - Trung cao cấp' },
+  { value: 'C1', label: 'C1 - Cao cấp' },
+  { value: 'C2', label: 'C2 - Thành thạo' },
 ];
 
 export function NoAvailableTeachersNotice() {
@@ -367,9 +370,7 @@ function EnrollCourseModal({
                 {rankedTeachers.map(({ teacher: row, matched }) => {
                   const slotSuffix =
                     typeof row.upcoming_slots_count === 'number'
-                      ? row.upcoming_slots_count > 0
-                        ? ` · ${row.upcoming_slots_count} giờ trống`
-                        : ' · Hết lịch'
+                      ? ` · ${formatTeacherSlotAvailability(row.upcoming_slots_count)}`
                       : '';
                   return (
                     <option key={row.id} value={row.id}>

@@ -30,7 +30,10 @@ import {
   type RubricMetadata,
 } from './rubric-catalog';
 import { assignmentDeadline } from './assignment-state';
-import { selectPriorityMeasuredSkill } from './learner-charts-utils';
+import {
+  resolvePrioritySkillStatusLabel,
+  selectPriorityMeasuredSkill,
+} from './learner-charts-utils';
 import { resolveDashboardLiveLesson } from './classroom-window';
 import { taskStatus } from './today-tasks';
 import type { PceRoadmapResponse } from './pce/pce-data';
@@ -861,7 +864,7 @@ export function LearnerDashboard({
               ? ` · ${formatDeltaWithUnit(prioritySkillEntry.delta, scale)}`
               : ''
           }`,
-          detail: 'Cần cải thiện',
+          detail: resolvePrioritySkillStatusLabel(prioritySkillEntry.latest, scale),
         }
       : {
           headline: creditsReadout,
