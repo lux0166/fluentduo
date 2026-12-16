@@ -707,7 +707,8 @@ export class AiConversationService {
               studentTurnNumber: preflight.studentTurns + 1,
               targetPhrases: preflight.conv.target_phrases,
             }),
-          validate: (raw) => validateConversationTurnOutput(raw),
+          validate: (raw) =>
+            validateConversationTurnOutput(raw, params.audioInput ? undefined : params.learnerText),
         });
       } catch (error) {
         this.mapProviderError(error);

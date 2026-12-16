@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   AppConfig,
   OPENROUTER_HTTP_REFERER,
@@ -9,6 +9,7 @@ import {
   isUnsupportedChatTemplateKwargsError,
 } from '../../../shared/config/app-config';
 import type { SqlClient } from '../../../shared/database/database';
+import { AppError } from '../../../shared/errors/app-error';
 import type {
   AiJobOutputPayload,
   AiProviderName,
@@ -85,6 +86,10 @@ export const OPENROUTER_PRIMARY_WITH_FALLBACK_TIMEOUT_MS = 25_000;
 const OPENROUTER_FALLBACK_MIN_TIMEOUT_MS = 15_000;
 const MAX_RETRY_BACKOFF_MS = 10_000;
 const MAX_ERROR_BODY_BYTES = 16 * 1024;
+const DEFAULT_TTS_MAX_RETRIES = 2;
+const DEFAULT_TTS_RETRY_DELAY_MS = 250;
+const MAX_TTS_RETRY_BACKOFF_MS = 2_000;
+const aiAudioLogger = new Logger('AiAudioProvider');
 
 /**
  * Primary cloud endpoints often run reasoning models (e.g. Nemotron 120B, Gemini 2.5 thinking)
@@ -103,6 +108,26 @@ export function resolvePrimaryCloudMaxTokens(
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function sleepMsWithSignal(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) {
+    return Promise.resolve(false);
+  }
+  if (ms <= 0) {
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export { isNvidiaNimUrl, isOpenRouterUrl };
@@ -345,6 +370,9 @@ async function performAiProviderFetchWithRetry(params: {
         isRetryableHttpStatus(response.status),
       );
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       if (error instanceof AiProviderException) {
         mappedError = error;
       } else if (isAbortOrTimeoutError(error)) {
@@ -2309,11 +2337,20 @@ async function fetchOpenAiTtsSingleWav(params: {
   voice: string;
   inputText: string;
   timeoutMs: number;
+  deadlineMs?: number | undefined;
+  maxRetries?: number | undefined;
+  retryDelayMs?: number | undefined;
+  segmentIndex?: number | undefined;
   signal?: AbortSignal | undefined;
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
 }): Promise<Buffer> {
   const isNvcf = isNvidiaNvcfTtsUrl(params.ttsApiUrl);
+  const providerTag = isNvcf ? 'nvidia_nvcf' : 'openai_compatible';
+  const maxRetries = Math.max(0, params.maxRetries ?? DEFAULT_TTS_MAX_RETRIES);
+  const baseDelayMs = Math.max(0, params.retryDelayMs ?? DEFAULT_TTS_RETRY_DELAY_MS);
+  const effectiveDeadlineMs = params.deadlineMs ?? Date.now() + params.timeoutMs;
+
   let requestInit: RequestInit;
   if (isNvcf) {
     // safeOutboundFetch uses DNS-pinned node:https which forwards string/Buffer bodies (not FormData objects).
@@ -2349,37 +2386,122 @@ async function fetchOpenAiTtsSingleWav(params: {
     };
   }
 
-  let response: Response;
-  try {
-    response = await performSafeRuntimeFetch(params.ttsApiUrl, requestInit, {
-      fetchFn: params.fetchFn,
-      dnsLookup: params.dnsLookup,
-      timeoutMs: params.timeoutMs,
-      signal: params.signal,
-    });
-  } catch (error) {
-    if (error instanceof AiProviderException) throw error;
-    if (isAbortOrTimeoutError(error)) {
-      throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Live OpenAI TTS request timed out');
+  for (let attempt = 0; ; attempt += 1) {
+    if (params.signal?.aborted) {
+      throw new AiProviderException(
+        'AI_PROVIDER_TIMEOUT',
+        'Live OpenAI TTS request cancelled',
+        false,
+      );
     }
-    if (isRedirectError(error)) {
-      throw new AiProviderException('AI_PROVIDER_ERROR', 'Live OpenAI TTS redirect rejected');
+    const remainingMs = effectiveDeadlineMs - Date.now();
+    if (remainingMs <= 0) {
+      throw new AiProviderException(
+        'AI_PROVIDER_TIMEOUT',
+        'Live OpenAI TTS request timed out',
+        false,
+      );
     }
-    throw new AiProviderException('AI_PROVIDER_ERROR', 'Live OpenAI TTS network request failed');
-  }
 
-  if (!response.ok) {
-    throw new AiProviderException(
-      'AI_PROVIDER_ERROR',
-      `Live OpenAI TTS returned HTTP ${response.status}`,
+    let mappedError: AiProviderException | null = null;
+    let upstreamStatus: number | null = null;
+    let retryAfterHeader: string | null = null;
+    let errorSnippet = '';
+
+    try {
+      const response = await performSafeRuntimeFetch(params.ttsApiUrl, requestInit, {
+        fetchFn: params.fetchFn,
+        dnsLookup: params.dnsLookup,
+        timeoutMs: remainingMs,
+        signal: params.signal,
+      });
+
+      if (!response.ok) {
+        upstreamStatus = response.status;
+        retryAfterHeader = response.headers.get('retry-after');
+        errorSnippet = normalizeWhitespace(await readErrorBodySnippet(response)).slice(0, 200);
+        mappedError = new AiProviderException(
+          'AI_PROVIDER_ERROR',
+          `Live OpenAI TTS returned HTTP ${response.status}`,
+          isRetryableHttpStatus(response.status),
+        );
+      } else {
+        try {
+          return await readResponseBytesWithLimit(response, MAX_OPENAI_TTS_AUDIO_BYTES);
+        } catch (bodyError) {
+          if (bodyError instanceof AiProviderException) {
+            mappedError = bodyError;
+          } else {
+            mappedError = new AiProviderException(
+              'AI_INVALID_OUTPUT',
+              'Live OpenAI TTS failed reading audio body',
+              false,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      if (params.signal?.aborted) {
+        throw new AiProviderException(
+          'AI_PROVIDER_TIMEOUT',
+          'Live OpenAI TTS request cancelled',
+          false,
+        );
+      }
+      if (error instanceof AiProviderException) {
+        mappedError = error;
+      } else if (isAbortOrTimeoutError(error)) {
+        mappedError = new AiProviderException(
+          'AI_PROVIDER_TIMEOUT',
+          'Live OpenAI TTS request timed out',
+          true,
+        );
+      } else if (isRedirectError(error)) {
+        mappedError = new AiProviderException(
+          'AI_PROVIDER_ERROR',
+          'Live OpenAI TTS redirect rejected',
+          false,
+        );
+      } else {
+        mappedError = new AiProviderException(
+          'AI_PROVIDER_ERROR',
+          'Live OpenAI TTS network request failed',
+          true,
+        );
+      }
+    }
+
+    const remainingAfterAttempt = effectiveDeadlineMs - Date.now();
+    const canRetry =
+      !params.signal?.aborted &&
+      mappedError.retryable &&
+      attempt < maxRetries &&
+      remainingAfterAttempt > 50;
+    const waitMs = canRetry
+      ? computeRetryBackoffMs(
+          attempt,
+          baseDelayMs,
+          retryAfterHeader,
+          Math.min(MAX_TTS_RETRY_BACKOFF_MS, Math.max(0, remainingAfterAttempt - 50)),
+        )
+      : 0;
+
+    aiAudioLogger.warn(
+      `Live TTS (${providerTag}) segment=${params.segmentIndex ?? 0} status=${upstreamStatus ?? 'none'} code=${mappedError.code} attempt=${attempt + 1}/${maxRetries + 1} willRetry=${canRetry}${canRetry ? ` waitMs=${waitMs}` : ''}${errorSnippet ? ` detail="${errorSnippet}"` : ''}`,
     );
-  }
 
-  try {
-    return await readResponseBytesWithLimit(response, MAX_OPENAI_TTS_AUDIO_BYTES);
-  } catch (error) {
-    if (error instanceof AiProviderException) throw error;
-    throw new AiProviderException('AI_INVALID_OUTPUT', 'Live OpenAI TTS failed reading audio body');
+    if (!canRetry) {
+      throw mappedError;
+    }
+
+    const slept = await sleepMsWithSignal(waitMs, params.signal);
+    if (!slept) {
+      throw new AiProviderException(
+        'AI_PROVIDER_TIMEOUT',
+        'Live OpenAI TTS request cancelled',
+        false,
+      );
+    }
   }
 }
 
@@ -2391,6 +2513,8 @@ export async function executeOpenAiTtsAudio(params: {
   scriptText: string;
   segments?: ReadonlyArray<{ speaker_label: string; text: string }>;
   timeoutMs: number;
+  maxRetries?: number | undefined;
+  retryDelayMs?: number | undefined;
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
 }): Promise<{ buffer: Buffer; durationSeconds: number }> {
@@ -2417,7 +2541,7 @@ export async function executeOpenAiTtsAudio(params: {
 
     const deadlineMs = Date.now() + params.timeoutMs;
     const segmentWavs = new Array<Buffer>(segments.length);
-    const concurrency = Math.min(3, segments.length);
+    const concurrency = Math.min(isNvcf ? 2 : 3, segments.length);
     const cancelController = new AbortController();
     let firstError: unknown = null;
     let nextIdx = 0;
@@ -2449,6 +2573,10 @@ export async function executeOpenAiTtsAudio(params: {
             voice,
             inputText: seg.text,
             timeoutMs: remainingMs,
+            deadlineMs,
+            maxRetries: params.maxRetries,
+            retryDelayMs: params.retryDelayMs,
+            segmentIndex: idx,
             signal: cancelController.signal,
             fetchFn: params.fetchFn,
             dnsLookup: params.dnsLookup,
@@ -2487,6 +2615,10 @@ export async function executeOpenAiTtsAudio(params: {
       voice: params.voice,
       inputText,
       timeoutMs: params.timeoutMs,
+      deadlineMs: Date.now() + params.timeoutMs,
+      maxRetries: params.maxRetries,
+      retryDelayMs: params.retryDelayMs,
+      segmentIndex: 0,
       fetchFn: params.fetchFn,
       dnsLookup: params.dnsLookup,
     });
@@ -2957,52 +3089,114 @@ export class AiProviderRegistry {
         );
       }
       const dispatch = this.providerAudioDispatch(cfg, audioTarget, request.authorizeAudioDispatch);
-      const { parsedContent, usage } =
-        audioTarget.provider === 'gemini_rest'
-          ? await executeGeminiStructuredJson({
-              baseUrl: audioTarget.apiUrl,
-              apiKey: audioTarget.apiKey,
+      const maxAudioAttempts = request.maxRetries === 0 ? 1 : 2;
+      const audioDeadlineMs = Date.now() + cfg.timeout_ms;
+      const minBudgetForRetryMs = Math.min(1000, Math.max(50, Math.floor(cfg.timeout_ms / 4)));
+      let currentPrompt = primaryCloudPrompt;
+
+      for (let attempt = 0; ; attempt += 1) {
+        const remainingMs = audioDeadlineMs - Date.now();
+        if (remainingMs <= 0) {
+          throw new AiProviderException(
+            'AI_PROVIDER_TIMEOUT',
+            'Live audio provider exceeded timeout budget',
+            true,
+          );
+        }
+
+        let attemptError: AiProviderException | null = null;
+        let isValidationRetry = false;
+        try {
+          const { parsedContent, usage } =
+            audioTarget.provider === 'gemini_rest'
+              ? await executeGeminiStructuredJson({
+                  baseUrl: audioTarget.apiUrl,
+                  apiKey: audioTarget.apiKey,
+                  model: audioTarget.model,
+                  timeoutMs: remainingMs,
+                  fetchFn: fetchImpl,
+                  dnsLookup: this.dnsLookup,
+                  dispatch,
+                  maxRetries: 0,
+                  prompt: currentPrompt,
+                })
+              : await executeOpenAiStructuredJson({
+                  apiUrl: audioTarget.apiUrl,
+                  apiKey: audioTarget.apiKey,
+                  model: audioTarget.model,
+                  reasoningEffort:
+                    isOpenRouterUrl(audioTarget.apiUrl) || cfg.reasoning_effort_configured
+                      ? cfg.reasoning_effort
+                      : undefined,
+                  skipJsonSchema: isNvidiaNimUrl(audioTarget.apiUrl) ? true : undefined,
+                  timeoutMs: remainingMs,
+                  fetchFn: fetchImpl,
+                  dnsLookup: this.dnsLookup,
+                  dispatch,
+                  maxRetries: 0,
+                  prompt: currentPrompt,
+                });
+          const checked = request.validate(attachUsage(parsedContent, usage));
+          if (checked.ok) {
+            return {
+              data: checked.data,
+              provider: audioTarget.provider,
               model: audioTarget.model,
-              timeoutMs: cfg.timeout_ms,
-              fetchFn: fetchImpl,
-              dnsLookup: this.dnsLookup,
-              dispatch,
-              maxRetries: request.maxRetries,
-              prompt: primaryCloudPrompt,
-            })
-          : await executeOpenAiStructuredJson({
-              apiUrl: audioTarget.apiUrl,
-              apiKey: audioTarget.apiKey,
-              model: audioTarget.model,
-              reasoningEffort:
-                isOpenRouterUrl(audioTarget.apiUrl) || cfg.reasoning_effort_configured
-                  ? cfg.reasoning_effort
-                  : undefined,
-              skipJsonSchema: isNvidiaNimUrl(audioTarget.apiUrl) ? true : undefined,
-              timeoutMs: cfg.timeout_ms,
-              fetchFn: fetchImpl,
-              dnsLookup: this.dnsLookup,
-              dispatch,
-              maxRetries: request.maxRetries,
-              prompt: primaryCloudPrompt,
-            });
-      const checked = request.validate(attachUsage(parsedContent, usage));
-      if (!checked.ok) {
-        throw new AiProviderException(checked.errorCode, checked.reason);
+              usage,
+              routeDecision: {
+                channel: 'cloud_primary',
+                reason: 'cloud_audio_required',
+                estimatedInputTokens: usage.input_tokens,
+                estimatedOutputTokens: usage.output_tokens,
+                schemaComplexity: 0,
+              },
+            };
+          }
+          isValidationRetry = checked.errorCode === 'AI_INVALID_OUTPUT';
+          attemptError = new AiProviderException(checked.errorCode, checked.reason, false);
+        } catch (error) {
+          if (error instanceof AiProviderException) {
+            isValidationRetry = error.code === 'AI_INVALID_OUTPUT';
+            attemptError = error;
+          } else {
+            throw error;
+          }
+        }
+
+        const isRetryableAudioFailure =
+          attemptError.code === 'AI_INVALID_OUTPUT' ||
+          (attemptError.retryable &&
+            (attemptError.code === 'AI_PROVIDER_ERROR' ||
+              (attemptError.code === 'AI_PROVIDER_TIMEOUT' && request.retryOnTimeout !== false)));
+        const remainingAfterAttempt = audioDeadlineMs - Date.now();
+        const canRetry =
+          attempt + 1 < maxAudioAttempts &&
+          isRetryableAudioFailure &&
+          remainingAfterAttempt > minBudgetForRetryMs;
+
+        if (!canRetry) {
+          throw attemptError;
+        }
+
+        aiAudioLogger.warn(
+          `Audio structured JSON (${audioTarget.provider}/${audioTarget.model}) attempt=${attempt + 1}/${maxAudioAttempts} failed (${attemptError.code}: ${attemptError.message}); retrying once`,
+        );
+
+        if (isValidationRetry) {
+          currentPrompt = {
+            ...primaryCloudPrompt,
+            system: `${primaryCloudPrompt.system}\n\nSTRICT SCHEMA RETRY: Return ONLY a single valid JSON object matching every required field, type, and constraint in the JSON Schema.`,
+          };
+        } else {
+          const backoffMs = Math.min(
+            DEFAULT_TTS_RETRY_DELAY_MS,
+            Math.max(0, remainingAfterAttempt - minBudgetForRetryMs),
+          );
+          if (backoffMs > 0) {
+            await sleepMs(backoffMs);
+          }
+        }
       }
-      return {
-        data: checked.data,
-        provider: audioTarget.provider,
-        model: audioTarget.model,
-        usage,
-        routeDecision: {
-          channel: 'cloud_primary',
-          reason: 'cloud_audio_required',
-          estimatedInputTokens: usage.input_tokens,
-          estimatedOutputTokens: usage.output_tokens,
-          schemaComplexity: 0,
-        },
-      };
     }
 
     const provider = cfg.provider;

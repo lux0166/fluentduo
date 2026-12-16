@@ -848,14 +848,7 @@ export function PracticeSpeakingWorkspace({
             </div>
 
             {audioMode === 'provider_audio' && (
-              <div className="practice-audio-controls">
-                <label
-                  htmlFor={`speaking-audio-file-${session.id}`}
-                  className="fleet-pill-btn"
-                  style={{ cursor: canSubmitAttempt ? 'pointer' : 'not-allowed' }}
-                >
-                  <span>Chọn tệp thu âm ({supportedFormatsLabel})</span>
-                </label>
+              <div className="practice-audio-controls relative">
                 <input
                   ref={fileInputRef}
                   id={`speaking-audio-file-${session.id}`}
@@ -864,8 +857,20 @@ export function PracticeSpeakingWorkspace({
                   disabled={!canSubmitAttempt || submitAction.busy || waitingForCapture}
                   onChange={handleAudioFileSelected}
                   data-testid="speaking-audio-file-input"
-                  style={{ maxWidth: '100%' }}
+                  className="peer sr-only"
                 />
+                <label
+                  htmlFor={`speaking-audio-file-${session.id}`}
+                  className="fleet-pill-btn peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-50"
+                  style={{
+                    cursor:
+                      canSubmitAttempt && !submitAction.busy && !waitingForCapture
+                        ? 'pointer'
+                        : 'not-allowed',
+                  }}
+                >
+                  <span>Chọn tệp thu âm ({supportedFormatsLabel})</span>
+                </label>
               </div>
             )}
 

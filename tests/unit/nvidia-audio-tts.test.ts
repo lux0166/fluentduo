@@ -5,8 +5,12 @@ import type https from 'node:https';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
+import { AppError } from '../../apps/api/src/shared/errors/app-error';
 import { safeOutboundFetch } from '../../apps/api/src/modules/ai/infrastructure/ai-fetch';
+import { buildPracticeSpeakingGradingMessages } from '../../apps/api/src/modules/ai/domain/practice-policy';
+import { buildSpeakingFeedbackJsonSchema } from '../../apps/api/src/modules/ai/domain/practice-schemas';
 import {
+  AiProviderException,
   AiProviderRegistry,
   encodeMultipartFormFields,
   executeOpenAiTtsAudio,
@@ -330,4 +334,480 @@ test('AiProviderRegistry honors explicit AI_TTS_API_URL over AI_AUDIO_API_URL an
   assert.equal(capturedAudioBody['model'], 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning');
   assert.deepEqual(capturedAudioBody['chat_template_kwargs'], { enable_thinking: false });
   assert.deepEqual(capturedAudioBody['response_format'], { type: 'json_object' });
+});
+
+test('executeOpenAiTtsAudio retries transient NVCF HTTP/network failures, caps NVCF concurrency at 2, and logs upstream HTTP status', async () => {
+  const warnLogs: string[] = [];
+  const origStdoutWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+    warnLogs.push(
+      typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8'),
+    );
+    return (origStdoutWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
+  }) as typeof process.stdout.write;
+
+  try {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const attemptsByText = new Map<string, number>();
+
+    const flakyNvcfFetch: typeof fetch = async (_input, init) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      try {
+        const contentType = new Headers(init?.headers).get('content-type') ?? '';
+        const fields = parseMultipartStringFields(String(init?.body ?? ''), contentType);
+        const text = fields['text'] ?? '';
+        const count = (attemptsByText.get(text) ?? 0) + 1;
+        attemptsByText.set(text, count);
+
+        await new Promise((r) => setTimeout(r, 15));
+
+        if (text === 'Seg 1' && count === 1) {
+          return new Response('rate limited', { status: 429, headers: { 'retry-after': '0' } });
+        }
+        if (text === 'Seg 2' && count <= 2) {
+          return new Response('upstream bad gateway', { status: count === 1 ? 502 : 503 });
+        }
+        if (text === 'Seg 3' && count === 1) {
+          throw new TypeError('socket hang up');
+        }
+        if (text === 'Seg 4' && count === 1) {
+          return new Response('internal error', { status: 500 });
+        }
+
+        return new Response(new Uint8Array(makeTestToneWav(0.5, 22050)), {
+          status: 200,
+          headers: { 'content-type': 'audio/wav' },
+        });
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    const res = await executeOpenAiTtsAudio({
+      ttsApiUrl: NVCF_MAGPIE_URL,
+      apiKey: 'test-key',
+      model: 'nvidia/magpie-tts-multilingual',
+      voice: NVIDIA_MAGPIE_EN_VOICES[0],
+      scriptText: '',
+      segments: [
+        { speaker_label: 'Host', text: 'Seg 1' },
+        { speaker_label: 'Guest', text: 'Seg 2' },
+        { speaker_label: 'Host', text: 'Seg 3' },
+        { speaker_label: 'Guest', text: 'Seg 4' },
+        { speaker_label: 'Host', text: 'Seg 5' },
+        { speaker_label: 'Guest', text: 'Seg 6' },
+      ],
+      timeoutMs: 10000,
+      maxRetries: 2,
+      retryDelayMs: 5,
+      fetchFn: flakyNvcfFetch,
+      dnsLookup: publicDnsLookup,
+    });
+
+    assert.equal(res.buffer.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.ok(res.durationSeconds >= 3);
+    assert.ok(
+      peakInFlight <= 2,
+      `NVIDIA NVCF TTS concurrency must be capped at 2, observed ${peakInFlight}`,
+    );
+    assert.equal(attemptsByText.get('Seg 1'), 2);
+    assert.equal(attemptsByText.get('Seg 2'), 3);
+    assert.equal(attemptsByText.get('Seg 3'), 2);
+    assert.equal(attemptsByText.get('Seg 4'), 2);
+    assert.ok(
+      warnLogs.some((line) => line.includes('status=429') && line.includes('willRetry=true')),
+    );
+    assert.ok(
+      warnLogs.some((line) => line.includes('status=502') && line.includes('willRetry=true')),
+    );
+    assert.ok(
+      warnLogs.some((line) => line.includes('status=503') && line.includes('willRetry=true')),
+    );
+    assert.ok(
+      warnLogs.some((line) => line.includes('status=500') && line.includes('willRetry=true')),
+    );
+
+    // Non-retryable HTTP 400 fails immediately without retrying
+    let badReqCalls = 0;
+    await assert.rejects(
+      executeOpenAiTtsAudio({
+        ttsApiUrl: NVCF_MAGPIE_URL,
+        apiKey: 'test-key',
+        model: 'nvidia/magpie-tts-multilingual',
+        voice: NVIDIA_MAGPIE_EN_VOICES[0],
+        scriptText: 'Bad input',
+        timeoutMs: 5000,
+        maxRetries: 2,
+        retryDelayMs: 5,
+        fetchFn: async () => {
+          badReqCalls += 1;
+          return new Response('invalid voice', { status: 400 });
+        },
+        dnsLookup: publicDnsLookup,
+      }),
+      (err: unknown) =>
+        err instanceof AiProviderException &&
+        err.code === 'AI_PROVIDER_ERROR' &&
+        err.message.includes('HTTP 400'),
+    );
+    assert.equal(badReqCalls, 1, 'HTTP 400 must not be retried');
+    assert.ok(
+      warnLogs.some((line) => line.includes('status=400') && line.includes('willRetry=false')),
+    );
+
+    // Persistent 502 exhausts bounded retries (1 initial + 2 retries = 3 total attempts)
+    let persistent502Calls = 0;
+    await assert.rejects(
+      executeOpenAiTtsAudio({
+        ttsApiUrl: NVCF_MAGPIE_URL,
+        apiKey: 'test-key',
+        model: 'nvidia/magpie-tts-multilingual',
+        voice: NVIDIA_MAGPIE_EN_VOICES[0],
+        scriptText: 'Always failing',
+        timeoutMs: 5000,
+        maxRetries: 2,
+        retryDelayMs: 5,
+        fetchFn: async () => {
+          persistent502Calls += 1;
+          return new Response('bad gateway', { status: 502 });
+        },
+        dnsLookup: publicDnsLookup,
+      }),
+      (err: unknown) =>
+        err instanceof AiProviderException &&
+        err.code === 'AI_PROVIDER_ERROR' &&
+        err.message.includes('HTTP 502'),
+    );
+    assert.equal(persistent502Calls, 3);
+  } finally {
+    process.stdout.write = origStdoutWrite;
+  }
+});
+
+test('AiProviderRegistry.generateStructuredJson retries once on audioInput schema validation or transient HTTP error and respects non-retryable bounds', async () => {
+  const makeAudioConfig = () =>
+    new AppConfig({
+      NODE_ENV: 'test',
+      APP_ORIGIN: 'https://www.fluentduo.tech',
+      DATABASE_URL: 'postgresql://postgres:postgres@127.0.0.1:5432/fluentduo_test',
+      CSRF_SECRET: 'test-csrf-secret-value-at-least-32-chars',
+      AI_ENABLED: 'true',
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: NVIDIA_NIM_URL,
+      AI_API_KEY: 'test-key',
+      AI_MODEL: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      AI_AUDIO_MODE: 'provider_audio',
+      AI_AUDIO_PROVIDER: 'openai_compatible',
+      AI_AUDIO_API_URL: NVIDIA_NIM_URL,
+      AI_AUDIO_MODEL: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+      AI_TIMEOUT_MS: '15000',
+    });
+
+  const wavBase64 = makeTestToneWav(0.6, 16000).toString('base64');
+  const schema = {
+    type: 'object',
+    properties: { transcript: { type: 'string' }, ok: { type: 'boolean' } },
+    required: ['transcript', 'ok'],
+    additionalProperties: false,
+  };
+  const validateOk = (raw: unknown) => {
+    const rec = raw as { transcript?: unknown; ok?: unknown };
+    if (rec?.ok === true && typeof rec.transcript === 'string' && rec.transcript.length > 0) {
+      return { ok: true as const, data: { transcript: rec.transcript, ok: true } };
+    }
+    return {
+      ok: false as const,
+      errorCode: 'AI_INVALID_OUTPUT' as const,
+      reason: 'schema mismatch',
+    };
+  };
+
+  // 1. Validation failure on attempt 1 recovers cleanly on single retry
+  const validationBodies: Array<Record<string, unknown>> = [];
+  const validationRegistry = new AiProviderRegistry(
+    makeAudioConfig(),
+    async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      validationBodies.push(body);
+      const payload =
+        validationBodies.length === 1
+          ? { wrong_key: true }
+          : { transcript: 'Recovered on retry', ok: true };
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(payload) } }],
+          usage: { prompt_tokens: 80, completion_tokens: 15 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+    undefined,
+    publicDnsLookup,
+  );
+  const recovered = await validationRegistry.generateStructuredJson({
+    schemaName: 'audio_retry_probe',
+    jsonSchema: schema,
+    system: 'Transcribe audio and return JSON.',
+    user: 'Listen to the attached audio.',
+    audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+    fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+    validate: validateOk,
+  });
+  assert.equal(validationBodies.length, 2);
+  assert.equal(recovered.data.transcript, 'Recovered on retry');
+  const secondSystem = String(
+    ((validationBodies[1]?.['messages'] as Array<{ content?: string }>) ?? [])[0]?.content ?? '',
+  );
+  assert.match(secondSystem, /STRICT SCHEMA RETRY/);
+
+  // 2. Transient HTTP 502 on attempt 1 recovers on single retry
+  let transientCalls = 0;
+  const transientRegistry = new AiProviderRegistry(
+    makeAudioConfig(),
+    async () => {
+      transientCalls += 1;
+      if (transientCalls === 1) {
+        return new Response('bad gateway', { status: 502 });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            { message: { content: JSON.stringify({ transcript: 'After 502', ok: true }) } },
+          ],
+          usage: { prompt_tokens: 70, completion_tokens: 10 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+    undefined,
+    publicDnsLookup,
+  );
+  const after502 = await transientRegistry.generateStructuredJson({
+    schemaName: 'audio_retry_502',
+    jsonSchema: schema,
+    system: 'Transcribe audio.',
+    user: 'Listen.',
+    audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+    fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+    validate: validateOk,
+  });
+  assert.equal(transientCalls, 2);
+  assert.equal(after502.data.transcript, 'After 502');
+
+  // 3. Repeated validate() failures stop at max 2 attempts total
+  let alwaysInvalidCalls = 0;
+  const alwaysInvalidRegistry = new AiProviderRegistry(
+    makeAudioConfig(),
+    async () => {
+      alwaysInvalidCalls += 1;
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ wrong: alwaysInvalidCalls }) } }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+    undefined,
+    publicDnsLookup,
+  );
+  await assert.rejects(
+    alwaysInvalidRegistry.generateStructuredJson({
+      schemaName: 'audio_fail_twice',
+      jsonSchema: schema,
+      system: 'Transcribe audio.',
+      user: 'Listen.',
+      audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+      fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+      validate: validateOk,
+    }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_INVALID_OUTPUT',
+  );
+  assert.equal(alwaysInvalidCalls, 2);
+
+  // 4. Non-retryable HTTP 400 and explicit maxRetries: 0 do not retry
+  let http400Calls = 0;
+  const http400Registry = new AiProviderRegistry(
+    makeAudioConfig(),
+    async () => {
+      http400Calls += 1;
+      return new Response('bad request', { status: 400 });
+    },
+    undefined,
+    publicDnsLookup,
+  );
+  await assert.rejects(
+    http400Registry.generateStructuredJson({
+      schemaName: 'audio_400',
+      jsonSchema: schema,
+      system: 'Transcribe audio.',
+      user: 'Listen.',
+      audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+      fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+      validate: validateOk,
+    }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_PROVIDER_ERROR',
+  );
+  assert.equal(http400Calls, 1);
+
+  let noRetryCalls = 0;
+  const noRetryRegistry = new AiProviderRegistry(
+    makeAudioConfig(),
+    async () => {
+      noRetryCalls += 1;
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: JSON.stringify({ bad: true }) } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+    undefined,
+    publicDnsLookup,
+  );
+  await assert.rejects(
+    noRetryRegistry.generateStructuredJson({
+      schemaName: 'audio_no_retry',
+      jsonSchema: schema,
+      system: 'Transcribe audio.',
+      user: 'Listen.',
+      maxRetries: 0,
+      audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+      fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+      validate: validateOk,
+    }),
+    (err: unknown) => err instanceof AiProviderException && err.code === 'AI_INVALID_OUTPUT',
+  );
+  assert.equal(noRetryCalls, 1);
+
+  // 5. Authorization failure (non-AiProviderException) aborts immediately without retry
+  let authErrorCalls = 0;
+  const fakeSettings = {
+    getEffective: async () => ({
+      ai_enabled: true,
+      execution_mode: 'live' as const,
+      provider: 'openai_compatible' as const,
+      api_url: NVIDIA_NIM_URL,
+      api_key: 'test-key',
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      fast_model: null,
+      fallback_model: null,
+      reasoning_effort: 'low' as const,
+      reasoning_effort_configured: false,
+      audio_mode: 'provider_audio' as const,
+      audio_provider: 'openai_compatible' as const,
+      audio_provider_explicit: true,
+      audio_api_url: NVIDIA_NIM_URL,
+      audio_api_key: 'test-key',
+      audio_model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+      audio_tts_model: null,
+      tts_api_url: null,
+      tts_model: null,
+      tts_voice: null,
+      timeout_ms: 15000,
+      daily_user_limit: 50,
+      consent_default: 'allowed' as const,
+      version: 1,
+      fastChannel: null,
+      fastRouting: null,
+    }),
+    getEffectiveSync() {
+      throw new Error('not needed');
+    },
+    withLockedSettings: async <T>(fn: (tx: never, current: unknown) => Promise<T>): Promise<T> => {
+      authErrorCalls += 1;
+      const cfg = await fakeSettings.getEffective();
+      return fn(undefined as never, cfg);
+    },
+  };
+  const authFailRegistry = new AiProviderRegistry(
+    makeAudioConfig(),
+    async () => {
+      throw new Error('fetch must not be called when authorizeAudioDispatch rejects');
+    },
+    fakeSettings as never,
+    publicDnsLookup,
+  );
+  await assert.rejects(
+    authFailRegistry.generateStructuredJson({
+      schemaName: 'audio_auth_fail',
+      jsonSchema: schema,
+      system: 'Transcribe audio.',
+      user: 'Listen.',
+      audioInput: { mimeType: 'audio/wav', dataBase64: wavBase64, durationSeconds: 0.6 },
+      authorizeAudioDispatch: async () => {
+        throw new AppError(403, 'AI_CONSENT_REQUIRED');
+      },
+      fixtureOutput: () => ({ transcript: 'fixture', ok: true }),
+      validate: validateOk,
+    }),
+    (err: unknown) =>
+      err instanceof AppError && err.status === 403 && err.code === 'AI_CONSENT_REQUIRED',
+  );
+  assert.equal(authErrorCalls, 1);
+});
+
+test('buildPracticeSpeakingGradingMessages enforces natural Vietnamese feedback fields while preserving English transcripts and quotes', () => {
+  const promptPayload = {
+    skill: 'speaking' as const,
+    topic_title: 'Teamwork Project',
+    difficulty_band: 'core' as const,
+    part_kind: 'part2_cue_card' as const,
+    prompt_title: 'IELTS Speaking Part 2 - Cue Card',
+    prompt_text: 'Describe a time when you worked in a team.',
+    cue_points: ['What the project was', 'Who was on the team'],
+    follow_up_questions: ['Do you prefer working alone or in a team?'],
+    prep_seconds: 60,
+    speaking_seconds: 120,
+    model_outline: ['Introduction', 'Main points'],
+  };
+  const rubric = {
+    version: 'ielts_speaking_v1',
+    title: 'IELTS Speaking',
+    scale_min: 0,
+    scale_max: 9,
+    step: 0.5,
+    unit_label: 'band',
+    aggregation_rule: 'mean_half_band' as const,
+  };
+  const criteria = [
+    { criterion_code: 'fluency_coherence', title: 'Fluency & Coherence', description: 'Flow' },
+    { criterion_code: 'pronunciation', title: 'Pronunciation', description: 'Clarity' },
+  ];
+
+  const audioNoHint = buildPracticeSpeakingGradingMessages({
+    promptPayload,
+    transcriptText: null,
+    evaluatePronunciation: true,
+    rubric,
+    evaluatedCriteria: criteria,
+  });
+  assert.match(audioNoHint.system, /LANGUAGE REQUIREMENT \(MANDATORY\)/);
+  assert.match(audioNoHint.system, /overall_comment/);
+  assert.match(audioNoHint.system, /criterion_scores\[\]\.rationale/);
+  assert.match(audioNoHint.system, /tiếng Việt tự nhiên/i);
+  assert.match(audioNoHint.system, /transcribed_text/);
+  assert.match(audioNoHint.user, /BẮT BUỘC.*tiếng Việt tự nhiên/i);
+  assert.match(audioNoHint.user, /transcribed_text verbatim in English/i);
+
+  const audioWithHint = buildPracticeSpeakingGradingMessages({
+    promptPayload,
+    transcriptText: 'I worked with three engineers on a web app.',
+    evaluatePronunciation: true,
+    rubric,
+    evaluatedCriteria: criteria,
+  });
+  assert.match(audioWithHint.user, /BẮT BUỘC.*tiếng Việt tự nhiên/i);
+
+  const schema = buildSpeakingFeedbackJsonSchema(true);
+  const props = schema['properties'] as Record<string, Record<string, unknown>>;
+  assert.match(String(props['overall_comment']?.['description'] ?? ''), /tiếng Việt/i);
+  assert.match(String(props['strengths']?.['description'] ?? ''), /tiếng Việt/i);
+  assert.match(String(props['next_steps']?.['description'] ?? ''), /tiếng Việt/i);
+  assert.match(String(props['transcribed_text']?.['description'] ?? ''), /English/i);
+  const critProps = (props['criterion_scores']?.['items'] as Record<string, unknown>)[
+    'properties'
+  ] as Record<string, Record<string, unknown>>;
+  assert.match(String(critProps['rationale']?.['description'] ?? ''), /tiếng Việt/i);
+  assert.match(String(critProps['evidence_quote']?.['description'] ?? ''), /English/i);
 });

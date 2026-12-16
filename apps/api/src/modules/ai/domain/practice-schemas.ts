@@ -216,12 +216,22 @@ function buildFeedbackJsonSchema(errorCategories: readonly string[]): Record<str
             criterion_code: { type: 'string' },
             title: { type: 'string' },
             score: { type: 'number' },
-            rationale: { type: 'string' },
-            evidence_quote: { type: 'string' },
+            rationale: {
+              type: 'string',
+              description: 'Nhận xét chi tiết theo tiêu chí bằng tiếng Việt tự nhiên',
+            },
+            evidence_quote: {
+              type: 'string',
+              description: 'Exact verbatim English substring from learner submission/transcript',
+            },
           },
         },
       },
-      strengths: { type: 'array', items: { type: 'string' } },
+      strengths: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Các điểm làm tốt bằng tiếng Việt tự nhiên',
+      },
       errors: {
         type: 'array',
         items: {
@@ -230,14 +240,30 @@ function buildFeedbackJsonSchema(errorCategories: readonly string[]): Record<str
           required: ['category', 'quote', 'correction', 'explanation'],
           properties: {
             category: { type: 'string', enum: [...errorCategories] },
-            quote: { type: 'string' },
-            correction: { type: 'string' },
-            explanation: { type: 'string' },
+            quote: {
+              type: 'string',
+              description: 'Exact verbatim English substring with error',
+            },
+            correction: {
+              type: 'string',
+              description: 'Natural corrected English version',
+            },
+            explanation: {
+              type: 'string',
+              description: 'Giải thích lỗi ngắn gọn bằng tiếng Việt tự nhiên',
+            },
           },
         },
       },
-      next_steps: { type: 'array', items: { type: 'string' } },
-      overall_comment: { type: 'string' },
+      next_steps: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Các bước luyện tập cải thiện cụ thể bằng tiếng Việt tự nhiên',
+      },
+      overall_comment: {
+        type: 'string',
+        description: 'Nhận xét tổng quan ngắn gọn bằng tiếng Việt tự nhiên',
+      },
     },
   };
 }
@@ -264,7 +290,10 @@ export function buildSpeakingFeedbackJsonSchema(
     ...base,
     required: ['transcribed_text', ...baseRequired],
     properties: {
-      transcribed_text: { type: 'string' },
+      transcribed_text: {
+        type: 'string',
+        description: 'Exact verbatim English transcription of learner speech from audio',
+      },
       ...baseProps,
     },
   };

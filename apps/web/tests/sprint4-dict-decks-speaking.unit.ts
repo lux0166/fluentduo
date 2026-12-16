@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { clearSessionToken } from '../src/api';
+import { PracticeSpeakingWorkspace } from '../src/practice-speaking';
 import {
   buildLocalFallbackEntry,
   buildReviewCardPayloadFromDictionary,
@@ -453,4 +456,73 @@ test('Sprint 4 UI files contain zero raw FSRS jargon and wire batch preload + Se
 
   const journalSrc = readFileSync(path.join(WEB_SRC_DIR, 'learning-journal.tsx'), 'utf8');
   assert.ok(journalSrc.includes('SelectionTranslateWrapper'));
+});
+
+test('PracticeSpeakingWorkspace hides native file input with sr-only while keeping styled label, testid, and accessibility hooks', () => {
+  const speakingSession = {
+    id: '2cd838d4-775d-4491-83b2-2af8648cf2ec',
+    enrollment_id: 'fac316fb-bdea-4d39-aaef-fa07e342a092',
+    student_id: '11111111-1111-4111-8111-111111111111',
+    skill: 'speaking',
+    status: 'ready',
+    difficulty_band: 'core',
+    topic_title: 'Teamwork',
+    rubric_version: 'ielts_speaking_v1',
+    focus_goal_id: null,
+    prompt_payload: {
+      skill: 'speaking',
+      topic_title: 'Teamwork',
+      difficulty_band: 'core',
+      part_kind: 'part2_cue_card',
+      prompt_title: 'IELTS Speaking Part 2 - Cue Card',
+      prompt_text: 'Describe a time when you worked in a team.',
+      cue_points: ['What the project was'],
+      follow_up_questions: ['Do you prefer teamwork?'],
+      prep_seconds: 60,
+      speaking_seconds: 120,
+      model_outline: ['Introduction'],
+    },
+    attempts: [],
+    created_at: '2026-12-16T00:00:00.000Z',
+    updated_at: '2026-12-16T00:00:00.000Z',
+    completed_at: null,
+    expires_at: null,
+  } as unknown as Parameters<typeof PracticeSpeakingWorkspace>[0]['session'];
+
+  const providerHtml = renderToStaticMarkup(
+    createElement(PracticeSpeakingWorkspace, {
+      session: speakingSession,
+      audioMode: 'provider_audio',
+      supportedAudioMimes: ['audio/wav', 'audio/mpeg'],
+      onSessionUpdated: () => undefined,
+    }),
+  );
+
+  const inputTagMatch = providerHtml.match(
+    /<input[^>]*data-testid="speaking-audio-file-input"[^>]*>/,
+  );
+  assert.ok(inputTagMatch, 'Expected speaking-audio-file-input to render in provider_audio mode');
+  const inputTag = inputTagMatch[0];
+  assert.match(inputTag, /type="file"/);
+  assert.match(inputTag, /class="[^"]*\bsr-only\b[^"]*"/);
+  assert.match(inputTag, /class="[^"]*\bpeer\b[^"]*"/);
+  assert.match(inputTag, /id="speaking-audio-file-2cd838d4-775d-4491-83b2-2af8648cf2ec"/);
+  assert.doesNotMatch(inputTag, /max-width:\s*100%/i);
+
+  const labelTagMatch = providerHtml.match(
+    /<label[^>]*for="speaking-audio-file-2cd838d4-775d-4491-83b2-2af8648cf2ec"[^>]*>/,
+  );
+  assert.ok(labelTagMatch, 'Expected styled label linked via htmlFor to hidden file input');
+  assert.match(labelTagMatch[0], /fleet-pill-btn/);
+  assert.match(labelTagMatch[0], /peer-focus-visible:/);
+  assert.ok(providerHtml.includes('Chọn tệp thu âm (WAV, MP3)'));
+
+  const browserOnlyHtml = renderToStaticMarkup(
+    createElement(PracticeSpeakingWorkspace, {
+      session: speakingSession,
+      audioMode: 'browser_only',
+      onSessionUpdated: () => undefined,
+    }),
+  );
+  assert.equal(browserOnlyHtml.includes('speaking-audio-file-input'), false);
 });
