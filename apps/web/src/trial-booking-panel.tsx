@@ -571,7 +571,7 @@ export function InlineTrialBookingPanel({
                   aria-label="Chọn giáo viên học thử"
                   className={cn(
                     'flex flex-col gap-2.5',
-                    visibleTeachers.length > 3 && 'max-h-[380px] overflow-y-auto pr-1',
+                    visibleTeachers.length > 3 && 'max-h-[410px] overflow-y-auto pr-1.5',
                   )}
                 >
                   {visibleTeachers.map(({ teacher, matched }) => {
@@ -612,7 +612,7 @@ export function InlineTrialBookingPanel({
                           action.clearError();
                         }}
                         className={cn(
-                          'flex min-h-11 w-full min-w-0 cursor-pointer items-start gap-3.5 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                          'flex min-h-11 w-full shrink-0 min-w-0 cursor-pointer items-start gap-3.5 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
                           isSelected
                             ? 'border-primary bg-learner-accent-soft/50 text-foreground ring-1 ring-primary/20'
                             : 'border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted/40',
