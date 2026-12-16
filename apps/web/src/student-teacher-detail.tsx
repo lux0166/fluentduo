@@ -28,6 +28,7 @@ import {
   extractTeacherSpecialtyTags,
   resolveTeacherYoutubeEmbedUrl,
 } from './components/teacher-avatar';
+import { BookTrialSlotModal } from './components/book-trial-slot-modal';
 import {
   calendarDate,
   fullDayInTimezone,
@@ -102,6 +103,7 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
   const [selectedDay, setSelectedDay] = useState('');
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [scheduleExpanded, setScheduleExpanded] = useState(false);
+  const [bookingPopupOpen, setBookingPopupOpen] = useState(false);
   const [extraReviews, setExtraReviews] = useState<PublicTeacherReviewItem[]>([]);
   const [extraCursor, setExtraCursor] = useState<string | null | undefined>(undefined);
   const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
@@ -869,6 +871,16 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
                   <IconArrowRight size={16} aria-hidden="true" />
                 </button>
 
+                <button
+                  type="button"
+                  data-testid="student-detail-open-popup"
+                  disabled={action.busy || !trialOffer || slots.length === 0}
+                  onClick={() => setBookingPopupOpen(true)}
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-primary/35 bg-learner-accent-soft px-4 py-2 text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors hover:border-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Chọn lịch theo tuần (Sáng / Chiều / Tối)
+                </button>
+
                 <Link
                   to={studentPreEnrollmentPath}
                   className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
@@ -894,6 +906,21 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
             </div>
           </aside>
         </div>
+      )}
+
+      {bookingPopupOpen && teacher && trialOffer && (
+        <BookTrialSlotModal
+          key={teacher.id}
+          teacher={teacher}
+          courseId={trialOffer.course.id}
+          durationMinutes={durationMinutes}
+          userId={userId}
+          initialDay={activeDayGroup?.dayKey}
+          initialSlotKey={
+            selectedSlot ? `${selectedSlot.availability_id}:${selectedSlot.starts_at}` : undefined
+          }
+          onClose={() => setBookingPopupOpen(false)}
+        />
       )}
     </div>
   );

@@ -31,7 +31,6 @@ import {
   getUserTimezone,
   timeLabelInTimezone,
   timeRange,
-  timeRangeInTimezone,
   timezoneDisplayLabel,
   VIETNAM_TIMEZONE,
 } from './dates';
@@ -51,7 +50,7 @@ import {
   type PlacementTarget,
 } from './trial-offer';
 import { formatTeacherLanguages, TeacherAvatar } from './components/teacher-avatar';
-import { cn } from './lib/utils';
+import { TrialWeekSlotPicker } from './components/book-trial-slot-modal';
 import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import {
@@ -443,73 +442,27 @@ function EnrollCourseModal({
                 {slotsLoad.result.state === 'ready' &&
                   (slots.length ? (
                     requestKind === 'trial' ? (
-                      <div className="grid gap-2.5">
-                        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn ngày">
-                          {dayGroups.map((group) => {
-                            const isSelected = group.dayKey === activeDayGroup?.dayKey;
-                            return (
-                              <button
-                                key={group.dayKey}
-                                type="button"
-                                disabled={action.busy}
-                                aria-pressed={isSelected}
-                                onClick={() => {
-                                  setSelectedDay(group.dayKey);
-                                  const first = group.slots[0];
-                                  setSelectedSlotKey(
-                                    first ? `${first.availability_id}:${first.starts_at}` : '',
-                                  );
-                                  action.clearError();
-                                }}
-                                className={cn(
-                                  'inline-flex min-h-11 cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors',
-                                  isSelected
-                                    ? 'border-primary bg-primary text-primary-foreground'
-                                    : 'border-border bg-card text-foreground hover:bg-muted/60',
-                                )}
-                              >
-                                {formatCompactTrialDay(group.dayKey, viewerTimezone)}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        {activeDayGroup && (
-                          <div
-                            className="grid max-h-44 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3"
-                            role="group"
-                            aria-label="Chọn giờ"
-                          >
-                            {activeDayGroup.slots.map((slot) => {
-                              const key = `${slot.availability_id}:${slot.starts_at}`;
-                              const isSelected = key === selectedSlotKey;
-                              return (
-                                <button
-                                  key={key}
-                                  type="button"
-                                  disabled={action.busy}
-                                  aria-pressed={isSelected}
-                                  onClick={() => {
-                                    setSelectedSlotKey(key);
-                                    action.clearError();
-                                  }}
-                                  className={cn(
-                                    'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
-                                    isSelected
-                                      ? 'border-primary bg-learner-accent-soft font-semibold text-[color:var(--learner-accent-ink)]'
-                                      : 'border-border bg-card text-foreground hover:bg-muted/60',
-                                  )}
-                                >
-                                  {timeRangeInTimezone(
-                                    slot.starts_at,
-                                    slot.ends_at,
-                                    viewerTimezone,
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
+                      <TrialWeekSlotPicker
+                        slots={slots}
+                        viewerTimezone={viewerTimezone}
+                        selectedDay={selectedDay}
+                        selectedSlotKey={selectedSlotKey}
+                        busy={action.busy}
+                        onSelectDay={(dayKey, defaultSlot) => {
+                          setSelectedDay(dayKey);
+                          setSelectedSlotKey(
+                            defaultSlot
+                              ? `${defaultSlot.availability_id}:${defaultSlot.starts_at}`
+                              : '',
+                          );
+                          action.clearError();
+                        }}
+                        onSelectSlot={(dayKey, slot) => {
+                          setSelectedDay(dayKey);
+                          setSelectedSlotKey(`${slot.availability_id}:${slot.starts_at}`);
+                          action.clearError();
+                        }}
+                      />
                     ) : (
                       <ul className="grid gap-1 text-xs text-muted-foreground">
                         {slots.slice(0, 6).map((slot) => (

@@ -2243,6 +2243,19 @@ test('in-shell /student/de-xuat/giao-vien/:id renders Brand Orange 2-column stic
   });
   expect(primaryBg).toBe('rgb(194, 65, 12)');
 
+  // Click "Đặt lịch học thử" on teacher card -> opens Preply-style Brand Orange popup with week stepper & Sáng/Chiều/Tối slots
+  await page.getByTestId(`trial-teacher-book-btn-${matchedTeacherId}`).click();
+  const popup = page.getByTestId('book-trial-slot-modal');
+  await expect(popup).toBeVisible();
+  await expect(popup.getByTestId('trial-popup-week-range')).toBeVisible();
+  await expect(popup.getByTestId('trial-popup-slot-groups')).toBeVisible();
+  const popupConfirmBg = await popup.getByTestId('trial-popup-confirm').evaluate((el) => {
+    return getComputedStyle(el).backgroundColor;
+  });
+  expect(popupConfirmBg).toBe('rgb(194, 65, 12)');
+  await popup.getByRole('button', { name: 'Đóng' }).click();
+  await expect(popup).toHaveCount(0);
+
   // Click Xem hồ sơ chi tiết -> stays inside student pre-enrollment shell at /student/de-xuat/giao-vien/:id
   await page.getByTestId('trial-sticky-view-profile').click();
   await expect(page).toHaveURL(new RegExp(`/student/de-xuat/giao-vien/${matchedTeacherId}$`));

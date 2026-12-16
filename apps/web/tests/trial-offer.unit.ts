@@ -7,6 +7,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { clearSessionToken, type Enrollment } from '../src/api';
 import {
+  buildTrialWeekRangeLabel,
+  classifySlotTimeOfDay,
+  groupSlotsByTimeOfDay,
+  pickPreferredSlotForDay,
+} from '../src/components/book-trial-slot-modal';
+import {
   buildSevenDayScheduleColumns,
   computeReviewStarHistogram,
   describeTeacherSpecialty,
@@ -1481,4 +1487,38 @@ test('teacher discovery & detail helpers: YouTube embed parser, discovery sort, 
   assert.ok(describeTeacherSpecialty('IELTS Speaking').includes('IELTS'));
   assert.ok(describeTeacherSpecialty('Tiếng Anh công việc').includes('email'));
   assert.ok(describeTeacherSpecialty('Kỹ năng khác').includes('CEFR'));
+});
+
+test('BookTrialSlotModal helpers: time-of-day grouping (Sáng/Chiều/Tối/Đêm muộn), daytime preference, and week range label', () => {
+  const tz = 'Asia/Ho_Chi_Minh';
+  const sNight = { id: 's-night', starts_at: '2026-12-17T01:00:00+07:00' };
+  const sMorning = { id: 's-morning', starts_at: '2026-12-17T09:00:00+07:00' };
+  const sAfternoon = { id: 's-afternoon', starts_at: '2026-12-17T14:30:00+07:00' };
+  const sEvening1 = { id: 's-evening-1', starts_at: '2026-12-17T20:00:00+07:00' };
+  const sEvening2 = { id: 's-evening-2', starts_at: '2026-12-17T21:00:00+07:00' };
+  const slots = [sNight, sMorning, sAfternoon, sEvening1, sEvening2];
+
+  assert.equal(classifySlotTimeOfDay(sNight.starts_at, tz), 'late_night');
+  assert.equal(classifySlotTimeOfDay(sMorning.starts_at, tz), 'morning');
+  assert.equal(classifySlotTimeOfDay(sAfternoon.starts_at, tz), 'afternoon');
+  assert.equal(classifySlotTimeOfDay(sEvening1.starts_at, tz), 'evening');
+
+  const grouped = groupSlotsByTimeOfDay(slots, tz);
+  assert.deepEqual(
+    grouped.map((b) => [b.period, b.label, b.slots.length]),
+    [
+      ['morning', 'Sáng', 1],
+      ['afternoon', 'Chiều', 1],
+      ['evening', 'Tối', 2],
+      ['late_night', 'Đêm muộn', 1],
+    ],
+  );
+
+  // Daytime preference skips 01:00 late_night in favor of 09:00 morning
+  assert.equal(pickPreferredSlotForDay(slots, tz)?.id, 's-morning');
+  assert.equal(pickPreferredSlotForDay([sNight], tz)?.id, 's-night');
+  assert.equal(pickPreferredSlotForDay([], tz), null);
+
+  assert.equal(buildTrialWeekRangeLabel('2026-12-17', '2026-12-23'), '17 – 23/12, 2026');
+  assert.equal(buildTrialWeekRangeLabel('2026-12-28', '2027-01-03'), '28/12 – 03/01, 2027');
 });

@@ -37,6 +37,7 @@ import {
   TeacherAvatar,
   type TeacherDiscoverySort,
 } from './components/teacher-avatar';
+import { BookTrialSlotModal } from './components/book-trial-slot-modal';
 import { normalizeTeacherCertifications } from './teacher-certifications';
 import { cn } from './lib/utils';
 import { Badge } from './components/ui/badge';
@@ -301,6 +302,7 @@ export function InlineTrialBookingPanel({
   const [sortBy, setSortBy] = useState<TeacherDiscoverySort>('default');
   const [selectedDay, setSelectedDay] = useState('');
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
+  const [popupTeacher, setPopupTeacher] = useState<TeacherOption | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const action = useAction();
 
@@ -776,20 +778,17 @@ export function InlineTrialBookingPanel({
                               <button
                                 type="button"
                                 disabled={action.busy || noSlots}
+                                data-testid={`trial-teacher-book-btn-${teacher.id}`}
                                 onClick={() => {
                                   setSelectedTeacherId(teacher.id);
                                   setSelectedDay('');
                                   setSelectedSlotKey('');
                                   action.clearError();
+                                  setPopupTeacher(teacher);
                                 }}
-                                className={cn(
-                                  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
-                                  isSelected
-                                    ? 'bg-primary text-primary-foreground'
-                                    : 'border border-border bg-card text-foreground hover:border-primary/45 hover:bg-learner-accent-soft',
-                                )}
+                                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                {isSelected ? 'Đang chọn' : 'Chọn lịch'}
+                                Đặt lịch học thử
                               </button>
                               <Link
                                 to={studentPreEnrollmentTeacherPath(teacher.id)}
@@ -877,12 +876,23 @@ export function InlineTrialBookingPanel({
                   })()}
 
                 <div className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-foreground">Khung giờ rảnh</span>
                     <span className="text-[11px] text-muted-foreground">
                       {formatFriendlyTimezone(viewerTimezone)}
                     </span>
                   </div>
+                  {selectedTeacher && (
+                    <button
+                      type="button"
+                      data-testid="trial-sticky-open-popup"
+                      disabled={action.busy || (selectedTeacher.upcoming_slots_count ?? 1) === 0}
+                      onClick={() => setPopupTeacher(selectedTeacher)}
+                      className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-lg border border-primary/35 bg-learner-accent-soft px-3 py-2 text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors hover:border-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Chọn lịch theo tuần (Sáng / Chiều / Tối)
+                    </button>
+                  )}
 
                   {slotsLoad.result.state === 'loading' ? (
                     <div className="flex flex-col gap-2" aria-busy="true">
@@ -1009,6 +1019,23 @@ export function InlineTrialBookingPanel({
           </div>
         )}
       </div>
+
+      {popupTeacher && (
+        <BookTrialSlotModal
+          key={popupTeacher.id}
+          teacher={popupTeacher}
+          courseId={offer.course.id}
+          durationMinutes={durationMinutes}
+          userId={userId}
+          initialDay={popupTeacher.id === selectedTeacherId ? activeDayGroup?.dayKey : undefined}
+          initialSlotKey={
+            popupTeacher.id === selectedTeacherId && selectedSlot
+              ? `${selectedSlot.availability_id}:${selectedSlot.starts_at}`
+              : undefined
+          }
+          onClose={() => setPopupTeacher(null)}
+        />
+      )}
     </section>
   );
 }
