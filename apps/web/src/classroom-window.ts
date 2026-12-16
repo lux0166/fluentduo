@@ -9,6 +9,20 @@ export type ClassroomWindowState =
   | { state: 'closed'; closedAtIso: string }
   | { state: 'cancelled' };
 
+export function isWithinAttendanceWindow(
+  lesson: Pick<Lesson, 'starts_at' | 'ends_at' | 'status'>,
+  nowMs: number = Date.now(),
+): boolean {
+  if (lesson.status === 'cancelled') return false;
+  const startMs = Date.parse(lesson.starts_at);
+  const endMs = Date.parse(lesson.ends_at);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return true;
+  return (
+    nowMs >= startMs - CLASSROOM_OPEN_BEFORE_START_MS &&
+    nowMs <= endMs + CLASSROOM_CLOSE_AFTER_END_MS
+  );
+}
+
 export function getClassroomWindowState(
   lesson: Pick<Lesson, 'starts_at' | 'ends_at' | 'status'>,
   nowMs: number = Date.now(),
@@ -106,9 +120,25 @@ export function computeLivePresenceSeconds(input: {
   role: 'student' | 'teacher';
   localActiveSinceMs?: number | null | undefined;
   nowMs?: number | undefined;
+  attendanceStartsAtMs?: number | null | undefined;
+  attendanceEndsAtMs?: number | null | undefined;
 }): { seconds: number; active: boolean } {
   const nowMs = input.nowMs ?? Date.now();
   const baseSeconds = Math.max(0, Math.floor(input.serverTotalSeconds || 0));
+  const hasStartBound =
+    typeof input.attendanceStartsAtMs === 'number' && Number.isFinite(input.attendanceStartsAtMs);
+  const hasEndBound =
+    typeof input.attendanceEndsAtMs === 'number' && Number.isFinite(input.attendanceEndsAtMs);
+
+  // Early preview visits before the official attendance window never accumulate attendance seconds.
+  if (hasStartBound && nowMs < (input.attendanceStartsAtMs as number)) {
+    return { seconds: baseSeconds, active: false };
+  }
+
+  const effectiveNowMs = hasEndBound ? Math.min(nowMs, input.attendanceEndsAtMs as number) : nowMs;
+  const clampStart = (startMs: number) =>
+    hasStartBound ? Math.max(startMs, input.attendanceStartsAtMs as number) : startMs;
+
   const roleEvents = (input.events ?? [])
     .filter((ev) => ev.role === input.role)
     .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
@@ -120,8 +150,9 @@ export function computeLivePresenceSeconds(input: {
   if (latest && latest.event_type !== 'left') {
     const latestMs = Date.parse(latest.occurred_at);
     if (Number.isFinite(latestMs)) {
-      const elapsedSinceLatestMs = Math.max(0, nowMs - latestMs);
-      if (isLocallyActive || elapsedSinceLatestMs <= ACTIVE_PRESENCE_GRACE_MS) {
+      const elapsedSinceLatestMs = Math.max(0, effectiveNowMs - clampStart(latestMs));
+      const rawAgeMs = Math.max(0, nowMs - latestMs);
+      if (isLocallyActive || rawAgeMs <= ACTIVE_PRESENCE_GRACE_MS) {
         return {
           seconds: baseSeconds + Math.floor(elapsedSinceLatestMs / 1000),
           active: true,
@@ -131,9 +162,9 @@ export function computeLivePresenceSeconds(input: {
   }
 
   if (isLocallyActive) {
-    const localStart = input.localActiveSinceMs as number;
+    const localStart = clampStart(input.localActiveSinceMs as number);
     return {
-      seconds: baseSeconds + Math.floor(Math.max(0, nowMs - localStart) / 1000),
+      seconds: baseSeconds + Math.floor(Math.max(0, effectiveNowMs - localStart) / 1000),
       active: true,
     };
   }

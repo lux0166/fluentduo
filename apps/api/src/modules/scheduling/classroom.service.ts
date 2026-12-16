@@ -10,6 +10,7 @@ import { R2StorageService } from '../../shared/storage/r2-storage.service';
 import { lessonFor } from './scheduling.public';
 import {
   CLASSROOM_CLOSE_AFTER_MS,
+  CLASSROOM_OPEN_BEFORE_MS,
   ClassroomProvider,
   classroomRoomNameForLesson,
   isClassroomProvider,
@@ -436,14 +437,11 @@ export class ClassroomService {
           'Cancelled lessons cannot record classroom presence',
         );
       }
+      const startsAt = new Date(lesson.starts_at);
+      const endsAt = new Date(lesson.ends_at);
       if (
         input.action !== 'leave' &&
-        !isWithinClassroomWindow(
-          new Date(lesson.starts_at),
-          new Date(lesson.ends_at),
-          now,
-          lesson.role,
-        )
+        !isWithinClassroomWindow(startsAt, endsAt, now, lesson.role)
       ) {
         throw new AppError(
           409,
@@ -455,41 +453,65 @@ export class ClassroomService {
       }
 
       const session = await this.ensureSession(tx, lesson.id, now);
-      await tx.query(
-        `INSERT INTO lesson_participant_events
-           (lesson_id, user_id, role, event_type, occurred_at, media_state_json)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-        [
-          lesson.id,
-          actor.id,
-          lesson.role,
-          eventType,
-          now,
-          input.media ? JSON.stringify(input.media) : null,
-        ],
-      );
+      const attendanceOpenAtMs = startsAt.getTime() - CLASSROOM_OPEN_BEFORE_MS;
+      const isEarlyPreview = now.getTime() < attendanceOpenAtMs;
 
-      const events = (
-        await tx.query<ParticipantEventRow>(
-          `SELECT id, user_id, role, event_type, occurred_at
-           FROM lesson_participant_events
-           WHERE lesson_id = $1
-           ORDER BY occurred_at ASC, id ASC`,
-          [lesson.id],
-        )
-      ).rows;
-      const summary = summarizeAttendanceEvents(events);
-      const durationSeconds = Math.max(
-        summary.student.total_present_seconds,
-        summary.teacher.total_present_seconds,
-      );
-      await tx.query(
-        `UPDATE lesson_classroom_sessions
-         SET duration_seconds = GREATEST(COALESCE(duration_seconds, 0), $2),
-             updated_at = $3
-         WHERE id = $1`,
-        [session.id, durationSeconds, now],
-      );
+      let totalPresentSeconds = 0;
+      if (!isEarlyPreview) {
+        let effectiveEventType = eventType;
+        if (effectiveEventType === 'heartbeat') {
+          const latestForActor = (
+            await tx.query<{ event_type: ClassroomParticipantEventType }>(
+              `SELECT event_type
+               FROM lesson_participant_events
+               WHERE lesson_id = $1 AND user_id = $2 AND occurred_at >= $3
+               ORDER BY occurred_at DESC, id DESC
+               LIMIT 1`,
+              [lesson.id, actor.id, new Date(attendanceOpenAtMs)],
+            )
+          ).rows[0];
+          if (!latestForActor || latestForActor.event_type === 'left') {
+            effectiveEventType = 'joined';
+          }
+        }
+
+        await tx.query(
+          `INSERT INTO lesson_participant_events
+             (lesson_id, user_id, role, event_type, occurred_at, media_state_json)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+          [
+            lesson.id,
+            actor.id,
+            lesson.role,
+            effectiveEventType,
+            now,
+            input.media ? JSON.stringify(input.media) : null,
+          ],
+        );
+
+        const events = (
+          await tx.query<ParticipantEventRow>(
+            `SELECT id, user_id, role, event_type, occurred_at
+             FROM lesson_participant_events
+             WHERE lesson_id = $1
+             ORDER BY occurred_at ASC, id ASC`,
+            [lesson.id],
+          )
+        ).rows;
+        const summary = summarizeAttendanceEvents(events, { startsAt, endsAt });
+        totalPresentSeconds = summary[lesson.role].total_present_seconds;
+        const durationSeconds = Math.max(
+          summary.student.total_present_seconds,
+          summary.teacher.total_present_seconds,
+        );
+        await tx.query(
+          `UPDATE lesson_classroom_sessions
+           SET duration_seconds = GREATEST(COALESCE(duration_seconds, 0), $2),
+               updated_at = $3
+           WHERE id = $1`,
+          [session.id, durationSeconds, now],
+        );
+      }
 
       const peerConnected = await this.isPeerRecentlyConnected(
         tx,
@@ -506,7 +528,7 @@ export class ClassroomService {
           action: input.action,
           role: lesson.role,
           peer_connected: peerConnected,
-          total_present_seconds: summary[lesson.role].total_present_seconds,
+          total_present_seconds: totalPresentSeconds,
           occurred_at: now.toISOString(),
         } satisfies z.infer<typeof classroomPresenceOutput>,
       };
@@ -1061,6 +1083,11 @@ export class ClassroomService {
         )
       ).rows;
 
+      const attendanceOpenAtMs = new Date(lesson.starts_at).getTime() - CLASSROOM_OPEN_BEFORE_MS;
+      const visibleAttendanceEvents = Number.isFinite(attendanceOpenAtMs)
+        ? events.filter((ev) => new Date(ev.occurred_at).getTime() >= attendanceOpenAtMs)
+        : events;
+
       return {
         lesson_id: lesson.id,
         session: session
@@ -1071,8 +1098,11 @@ export class ClassroomService {
               duration_seconds: session.duration_seconds,
             }
           : null,
-        summary: summarizeAttendanceEvents(events),
-        events: events.map((ev) => ({
+        summary: summarizeAttendanceEvents(events, {
+          startsAt: lesson.starts_at,
+          endsAt: lesson.ends_at,
+        }),
+        events: visibleAttendanceEvents.map((ev) => ({
           id: ev.id,
           user_id: ev.user_id,
           role: ev.role,

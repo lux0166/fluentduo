@@ -64,6 +64,8 @@ import {
   type WhiteboardRealtimeMessage,
 } from './classroom-whiteboard-model';
 import {
+  CLASSROOM_CLOSE_AFTER_END_MS,
+  CLASSROOM_OPEN_BEFORE_START_MS,
   computeLivePresenceSeconds,
   formatWaitDurationVi,
   getClassroomWindowState,
@@ -660,6 +662,9 @@ export function ClassroomRoomPage({
   const mountedRef = useRef(true);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const wasEarlyPreviewWhileJoinedRef = useRef(false);
+  const latestMediaRef = useRef<PeerMediaState>({ audio: true, video: false, screen: false });
+  latestMediaRef.current = { audio: micEnabled, video: camEnabled, screen: screenSharing };
 
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -767,6 +772,16 @@ export function ClassroomRoomPage({
   const loadedEnrollment =
     lessonLoad.result.state === 'ready' ? lessonLoad.result.data.enrollment : null;
   const windowState = loadedLesson ? getClassroomWindowState(loadedLesson, nowMs, role) : null;
+  const presenceNowMs = nowMs - serverClockOffsetMs;
+  const loadedStartMs = loadedLesson ? Date.parse(loadedLesson.starts_at) : Number.NaN;
+  const loadedEndMs = loadedLesson ? Date.parse(loadedLesson.ends_at) : Number.NaN;
+  const attendanceStartsAtMs = Number.isFinite(loadedStartMs)
+    ? loadedStartMs - CLASSROOM_OPEN_BEFORE_START_MS
+    : null;
+  const attendanceEndsAtMs = Number.isFinite(loadedEndMs)
+    ? loadedEndMs + CLASSROOM_CLOSE_AFTER_END_MS
+    : null;
+  const isEarlyPreview = attendanceStartsAtMs !== null && presenceNowMs < attendanceStartsAtMs;
 
   useEffect(() => {
     const intervalMs = windowState?.state === 'open' ? 1_000 : 15_000;
@@ -882,6 +897,37 @@ export function ClassroomRoomPage({
     { retainOnReload: true },
   );
   const reloadAttendance = attendanceLoad.reload;
+
+  // If a student entered early to preview and stays continuously until the official attendance window opens,
+  // record their official in-window join right away instead of waiting for the next 30s heartbeat.
+  useEffect(() => {
+    if (!hasJoinedRoom || !loadedLesson) {
+      wasEarlyPreviewWhileJoinedRef.current = false;
+      return;
+    }
+    if (isEarlyPreview) {
+      wasEarlyPreviewWhileJoinedRef.current = true;
+      return;
+    }
+    if (!wasEarlyPreviewWhileJoinedRef.current) return;
+    wasEarlyPreviewWhileJoinedRef.current = false;
+    if (isSessionLogoutInProgress()) return;
+    void recordClassroomPresence(loadedLesson.id, {
+      action: 'join',
+      media: latestMediaRef.current,
+    })
+      .then((res) => {
+        if (!mountedRef.current || isSessionLogoutInProgress()) return;
+        const parsedTs = Date.parse(res.occurred_at);
+        if (Number.isFinite(parsedTs)) {
+          setServerClockOffsetMs(Date.now() - parsedTs);
+          setLocalJoinedAtMs(parsedTs);
+        }
+        setPeerConnected(res.peer_connected);
+        reloadAttendance();
+      })
+      .catch(() => undefined);
+  }, [hasJoinedRoom, isEarlyPreview, loadedLesson, reloadAttendance]);
 
   const tokenResult = tokenLoad.result.state === 'ready' ? tokenLoad.result.data : null;
   const readyToken = hasJoinedRoom && tokenResult?.state === 'ready' ? tokenResult.data : null;
@@ -1607,13 +1653,14 @@ export function ClassroomRoomPage({
   const fallbackMeet = safeHttpsUrl(lesson.meeting_url);
   const externalRoom = safeHttpsUrl(readyToken?.room_url);
   const attendance = attendanceLoad.result.state === 'ready' ? attendanceLoad.result.data : null;
-  const presenceNowMs = nowMs - serverClockOffsetMs;
   const teacherLivePresence = computeLivePresenceSeconds({
     serverTotalSeconds: attendance?.summary.teacher.total_present_seconds ?? 0,
     events: attendance?.events,
     role: 'teacher',
     localActiveSinceMs: role === 'teacher' ? localJoinedAtMs : null,
     nowMs: presenceNowMs,
+    attendanceStartsAtMs,
+    attendanceEndsAtMs,
   });
   const studentLivePresence = computeLivePresenceSeconds({
     serverTotalSeconds: attendance?.summary.student.total_present_seconds ?? 0,
@@ -1621,6 +1668,8 @@ export function ClassroomRoomPage({
     role: 'student',
     localActiveSinceMs: role === 'student' ? localJoinedAtMs : null,
     nowMs: presenceNowMs,
+    attendanceStartsAtMs,
+    attendanceEndsAtMs,
   });
   const partnerActiveInLobby =
     role === 'teacher' ? studentLivePresence.active : teacherLivePresence.active;
@@ -2121,27 +2170,38 @@ export function ClassroomRoomPage({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {(attendance || localJoinedAtMs !== null) && (
+          {isEarlyPreview ? (
             <div
-              className="hidden items-center gap-2.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 tabular-nums lg:inline-flex"
-              aria-label="Thời gian có mặt"
+              className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 lg:inline-flex"
+              data-testid="classroom-preview-attendance-badge"
+              aria-label="Chế độ xem trước phòng học"
             >
-              <span className="inline-flex items-center gap-1">
-                {teacherLivePresence.active && (
-                  <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                )}
-                <span>GV {formatCompactDuration(teacherLivePresence.seconds)}</span>
-              </span>
-              <span className="text-zinc-600" aria-hidden="true">
-                ·
-              </span>
-              <span className="inline-flex items-center gap-1">
-                {studentLivePresence.active && (
-                  <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                )}
-                <span>HV {formatCompactDuration(studentLivePresence.seconds)}</span>
-              </span>
+              <span className="size-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+              <span>Xem trước · Chưa tính điểm danh</span>
             </div>
+          ) : (
+            (attendance || localJoinedAtMs !== null) && (
+              <div
+                className="hidden items-center gap-2.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 tabular-nums lg:inline-flex"
+                aria-label="Thời gian có mặt"
+              >
+                <span className="inline-flex items-center gap-1">
+                  {teacherLivePresence.active && (
+                    <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  )}
+                  <span>GV {formatCompactDuration(teacherLivePresence.seconds)}</span>
+                </span>
+                <span className="text-zinc-600" aria-hidden="true">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  {studentLivePresence.active && (
+                    <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  )}
+                  <span>HV {formatCompactDuration(studentLivePresence.seconds)}</span>
+                </span>
+              </div>
+            )
           )}
 
           {readyToken && (

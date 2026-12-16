@@ -165,6 +165,10 @@ test('F13: student early classroom entry, teacher [starts_at-15m, ends_at+30m] w
     { action: 'join' },
   );
   assert.equal(studentEarlyPresenceRes.status, 200);
+  assert.equal(
+    (studentEarlyPresenceRes.body as { total_present_seconds: number }).total_present_seconds,
+    0,
+  );
 
   const studentEarlySignalRes = await f.studentClient.request(
     'POST',
@@ -173,12 +177,52 @@ test('F13: student early classroom entry, teacher [starts_at-15m, ends_at+30m] w
   );
   assert.equal(studentEarlySignalRes.status, 200);
 
+  // Stay 10 minutes in early preview -> heartbeat & leave succeed without recording attendance
+  ctx.clock.instant = new Date('2026-10-25T07:05:00.000Z');
+  const studentEarlyHbRes = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/presence`,
+    { action: 'heartbeat' },
+  );
+  assert.equal(studentEarlyHbRes.status, 200);
+  assert.equal(
+    (studentEarlyHbRes.body as { total_present_seconds: number }).total_present_seconds,
+    0,
+  );
+
+  ctx.clock.instant = new Date('2026-10-25T07:10:00.000Z');
   const studentEarlyLeaveRes = await f.studentClient.request(
     'POST',
     `/api/v1/lessons/${f.lessonId}/classroom/presence`,
     { action: 'leave' },
   );
   assert.equal(studentEarlyLeaveRes.status, 200);
+  assert.equal(
+    (studentEarlyLeaveRes.body as { total_present_seconds: number }).total_present_seconds,
+    0,
+  );
+
+  const previewAttRes = await f.studentClient.request(
+    'GET',
+    `/api/v1/lessons/${f.lessonId}/attendance-log`,
+  );
+  assert.equal(previewAttRes.status, 200);
+  const previewAttBody = previewAttRes.body as {
+    session: { duration_seconds: number | null } | null;
+    summary: {
+      student: {
+        first_joined_at: string | null;
+        last_left_at: string | null;
+        total_present_seconds: number;
+      };
+    };
+    events: Array<{ event_type: string; role: string }>;
+  };
+  assert.equal(previewAttBody.events.length, 0);
+  assert.equal(previewAttBody.summary.student.first_joined_at, null);
+  assert.equal(previewAttBody.summary.student.last_left_at, null);
+  assert.equal(previewAttBody.summary.student.total_present_seconds, 0);
+  assert.equal(previewAttBody.session?.duration_seconds, null);
 
   // Inside window (10 minutes before start)
   ctx.clock.instant = new Date('2026-10-25T09:50:00.000Z');
@@ -336,8 +380,8 @@ test('F13: student early classroom entry, teacher [starts_at-15m, ends_at+30m] w
     };
     events: Array<{ event_type: string; role: string }>;
   };
-  // 2 early presence events (join + leave at 07:00) + 4 webhook events (student + teacher)
-  assert.equal(attBody.events.length, 6);
+  // Only the 4 in-window webhook events appear; early preview visit at 07:00 was excluded from attendance
+  assert.equal(attBody.events.length, 4);
   assert.equal(attBody.summary.student.total_present_seconds, 2700);
   assert.equal(attBody.summary.teacher.total_present_seconds, 3600);
 
@@ -389,4 +433,57 @@ test('F13: student early classroom entry, teacher [starts_at-15m, ends_at+30m] w
   // Unauthenticated stream -> 401
   const unauthStream = await fetch(`${ctx.base}/api/v1/lessons/${f.lessonId}/recording/content`);
   assert.equal(unauthStream.status, 401);
+});
+
+test('F13b: student staying from early preview into official attendance window starts attendance at in-window boundary', async () => {
+  const f = await setupLessonFixture();
+
+  // Join 30 minutes early (preview) -> not persisted into attendance
+  ctx.clock.instant = new Date('2026-10-25T09:30:00.000Z');
+  const earlyJoin = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/presence`,
+    { action: 'join' },
+  );
+  assert.equal(earlyJoin.status, 200);
+  assert.equal((earlyJoin.body as { total_present_seconds: number }).total_present_seconds, 0);
+
+  // Stay continuously until 09:46 (inside [09:45, 11:30]) -> first in-window heartbeat promotes to 'joined'
+  ctx.clock.instant = new Date('2026-10-25T09:46:00.000Z');
+  const inWindowHb = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/presence`,
+    { action: 'heartbeat' },
+  );
+  assert.equal(inWindowHb.status, 200);
+  assert.equal((inWindowHb.body as { total_present_seconds: number }).total_present_seconds, 0);
+
+  // Leave 4 minutes later at 09:50 -> counts exact 240s, never the 15 minutes from 09:30..09:45
+  ctx.clock.instant = new Date('2026-10-25T09:50:00.000Z');
+  const inWindowLeave = await f.studentClient.request(
+    'POST',
+    `/api/v1/lessons/${f.lessonId}/classroom/presence`,
+    { action: 'leave' },
+  );
+  assert.equal(inWindowLeave.status, 200);
+  assert.equal(
+    (inWindowLeave.body as { total_present_seconds: number }).total_present_seconds,
+    240,
+  );
+
+  const attRes = await f.studentClient.request(
+    'GET',
+    `/api/v1/lessons/${f.lessonId}/attendance-log`,
+  );
+  assert.equal(attRes.status, 200);
+  const attBody = attRes.body as {
+    summary: { student: { first_joined_at: string | null; total_present_seconds: number } };
+    events: Array<{ event_type: string; occurred_at: string }>;
+  };
+  assert.equal(attBody.events.length, 2);
+  assert.equal(attBody.events[0]?.event_type, 'joined');
+  assert.equal(attBody.events[0]?.occurred_at, '2026-10-25T09:46:00.000Z');
+  assert.equal(attBody.events[1]?.event_type, 'left');
+  assert.equal(attBody.summary.student.first_joined_at, '2026-10-25T09:46:00.000Z');
+  assert.equal(attBody.summary.student.total_present_seconds, 240);
 });

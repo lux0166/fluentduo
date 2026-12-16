@@ -136,6 +136,13 @@ export function classroomRoomNameForLesson(lessonId: string): string {
   return `fd-lesson-${lessonId}`;
 }
 
+export function isWithinAttendanceWindow(startsAt: Date, endsAt: Date, now: Date): boolean {
+  const nowMs = now.getTime();
+  const openAtMs = startsAt.getTime() - CLASSROOM_OPEN_BEFORE_MS;
+  const closeAtMs = endsAt.getTime() + CLASSROOM_CLOSE_AFTER_MS;
+  return nowMs >= openAtMs && nowMs <= closeAtMs;
+}
+
 export function isWithinClassroomWindow(
   startsAt: Date,
   endsAt: Date,
@@ -147,8 +154,7 @@ export function isWithinClassroomWindow(
   if (role === 'student') {
     return nowMs <= closeAtMs;
   }
-  const openAtMs = startsAt.getTime() - CLASSROOM_OPEN_BEFORE_MS;
-  return nowMs >= openAtMs && nowMs <= closeAtMs;
+  return isWithinAttendanceWindow(startsAt, endsAt, now);
 }
 
 function safeEqualText(a: string, b: string): boolean {
@@ -428,6 +434,7 @@ export function summarizeAttendanceEvents(
     event_type: ClassroomParticipantEventType;
     occurred_at: Date | string;
   }>,
+  attendanceWindow?: { startsAt: Date | string; endsAt: Date | string },
 ): { student: RoleAttendanceSummary; teacher: RoleAttendanceSummary } {
   const byRole: Record<ClassroomParticipantRole, RoleAttendanceSummary> = {
     student: { first_joined_at: null, last_left_at: null, total_present_seconds: 0 },
@@ -442,6 +449,15 @@ export function summarizeAttendanceEvents(
     teacher: null,
   };
 
+  const rawWinStart = attendanceWindow
+    ? new Date(attendanceWindow.startsAt).getTime() - CLASSROOM_OPEN_BEFORE_MS
+    : Number.NaN;
+  const rawWinEnd = attendanceWindow
+    ? new Date(attendanceWindow.endsAt).getTime() + CLASSROOM_CLOSE_AFTER_MS
+    : Number.NaN;
+  const hasWindow =
+    Number.isFinite(rawWinStart) && Number.isFinite(rawWinEnd) && rawWinEnd >= rawWinStart;
+
   const sorted = [...events].sort(
     (a, b) => new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime(),
   );
@@ -452,14 +468,24 @@ export function summarizeAttendanceEvents(
     if (Number.isNaN(ms)) continue;
     const summary = byRole[ev.role];
     if (ev.event_type === 'joined') {
-      if (!summary.first_joined_at) summary.first_joined_at = ts.toISOString();
+      if (hasWindow && ms > rawWinEnd) continue;
+      if (!hasWindow || ms >= rawWinStart) {
+        if (!summary.first_joined_at) summary.first_joined_at = ts.toISOString();
+      }
       if (openJoinByRole[ev.role] === null) {
         openJoinByRole[ev.role] = ms;
         lastHeartbeatByRole[ev.role] = null;
       }
     } else if (ev.event_type === 'heartbeat') {
-      if (!summary.first_joined_at) summary.first_joined_at = ts.toISOString();
+      if (hasWindow && ms > rawWinEnd) continue;
       const openJoin = openJoinByRole[ev.role];
+      if (!hasWindow || ms >= rawWinStart) {
+        if (!summary.first_joined_at) {
+          const effectiveJoinMs =
+            hasWindow && openJoin !== null && openJoin < rawWinStart ? rawWinStart : ms;
+          summary.first_joined_at = new Date(effectiveJoinMs).toISOString();
+        }
+      }
       if (openJoin === null) {
         openJoinByRole[ev.role] = ms;
         lastHeartbeatByRole[ev.role] = ms;
@@ -467,12 +493,26 @@ export function summarizeAttendanceEvents(
         lastHeartbeatByRole[ev.role] = ms;
       }
     } else {
-      summary.last_left_at = ts.toISOString();
       const joinedMs = openJoinByRole[ev.role];
-      if (joinedMs !== null && ms >= joinedMs) {
-        summary.total_present_seconds += Math.floor((ms - joinedMs) / 1000);
+      if (hasWindow && ms < rawWinStart) {
         openJoinByRole[ev.role] = null;
         lastHeartbeatByRole[ev.role] = null;
+        continue;
+      }
+      if (joinedMs !== null && ms >= joinedMs) {
+        const clampedStart = hasWindow ? Math.max(joinedMs, rawWinStart) : joinedMs;
+        const clampedEnd = hasWindow ? Math.min(ms, rawWinEnd) : ms;
+        if (clampedEnd >= clampedStart) {
+          if (!summary.first_joined_at) {
+            summary.first_joined_at = new Date(clampedStart).toISOString();
+          }
+          summary.total_present_seconds += Math.floor((clampedEnd - clampedStart) / 1000);
+          summary.last_left_at = new Date(clampedEnd).toISOString();
+        }
+        openJoinByRole[ev.role] = null;
+        lastHeartbeatByRole[ev.role] = null;
+      } else if (!hasWindow || ms <= rawWinEnd) {
+        summary.last_left_at = ts.toISOString();
       }
     }
   }
@@ -481,7 +521,14 @@ export function summarizeAttendanceEvents(
     const joinedMs = openJoinByRole[role];
     const hbMs = lastHeartbeatByRole[role];
     if (joinedMs !== null && hbMs !== null && hbMs > joinedMs) {
-      byRole[role].total_present_seconds += Math.floor((hbMs - joinedMs) / 1000);
+      const clampedStart = hasWindow ? Math.max(joinedMs, rawWinStart) : joinedMs;
+      const clampedEnd = hasWindow ? Math.min(hbMs, rawWinEnd) : hbMs;
+      if (clampedEnd > clampedStart) {
+        if (!byRole[role].first_joined_at) {
+          byRole[role].first_joined_at = new Date(clampedStart).toISOString();
+        }
+        byRole[role].total_present_seconds += Math.floor((clampedEnd - clampedStart) / 1000);
+      }
     }
   }
 

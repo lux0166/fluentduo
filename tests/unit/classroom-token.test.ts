@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import {
   ClassroomProvider,
+  isWithinAttendanceWindow,
   isWithinClassroomWindow,
   normalizeClassroomWebhookEvent,
   signHmacSha256Hex,
@@ -345,4 +346,90 @@ test('normalizeClassroomWebhookEvent and summarizeAttendanceEvents handle LiveKi
   assert.equal(summary.student.first_joined_at, '2026-10-25T10:00:00.000Z');
   assert.equal(summary.student.last_left_at, '2026-10-25T10:50:00.000Z');
   assert.equal(summary.teacher.total_present_seconds, 3600);
+
+  // Official attendance window [startsAt - 15m, endsAt + 30m] excludes early preview visits
+  const lessonWindow = {
+    startsAt: new Date('2026-10-25T10:00:00.000Z'),
+    endsAt: new Date('2026-10-25T11:00:00.000Z'),
+  };
+  assert.equal(
+    isWithinAttendanceWindow(
+      lessonWindow.startsAt,
+      lessonWindow.endsAt,
+      new Date('2026-10-25T09:44:59.999Z'),
+    ),
+    false,
+  );
+  assert.equal(
+    isWithinAttendanceWindow(
+      lessonWindow.startsAt,
+      lessonWindow.endsAt,
+      new Date('2026-10-25T09:45:00.000Z'),
+    ),
+    true,
+  );
+
+  const previewOnly = summarizeAttendanceEvents(
+    [
+      {
+        user_id: 's1',
+        role: 'student',
+        event_type: 'joined',
+        occurred_at: '2026-10-25T07:00:00.000Z',
+      },
+      {
+        user_id: 's1',
+        role: 'student',
+        event_type: 'heartbeat',
+        occurred_at: '2026-10-25T07:05:00.000Z',
+      },
+      {
+        user_id: 's1',
+        role: 'student',
+        event_type: 'left',
+        occurred_at: '2026-10-25T07:10:00.000Z',
+      },
+    ],
+    lessonWindow,
+  );
+  assert.equal(previewOnly.student.total_present_seconds, 0);
+  assert.equal(previewOnly.student.first_joined_at, null);
+  assert.equal(previewOnly.student.last_left_at, null);
+
+  // Staying from early preview across starts_at - 15m only counts in-window time [09:45, 10:30]
+  const crossBoundary = summarizeAttendanceEvents(
+    [
+      {
+        user_id: 's1',
+        role: 'student',
+        event_type: 'joined',
+        occurred_at: '2026-10-25T09:30:00.000Z',
+      },
+      {
+        user_id: 's1',
+        role: 'student',
+        event_type: 'left',
+        occurred_at: '2026-10-25T10:30:00.000Z',
+      },
+      {
+        user_id: 't1',
+        role: 'teacher',
+        event_type: 'joined',
+        occurred_at: '2026-10-25T10:00:00.000Z',
+      },
+      {
+        user_id: 't1',
+        role: 'teacher',
+        event_type: 'left',
+        occurred_at: '2026-10-25T11:45:00.000Z',
+      },
+    ],
+    lessonWindow,
+  );
+  assert.equal(crossBoundary.student.first_joined_at, '2026-10-25T09:45:00.000Z');
+  assert.equal(crossBoundary.student.last_left_at, '2026-10-25T10:30:00.000Z');
+  assert.equal(crossBoundary.student.total_present_seconds, 2700);
+  assert.equal(crossBoundary.teacher.first_joined_at, '2026-10-25T10:00:00.000Z');
+  assert.equal(crossBoundary.teacher.last_left_at, '2026-10-25T11:30:00.000Z');
+  assert.equal(crossBoundary.teacher.total_present_seconds, 5400);
 });

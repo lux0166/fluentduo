@@ -803,6 +803,34 @@ test('UAT-ISS-05: computeLivePresenceSeconds ticks live while joined and stops o
   });
   assert.equal(behindClock.active, true);
   assert.equal(behindClock.seconds, 15);
+
+  // Early preview before official attendance window (starts_at - 15m) stays at 0 and inactive
+  const attendanceStartsAtMs = Date.parse('2026-12-10T09:45:00.000Z');
+  const attendanceEndsAtMs = Date.parse('2026-12-10T11:30:00.000Z');
+  const earlyPreview = computeLivePresenceSeconds({
+    serverTotalSeconds: 0,
+    events: [],
+    role: 'student',
+    localActiveSinceMs: Date.parse('2026-12-10T07:00:00.000Z'),
+    nowMs: Date.parse('2026-12-10T07:10:00.000Z'),
+    attendanceStartsAtMs,
+    attendanceEndsAtMs,
+  });
+  assert.equal(earlyPreview.active, false);
+  assert.equal(earlyPreview.seconds, 0);
+
+  // Staying continuously across starts_at - 15m only counts seconds from attendanceStartsAtMs onward
+  const crossedIntoWindow = computeLivePresenceSeconds({
+    serverTotalSeconds: 0,
+    events: [],
+    role: 'student',
+    localActiveSinceMs: Date.parse('2026-12-10T09:30:00.000Z'),
+    nowMs: Date.parse('2026-12-10T09:45:25.000Z'),
+    attendanceStartsAtMs,
+    attendanceEndsAtMs,
+  });
+  assert.equal(crossedIntoWindow.active, true);
+  assert.equal(crossedIntoWindow.seconds, 25);
 });
 
 test('localDateTimeInTimezone and defaultFutureDueLocal convert accurately across timezones', () => {
