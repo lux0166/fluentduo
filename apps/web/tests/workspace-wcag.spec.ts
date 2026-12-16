@@ -3178,10 +3178,9 @@ test('LearnerScheduleTimetable handles high-density early slots, error footer ga
   await expect(timetable.getByText('Đã hoàn thành (0)', { exact: true })).toHaveCount(0);
   // 0 available + 1 reserved hides Đặt buổi học and shows reserved-credits link to /student/hoc-phi
   await expect(page.getByRole('link', { name: 'Đặt buổi học', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '1 buổi đang giữ chỗ', exact: true })).toHaveAttribute(
-    'href',
-    `/student/hoc-phi?ho-so=${enrollmentId}`,
-  );
+  await expect(
+    page.getByRole('link', { name: '1 buổi đang giữ chỗ', exact: true }),
+  ).toHaveAttribute('href', `/student/hoc-phi?ho-so=${enrollmentId}`);
 
   // Recover from error and verify high-density early row + stacked 3-lesson cell + studyMinutes
   failLessons = false;
