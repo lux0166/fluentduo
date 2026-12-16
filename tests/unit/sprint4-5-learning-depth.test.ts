@@ -855,6 +855,11 @@ test('Curated video drills cover A2-C1 with >= 6 clips, monotonic segments, comp
   }
 
   for (const clip of clips) {
+    assert.ok(
+      typeof clip.source_url === 'string' &&
+        /^https:\/\/www\.youtube\.com\/watch\?v=[a-zA-Z0-9_-]{11}$/.test(clip.source_url),
+      `Clip ${clip.video_key} needs a valid YouTube source_url`,
+    );
     assert.ok(clip.segments.length >= 4, `Clip ${clip.video_key} needs >= 4 segments`);
     let prevEnd = -1;
     for (const seg of clip.segments) {

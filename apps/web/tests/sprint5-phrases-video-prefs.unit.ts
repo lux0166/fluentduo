@@ -17,9 +17,12 @@ import {
   VIDEO_CEFR_FILTERS,
   VIDEO_DRILL_MODES,
   VIDEO_PLAYBACK_SPEEDS,
+  buildYouTubeInteractiveEmbedUrl,
+  buildYouTubeThumbnailUrl,
   computeVideoModeProgressBars,
   evaluateShadowingSimilarity,
   evaluateVideoQuizAnswers,
+  extractYouTubeVideoId,
   filterAndSortVideoDrills,
   findActiveSegmentIndex,
   formatSegmentTimestamp,
@@ -306,6 +309,23 @@ test('video-shadowing-utils synced transcript, shadowing similarity, quiz gradin
   });
   assert.equal(resolveVideoEmbedUrl('javascript:alert(1)'), null);
   assert.equal(resolveVideoEmbedUrl(''), null);
+
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/watch?v=xvjK-4NXRsM'), 'xvjK-4NXRsM');
+  assert.equal(extractYouTubeVideoId('https://youtu.be/K93fMnFKwfI'), 'K93fMnFKwfI');
+  assert.equal(extractYouTubeVideoId('javascript:alert(1)'), null);
+  assert.equal(
+    buildYouTubeThumbnailUrl('https://www.youtube.com/watch?v=xvjK-4NXRsM'),
+    'https://i.ytimg.com/vi/xvjK-4NXRsM/hqdefault.jpg',
+  );
+  assert.equal(buildYouTubeThumbnailUrl('https://cdn.example.com/clip.mp4'), null);
+  const interactiveEmbed = buildYouTubeInteractiveEmbedUrl(
+    'https://www.youtube.com/watch?v=xvjK-4NXRsM',
+    'https://www.fluentduo.tech',
+  );
+  assert.ok(interactiveEmbed?.startsWith('https://www.youtube-nocookie.com/embed/xvjK-4NXRsM?'));
+  assert.ok(interactiveEmbed?.includes('enablejsapi=1'));
+  assert.ok(interactiveEmbed?.includes('cc_load_policy=1'));
+  assert.ok(interactiveEmbed?.includes('origin=https%3A%2F%2Fwww.fluentduo.tech'));
 });
 
 test('exams-utils Sprint 5: 3-tier difficulty, task-type chips, per-skill KPIs, and practice-only lookup guard', () => {

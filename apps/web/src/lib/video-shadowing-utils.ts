@@ -247,7 +247,7 @@ export type ResolvedVideoEmbed =
 
 const YOUTUBE_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/;
 
-export function resolveVideoEmbedUrl(rawUrl: string | null | undefined): ResolvedVideoEmbed | null {
+export function extractYouTubeVideoId(rawUrl: string | null | undefined): string | null {
   const trimmed = rawUrl?.trim();
   if (!trimmed) return null;
 
@@ -264,26 +264,72 @@ export function resolveVideoEmbedUrl(rawUrl: string | null | undefined): Resolve
 
   const host = parsed.hostname.toLowerCase();
   if (
-    host === 'youtu.be' ||
-    host === 'youtube.com' ||
-    host === 'www.youtube.com' ||
-    host === 'm.youtube.com' ||
-    host === 'www.youtube-nocookie.com'
+    host !== 'youtu.be' &&
+    host !== 'youtube.com' &&
+    host !== 'www.youtube.com' &&
+    host !== 'm.youtube.com' &&
+    host !== 'www.youtube-nocookie.com'
   ) {
-    let videoId: string | null = null;
-    if (host === 'youtu.be') {
-      videoId = parsed.pathname.split('/').filter(Boolean)[0] ?? null;
-    } else if (parsed.pathname.startsWith('/watch')) {
-      videoId = parsed.searchParams.get('v');
-    } else if (parsed.pathname.startsWith('/embed/') || parsed.pathname.startsWith('/shorts/')) {
-      videoId = parsed.pathname.split('/').filter(Boolean)[1] ?? null;
-    }
-    if (videoId && YOUTUBE_ID_PATTERN.test(videoId)) {
-      return {
-        kind: 'youtube',
-        src: `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`,
-      };
-    }
+    return null;
+  }
+
+  let videoId: string | null = null;
+  if (host === 'youtu.be') {
+    videoId = parsed.pathname.split('/').filter(Boolean)[0] ?? null;
+  } else if (parsed.pathname.startsWith('/watch')) {
+    videoId = parsed.searchParams.get('v');
+  } else if (parsed.pathname.startsWith('/embed/') || parsed.pathname.startsWith('/shorts/')) {
+    videoId = parsed.pathname.split('/').filter(Boolean)[1] ?? null;
+  }
+
+  return videoId && YOUTUBE_ID_PATTERN.test(videoId) ? videoId : null;
+}
+
+export function buildYouTubeThumbnailUrl(rawUrl: string | null | undefined): string | null {
+  const videoId = extractYouTubeVideoId(rawUrl);
+  return videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null;
+}
+
+export function buildYouTubeInteractiveEmbedUrl(
+  rawUrl: string | null | undefined,
+  origin?: string | null,
+): string | null {
+  const videoId = extractYouTubeVideoId(rawUrl);
+  if (!videoId) return null;
+  const params = new URLSearchParams({
+    enablejsapi: '1',
+    rel: '0',
+    modestbranding: '1',
+    cc_load_policy: '1',
+    cc_lang_pref: 'en',
+    playsinline: '1',
+  });
+  if (origin && /^https?:\/\//i.test(origin.trim())) {
+    params.set('origin', origin.trim());
+  }
+  return `https://www.youtube-nocookie.com/embed/${videoId}?${params.toString()}`;
+}
+
+export function resolveVideoEmbedUrl(rawUrl: string | null | undefined): ResolvedVideoEmbed | null {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return null;
+
+  const youtubeId = extractYouTubeVideoId(trimmed);
+  if (youtubeId) {
+    return {
+      kind: 'youtube',
+      src: `https://www.youtube-nocookie.com/embed/${youtubeId}?rel=0`,
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     return null;
   }
 

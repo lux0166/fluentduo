@@ -4,16 +4,18 @@ import {
   IconArrowLeft,
   IconArrowRight,
   IconCheck,
+  IconLanguage,
   IconMicrophone,
   IconPlayerPlay,
   IconPlayerStop,
   IconRefresh,
   IconRepeat,
+  IconSearch,
   IconTrash,
   IconVolume,
 } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
-import type { Input, Output } from './api';
+import type { Input as ApiInput, Output } from './api';
 import { ClickableTextWithLookup } from './components/word-lookup-popover';
 import { errorMessage } from './copy';
 import { pickVoiceForAccent } from './lib/bilingual-reading-utils';
@@ -30,6 +32,8 @@ import {
   VIDEO_CEFR_FILTERS,
   VIDEO_DRILL_MODES,
   VIDEO_PLAYBACK_SPEEDS,
+  buildYouTubeInteractiveEmbedUrl,
+  buildYouTubeThumbnailUrl,
   computeVideoModeProgressBars,
   evaluateShadowingSimilarity,
   evaluateVideoQuizAnswers,
@@ -47,6 +51,7 @@ import { Empty, LoadState, Notice } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -55,7 +60,7 @@ export type VideoDrillsListDto = Output<'/api/v1/ai-practice/video-drills'>;
 export type VideoDrillItemDto = VideoDrillsListDto['items'][number];
 export type VideoDrillSegmentDto = VideoDrillItemDto['segments'][number];
 export type VideoDrillModeProgressDto = VideoDrillItemDto['progress_by_mode']['dictation'];
-type UpdateVideoDrillProgressBody = Input<
+type UpdateVideoDrillProgressBody = ApiInput<
   '/api/v1/ai-practice/video-drills/{videoKey}/progress',
   'put'
 >;
@@ -97,6 +102,7 @@ export function VideoShadowingStudio({
   );
 
   const [cefrFilter, setCefrFilter] = useState<VideoCefrFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedVideoKey, setSelectedVideoKey] = useState<string | null>(null);
   const [activeMode, setActiveMode] = useState<VideoDrillMode>('shadowing');
   const [segmentIndex, setSegmentIndex] = useState(0);
@@ -104,6 +110,7 @@ export function VideoShadowingStudio({
   const [loopSegment, setLoopSegment] = useState(false);
   const [showViSubtitles, setShowViSubtitles] = useState(true);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [youtubeCurrentSec, setYoutubeCurrentSec] = useState(0);
   const [localNotice, setLocalNotice] = useState('');
   const [overrideByKey, setOverrideByKey] = useState<Record<string, VideoDrillItemDto>>({});
 
@@ -135,9 +142,12 @@ export function VideoShadowingStudio({
 
   const progressAction = useAction();
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const youtubeIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const youtubeStopAtRef = useRef<number | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognitionLike | null>(null);
   const pendingPlayAfterResetRef = useRef<VideoDrillSegmentDto | null>(null);
+  const autoSyncedSegmentRef = useRef(false);
   const appliedInitialVideoRef = useRef<string | null>(null);
   const loopRef = useRef(loopSegment);
   loopRef.current = loopSegment;
@@ -163,10 +173,15 @@ export function VideoShadowingStudio({
     () => rawItems.map((item) => overrideByKey[item.video_key] ?? item),
     [rawItems, overrideByKey],
   );
-  const visibleClips = useMemo(
-    () => filterAndSortVideoDrills(mergedItems, cefrFilter),
-    [mergedItems, cefrFilter],
-  );
+  const visibleClips = useMemo(() => {
+    const base = filterAndSortVideoDrills(mergedItems, cefrFilter);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((clip) => {
+      const hay = `${clip.title} ${clip.title_vi ?? ''} ${clip.topic ?? ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [mergedItems, cefrFilter, searchQuery]);
   const activeClip = useMemo(
     () =>
       selectedVideoKey
@@ -179,6 +194,25 @@ export function VideoShadowingStudio({
     ? Math.min(segmentIndex, Math.max(0, activeClip.segments.length - 1))
     : 0;
   const activeSegment = activeClip?.segments[safeSegmentIndex] ?? null;
+  const activeClipRef = useRef(activeClip);
+  activeClipRef.current = activeClip;
+  const activeSegmentRef = useRef(activeSegment);
+  activeSegmentRef.current = activeSegment;
+  const safeSegmentIndexRef = useRef(safeSegmentIndex);
+  safeSegmentIndexRef.current = safeSegmentIndex;
+
+  function sendYouTubeCommand(func: string, args: unknown[] = []) {
+    const win = youtubeIframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(
+        JSON.stringify({ event: 'command', func, args }),
+        'https://www.youtube-nocookie.com',
+      );
+    } catch {
+      // Ignore cross-origin postMessage errors if iframe is unmounting
+    }
+  }
 
   const expectedOrderTokens = useMemo(
     () => (activeSegment ? extractSentenceOrderTokens(activeSegment.text_en) : []),
@@ -207,7 +241,11 @@ export function VideoShadowingStudio({
 
   function stopTts() {
     utteranceRef.current = null;
+    youtubeStopAtRef.current = null;
     setIsSpeaking(false);
+    if (youtubeIframeRef.current) {
+      sendYouTubeCommand('pauseVideo');
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -250,7 +288,22 @@ export function VideoShadowingStudio({
   }, [enrollmentId]);
 
   useEffect(() => {
+    if (autoSyncedSegmentRef.current) {
+      autoSyncedSegmentRef.current = false;
+      stopRecognition();
+      setDictationInput('');
+      setDictationResult(null);
+      setShadowingTranscript('');
+      setShadowingResult(null);
+      setMicWarning('');
+      setSelectedChipIds([]);
+      setOrderResult(null);
+      return;
+    }
     resetSegmentInputs();
+    if (activeSegmentRef.current) {
+      setYoutubeCurrentSec(activeSegmentRef.current.start_sec);
+    }
     const pendingSegment = pendingPlayAfterResetRef.current;
     if (pendingSegment) {
       pendingPlayAfterResetRef.current = null;
@@ -273,14 +326,79 @@ export function VideoShadowingStudio({
     if (mediaRef.current) {
       mediaRef.current.playbackRate = playbackSpeed;
     }
+    if (youtubeIframeRef.current) {
+      sendYouTubeCommand('setPlaybackRate', [playbackSpeed]);
+    }
   }, [playbackSpeed]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !selectedVideoKey) return;
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.origin !== 'https://www.youtube-nocookie.com' &&
+        event.origin !== 'https://www.youtube.com'
+      ) {
+        return;
+      }
+      if (typeof event.data !== 'string' || !event.data.startsWith('{')) return;
+      let parsed: {
+        event?: string;
+        info?: { currentTime?: number; playerState?: number };
+      } | null = null;
+      try {
+        parsed = JSON.parse(event.data) as {
+          event?: string;
+          info?: { currentTime?: number; playerState?: number };
+        };
+      } catch {
+        return;
+      }
+      if (!parsed || parsed.event !== 'infoDelivery' || !parsed.info) return;
+      const { currentTime, playerState } = parsed.info;
+      if (typeof playerState === 'number') {
+        if (playerState === 1) {
+          setIsSpeaking(true);
+        } else if (playerState === 0 || playerState === 2) {
+          setIsSpeaking(false);
+        }
+      }
+      if (typeof currentTime === 'number' && Number.isFinite(currentTime)) {
+        setYoutubeCurrentSec(currentTime);
+        const stopAt = youtubeStopAtRef.current;
+        const seg = activeSegmentRef.current;
+        if (stopAt !== null && currentTime >= stopAt - 0.15) {
+          if (loopRef.current && seg) {
+            sendYouTubeCommand('seekTo', [seg.start_sec, true]);
+            sendYouTubeCommand('playVideo');
+          } else {
+            youtubeStopAtRef.current = null;
+            sendYouTubeCommand('pauseVideo');
+            setIsSpeaking(false);
+          }
+          return;
+        }
+        const clip = activeClipRef.current;
+        if (clip && stopAt === null && !loopRef.current) {
+          const matchedIdx = findActiveSegmentIndex(clip.segments, currentTime);
+          if (matchedIdx >= 0 && matchedIdx !== safeSegmentIndexRef.current) {
+            autoSyncedSegmentRef.current = true;
+            setSegmentIndex(matchedIdx);
+          }
+        }
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [selectedVideoKey]);
 
   function openClip(clip: VideoDrillItemDto, initialMode: VideoDrillMode = 'shadowing') {
     pendingPlayAfterResetRef.current = null;
     setSelectedVideoKey(clip.video_key);
     setActiveMode(initialMode);
     const resumeIdx = clip.progress_by_mode[initialMode]?.last_segment_index ?? 0;
-    setSegmentIndex(Math.min(resumeIdx, Math.max(0, clip.segments.length - 1)));
+    const clampedIdx = Math.min(resumeIdx, Math.max(0, clip.segments.length - 1));
+    setSegmentIndex(clampedIdx);
+    setYoutubeCurrentSec(clip.segments[clampedIdx]?.start_sec ?? 0);
     setDoneByMode({
       dictation: Array.from(
         {
@@ -320,6 +438,17 @@ export function VideoShadowingStudio({
   function playCurrentSegment(overrideSegment?: VideoDrillSegmentDto) {
     const seg = overrideSegment ?? activeSegment;
     if (!seg || !activeClip) return;
+
+    const currentEmbed = resolveVideoEmbedUrl(activeClip.source_url);
+    if (currentEmbed?.kind === 'youtube' && youtubeIframeRef.current) {
+      youtubeStopAtRef.current = seg.end_sec;
+      setYoutubeCurrentSec(seg.start_sec);
+      sendYouTubeCommand('setPlaybackRate', [speedRef.current]);
+      sendYouTubeCommand('seekTo', [seg.start_sec, true]);
+      sendYouTubeCommand('playVideo');
+      setIsSpeaking(true);
+      return;
+    }
 
     if (mediaRef.current) {
       mediaRef.current.currentTime = seg.start_sec;
@@ -591,6 +720,13 @@ export function VideoShadowingStudio({
 
   if (activeClip && activeSegment) {
     const embed = resolveVideoEmbedUrl(activeClip.source_url);
+    const interactiveYoutubeSrc =
+      embed?.kind === 'youtube'
+        ? buildYouTubeInteractiveEmbedUrl(
+            activeClip.source_url,
+            typeof window !== 'undefined' ? window.location.origin : null,
+          )
+        : null;
     const modeBars = computeVideoModeProgressBars(
       activeClip.progress_by_mode,
       activeClip.segments.length,
@@ -599,6 +735,7 @@ export function VideoShadowingStudio({
     const hideCurrentTranscriptText =
       (activeMode === 'dictation' && !dictationResult) ||
       (activeMode === 'sentence_builder' && !orderResult);
+    const completedInActiveMode = doneByMode[activeMode].length;
 
     return (
       <section
@@ -632,6 +769,9 @@ export function VideoShadowingStudio({
                   </Button>
                   <Badge variant="outline">{activeClip.cefr_level}</Badge>
                   <Badge variant="secondary">{activeClip.speaker_accent}</Badge>
+                  <Badge variant="outline" className="tabular-nums">
+                    {formatSegmentTimestamp(activeClip.duration_seconds)}
+                  </Badge>
                   {activeClip.is_teacher_assigned && (
                     <Badge variant="warning" data-testid="video-teacher-assigned-badge">
                       Giáo viên giao
@@ -644,8 +784,12 @@ export function VideoShadowingStudio({
                   )}
                 </div>
                 <h2 className="m-0 text-lg font-semibold tracking-tight text-foreground">
-                  {activeClip.title_vi || activeClip.title}
+                  {activeClip.title}
                 </h2>
+                <p className="m-0 text-xs text-muted-foreground">
+                  {activeClip.title_vi}
+                  {activeClip.topic ? ` · ${activeClip.topic}` : ''}
+                </p>
                 {activeClip.teacher_note && (
                   <p className="m-0 text-xs text-muted-foreground">
                     Ghi chú giáo viên: {activeClip.teacher_note}
@@ -653,58 +797,6 @@ export function VideoShadowingStudio({
                 )}
               </div>
             </div>
-
-            {embed?.kind === 'youtube' && (
-              <div className="aspect-video w-full overflow-hidden rounded-2xl border border-border bg-muted">
-                <iframe
-                  src={embed.src}
-                  title={activeClip.title}
-                  className="size-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  allowFullScreen
-                />
-              </div>
-            )}
-
-            {embed?.kind === 'video' && (
-              <video
-                ref={(el) => {
-                  mediaRef.current = el;
-                }}
-                controls
-                src={embed.src}
-                className="max-h-80 w-full rounded-2xl border border-border bg-black"
-                onTimeUpdate={(event) => {
-                  const t = event.currentTarget.currentTime;
-                  if (loopRef.current && t >= activeSegment.end_sec) {
-                    event.currentTarget.currentTime = activeSegment.start_sec;
-                    return;
-                  }
-                  const idx = findActiveSegmentIndex(activeClip.segments, t);
-                  if (idx >= 0 && idx !== safeSegmentIndex && !loopRef.current) {
-                    setSegmentIndex(idx);
-                  }
-                }}
-              />
-            )}
-
-            {embed?.kind === 'audio' && (
-              <audio
-                ref={(el) => {
-                  mediaRef.current = el;
-                }}
-                controls
-                src={embed.src}
-                className="w-full"
-                onTimeUpdate={(event) => {
-                  const t = event.currentTarget.currentTime;
-                  if (loopRef.current && t >= activeSegment.end_sec) {
-                    event.currentTarget.currentTime = activeSegment.start_sec;
-                  }
-                }}
-              />
-            )}
 
             <div
               role="tablist"
@@ -737,78 +829,199 @@ export function VideoShadowingStudio({
               })}
             </div>
 
-            {activeMode !== 'comprehension' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/75 bg-muted/25 p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={isSpeaking ? 'default' : 'outline'}
-                    className="rounded-full"
-                    data-testid="video-play-segment-btn"
-                    onClick={() => {
-                      if (isSpeaking) stopTts();
-                      else playCurrentSegment();
-                    }}
-                  >
-                    {isSpeaking ? (
-                      <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
-                    ) : (
-                      <IconVolume data-icon="inline-start" aria-hidden="true" />
-                    )}
-                    <span>
-                      {isSpeaking
-                        ? 'Dừng phát'
-                        : `Nghe đoạn ${safeSegmentIndex + 1}/${activeClip.segments.length}`}
-                    </span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={loopSegment ? 'secondary' : 'outline'}
-                    aria-pressed={loopSegment}
-                    className="rounded-full"
-                    data-testid="video-loop-toggle"
-                    onClick={() => setLoopSegment((prev) => !prev)}
-                  >
-                    <IconRepeat data-icon="inline-start" aria-hidden="true" />
-                    <span>{loopSegment ? 'Đang lặp đoạn' : 'Lặp đoạn'}</span>
-                  </Button>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Chọn tốc độ nghe"
-                  data-testid="video-speed-controls"
-                  className="inline-flex items-center gap-1 rounded-full border border-border bg-card p-1"
-                >
-                  {VIDEO_PLAYBACK_SPEEDS.map((speed) => {
-                    const active = playbackSpeed === speed;
-                    return (
-                      <button
-                        key={speed}
-                        type="button"
-                        aria-pressed={active}
-                        data-testid={`video-speed-${speed}`}
-                        onClick={() => setPlaybackSpeed(speed)}
-                        className={cn(
-                          'inline-flex min-h-9 min-w-11 cursor-pointer items-center justify-center rounded-full px-2.5 text-xs font-semibold tabular-nums transition-colors',
-                          active
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        {speed}x
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
               <div className="flex min-w-0 flex-col gap-4">
+                {embed?.kind === 'youtube' && interactiveYoutubeSrc && (
+                  <div
+                    className="aspect-video w-full overflow-hidden rounded-2xl border border-border bg-black"
+                    data-testid="video-youtube-embed"
+                  >
+                    <iframe
+                      key={activeClip.video_key}
+                      ref={youtubeIframeRef}
+                      src={interactiveYoutubeSrc}
+                      title={activeClip.title}
+                      className="size-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allowFullScreen
+                      onLoad={() => {
+                        const win = youtubeIframeRef.current?.contentWindow;
+                        if (!win) return;
+                        try {
+                          win.postMessage(
+                            JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+                            'https://www.youtube-nocookie.com',
+                          );
+                          win.postMessage(
+                            JSON.stringify({
+                              event: 'command',
+                              func: 'addEventListener',
+                              args: ['onStateChange'],
+                            }),
+                            'https://www.youtube-nocookie.com',
+                          );
+                        } catch {
+                          // Ignore handshake failure in headless environments
+                        }
+                      }}
+                    />
+                  </div>
+                )}
+
+                {embed?.kind === 'video' && (
+                  <video
+                    ref={(el) => {
+                      mediaRef.current = el;
+                    }}
+                    controls
+                    src={embed.src}
+                    className="max-h-80 w-full rounded-2xl border border-border bg-black"
+                    onTimeUpdate={(event) => {
+                      const t = event.currentTarget.currentTime;
+                      if (loopRef.current && t >= activeSegment.end_sec) {
+                        event.currentTarget.currentTime = activeSegment.start_sec;
+                        return;
+                      }
+                      const idx = findActiveSegmentIndex(activeClip.segments, t);
+                      if (idx >= 0 && idx !== safeSegmentIndex && !loopRef.current) {
+                        setSegmentIndex(idx);
+                      }
+                    }}
+                  />
+                )}
+
+                {embed?.kind === 'audio' && (
+                  <audio
+                    ref={(el) => {
+                      mediaRef.current = el;
+                    }}
+                    controls
+                    src={embed.src}
+                    className="w-full"
+                    onTimeUpdate={(event) => {
+                      const t = event.currentTarget.currentTime;
+                      if (loopRef.current && t >= activeSegment.end_sec) {
+                        event.currentTarget.currentTime = activeSegment.start_sec;
+                      }
+                    }}
+                  />
+                )}
+
+                {activeMode !== 'comprehension' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/75 bg-muted/25 p-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="outline"
+                        className="size-9 rounded-full"
+                        aria-label="Câu trước"
+                        disabled={safeSegmentIndex === 0}
+                        onClick={() => {
+                          const prevIdx = Math.max(0, safeSegmentIndex - 1);
+                          const prevSeg = activeClip.segments[prevIdx];
+                          pendingPlayAfterResetRef.current = prevSeg ?? null;
+                          setSegmentIndex(prevIdx);
+                        }}
+                      >
+                        <IconArrowLeft aria-hidden="true" />
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isSpeaking ? 'default' : 'outline'}
+                        className="rounded-full"
+                        data-testid="video-play-segment-btn"
+                        onClick={() => {
+                          if (isSpeaking) stopTts();
+                          else playCurrentSegment();
+                        }}
+                      >
+                        {isSpeaking ? (
+                          <IconPlayerStop data-icon="inline-start" aria-hidden="true" />
+                        ) : (
+                          <IconVolume data-icon="inline-start" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isSpeaking
+                            ? 'Dừng phát'
+                            : `Nghe câu ${safeSegmentIndex + 1}/${activeClip.segments.length}`}
+                        </span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="outline"
+                        className="size-9 rounded-full"
+                        aria-label="Câu tiếp theo"
+                        disabled={safeSegmentIndex >= activeClip.segments.length - 1}
+                        onClick={() => {
+                          const nextIdx = Math.min(
+                            activeClip.segments.length - 1,
+                            safeSegmentIndex + 1,
+                          );
+                          const nextSeg = activeClip.segments[nextIdx];
+                          pendingPlayAfterResetRef.current = nextSeg ?? null;
+                          setSegmentIndex(nextIdx);
+                        }}
+                      >
+                        <IconArrowRight aria-hidden="true" />
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={loopSegment ? 'secondary' : 'outline'}
+                        aria-pressed={loopSegment}
+                        className="rounded-full"
+                        data-testid="video-loop-toggle"
+                        onClick={() => setLoopSegment((prev) => !prev)}
+                      >
+                        <IconRepeat data-icon="inline-start" aria-hidden="true" />
+                        <span>{loopSegment ? 'Đang lặp' : 'Lặp câu'}</span>
+                      </Button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                        {formatSegmentTimestamp(
+                          embed?.kind === 'youtube' ? youtubeCurrentSec : activeSegment.start_sec,
+                        )}{' '}
+                        / {formatSegmentTimestamp(activeClip.duration_seconds)}
+                      </span>
+                      <div
+                        role="group"
+                        aria-label="Chọn tốc độ nghe"
+                        data-testid="video-speed-controls"
+                        className="inline-flex items-center gap-1 rounded-full border border-border bg-card p-1"
+                      >
+                        {VIDEO_PLAYBACK_SPEEDS.map((speed) => {
+                          const active = playbackSpeed === speed;
+                          return (
+                            <button
+                              key={speed}
+                              type="button"
+                              aria-pressed={active}
+                              data-testid={`video-speed-${speed}`}
+                              onClick={() => setPlaybackSpeed(speed)}
+                              className={cn(
+                                'inline-flex min-h-8 min-w-10 cursor-pointer items-center justify-center rounded-full px-2 text-xs font-semibold tabular-nums transition-colors',
+                                active
+                                  ? 'bg-primary text-primary-foreground'
+                                  : 'text-muted-foreground hover:text-foreground',
+                              )}
+                            >
+                              {speed}x
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {activeMode === 'dictation' && (
                   <form
                     className="flex flex-col gap-3"
@@ -1384,12 +1597,28 @@ export function VideoShadowingStudio({
               <aside
                 aria-label="Phụ đề đồng bộ theo đoạn"
                 data-testid="video-synced-transcript"
-                className="flex flex-col gap-2 rounded-2xl border border-border/80 bg-muted/20 p-3"
+                className="flex flex-col gap-2.5 rounded-2xl border border-border/80 bg-muted/20 p-3"
               >
-                <span className="text-xs font-semibold text-foreground">
-                  Phụ đề đồng bộ ({activeClip.segments.length} đoạn)
-                </span>
-                <ol className="m-0 flex max-h-96 list-none flex-col gap-1.5 overflow-y-auto p-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-xs font-semibold text-foreground">Bản chép lời</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {completedInActiveMode}/{activeClip.segments.length} câu xong
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={showViSubtitles ? 'secondary' : 'outline'}
+                    aria-pressed={showViSubtitles}
+                    className="h-8 rounded-full px-2.5 text-xs"
+                    onClick={() => setShowViSubtitles((prev) => !prev)}
+                  >
+                    <IconLanguage data-icon="inline-start" aria-hidden="true" />
+                    <span>Bản dịch</span>
+                  </Button>
+                </div>
+                <ol className="m-0 flex max-h-[540px] list-none flex-col gap-1.5 overflow-y-auto p-0">
                   {activeClip.segments.map((seg, idx) => {
                     const isCurrent = idx === safeSegmentIndex;
                     const isDone = doneByMode[activeMode].includes(idx);
@@ -1411,13 +1640,18 @@ export function VideoShadowingStudio({
                           className={cn(
                             'flex min-h-11 w-full cursor-pointer flex-col gap-1 rounded-xl border px-3 py-2 text-left text-xs transition-colors',
                             isCurrent
-                              ? 'border-primary/50 bg-card text-foreground shadow-2xs'
-                              : 'border-transparent bg-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground',
+                              ? 'border-primary/50 bg-primary/10 text-foreground shadow-2xs'
+                              : 'border-transparent bg-transparent text-muted-foreground hover:bg-card/80 hover:text-foreground',
                           )}
                         >
                           <div className="flex items-center justify-between gap-2 tabular-nums">
-                            <span className="font-semibold">
-                              #{idx + 1} · {formatSegmentTimestamp(seg.start_sec)}
+                            <span
+                              className={cn(
+                                'font-semibold',
+                                isCurrent ? 'text-primary' : 'text-muted-foreground',
+                              )}
+                            >
+                              {formatSegmentTimestamp(seg.start_sec)} · #{idx + 1}
                             </span>
                             {isDone && (
                               <IconCheck
@@ -1427,11 +1661,16 @@ export function VideoShadowingStudio({
                               />
                             )}
                           </div>
-                          <span className="line-clamp-2 text-foreground">
+                          <span className="leading-snug text-foreground">
                             {isCurrent && hideCurrentTranscriptText
                               ? 'Đang ẩn để bạn tự nghe và trả lời'
                               : seg.text_en}
                           </span>
+                          {showViSubtitles && !(isCurrent && hideCurrentTranscriptText) && (
+                            <span className="text-[11px] leading-snug text-muted-foreground">
+                              {seg.text_vi}
+                            </span>
+                          )}
                         </button>
                       </li>
                     );
@@ -1471,39 +1710,58 @@ export function VideoShadowingStudio({
             </Button>
           </div>
 
-          <div
-            role="group"
-            aria-label="Lọc video theo trình độ CEFR"
-            data-testid="video-cefr-filter"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {VIDEO_CEFR_FILTERS.map((item) => {
-              const active = cefrFilter === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  data-testid={`video-cefr-${item.id}`}
-                  onClick={() => setCefrFilter(item.id)}
-                  className={cn(
-                    'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
-                    active
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-card text-foreground hover:bg-muted',
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="group"
+              aria-label="Lọc video theo trình độ CEFR"
+              data-testid="video-cefr-filter"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {VIDEO_CEFR_FILTERS.map((item) => {
+                const active = cefrFilter === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`video-cefr-${item.id}`}
+                    onClick={() => setCefrFilter(item.id)}
+                    className={cn(
+                      'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                      active
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-card text-foreground hover:bg-muted',
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <IconSearch
+                size={15}
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Tìm theo tên video..."
+                aria-label="Tìm theo tên video"
+                className="h-10 rounded-full pl-9 text-xs"
+              />
+            </div>
           </div>
 
           {visibleClips.length === 0 ? (
-            <Empty>Không có video nào ở trình độ đang chọn.</Empty>
+            <Empty>Không có video nào phù hợp với bộ lọc hiện tại.</Empty>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {visibleClips.map((clip) => {
+                const thumbUrl = buildYouTubeThumbnailUrl(clip.source_url);
                 const bars = computeVideoModeProgressBars(
                   clip.progress_by_mode,
                   clip.segments.length,
@@ -1513,56 +1771,105 @@ export function VideoShadowingStudio({
                   <article
                     key={clip.video_key}
                     data-testid={`video-drill-card-${clip.video_key}`}
-                    className="flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-4"
+                    className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card transition-colors hover:border-border"
                   >
-                    <div className="flex flex-col gap-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="outline">{clip.cefr_level}</Badge>
-                        <Badge variant="secondary">{clip.speaker_accent}</Badge>
-                        <Badge variant="outline" className="tabular-nums">
-                          {formatSegmentTimestamp(clip.duration_seconds)}
-                        </Badge>
-                        {clip.is_teacher_assigned && (
-                          <Badge variant="warning" data-testid="video-teacher-assigned-badge">
-                            Giáo viên giao
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col gap-0.5">
-                        <h3 className="m-0 text-sm font-semibold text-foreground">
-                          {clip.title_vi || clip.title}
-                        </h3>
-                        {clip.topic && (
-                          <span className="text-xs text-muted-foreground">{clip.topic}</span>
-                        )}
-                      </div>
-
-                      {clip.teacher_note && (
-                        <p className="m-0 text-xs text-muted-foreground">
-                          Ghi chú giáo viên: {clip.teacher_note}
-                        </p>
-                      )}
-
-                      <div
-                        className="grid grid-cols-2 gap-2.5 pt-1"
-                        data-testid={`video-progress-bars-${clip.video_key}`}
+                    <div className="flex flex-col">
+                      <button
+                        type="button"
+                        onClick={() => openClip(clip, 'shadowing')}
+                        aria-label={`Mở video ${clip.title}`}
+                        data-testid={`video-thumbnail-${clip.video_key}`}
+                        className="relative aspect-video w-full cursor-pointer overflow-hidden bg-muted text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
                       >
-                        {bars.map((bar) => (
-                          <div key={bar.mode} className="flex flex-col gap-1">
-                            <div className="flex items-center justify-between gap-1 text-xs">
-                              <span className="truncate text-muted-foreground">{bar.label}</span>
-                              <span className="shrink-0 font-semibold text-foreground tabular-nums">
-                                {bar.valueLabel}
-                              </span>
-                            </div>
-                            <Progress value={bar.percent} className="h-1.5" />
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt={clip.title}
+                            loading="lazy"
+                            className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          />
+                        ) : (
+                          <div className="flex size-full items-center justify-center bg-gradient-to-br from-primary/15 via-muted to-muted/80">
+                            <IconPlayerPlay
+                              size={36}
+                              className="text-primary/70"
+                              aria-hidden="true"
+                            />
                           </div>
-                        ))}
+                        )}
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15 opacity-80 transition-opacity group-hover:opacity-100" />
+                        <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                          <span className="rounded-md bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-xs">
+                            {clip.cefr_level}
+                          </span>
+                          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-xs">
+                            {clip.speaker_accent}
+                          </span>
+                          {clip.is_teacher_assigned && (
+                            <span
+                              className="rounded-md bg-amber-500/90 px-2 py-0.5 text-[11px] font-semibold text-zinc-950"
+                              data-testid="video-teacher-assigned-badge"
+                            >
+                              Giáo viên giao
+                            </span>
+                          )}
+                        </div>
+                        <span className="pointer-events-none absolute right-2.5 bottom-2.5 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">
+                          {formatSegmentTimestamp(clip.duration_seconds)}
+                        </span>
+                        <span
+                          className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                          aria-hidden="true"
+                        >
+                          <span className="inline-flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md">
+                            <IconPlayerPlay size={20} />
+                          </span>
+                        </span>
+                      </button>
+
+                      <div className="flex flex-col gap-2.5 p-4 pb-3">
+                        <div className="flex flex-col gap-0.5">
+                          <h3 className="m-0 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                            {clip.title}
+                          </h3>
+                          {clip.title_vi && (
+                            <span className="line-clamp-1 text-xs text-muted-foreground">
+                              {clip.title_vi}
+                            </span>
+                          )}
+                          {clip.topic && (
+                            <span className="text-[11px] font-medium text-muted-foreground/90">
+                              {clip.topic}
+                            </span>
+                          )}
+                        </div>
+
+                        {clip.teacher_note && (
+                          <p className="m-0 text-xs text-muted-foreground">
+                            Ghi chú giáo viên: {clip.teacher_note}
+                          </p>
+                        )}
+
+                        <div
+                          className="grid grid-cols-2 gap-2 pt-0.5"
+                          data-testid={`video-progress-bars-${clip.video_key}`}
+                        >
+                          {bars.map((bar) => (
+                            <div key={bar.mode} className="flex flex-col gap-1">
+                              <div className="flex items-center justify-between gap-1 text-[11px]">
+                                <span className="truncate text-muted-foreground">{bar.label}</span>
+                                <span className="shrink-0 font-semibold text-foreground tabular-nums">
+                                  {bar.valueLabel}
+                                </span>
+                              </div>
+                              <Progress value={bar.percent} className="h-1.5" />
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 px-4 py-3">
                       <Button
                         type="button"
                         size="sm"
