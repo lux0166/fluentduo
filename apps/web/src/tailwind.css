@@ -1289,6 +1289,81 @@ html[data-learner-theme='dark']
   letter-spacing: -0.02em;
 }
 
+/* Global ~15% compact desktop scale for page content inside <main id="main">
+   across Learner, Pre-enrollment, Teacher, and Admin TSX pages.
+   Shell chrome (sidebar, header, AI drawer, dialogs), 1-1 classroom, and tablet/mobile (<1024px) stay at 100%. */
+@media (min-width: 1024px) {
+  :is([data-workspace-shell], .admin-workspace) main#main {
+    --spacing: 0.2125rem;
+    --text-xs: 0.6875rem;
+    --text-sm: 0.78125rem;
+    --text-base: 0.875rem;
+    --text-lg: 0.96875rem;
+    --text-xl: 1.0625rem;
+    --text-2xl: 1.275rem;
+    --text-3xl: 1.59375rem;
+    --text-4xl: 1.9125rem;
+    --fd-text-xs: 0.6875rem;
+    --fd-text-sm: 0.78125rem;
+    --fd-text-body: 0.875rem;
+    --fd-text-lead: 1.0625rem;
+    --fd-space-1: 3px;
+    --fd-space-2: 7px;
+    --fd-space-3: 10px;
+    --fd-space-4: 14px;
+    --fd-space-5: 17px;
+    --fd-space-6: 20px;
+    --fd-space-8: 27px;
+    --fd-space-12: 40px;
+    --fd-space-16: 54px;
+    --radius: 0.65rem;
+    --radius-2xl: 0.85rem;
+    --radius-3xl: 1.25rem;
+    font-size: 0.875rem;
+  }
+
+  /* Preserve WCAG 44px minimum touch targets on controls explicitly authored for 44px+ */
+  :is([data-workspace-shell], .admin-workspace)
+    main#main
+    :is(
+      .min-h-11,
+      .h-11,
+      .min-h-12,
+      .h-12,
+      summary,
+      nav a,
+      [role='tab']:not([data-testid^='video-mode-tab-']),
+      .lesson-vocab-panel button,
+      .lesson-vocab-panel input,
+      .lesson-vocab-panel select
+    ) {
+    min-height: 44px;
+  }
+
+  :is([data-workspace-shell], .admin-workspace) main#main :is(.min-w-11, .w-11, .min-w-12, .w-12) {
+    min-width: 44px;
+  }
+
+  :is([data-workspace-shell], .admin-workspace) main#main :is(.size-11, .size-12) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  :is([data-workspace-shell], .admin-workspace) main#main .fleet-canvas-card {
+    padding: 14px;
+    gap: 11px;
+    border-radius: 15px;
+  }
+
+  :is([data-workspace-shell], .admin-workspace) main#main .page-heading {
+    margin-bottom: 12px;
+  }
+
+  :is([data-workspace-shell], .admin-workspace) main#main .page-heading h1 {
+    font-size: 1.175rem;
+  }
+}
+
 [data-workspace-shell] ::selection {
   background-color: #cbd5e1;
   color: #0f172a;

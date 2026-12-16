@@ -106,8 +106,8 @@ export function StudentVideoShadowingPage({ enrollment }: { enrollment: Enrollme
   const initialVideoKey = searchParams.get('clip') ?? undefined;
   return (
     <StudentPracticeGate enrollment={enrollment}>
-      <div className="flex flex-col gap-5 practice-shell">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+      <div className="practice-shell flex flex-col gap-2.5">
+        <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
           Video &amp; Shadowing
         </h1>
         <Suspense fallback={<LoadState />}>

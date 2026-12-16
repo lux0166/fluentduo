@@ -553,13 +553,13 @@ function TrackerAssignmentList({
                 </div>
 
                 <div className="ml-auto flex shrink-0 items-center gap-2 @[20rem]:ml-0 @[34rem]:gap-3">
-                  <div className="hidden w-[4.75rem] items-center gap-1.5 @[28rem]:flex @[34rem]:w-32 @[34rem]:gap-2">
+                  <div className="hidden w-[4.75rem] items-center gap-1.5 @[28rem]:flex @[34rem]:w-[8rem] @[34rem]:gap-2">
                     <Progress
                       value={progressPct}
                       className="h-1.5 flex-1 bg-muted"
                       aria-label={`Tiến độ ${progressPct}%`}
                     />
-                    <span className="w-9 shrink-0 text-right text-xs font-medium whitespace-nowrap text-muted-foreground tabular-nums">
+                    <span className="w-[2.25rem] shrink-0 text-right text-xs font-medium whitespace-nowrap text-muted-foreground tabular-nums">
                       {progressPct}%
                     </span>
                   </div>

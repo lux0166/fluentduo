@@ -739,61 +739,71 @@ export function VideoShadowingStudio({
 
     return (
       <section
-        className="flex min-w-0 flex-col gap-4"
+        className="flex min-w-0 flex-col gap-2.5"
         aria-label="Luyện nghe và Shadowing theo video"
         data-testid="video-drill-player"
       >
         {localNotice && <Notice>{localNotice}</Notice>}
         {progressAction.error && <Notice error>{progressAction.error}</Notice>}
 
-        <Card className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none">
-          <CardContent className="flex min-w-0 flex-col gap-5 p-4 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex flex-col gap-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    data-testid="video-back-btn"
-                    onClick={() => {
-                      pendingPlayAfterResetRef.current = null;
-                      stopTts();
-                      stopRecognition();
-                      setSelectedVideoKey(null);
-                    }}
-                  >
-                    <IconArrowLeft data-icon="inline-start" aria-hidden="true" />
-                    <span>Danh sách video</span>
-                  </Button>
-                  <Badge variant="outline">{activeClip.cefr_level}</Badge>
-                  <Badge variant="secondary">{activeClip.speaker_accent}</Badge>
-                  <Badge variant="outline" className="tabular-nums">
-                    {formatSegmentTimestamp(activeClip.duration_seconds)}
-                  </Badge>
-                  {activeClip.is_teacher_assigned && (
-                    <Badge variant="warning" data-testid="video-teacher-assigned-badge">
-                      Giáo viên giao
-                    </Badge>
-                  )}
-                  {!embed && (
-                    <Badge variant="outline" data-testid="video-audio-sample-badge">
-                      Audio mẫu kèm phụ đề đồng bộ
-                    </Badge>
-                  )}
-                </div>
-                <h2 className="m-0 text-lg font-semibold tracking-tight text-foreground">
-                  {activeClip.title}
-                </h2>
-                <p className="m-0 text-xs text-muted-foreground">
-                  {activeClip.title_vi}
-                  {activeClip.topic ? ` · ${activeClip.topic}` : ''}
-                </p>
-                {activeClip.teacher_note && (
-                  <p className="m-0 text-xs text-muted-foreground">
-                    Ghi chú giáo viên: {activeClip.teacher_note}
+        <Card className="rounded-2xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none">
+          <CardContent className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="shrink-0 rounded-full"
+                  data-testid="video-back-btn"
+                  onClick={() => {
+                    pendingPlayAfterResetRef.current = null;
+                    stopTts();
+                    stopRecognition();
+                    setSelectedVideoKey(null);
+                  }}
+                >
+                  <IconArrowLeft data-icon="inline-start" aria-hidden="true" />
+                  <span>Danh sách video</span>
+                </Button>
+                <div className="min-w-0">
+                  <h2 className="m-0 text-sm font-semibold leading-tight tracking-tight text-foreground sm:text-[15px]">
+                    {activeClip.title}
+                  </h2>
+                  <p className="m-0 text-[11px] leading-tight text-muted-foreground">
+                    {activeClip.title_vi}
+                    {activeClip.topic ? ` · ${activeClip.topic}` : ''}
+                    {activeClip.teacher_note ? ` · GV: ${activeClip.teacher_note}` : ''}
                   </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <Badge variant="outline" className="text-[11px]">
+                  {activeClip.cefr_level}
+                </Badge>
+                <Badge variant="secondary" className="text-[11px]">
+                  {activeClip.speaker_accent}
+                </Badge>
+                <Badge variant="outline" className="text-[11px] tabular-nums">
+                  {formatSegmentTimestamp(activeClip.duration_seconds)}
+                </Badge>
+                {activeClip.is_teacher_assigned && (
+                  <Badge
+                    variant="warning"
+                    className="text-[11px]"
+                    data-testid="video-teacher-assigned-badge"
+                  >
+                    Giáo viên giao
+                  </Badge>
+                )}
+                {!embed && (
+                  <Badge
+                    variant="outline"
+                    className="text-[11px]"
+                    data-testid="video-audio-sample-badge"
+                  >
+                    Audio mẫu kèm phụ đề đồng bộ
+                  </Badge>
                 )}
               </div>
             </div>
@@ -802,7 +812,7 @@ export function VideoShadowingStudio({
               role="tablist"
               aria-label="4 chế độ luyện video"
               data-testid="video-mode-tabs"
-              className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/80 bg-muted/60 p-1.5 sm:grid-cols-4"
+              className="grid grid-cols-2 gap-1 rounded-xl border border-border/80 bg-muted/60 p-1 sm:grid-cols-4"
             >
               {VIDEO_DRILL_MODES.map((m) => {
                 const selected = activeMode === m.id;
@@ -816,7 +826,7 @@ export function VideoShadowingStudio({
                     data-testid={`video-mode-tab-${m.id}`}
                     onClick={() => setActiveMode(m.id)}
                     className={cn(
-                      'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                      'inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
                       selected
                         ? 'border-border bg-card text-foreground shadow-2xs'
                         : 'border-transparent bg-transparent text-muted-foreground hover:text-foreground',
@@ -829,11 +839,11 @@ export function VideoShadowingStudio({
               })}
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="flex min-w-0 flex-col gap-4">
+            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_310px] xl:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="flex min-w-0 flex-col gap-2.5">
                 {embed?.kind === 'youtube' && interactiveYoutubeSrc && (
                   <div
-                    className="aspect-video w-full overflow-hidden rounded-2xl border border-border bg-black"
+                    className="flex h-[240px] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-black sm:h-[280px] xl:h-[310px]"
                     data-testid="video-youtube-embed"
                   >
                     <iframe
@@ -841,7 +851,7 @@ export function VideoShadowingStudio({
                       ref={youtubeIframeRef}
                       src={interactiveYoutubeSrc}
                       title={activeClip.title}
-                      className="size-full border-0"
+                      className="aspect-video h-full max-w-full border-0"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       referrerPolicy="strict-origin-when-cross-origin"
                       allowFullScreen
@@ -876,7 +886,7 @@ export function VideoShadowingStudio({
                     }}
                     controls
                     src={embed.src}
-                    className="max-h-80 w-full rounded-2xl border border-border bg-black"
+                    className="max-h-72 w-full rounded-xl border border-border bg-black"
                     onTimeUpdate={(event) => {
                       const t = event.currentTarget.currentTime;
                       if (loopRef.current && t >= activeSegment.end_sec) {
@@ -909,13 +919,13 @@ export function VideoShadowingStudio({
                 )}
 
                 {activeMode !== 'comprehension' && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/75 bg-muted/25 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-border/75 bg-muted/25 px-2 py-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         type="button"
-                        size="icon"
+                        size="icon-sm"
                         variant="outline"
-                        className="size-9 rounded-full"
+                        className="rounded-full"
                         aria-label="Câu trước"
                         disabled={safeSegmentIndex === 0}
                         onClick={() => {
@@ -930,7 +940,7 @@ export function VideoShadowingStudio({
 
                       <Button
                         type="button"
-                        size="sm"
+                        size="xs"
                         variant={isSpeaking ? 'default' : 'outline'}
                         className="rounded-full"
                         data-testid="video-play-segment-btn"
@@ -953,9 +963,9 @@ export function VideoShadowingStudio({
 
                       <Button
                         type="button"
-                        size="icon"
+                        size="icon-sm"
                         variant="outline"
-                        className="size-9 rounded-full"
+                        className="rounded-full"
                         aria-label="Câu tiếp theo"
                         disabled={safeSegmentIndex >= activeClip.segments.length - 1}
                         onClick={() => {
@@ -973,7 +983,7 @@ export function VideoShadowingStudio({
 
                       <Button
                         type="button"
-                        size="sm"
+                        size="xs"
                         variant={loopSegment ? 'secondary' : 'outline'}
                         aria-pressed={loopSegment}
                         className="rounded-full"
@@ -985,8 +995,8 @@ export function VideoShadowingStudio({
                       </Button>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
                         {formatSegmentTimestamp(
                           embed?.kind === 'youtube' ? youtubeCurrentSec : activeSegment.start_sec,
                         )}{' '}
@@ -996,7 +1006,7 @@ export function VideoShadowingStudio({
                         role="group"
                         aria-label="Chọn tốc độ nghe"
                         data-testid="video-speed-controls"
-                        className="inline-flex items-center gap-1 rounded-full border border-border bg-card p-1"
+                        className="inline-flex items-center gap-0.5 rounded-full border border-border bg-card p-0.5"
                       >
                         {VIDEO_PLAYBACK_SPEEDS.map((speed) => {
                           const active = playbackSpeed === speed;
@@ -1008,7 +1018,7 @@ export function VideoShadowingStudio({
                               data-testid={`video-speed-${speed}`}
                               onClick={() => setPlaybackSpeed(speed)}
                               className={cn(
-                                'inline-flex min-h-8 min-w-10 cursor-pointer items-center justify-center rounded-full px-2 text-xs font-semibold tabular-nums transition-colors',
+                                'inline-flex min-h-7 min-w-9 cursor-pointer items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums transition-colors',
                                 active
                                   ? 'bg-primary text-primary-foreground'
                                   : 'text-muted-foreground hover:text-foreground',
@@ -1024,14 +1034,14 @@ export function VideoShadowingStudio({
                 )}
                 {activeMode === 'dictation' && (
                   <form
-                    className="flex flex-col gap-3"
+                    className="flex flex-col gap-2"
                     onSubmit={handleCheckDictation}
                     data-testid="video-mode-dictation"
                   >
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1">
                       <label
                         htmlFor="video-dictation-input"
-                        className="text-sm font-semibold text-foreground"
+                        className="text-xs font-semibold text-foreground"
                       >
                         Chép lại đoạn {safeSegmentIndex + 1} (
                         {formatSegmentTimestamp(activeSegment.start_sec)} –{' '}
@@ -1039,20 +1049,21 @@ export function VideoShadowingStudio({
                       </label>
                       <Textarea
                         id="video-dictation-input"
-                        rows={3}
+                        rows={2}
                         maxLength={500}
                         value={dictationInput}
                         data-testid="video-dictation-input"
                         onChange={(event) => setDictationInput(event.target.value)}
                         placeholder="Nhập câu tiếng Anh bạn nghe được..."
-                        className="text-sm"
+                        className="min-h-14 py-1.5 text-xs"
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         type="submit"
-                        className="rounded-full"
+                        size="xs"
+                        className="rounded-full px-3"
                         disabled={!dictationInput.trim()}
                         data-testid="video-dictation-check-btn"
                       >
@@ -1062,8 +1073,9 @@ export function VideoShadowingStudio({
                       {dictationResult && (
                         <Button
                           type="button"
+                          size="xs"
                           variant="outline"
-                          className="rounded-full"
+                          className="rounded-full px-3"
                           onClick={() => {
                             setDictationInput('');
                             setDictationResult(null);
@@ -1075,7 +1087,7 @@ export function VideoShadowingStudio({
                     </div>
 
                     {dictationResult && (
-                      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+                      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
                         <Badge
                           variant={
                             dictationResult.isExact
@@ -1084,18 +1096,18 @@ export function VideoShadowingStudio({
                                 ? 'warning'
                                 : 'destructive'
                           }
-                          className="w-fit tabular-nums"
+                          className="w-fit text-[11px] tabular-nums"
                         >
                           Khớp {dictationResult.accuracyPercent}% ({dictationResult.matchedCount}/
                           {dictationResult.expectedCount} từ)
                         </Badge>
-                        <div className="flex flex-wrap gap-1.5" aria-label="Đối chiếu từng từ">
+                        <div className="flex flex-wrap gap-1" aria-label="Đối chiếu từng từ">
                           {dictationResult.tokens.map((tok, idx) => {
                             if (tok.status === 'correct') {
                               return (
                                 <span
                                   key={`vd-${idx}`}
-                                  className="rounded-lg border border-status-success-border bg-status-success-bg px-2 py-1 text-xs font-medium text-status-success-fg"
+                                  className="rounded-md border border-status-success-border bg-status-success-bg px-1.5 py-0.5 text-[11px] font-medium text-status-success-fg"
                                 >
                                   {tok.expected}
                                 </span>
@@ -1105,7 +1117,7 @@ export function VideoShadowingStudio({
                               return (
                                 <span
                                   key={`vd-${idx}`}
-                                  className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg px-2 py-1 text-xs font-medium text-status-warning-fg"
+                                  className="rounded-md border border-dashed border-status-warning-border bg-status-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-status-warning-fg"
                                 >
                                   +{tok.expected}
                                 </span>
@@ -1115,7 +1127,7 @@ export function VideoShadowingStudio({
                               return (
                                 <span
                                   key={`vd-${idx}`}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-status-danger-border bg-status-danger-bg px-2 py-1 text-xs font-medium text-status-danger-fg"
+                                  className="inline-flex items-center gap-1 rounded-md border border-status-danger-border bg-status-danger-bg px-1.5 py-0.5 text-[11px] font-medium text-status-danger-fg"
                                 >
                                   <span className="line-through">{tok.actual}</span>
                                   <span aria-hidden="true">→</span>
@@ -1128,14 +1140,14 @@ export function VideoShadowingStudio({
                             return (
                               <span
                                 key={`vd-${idx}`}
-                                className="rounded-lg border border-status-danger-border bg-status-danger-bg px-2 py-1 text-xs font-medium text-status-danger-fg line-through"
+                                className="rounded-md border border-status-danger-border bg-status-danger-bg px-1.5 py-0.5 text-[11px] font-medium text-status-danger-fg line-through"
                               >
                                 {tok.actual}
                               </span>
                             );
                           })}
                         </div>
-                        <div className="flex flex-col gap-1 border-t border-border/70 pt-2.5 text-sm">
+                        <div className="flex flex-col gap-0.5 border-t border-border/70 pt-2 text-xs">
                           <p className="m-0 font-medium text-foreground">
                             <ClickableTextWithLookup
                               text={activeSegment.text_en}
@@ -1148,7 +1160,7 @@ export function VideoShadowingStudio({
                               }}
                             />
                           </p>
-                          <p className="m-0 text-xs text-muted-foreground">
+                          <p className="m-0 text-[11px] text-muted-foreground">
                             {activeSegment.text_vi}
                           </p>
                         </div>
@@ -1158,10 +1170,10 @@ export function VideoShadowingStudio({
                 )}
 
                 {activeMode === 'shadowing' && (
-                  <div className="flex flex-col gap-3" data-testid="video-mode-shadowing">
-                    <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                  <div className="flex flex-col gap-2" data-testid="video-mode-shadowing">
+                    <div className="flex flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
                           Đoạn {safeSegmentIndex + 1}/{activeClip.segments.length} (
                           {formatSegmentTimestamp(activeSegment.start_sec)} –{' '}
                           {formatSegmentTimestamp(activeSegment.end_sec)})
@@ -1169,14 +1181,15 @@ export function VideoShadowingStudio({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="sm"
+                          size="xs"
+                          className="h-6 px-2 text-[11px]"
                           onClick={() => setShowViSubtitles((prev) => !prev)}
                         >
                           {showViSubtitles ? 'Ẩn nghĩa Việt' : 'Hiện nghĩa Việt'}
                         </Button>
                       </div>
 
-                      <p className="m-0 text-base font-medium leading-relaxed text-foreground">
+                      <p className="m-0 text-sm font-medium leading-snug text-foreground">
                         <ClickableTextWithLookup
                           text={activeSegment.text_en}
                           enrollmentId={canSaveVocab ? enrollmentId : null}
@@ -1191,15 +1204,18 @@ export function VideoShadowingStudio({
                       </p>
 
                       {showViSubtitles && (
-                        <p className="m-0 text-xs text-muted-foreground">{activeSegment.text_vi}</p>
+                        <p className="m-0 text-[11px] text-muted-foreground">
+                          {activeSegment.text_vi}
+                        </p>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         type="button"
+                        size="xs"
                         variant={isListeningMic ? 'destructive' : 'default'}
-                        className="rounded-full"
+                        className="rounded-full px-3"
                         data-testid="video-shadowing-record-btn"
                         onClick={toggleShadowingMic}
                       >
@@ -1219,8 +1235,9 @@ export function VideoShadowingStudio({
 
                       <Button
                         type="button"
+                        size="xs"
                         variant="outline"
-                        className="rounded-full"
+                        className="rounded-full px-3"
                         onClick={() => playCurrentSegment()}
                       >
                         <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
@@ -1229,8 +1246,9 @@ export function VideoShadowingStudio({
 
                       <Button
                         type="button"
+                        size="xs"
                         variant="secondary"
-                        className="rounded-full"
+                        className="rounded-full px-3"
                         data-testid="video-shadowing-selfcheck-btn"
                         onClick={handleShadowingSelfCheck}
                       >
@@ -1240,34 +1258,34 @@ export function VideoShadowingStudio({
                     </div>
 
                     {micWarning && (
-                      <p className="m-0 text-xs text-status-warning-fg" role="status">
+                      <p className="m-0 text-[11px] text-status-warning-fg" role="status">
                         {micWarning}
                       </p>
                     )}
 
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1">
                       <label
                         htmlFor="video-shadowing-transcript"
-                        className="text-xs font-semibold text-muted-foreground"
+                        className="text-[11px] font-semibold text-muted-foreground"
                       >
                         Bản ghi lời bạn vừa đọc (tự điền từ micro hoặc nhập để đối chiếu)
                       </label>
-                      <Textarea
-                        id="video-shadowing-transcript"
-                        rows={2}
-                        maxLength={500}
-                        value={shadowingTranscript}
-                        data-testid="video-shadowing-transcript"
-                        onChange={(event) => setShadowingTranscript(event.target.value)}
-                        placeholder="Lời bạn đọc sẽ hiện ở đây..."
-                        className="text-sm"
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end">
+                        <Textarea
+                          id="video-shadowing-transcript"
+                          rows={1}
+                          maxLength={500}
+                          value={shadowingTranscript}
+                          data-testid="video-shadowing-transcript"
+                          onChange={(event) => setShadowingTranscript(event.target.value)}
+                          placeholder="Lời bạn đọc sẽ hiện ở đây..."
+                          className="min-h-9 flex-1 py-1.5 text-xs"
+                        />
                         <Button
                           type="button"
-                          size="sm"
+                          size="xs"
                           variant="outline"
-                          className="rounded-full"
+                          className="h-9 shrink-0 rounded-full px-3"
                           disabled={!shadowingTranscript.trim()}
                           data-testid="video-shadowing-eval-btn"
                           onClick={handleCheckShadowingManual}
@@ -1279,28 +1297,28 @@ export function VideoShadowingStudio({
 
                     {shadowingResult && (
                       <div
-                        className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-4"
+                        className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
                         data-testid="video-shadowing-result"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <Badge
                             variant={shadowingResult.isPassed ? 'success' : 'warning'}
-                            className="tabular-nums"
+                            className="text-[11px] tabular-nums"
                           >
                             Khớp từ: {shadowingResult.similarityPercent}% (
                             {shadowingResult.matchedCount}/{shadowingResult.expectedCount} từ)
                           </Badge>
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-[11px] text-muted-foreground">
                             {shadowingResult.verdictVi}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-1">
                           {shadowingResult.tokens.map((tok, idx) => (
                             <span
                               key={`sh-${idx}`}
                               className={cn(
-                                'rounded-lg border px-2 py-1 text-xs font-medium',
+                                'rounded-md border px-1.5 py-0.5 text-[11px] font-medium',
                                 tok.status === 'correct'
                                   ? 'border-status-success-border bg-status-success-bg text-status-success-fg'
                                   : tok.status === 'missing'
@@ -1318,25 +1336,25 @@ export function VideoShadowingStudio({
                 )}
 
                 {activeMode === 'sentence_builder' && (
-                  <div className="flex flex-col gap-3" data-testid="video-mode-sentence-builder">
-                    <div className="rounded-2xl border border-border/75 bg-muted/25 px-3.5 py-2.5">
-                      <span className="block text-xs font-semibold text-muted-foreground">
+                  <div className="flex flex-col gap-2" data-testid="video-mode-sentence-builder">
+                    <div className="rounded-xl border border-border/75 bg-muted/25 px-3 py-2">
+                      <span className="block text-[11px] font-semibold text-muted-foreground">
                         Nghĩa đoạn {safeSegmentIndex + 1}
                       </span>
-                      <p className="mt-0.5 mb-0 text-sm font-medium text-foreground">
+                      <p className="mt-0.5 mb-0 text-xs font-medium text-foreground">
                         {activeSegment.text_vi}
                       </p>
                     </div>
 
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-foreground tabular-nums">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-semibold text-foreground tabular-nums">
                           Câu đang xếp ({selectedChips.length}/{expectedOrderTokens.length})
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           <Button
                             type="button"
-                            size="sm"
+                            size="xs"
                             variant="outline"
                             className="rounded-full"
                             disabled={selectedChipIds.length === 0}
@@ -1350,7 +1368,7 @@ export function VideoShadowingStudio({
                           </Button>
                           <Button
                             type="button"
-                            size="sm"
+                            size="xs"
                             variant="outline"
                             className="rounded-full"
                             disabled={selectedChipIds.length === 0}
@@ -1366,11 +1384,11 @@ export function VideoShadowingStudio({
                       </div>
 
                       <div
-                        className="flex min-h-16 flex-wrap items-center gap-2 rounded-2xl border border-dashed border-border bg-card p-3"
+                        className="flex min-h-12 flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-border bg-card p-2.5"
                         aria-label="Các từ đã xếp"
                       >
                         {selectedChips.length === 0 ? (
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-[11px] text-muted-foreground">
                             Chạm từng từ bên dưới theo đúng thứ tự câu nghe được.
                           </span>
                         ) : (
@@ -1385,7 +1403,7 @@ export function VideoShadowingStudio({
                                   setOrderResult(null);
                                 }}
                                 className={cn(
-                                  'inline-flex min-h-11 cursor-pointer items-center rounded-xl border px-3 text-sm font-medium transition-colors',
+                                  'inline-flex min-h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-medium transition-colors',
                                   slot
                                     ? slot.isCorrect
                                       ? 'border-status-success-border bg-status-success-bg text-status-success-fg'
@@ -1401,7 +1419,7 @@ export function VideoShadowingStudio({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2" role="group" aria-label="Kho từ để xếp">
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kho từ để xếp">
                       {shuffledChips.map((chip) => {
                         const used = selectedChipIds.includes(chip.id);
                         return (
@@ -1415,7 +1433,7 @@ export function VideoShadowingStudio({
                               setOrderResult(null);
                             }}
                             className={cn(
-                              'inline-flex min-h-11 cursor-pointer items-center rounded-xl border px-3.5 text-sm font-medium transition-colors',
+                              'inline-flex min-h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-medium transition-colors',
                               used
                                 ? 'cursor-default border-border/50 bg-muted/40 text-muted-foreground opacity-45'
                                 : 'border-border bg-card text-foreground hover:bg-accent',
@@ -1427,10 +1445,11 @@ export function VideoShadowingStudio({
                       })}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         type="button"
-                        className="rounded-full"
+                        size="xs"
+                        className="rounded-full px-3"
                         disabled={selectedChips.length !== expectedOrderTokens.length}
                         data-testid="video-order-check-btn"
                         onClick={handleCheckSentenceBuilder}
@@ -1441,16 +1460,16 @@ export function VideoShadowingStudio({
                     </div>
 
                     {orderResult && (
-                      <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
+                      <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-3">
                         <Badge
                           variant={orderResult.isCorrect ? 'success' : 'warning'}
-                          className="w-fit tabular-nums"
+                          className="w-fit text-[11px] tabular-nums"
                         >
                           {orderResult.isCorrect
                             ? 'Xếp câu chính xác 100%'
                             : `Đúng ${orderResult.accuracyPercent}% vị trí`}
                         </Badge>
-                        <p className="m-0 text-sm font-medium text-foreground">
+                        <p className="m-0 text-xs font-medium text-foreground">
                           {activeSegment.text_en}
                         </p>
                       </div>
@@ -1459,7 +1478,7 @@ export function VideoShadowingStudio({
                 )}
 
                 {activeMode === 'comprehension' && (
-                  <div className="flex flex-col gap-3" data-testid="video-mode-comprehension">
+                  <div className="flex flex-col gap-2.5" data-testid="video-mode-comprehension">
                     {activeClip.questions.length === 0 ? (
                       <Empty>Video này chưa có câu hỏi trắc nghiệm hiểu bài.</Empty>
                     ) : (
@@ -1470,18 +1489,18 @@ export function VideoShadowingStudio({
                           return (
                             <div
                               key={question.id}
-                              className="flex flex-col gap-2.5 rounded-2xl border border-border/80 bg-card p-4"
+                              className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card p-3"
                             >
                               <div className="flex flex-col gap-0.5">
-                                <span className="text-sm font-semibold text-foreground">
+                                <span className="text-xs font-semibold text-foreground">
                                   Câu {qIdx + 1}: {question.prompt_en}
                                 </span>
-                                <span className="text-xs text-muted-foreground">
+                                <span className="text-[11px] text-muted-foreground">
                                   {question.prompt_vi}
                                 </span>
                               </div>
                               <div
-                                className="flex flex-col gap-2"
+                                className="flex flex-col gap-1.5"
                                 role="radiogroup"
                                 aria-label={`Câu ${qIdx + 1}`}
                               >
@@ -1501,7 +1520,7 @@ export function VideoShadowingStudio({
                                         setQuizResult(null);
                                       }}
                                       className={cn(
-                                        'flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors',
+                                        'flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition-colors',
                                         picked
                                           ? 'border-primary bg-primary/10 font-semibold text-foreground'
                                           : 'border-border bg-background text-foreground hover:bg-muted/50',
@@ -1518,7 +1537,7 @@ export function VideoShadowingStudio({
                               {quizResult && (
                                 <p
                                   className={cn(
-                                    'm-0 rounded-xl border px-3 py-2 text-xs',
+                                    'm-0 rounded-lg border px-2.5 py-1.5 text-[11px]',
                                     isCorrect
                                       ? 'border-status-success-border bg-status-success-bg/60 text-foreground'
                                       : 'border-status-danger-border bg-status-danger-bg/60 text-foreground',
@@ -1536,7 +1555,7 @@ export function VideoShadowingStudio({
                           {quizResult ? (
                             <Badge
                               variant={quizResult.scorePercent >= 70 ? 'success' : 'warning'}
-                              className="tabular-nums"
+                              className="text-[11px] tabular-nums"
                             >
                               Kết quả: {quizResult.correctCount}/{quizResult.totalCount} (
                               {quizResult.scorePercent}%)
@@ -1546,7 +1565,8 @@ export function VideoShadowingStudio({
                           )}
                           <Button
                             type="button"
-                            className="rounded-full"
+                            size="xs"
+                            className="rounded-full px-3"
                             disabled={
                               progressAction.busy ||
                               Object.keys(quizAnswers).length < activeClip.questions.length
@@ -1564,10 +1584,10 @@ export function VideoShadowingStudio({
                 )}
 
                 {activeMode !== 'comprehension' && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
                     <Button
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="outline"
                       className="rounded-full"
                       disabled={safeSegmentIndex === 0}
@@ -1578,7 +1598,7 @@ export function VideoShadowingStudio({
                     </Button>
                     <Button
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="outline"
                       className="rounded-full"
                       disabled={safeSegmentIndex >= activeClip.segments.length - 1}
@@ -1597,28 +1617,30 @@ export function VideoShadowingStudio({
               <aside
                 aria-label="Phụ đề đồng bộ theo đoạn"
                 data-testid="video-synced-transcript"
-                className="flex flex-col gap-2.5 rounded-2xl border border-border/80 bg-muted/20 p-3"
+                className="flex flex-col gap-2 rounded-xl border border-border/80 bg-muted/20 p-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-col gap-0.5">
                     <span className="text-xs font-semibold text-foreground">Bản chép lời</span>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      {completedInActiveMode}/{activeClip.segments.length} câu xong
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {activeMode === 'comprehension'
+                        ? `${activeClip.segments.length} câu phụ đề`
+                        : `${completedInActiveMode}/${activeClip.segments.length} câu xong`}
                     </span>
                   </div>
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant={showViSubtitles ? 'secondary' : 'outline'}
                     aria-pressed={showViSubtitles}
-                    className="h-8 rounded-full px-2.5 text-xs"
+                    className="rounded-full px-2.5"
                     onClick={() => setShowViSubtitles((prev) => !prev)}
                   >
                     <IconLanguage data-icon="inline-start" aria-hidden="true" />
                     <span>Bản dịch</span>
                   </Button>
                 </div>
-                <ol className="m-0 flex max-h-[540px] list-none flex-col gap-1.5 overflow-y-auto p-0">
+                <ol className="m-0 flex max-h-[480px] list-none flex-col gap-1 overflow-y-auto p-0 xl:max-h-[520px]">
                   {activeClip.segments.map((seg, idx) => {
                     const isCurrent = idx === safeSegmentIndex;
                     const isDone = doneByMode[activeMode].includes(idx);
@@ -1638,7 +1660,7 @@ export function VideoShadowingStudio({
                             }
                           }}
                           className={cn(
-                            'flex min-h-11 w-full cursor-pointer flex-col gap-1 rounded-xl border px-3 py-2 text-left text-xs transition-colors',
+                            'flex min-h-10 w-full cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors',
                             isCurrent
                               ? 'border-primary/50 bg-primary/10 text-foreground shadow-2xs'
                               : 'border-transparent bg-transparent text-muted-foreground hover:bg-card/80 hover:text-foreground',
@@ -1667,7 +1689,7 @@ export function VideoShadowingStudio({
                               : seg.text_en}
                           </span>
                           {showViSubtitles && !(isCurrent && hideCurrentTranscriptText) && (
-                            <span className="text-[11px] leading-snug text-muted-foreground">
+                            <span className="text-xs leading-snug text-muted-foreground">
                               {seg.text_vi}
                             </span>
                           )}
@@ -1686,22 +1708,22 @@ export function VideoShadowingStudio({
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-3"
       aria-label="Video luyện nghe và Shadowing"
       data-testid="video-shadowing-studio"
     >
       {localNotice && <Notice>{localNotice}</Notice>}
 
-      <Card className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none">
-        <CardContent className="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
+      <Card className="rounded-2xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none">
+        <CardContent className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+            <h2 className="m-0 text-sm font-semibold tracking-tight text-foreground">
               Kho video theo trình độ
             </h2>
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="xs"
               className="rounded-full"
               onClick={drillsLoad.reload}
             >
@@ -1710,12 +1732,12 @@ export function VideoShadowingStudio({
             </Button>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div
               role="group"
               aria-label="Lọc video theo trình độ CEFR"
               data-testid="video-cefr-filter"
-              className="flex flex-wrap items-center gap-1.5"
+              className="flex flex-wrap items-center gap-1"
             >
               {VIDEO_CEFR_FILTERS.map((item) => {
                 const active = cefrFilter === item.id;
@@ -1727,7 +1749,7 @@ export function VideoShadowingStudio({
                     data-testid={`video-cefr-${item.id}`}
                     onClick={() => setCefrFilter(item.id)}
                     className={cn(
-                      'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                      'inline-flex min-h-9 min-w-10 cursor-pointer items-center justify-center rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
                       active
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-border bg-card text-foreground hover:bg-muted',
@@ -1739,10 +1761,10 @@ export function VideoShadowingStudio({
               })}
             </div>
 
-            <div className="relative w-full sm:w-64">
+            <div className="relative w-full sm:w-56">
               <IconSearch
-                size={15}
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+                size={14}
+                className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
               />
               <Input
@@ -1751,7 +1773,7 @@ export function VideoShadowingStudio({
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Tìm theo tên video..."
                 aria-label="Tìm theo tên video"
-                className="h-10 rounded-full pl-9 text-xs"
+                className="h-8 rounded-full pl-8 text-xs"
               />
             </div>
           </div>
@@ -1759,7 +1781,7 @@ export function VideoShadowingStudio({
           {visibleClips.length === 0 ? (
             <Empty>Không có video nào phù hợp với bộ lọc hiện tại.</Empty>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {visibleClips.map((clip) => {
                 const thumbUrl = buildYouTubeThumbnailUrl(clip.source_url);
                 const bars = computeVideoModeProgressBars(
@@ -1771,7 +1793,7 @@ export function VideoShadowingStudio({
                   <article
                     key={clip.video_key}
                     data-testid={`video-drill-card-${clip.video_key}`}
-                    className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card transition-colors hover:border-border"
+                    className="group flex flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card transition-colors hover:border-border"
                   >
                     <div className="flex flex-col">
                       <button
@@ -1791,62 +1813,62 @@ export function VideoShadowingStudio({
                         ) : (
                           <div className="flex size-full items-center justify-center bg-gradient-to-br from-primary/15 via-muted to-muted/80">
                             <IconPlayerPlay
-                              size={36}
+                              size={30}
                               className="text-primary/70"
                               aria-hidden="true"
                             />
                           </div>
                         )}
-                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15 opacity-80 transition-opacity group-hover:opacity-100" />
-                        <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                          <span className="rounded-md bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-xs">
-                            {clip.cefr_level}
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent opacity-80 transition-opacity group-hover:opacity-100" />
+                        {clip.is_teacher_assigned && (
+                          <span
+                            className="pointer-events-none absolute top-2 left-2 rounded-md bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-950"
+                            data-testid="video-teacher-assigned-badge"
+                          >
+                            Giáo viên giao
                           </span>
-                          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-xs">
-                            {clip.speaker_accent}
-                          </span>
-                          {clip.is_teacher_assigned && (
-                            <span
-                              className="rounded-md bg-amber-500/90 px-2 py-0.5 text-[11px] font-semibold text-zinc-950"
-                              data-testid="video-teacher-assigned-badge"
-                            >
-                              Giáo viên giao
-                            </span>
-                          )}
-                        </div>
-                        <span className="pointer-events-none absolute right-2.5 bottom-2.5 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">
+                        )}
+                        <span className="pointer-events-none absolute right-2 bottom-2 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
                           {formatSegmentTimestamp(clip.duration_seconds)}
                         </span>
                         <span
                           className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 group-hover:opacity-100"
                           aria-hidden="true"
                         >
-                          <span className="inline-flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md">
-                            <IconPlayerPlay size={20} />
+                          <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md">
+                            <IconPlayerPlay size={16} />
                           </span>
                         </span>
                       </button>
 
-                      <div className="flex flex-col gap-2.5 p-4 pb-3">
+                      <div className="flex flex-col gap-2 p-2.5 pb-2">
                         <div className="flex flex-col gap-0.5">
-                          <h3 className="m-0 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                          <h3 className="m-0 line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
                             {clip.title}
                           </h3>
                           {clip.title_vi && (
-                            <span className="line-clamp-1 text-xs text-muted-foreground">
+                            <span className="line-clamp-1 text-[11px] text-muted-foreground">
                               {clip.title_vi}
                             </span>
                           )}
-                          {clip.topic && (
-                            <span className="text-[11px] font-medium text-muted-foreground/90">
-                              {clip.topic}
+                          <div className="mt-0.5 flex items-center justify-between gap-1.5">
+                            <span className="truncate text-[10px] font-medium text-muted-foreground/90">
+                              {clip.topic ?? ''}
                             </span>
-                          )}
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                                {clip.cefr_level}
+                              </Badge>
+                              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                                {clip.speaker_accent}
+                              </Badge>
+                            </div>
+                          </div>
                         </div>
 
                         {clip.teacher_note && (
-                          <p className="m-0 text-xs text-muted-foreground">
-                            Ghi chú giáo viên: {clip.teacher_note}
+                          <p className="m-0 line-clamp-1 text-[11px] text-muted-foreground">
+                            GV: {clip.teacher_note}
                           </p>
                         )}
 
@@ -1855,8 +1877,8 @@ export function VideoShadowingStudio({
                           data-testid={`video-progress-bars-${clip.video_key}`}
                         >
                           {bars.map((bar) => (
-                            <div key={bar.mode} className="flex flex-col gap-1">
-                              <div className="flex items-center justify-between gap-1 text-[11px]">
+                            <div key={bar.mode} className="flex flex-col gap-0.5">
+                              <div className="flex items-center justify-between gap-1 text-xs">
                                 <span className="truncate text-muted-foreground">{bar.label}</span>
                                 <span className="shrink-0 font-semibold text-foreground tabular-nums">
                                   {bar.valueLabel}
@@ -1869,11 +1891,11 @@ export function VideoShadowingStudio({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 px-3 py-2.5">
                       <Button
                         type="button"
-                        size="sm"
-                        className="rounded-full"
+                        size="xs"
+                        className="rounded-full px-3"
                         data-testid={`video-open-shadowing-${clip.video_key}`}
                         onClick={() => openClip(clip, 'shadowing')}
                       >
@@ -1882,9 +1904,9 @@ export function VideoShadowingStudio({
                       </Button>
                       <Button
                         type="button"
-                        size="sm"
+                        size="xs"
                         variant="outline"
-                        className="rounded-full"
+                        className="rounded-full px-3"
                         data-testid={`video-open-dictation-${clip.video_key}`}
                         onClick={() => openClip(clip, 'dictation')}
                       >
