@@ -168,7 +168,7 @@ test('F13: student early classroom entry, teacher [starts_at-15m, ends_at+30m] w
 
   const studentEarlySignalRes = await f.studentClient.request(
     'POST',
-    `/api/v1/lessons/${f.lessonId}/classroom/signals`,
+    `/api/v1/lessons/${f.lessonId}/classroom/signal`,
     { kind: 'media_state', payload: { audio: false, video: false, screen: false } },
   );
   assert.equal(studentEarlySignalRes.status, 200);
