@@ -7,7 +7,7 @@ import {
   IconPlayerStop,
   IconVolume,
 } from '@tabler/icons-react';
-import { request, UPLOAD_TIMEOUT_MS, useAction } from './api';
+import { AI_REQUEST_TIMEOUT_MS, request, useAction } from './api';
 import type { Output } from './api';
 import { errorMessage } from './copy';
 import { PracticeCardEditor } from './practice-card-editor';
@@ -126,6 +126,7 @@ export function PracticeListeningWorkspace({
   } | null>(null);
   const [serverAudioLoading, setServerAudioLoading] = useState(false);
   const [serverAudioError, setServerAudioError] = useState('');
+  const [serverAudioFallbackNote, setServerAudioFallbackNote] = useState('');
   const playbackTimerRef = useRef<number | null>(null);
   const startWatchdogRef = useRef<number | null>(null);
   const playbackGenRef = useRef(0);
@@ -186,6 +187,7 @@ export function PracticeListeningWorkspace({
     setAudioDurationSec(0);
     setSaveCardInitial(null);
     setServerAudioError('');
+    setServerAudioFallbackNote('');
     setServerAudioLoading(false);
     if (serverAudioUrlRef.current) {
       URL.revokeObjectURL(serverAudioUrlRef.current);
@@ -267,6 +269,7 @@ export function PracticeListeningWorkspace({
     const playback = new AbortController();
     playbackRequestRef.current = playback;
     setServerAudioError('');
+    setServerAudioFallbackNote('');
     let audioUrl = serverAudio?.url ?? null;
     let knownDuration = serverAudio?.durationSeconds ?? 0;
 
@@ -275,7 +278,7 @@ export function PracticeListeningWorkspace({
       try {
         const res = await request<ListeningAudioResponse>(
           `/ai-practice/sessions/${encodeURIComponent(session.id)}/audio`,
-          { signal: playback.signal, timeoutMs: UPLOAD_TIMEOUT_MS },
+          { signal: playback.signal, timeoutMs: AI_REQUEST_TIMEOUT_MS },
         );
         if (playback.signal.aborted || playbackGenRef.current !== gen) {
           return;
@@ -295,6 +298,14 @@ export function PracticeListeningWorkspace({
         audioUrl = url;
       } catch (caught) {
         if (!playback.signal.aborted && playbackGenRef.current === gen) {
+          if (ttsSupported && prompt.segments.length > 0) {
+            setServerAudioLoading(false);
+            setServerAudioFallbackNote(
+              'Âm thanh máy chủ tạm bận, đang phát bằng giọng đọc trình duyệt.',
+            );
+            startBrowserPlayback(startSegmentIndex);
+            return;
+          }
           setServerAudioError(errorMessage(caught));
         }
         return;
@@ -337,12 +348,8 @@ export function PracticeListeningWorkspace({
     }, 0);
   }
 
-  function startPlayback(startSegmentIndex = 0) {
+  function startBrowserPlayback(startSegmentIndex = 0) {
     if (!prompt) return;
-    if (audioMode === 'provider_audio') {
-      void startServerAudioPlayback(startSegmentIndex);
-      return;
-    }
     stopPlayback();
     setIsPlaying(true);
     setPlayCount((c) => c + 1);
@@ -473,6 +480,15 @@ export function PracticeListeningWorkspace({
       setIsPlaying(false);
       setActiveSegmentIdx(null);
     }, 1200);
+  }
+
+  function startPlayback(startSegmentIndex = 0) {
+    if (!prompt) return;
+    if (audioMode === 'provider_audio') {
+      void startServerAudioPlayback(startSegmentIndex);
+      return;
+    }
+    startBrowserPlayback(startSegmentIndex);
   }
 
   function seekRelative(deltaSec: number) {
@@ -768,6 +784,7 @@ export function PracticeListeningWorkspace({
               )}
             </div>
 
+            {serverAudioFallbackNote && <Notice tone="info">{serverAudioFallbackNote}</Notice>}
             {serverAudioError && <Notice error>{serverAudioError}</Notice>}
 
             {audioMode === 'provider_audio' && serverAudio && (

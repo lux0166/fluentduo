@@ -2042,6 +2042,36 @@ function formatListeningScriptForTts(
 
 const GEMINI_SECONDARY_VOICES = ['Puck', 'Charon', 'Zephyr', 'Fenrir'] as const;
 const OPENAI_TTS_VOICES = ['alloy', 'nova', 'echo', 'onyx', 'shimmer', 'fable'] as const;
+export const NVIDIA_MAGPIE_EN_VOICES = [
+  'Magpie-Multilingual.EN-US.Mia',
+  'Magpie-Multilingual.EN-US.Jason',
+  'Magpie-Multilingual.EN-US.Aria',
+  'Magpie-Multilingual.EN-US.Leo',
+  'Magpie-Multilingual.EN-US.Sofia',
+] as const;
+
+export function isNvidiaNvcfTtsUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase().replace(/\/+$/, '');
+    return (
+      host.endsWith('.invocation.api.nvcf.nvidia.com') && pathname.endsWith('/audio/synthesize')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function resolveNvcfTtsLanguage(voice: string): string {
+  const match = /\.([A-Z]{2})-([A-Z]{2})\./i.exec(voice.trim());
+  if (match && match[1] && match[2]) {
+    return `${match[1].toLowerCase()}-${match[2].toUpperCase()}`;
+  }
+  return 'en-US';
+}
 
 function uniqueSpeakerLabels(
   segments: ReadonlyArray<{ speaker_label: string; text: string }> | undefined,
@@ -2262,30 +2292,46 @@ async function fetchOpenAiTtsSingleWav(params: {
   fetchFn: FetchLike;
   dnsLookup?: DnsLookupLike | undefined;
 }): Promise<Buffer> {
+  const isNvcf = isNvidiaNvcfTtsUrl(params.ttsApiUrl);
+  let requestInit: RequestInit;
+  if (isNvcf) {
+    const form = new FormData();
+    form.append('text', params.inputText);
+    form.append('language', resolveNvcfTtsLanguage(params.voice));
+    form.append('voice', params.voice);
+    form.append('encoding', 'LINEAR_PCM');
+    form.append('sample_rate_hz', '22050');
+    requestInit = {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: form,
+    };
+  } else {
+    requestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: params.model,
+        voice: params.voice,
+        input: params.inputText,
+        response_format: 'wav',
+      }),
+    };
+  }
+
   let response: Response;
   try {
-    response = await performSafeRuntimeFetch(
-      params.ttsApiUrl,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: params.model,
-          voice: params.voice,
-          input: params.inputText,
-          response_format: 'wav',
-        }),
-      },
-      {
-        fetchFn: params.fetchFn,
-        dnsLookup: params.dnsLookup,
-        timeoutMs: params.timeoutMs,
-        signal: params.signal,
-      },
-    );
+    response = await performSafeRuntimeFetch(params.ttsApiUrl, requestInit, {
+      fetchFn: params.fetchFn,
+      dnsLookup: params.dnsLookup,
+      timeoutMs: params.timeoutMs,
+      signal: params.signal,
+    });
   } catch (error) {
     if (error instanceof AiProviderException) throw error;
     if (isAbortOrTimeoutError(error)) {
@@ -2328,16 +2374,19 @@ export async function executeOpenAiTtsAudio(params: {
   let wavBuffer: Buffer;
   if (params.segments && params.segments.length > 1 && speakers.length >= 2) {
     const segments = params.segments;
+    const isNvcf = isNvidiaNvcfTtsUrl(params.ttsApiUrl);
+    const voicePool: readonly string[] = isNvcf ? NVIDIA_MAGPIE_EN_VOICES : OPENAI_TTS_VOICES;
+    const fallbackSecondary = isNvcf ? NVIDIA_MAGPIE_EN_VOICES[1] : 'nova';
     const normalizedPrimary = params.voice.trim().toLowerCase();
-    const primaryIdx = OPENAI_TTS_VOICES.findIndex((v) => v.toLowerCase() === normalizedPrimary);
-    const secondaryPool = OPENAI_TTS_VOICES.filter((v) => v.toLowerCase() !== normalizedPrimary);
+    const primaryIdx = voicePool.findIndex((v) => v.toLowerCase() === normalizedPrimary);
+    const secondaryPool = voicePool.filter((v) => v.toLowerCase() !== normalizedPrimary);
     const baseOffset = primaryIdx >= 0 ? primaryIdx : 0;
     const voiceBySpeaker = new Map<string, string>();
     speakers.forEach((speaker, idx) => {
       const assigned =
         idx === 0
           ? params.voice
-          : (secondaryPool[(baseOffset + idx - 1) % secondaryPool.length] ?? 'nova');
+          : (secondaryPool[(baseOffset + idx - 1) % secondaryPool.length] ?? fallbackSecondary);
       voiceBySpeaker.set(speaker, assigned);
     });
 
@@ -2630,9 +2679,9 @@ function resolveEffectiveAudioChannel(cfg: ResolvedAiConfig): EffectiveAudioChan
     const apiKey = cfg.audio_api_key ?? (sameNonOpenRouterMain ? cfg.api_key : null);
     const defaultModel = provider === 'gemini_rest' ? 'gemini-2.5-flash' : 'gpt-4o-audio-preview';
     const model = cfg.audio_model ?? (sameNonOpenRouterMain ? cfg.model : null) ?? defaultModel;
-    const ttsApiUrl =
-      cfg.audio_api_url ??
-      (cfg.tts_api_url && !isOpenRouterUrl(cfg.tts_api_url) ? cfg.tts_api_url : null);
+    const explicitTtsApiUrl =
+      cfg.tts_api_url && !isOpenRouterUrl(cfg.tts_api_url) ? cfg.tts_api_url : null;
+    const ttsApiUrl = explicitTtsApiUrl ?? cfg.audio_api_url;
     return {
       provider,
       apiUrl,
@@ -2900,6 +2949,11 @@ export class AiProviderRegistry {
               apiUrl: audioTarget.apiUrl,
               apiKey: audioTarget.apiKey,
               model: audioTarget.model,
+              reasoningEffort:
+                isOpenRouterUrl(audioTarget.apiUrl) || cfg.reasoning_effort_configured
+                  ? cfg.reasoning_effort
+                  : undefined,
+              skipJsonSchema: isNvidiaNimUrl(audioTarget.apiUrl) ? true : undefined,
               timeoutMs: cfg.timeout_ms,
               fetchFn: fetchImpl,
               dnsLookup: this.dnsLookup,
@@ -3325,8 +3379,6 @@ export class AiProviderRegistry {
       };
     }
 
-    const ttsModel = audioTarget.ttsModel ?? 'gpt-4o-mini-tts';
-    const voice = cfg.tts_voice ?? 'alloy';
     const defaultOpenAiTtsUrl = audioTarget.apiUrl
       ? new URL('/v1/audio/speech', new URL(audioTarget.apiUrl).origin).href
       : 'https://api.openai.com/v1/audio/speech';
@@ -3334,6 +3386,11 @@ export class AiProviderRegistry {
       audioTarget.ttsApiUrl && audioTarget.ttsApiUrl !== audioTarget.apiUrl
         ? audioTarget.ttsApiUrl
         : defaultOpenAiTtsUrl;
+    const ttsModel =
+      audioTarget.ttsModel ??
+      (isNvidiaNvcfTtsUrl(ttsApiUrl) ? 'nvidia/magpie-tts-multilingual' : 'gpt-4o-mini-tts');
+    const voice =
+      cfg.tts_voice ?? (isNvidiaNvcfTtsUrl(ttsApiUrl) ? NVIDIA_MAGPIE_EN_VOICES[0] : 'alloy');
     if (isOpenRouterUrl(ttsApiUrl)) {
       throw new AiProviderException(
         'AI_DISABLED',
