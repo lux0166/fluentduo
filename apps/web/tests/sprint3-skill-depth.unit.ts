@@ -18,6 +18,14 @@ import {
   splitIntoParagraphStrings,
 } from '../src/lib/bilingual-reading-utils';
 import {
+  countDoneInTopic,
+  getTopicTotalCount,
+  markSentenceTopicDone,
+  SENTENCE_DRILL_TOPICS,
+  SENTENCE_TOPIC_LEVELS,
+  toTopicDrillItems,
+} from '../src/lib/sentence-drill-topics';
+import {
   buildShuffledOrderChips,
   evaluateDictation,
   evaluateTranslation,
@@ -260,4 +268,63 @@ test('evaluateTranslation normalizes contractions and distinguishes exact, close
   const blank = evaluateTranslation('Good morning.', '');
   assert.equal(blank.status, 'retry');
   assert.equal(blank.accuracyPercent, 0);
+});
+
+test('SENTENCE_DRILL_TOPICS defines 8 numbered topics x 3 levels with 240 unique sentences and valid grammar tags', () => {
+  assert.equal(SENTENCE_DRILL_TOPICS.length, 8);
+  assert.deepEqual(
+    SENTENCE_TOPIC_LEVELS.map((l) => l.id),
+    ['beginner', 'intermediate', 'advanced'],
+  );
+
+  const seenIds = new Set<string>();
+  let totalSentences = 0;
+
+  for (let i = 0; i < SENTENCE_DRILL_TOPICS.length; i += 1) {
+    const topic = SENTENCE_DRILL_TOPICS[i];
+    assert.ok(topic);
+    assert.equal(topic.number, String(i + 1).padStart(2, '0'));
+    assert.ok(topic.titleEn.length > 0 && topic.titleVi.length > 0);
+    assert.equal(getTopicTotalCount(topic), 30);
+
+    for (const lvl of SENTENCE_TOPIC_LEVELS) {
+      const items = toTopicDrillItems(topic, lvl.id);
+      assert.equal(items.length, 10, `Expected 10 sentences for ${topic.id}:${lvl.id}`);
+      for (const item of items) {
+        assert.equal(seenIds.has(item.id), false, `Duplicate id ${item.id}`);
+        seenIds.add(item.id);
+        assert.ok(item.english.length >= 12);
+        assert.ok(item.vietnamese.length >= 8);
+        assert.ok(item.tokens.length >= 4);
+        assert.ok(
+          findGrammarGuideForTag(item.focus_tag),
+          `Expected grammar guide for focus_tag "${item.focus_tag}" on ${item.id}`,
+        );
+        totalSentences += 1;
+      }
+    }
+  }
+
+  assert.equal(totalSentences, 240);
+
+  const firstTopic = SENTENCE_DRILL_TOPICS[0];
+  assert.ok(firstTopic);
+  const firstSentence = firstTopic.levels.beginner[0];
+  assert.ok(firstSentence);
+  let store = { dictation: {}, order: {}, translate: {} };
+  assert.deepEqual(countDoneInTopic(firstTopic, store, 'dictation'), { done: 0, total: 30 });
+  assert.deepEqual(countDoneInTopic(firstTopic, store, 'dictation', 'beginner'), {
+    done: 0,
+    total: 10,
+  });
+  store = markSentenceTopicDone(store, 'dictation', firstSentence.id);
+  assert.deepEqual(countDoneInTopic(firstTopic, store, 'dictation'), { done: 1, total: 30 });
+  assert.deepEqual(countDoneInTopic(firstTopic, store, 'dictation', 'beginner'), {
+    done: 1,
+    total: 10,
+  });
+  assert.deepEqual(countDoneInTopic(firstTopic, store, 'translate', 'beginner'), {
+    done: 0,
+    total: 10,
+  });
 });

@@ -6,19 +6,36 @@ import {
   IconBook2,
   IconBookmarkPlus,
   IconCheck,
+  IconHeadphones,
   IconHelpCircle,
+  IconLanguage,
   IconPlayerStop,
   IconRefresh,
+  IconSearch,
   IconTrash,
   IconVolume,
 } from '@tabler/icons-react';
 import { request, useAction, useLoad } from './api';
-import type { Input, Output } from './api';
+import type { Input as ApiInput, Output } from './api';
 import { GrammarGuideSheet } from './components/grammar-guide-sheet';
 import { ClickableTextWithLookup } from './components/word-lookup-popover';
 import { errorMessage } from './copy';
 import { pickVoiceForAccent, type SpeechAccent } from './lib/bilingual-reading-utils';
 import { findGrammarGuideForTag, type GrammarGuide } from './lib/grammar-guide-catalog';
+import {
+  countDoneInTopic,
+  getLevelMeta,
+  getTopicTotalCount,
+  loadSentenceTopicProgress,
+  markSentenceTopicDone,
+  saveSentenceTopicProgress,
+  SENTENCE_DRILL_TOPICS,
+  SENTENCE_TOPIC_LEVELS,
+  toTopicDrillItems,
+  type SentenceDrillTopic,
+  type SentenceTopicLevel,
+  type SentenceTopicProgressStore,
+} from './lib/sentence-drill-topics';
 import {
   buildShuffledOrderChips,
   evaluateDictation,
@@ -34,6 +51,15 @@ import { Empty, LoadState, Notice } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 
@@ -43,8 +69,12 @@ export type SentenceDrillSourceKind = SentenceDrillItem['source_kind'];
 
 export type SentenceDrillMode = 'dictation' | 'order' | 'translate';
 
-type CreateReviewCardBody = Input<'/api/v1/ai-practice/review-cards', 'post'>;
+type CreateReviewCardBody = ApiInput<'/api/v1/ai-practice/review-cards', 'post'>;
 type CreateReviewCardResponse = Output<'/api/v1/ai-practice/review-cards', 'post', 201>;
+
+type ActiveDrillSession =
+  | { readonly kind: 'personal' }
+  | { readonly kind: 'topic'; readonly topicId: string; readonly level: SentenceTopicLevel };
 
 const SOURCE_BADGE_VARIANTS: Record<
   SentenceDrillSourceKind,
@@ -78,6 +108,14 @@ export function SentenceDrillStudio({
       `/ai-practice/sentence-drills?enrollment_id=${encodeURIComponent(enrollmentId)}&limit=6`,
       { signal },
     ),
+  );
+
+  const [activeSession, setActiveSession] = useState<ActiveDrillSession | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [modalTopic, setModalTopic] = useState<SentenceDrillTopic | null>(null);
+  const [modalLevel, setModalLevel] = useState<SentenceTopicLevel>('beginner');
+  const [topicProgress, setTopicProgress] = useState<SentenceTopicProgressStore>(() =>
+    loadSentenceTopicProgress(enrollmentId),
   );
 
   const [mode, setMode] = useState<SentenceDrillMode>('dictation');
@@ -114,9 +152,31 @@ export function SentenceDrillStudio({
     'speechSynthesis' in window &&
     typeof window.SpeechSynthesisUtterance === 'function';
 
-  const items = drillsLoad.result.state === 'ready' ? drillsLoad.result.data.items : [];
+  const personalItems = drillsLoad.result.state === 'ready' ? drillsLoad.result.data.items : [];
+  const activeTopic =
+    activeSession?.kind === 'topic'
+      ? (SENTENCE_DRILL_TOPICS.find((t) => t.id === activeSession.topicId) ?? null)
+      : null;
+
+  const items = useMemo<SentenceDrillItem[]>(() => {
+    if (!activeSession) return [];
+    if (activeSession.kind === 'personal') return personalItems;
+    if (!activeTopic) return [];
+    return toTopicDrillItems(activeTopic, activeSession.level);
+  }, [activeSession, activeTopic, personalItems]);
+
   const safeIndex = items.length > 0 ? Math.min(currentIndex, items.length - 1) : 0;
   const currentItem = items[safeIndex] ?? null;
+
+  const filteredTopics = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return SENTENCE_DRILL_TOPICS;
+    return SENTENCE_DRILL_TOPICS.filter((topic) =>
+      `${topic.number} ${topic.titleEn} ${topic.titleVi} ${topic.descriptionVi}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [searchQuery]);
 
   const expectedOrderTokens = useMemo(
     () => (currentItem ? extractSentenceOrderTokens(currentItem.english, currentItem.tokens) : []),
@@ -173,6 +233,11 @@ export function SentenceDrillStudio({
   }, [currentItem?.id, mode]);
 
   useEffect(() => {
+    setActiveSession(null);
+    setModalTopic(null);
+    setModalLevel('beginner');
+    setSearchQuery('');
+    setTopicProgress(loadSentenceTopicProgress(enrollmentId));
     setCurrentIndex(0);
     setScoresByKey({});
     setSavedSentenceIds({});
@@ -225,6 +290,39 @@ export function SentenceDrillStudio({
       ...prev,
       [key]: Math.max(prev[key] ?? 0, accuracyPercent),
     }));
+    if (activeSession?.kind === 'topic' && accuracyPercent >= 70) {
+      setTopicProgress((prev) => {
+        const next = markSentenceTopicDone(prev, mode, itemId);
+        if (next !== prev) {
+          saveSentenceTopicProgress(enrollmentId, next);
+        }
+        return next;
+      });
+    }
+  }
+
+  function startTopicSession(
+    topic: SentenceDrillTopic,
+    level: SentenceTopicLevel,
+    initialMode: SentenceDrillMode,
+  ) {
+    setModalTopic(null);
+    setActiveSession({ kind: 'topic', topicId: topic.id, level });
+    setMode(initialMode);
+    setCurrentIndex(0);
+    setScoresByKey({});
+    setShuffleNonce((n) => n + 1);
+    resetCurrentInputs();
+  }
+
+  function startPersonalSession(initialMode: SentenceDrillMode = 'dictation') {
+    setModalTopic(null);
+    setActiveSession({ kind: 'personal' });
+    setMode(initialMode);
+    setCurrentIndex(0);
+    setScoresByKey({});
+    setShuffleNonce((n) => n + 1);
+    resetCurrentInputs();
   }
 
   function handleCheckDictation(event: React.FormEvent) {
@@ -287,7 +385,333 @@ export function SentenceDrillStudio({
     );
   }
 
-  if (drillsLoad.result.state !== 'ready') {
+  if (activeSession === null) {
+    const hasTeacherErrors = personalItems.some((item) => item.source_kind === 'lesson_error');
+    const selectedLevelMeta = getLevelMeta(modalLevel);
+    const modalDictProgress = modalTopic
+      ? countDoneInTopic(modalTopic, topicProgress, 'dictation', modalLevel)
+      : { done: 0, total: 0 };
+    const modalTransProgress = modalTopic
+      ? countDoneInTopic(modalTopic, topicProgress, 'translate', modalLevel)
+      : { done: 0, total: 0 };
+    const modalOrderProgress = modalTopic
+      ? countDoneInTopic(modalTopic, topicProgress, 'order', modalLevel)
+      : { done: 0, total: 0 };
+
+    return (
+      <section
+        className="flex min-w-0 flex-col gap-3.5"
+        aria-label="Luyện câu theo chủ đề"
+        data-testid="sentence-drill-studio"
+      >
+        {localNotice && <Notice>{localNotice}</Notice>}
+
+        <Card className="rounded-2xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none">
+          <CardContent className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="flex flex-col gap-1">
+                <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                  Luyện câu theo chủ đề
+                </h2>
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                  Câu tiếng Anh đời sống theo chủ đề, mỗi chủ đề 3 cấp độ từ dễ tới khó. Nghe chép
+                  lại từng câu, xếp câu hoặc dịch câu tiếng Việt sang tiếng Anh.
+                </p>
+              </div>
+              <div className="relative w-full shrink-0 sm:w-60">
+                <IconSearch
+                  size={15}
+                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Tìm theo chủ đề..."
+                  aria-label="Tìm theo chủ đề"
+                  data-testid="sentence-topic-search"
+                  className="h-9 rounded-full pl-9 text-xs"
+                />
+              </div>
+            </div>
+
+            {drillsLoad.result.state === 'ready' && personalItems.length > 0 && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3"
+                data-testid="sentence-personal-drill-card"
+              >
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={hasTeacherErrors ? 'warning' : 'secondary'}>
+                      {hasTeacherErrors ? 'Lỗi buổi học 1–1' : 'Bộ luyện 5 phút'}
+                    </Badge>
+                    <span className="text-xs font-semibold text-foreground">
+                      {hasTeacherErrors
+                        ? `Ôn nhanh từ lỗi buổi học 1–1 & sổ từ (${personalItems.length} câu)`
+                        : `Luyện nhanh 5 phút theo trình độ (${personalItems.length} câu)`}
+                    </span>
+                  </div>
+                  <p className="m-0 text-xs text-muted-foreground">
+                    Tổng hợp câu sửa từ giáo viên, sổ từ ôn tập và mục tiêu lộ trình của bạn.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="rounded-full"
+                  data-testid="sentence-personal-drill-open-btn"
+                  onClick={() => startPersonalSession('dictation')}
+                >
+                  <span>Luyện ngay</span>
+                  <IconArrowRight data-icon="inline-end" aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+
+            {filteredTopics.length === 0 ? (
+              <Empty>Không tìm thấy chủ đề phù hợp với từ khóa hiện tại.</Empty>
+            ) : (
+              <div
+                className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                data-testid="sentence-topic-grid"
+              >
+                {filteredTopics.map((topic) => {
+                  const total = getTopicTotalCount(topic);
+                  const dictProg = countDoneInTopic(topic, topicProgress, 'dictation');
+                  const transProg = countDoneInTopic(topic, topicProgress, 'translate');
+                  const dictPct = total > 0 ? Math.round((dictProg.done / total) * 100) : 0;
+                  const transPct = total > 0 ? Math.round((transProg.done / total) * 100) : 0;
+
+                  return (
+                    <button
+                      key={topic.id}
+                      type="button"
+                      data-testid={`sentence-topic-card-${topic.id}`}
+                      onClick={() => {
+                        setModalTopic(topic);
+                        setModalLevel('beginner');
+                      }}
+                      className="group flex min-h-11 cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 text-left transition-colors duration-150 hover:border-primary/50 hover:bg-card/90 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex h-7 min-w-8 items-center justify-center rounded-lg border border-learner-highlight-border/60 bg-learner-highlight/30 px-2 text-xs font-bold text-foreground tabular-nums">
+                            {topic.number}
+                          </span>
+                          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                            {total} câu
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <span className="text-sm font-bold tracking-tight text-foreground group-hover:text-primary">
+                            {topic.titleEn}
+                          </span>
+                          <span className="border-l-2 border-primary/75 pl-2 text-xs font-semibold text-foreground/85">
+                            {topic.titleVi}
+                          </span>
+                        </div>
+
+                        <p className="m-0 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                          {topic.descriptionVi}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {SENTENCE_TOPIC_LEVELS.map((lvl) => (
+                            <span
+                              key={lvl.id}
+                              className="rounded-md border border-border/80 bg-muted/45 px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums"
+                            >
+                              {lvl.label} · {topic.levels[lvl.id].length}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                              <IconHeadphones size={13} aria-hidden="true" />
+                              <span>Nghe chép chính tả</span>
+                            </span>
+                            <span className="font-semibold text-foreground tabular-nums">
+                              {dictProg.done}/{total}
+                            </span>
+                          </div>
+                          <Progress value={dictPct} className="h-1.5" />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                              <IconLanguage size={13} aria-hidden="true" />
+                              <span>Dịch câu</span>
+                            </span>
+                            <span className="font-semibold text-foreground tabular-nums">
+                              {transProg.done}/{total}
+                            </span>
+                          </div>
+                          <Progress value={transPct} className="h-1.5" />
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Dialog
+          open={Boolean(modalTopic)}
+          onOpenChange={(open) => {
+            if (!open) setModalTopic(null);
+          }}
+        >
+          {modalTopic && (
+            <DialogContent
+              workspaceShell="learner"
+              className="rounded-2xl p-5 sm:max-w-2xl sm:p-6"
+              data-testid="sentence-topic-modal"
+            >
+              <DialogHeader>
+                <DialogTitle className="text-lg font-bold tracking-tight">
+                  {modalTopic.titleEn}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  {modalTopic.titleVi} · {getTopicTotalCount(modalTopic)} câu. Chọn cấp độ rồi chọn
+                  cách luyện.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="flex flex-col gap-4">
+                <div
+                  className="grid gap-2.5 sm:grid-cols-3"
+                  role="radiogroup"
+                  aria-label="Chọn cấp độ câu"
+                >
+                  {SENTENCE_TOPIC_LEVELS.map((lvl) => {
+                    const selected = modalLevel === lvl.id;
+                    const count = modalTopic.levels[lvl.id].length;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`sentence-modal-level-${lvl.id}`}
+                        onClick={() => setModalLevel(lvl.id)}
+                        className={cn(
+                          'flex min-h-11 cursor-pointer flex-col justify-between gap-2 rounded-xl border p-3.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                          selected
+                            ? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+                            : 'border-border bg-card hover:bg-muted/40',
+                        )}
+                      >
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wide text-foreground">
+                              {lvl.label}
+                            </span>
+                            <Badge variant={selected ? 'default' : 'outline'}>{lvl.cefr}</Badge>
+                          </div>
+                          <p className="m-0 text-xs leading-snug text-muted-foreground">
+                            {lvl.description}
+                          </p>
+                        </div>
+                        <span className="text-xs font-semibold text-foreground tabular-nums">
+                          {count} câu
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    data-testid="sentence-modal-start-dictation"
+                    onClick={() => startTopicSession(modalTopic, modalLevel, 'dictation')}
+                    className="group flex min-h-11 cursor-pointer flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors duration-150 hover:border-primary/60 hover:bg-muted/25 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="flex flex-col gap-2">
+                      <span className="inline-flex size-9 items-center justify-center rounded-xl border border-primary/20 bg-learner-teal-soft text-learner-teal">
+                        <IconHeadphones size={18} aria-hidden="true" />
+                      </span>
+                      <span className="text-sm font-bold text-foreground">Nghe chép chính tả</span>
+                      <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                        Nghe từng câu đời sống rồi gõ lại. Đối chiếu lỗi chính tả ngay lập tức.
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                        {selectedLevelMeta.label}: đã xong {modalDictProgress.done}/
+                        {modalDictProgress.total} câu
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary group-hover:underline">
+                        <span>Bắt đầu</span>
+                        <IconArrowRight size={14} aria-hidden="true" />
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="sentence-modal-start-translate"
+                    onClick={() => startTopicSession(modalTopic, modalLevel, 'translate')}
+                    className="group flex min-h-11 cursor-pointer flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors duration-150 hover:border-primary/60 hover:bg-muted/25 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="flex flex-col gap-2">
+                      <span className="inline-flex size-9 items-center justify-center rounded-xl border border-status-info-border bg-status-info-bg text-status-info-fg">
+                        <IconLanguage size={18} aria-hidden="true" />
+                      </span>
+                      <span className="text-sm font-bold text-foreground">Dịch câu</span>
+                      <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                        Đọc câu tiếng Việt, gõ câu tiếng Anh. Chấm ngay và mở thẻ ngữ pháp liên
+                        quan.
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                        {selectedLevelMeta.label}: đã xong {modalTransProgress.done}/
+                        {modalTransProgress.total} câu
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary group-hover:underline">
+                        <span>Bắt đầu</span>
+                        <IconArrowRight size={14} aria-hidden="true" />
+                      </span>
+                    </div>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    Xếp câu ({selectedLevelMeta.label}): đã xong {modalOrderProgress.done}/
+                    {modalOrderProgress.total} câu
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="rounded-full"
+                    data-testid="sentence-modal-start-order"
+                    onClick={() => startTopicSession(modalTopic, modalLevel, 'order')}
+                  >
+                    <span>Luyện Xếp câu</span>
+                    <IconArrowRight data-icon="inline-end" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          )}
+        </Dialog>
+      </section>
+    );
+  }
+
+  if (activeSession.kind === 'personal' && drillsLoad.result.state !== 'ready') {
     return (
       <Card
         className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
@@ -311,9 +735,22 @@ export function SentenceDrillStudio({
         className="rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
         data-testid="sentence-drill-studio"
       >
-        <CardContent className="p-5 sm:p-6">
+        <CardContent className="flex flex-col gap-3 p-5 sm:p-6">
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              data-testid="drill-back-topics-btn"
+              onClick={() => setActiveSession(null)}
+            >
+              <IconArrowLeft data-icon="inline-start" aria-hidden="true" />
+              <span>Danh sách chủ đề</span>
+            </Button>
+          </div>
           <Empty>
-            Chưa có câu luyện cho hồ sơ này. Hãy hoàn thành buổi học hoặc lưu từ để tạo bộ câu.
+            Chưa có câu luyện cho hồ sơ này. Hãy chọn một chủ đề trong kho hoặc hoàn thành buổi học.
           </Empty>
         </CardContent>
       </Card>
@@ -350,8 +787,24 @@ export function SentenceDrillStudio({
         <CardContent className="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                data-testid="drill-back-topics-btn"
+                onClick={() => {
+                  stopSpeech();
+                  setActiveSession(null);
+                }}
+              >
+                <IconArrowLeft data-icon="inline-start" aria-hidden="true" />
+                <span>Danh sách chủ đề</span>
+              </Button>
               <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-                Luyện câu 5 phút
+                {activeTopic
+                  ? `${activeTopic.number} · ${activeTopic.titleEn} (${activeTopic.titleVi})`
+                  : 'Luyện câu 5 phút'}
               </h2>
               <Badge variant="outline" className="tabular-nums">
                 Câu {safeIndex + 1}/{items.length}
@@ -363,20 +816,59 @@ export function SentenceDrillStudio({
               )}
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-full"
-              onClick={() => {
-                setCurrentIndex(0);
-                setShuffleNonce((n) => n + 1);
-                drillsLoad.reload();
-              }}
-            >
-              <IconRefresh data-icon="inline-start" aria-hidden="true" />
-              <span>Làm mới bộ câu</span>
-            </Button>
+            {activeTopic && activeSession.kind === 'topic' ? (
+              <div
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 p-1"
+                role="group"
+                aria-label="Đổi cấp độ trong chủ đề"
+              >
+                {SENTENCE_TOPIC_LEVELS.map((lvl) => {
+                  const selected = activeSession.level === lvl.id;
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      aria-pressed={selected}
+                      data-testid={`drill-level-switch-${lvl.id}`}
+                      onClick={() => {
+                        if (selected) return;
+                        setActiveSession({
+                          kind: 'topic',
+                          topicId: activeTopic.id,
+                          level: lvl.id,
+                        });
+                        setCurrentIndex(0);
+                        setScoresByKey({});
+                        setShuffleNonce((n) => n + 1);
+                      }}
+                      className={cn(
+                        'inline-flex min-h-9 cursor-pointer items-center rounded-full px-3 text-xs font-semibold transition-colors',
+                        selected
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {lvl.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={() => {
+                  setCurrentIndex(0);
+                  setShuffleNonce((n) => n + 1);
+                  drillsLoad.reload();
+                }}
+              >
+                <IconRefresh data-icon="inline-start" aria-hidden="true" />
+                <span>Làm mới bộ câu</span>
+              </Button>
+            )}
           </div>
 
           <div

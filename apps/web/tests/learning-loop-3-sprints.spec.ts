@@ -1427,6 +1427,25 @@ test('Sprint 3: Bilingual paragraph reading [1]..[n], 5-min Sentence Drill Studi
   ).toBeVisible();
   const studio = page.getByTestId('sentence-drill-studio');
   await expect(studio).toBeVisible();
+  await expect(studio.getByTestId('sentence-topic-grid')).toBeVisible();
+  await expect(studio.locator('[data-testid^="sentence-topic-card-"]')).toHaveCount(8);
+
+  // Clicking topic 01 opens level & mode picker modal, launches topic drill, and returns cleanly
+  await studio.getByTestId('sentence-topic-card-everyday-questions').click();
+  const topicModal = page.getByTestId('sentence-topic-modal');
+  await expect(topicModal).toBeVisible();
+  await topicModal.getByTestId('sentence-modal-level-intermediate').click();
+  await topicModal.getByTestId('sentence-modal-start-dictation').click();
+  await expect(topicModal).toHaveCount(0);
+  await expect(studio.getByTestId('drill-back-topics-btn')).toBeVisible();
+  await studio.getByTestId('drill-back-topics-btn').click();
+  await expect(studio.getByTestId('sentence-topic-grid')).toBeVisible();
+
+  // Launch personalized 1-1 lesson-error drill set from catalog banner
+  await expect(studio.getByTestId('sentence-personal-drill-card')).toContainText(
+    'Lỗi buổi học 1–1',
+  );
+  await studio.getByTestId('sentence-personal-drill-open-btn').click();
   await expect(studio.getByTestId('drill-source-badge')).toContainText('Lỗi buổi học 1–1');
 
   // Mode 1: Chép chính tả
@@ -1530,6 +1549,8 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL(new RegExp(`/student/luyen-cau\\?ho-so=${enrollment.id}`));
     await expect(page.getByTestId('sentence-drill-studio')).toBeVisible();
     await assertNoHorizontalOverflow(page);
+    await page.getByTestId('sentence-personal-drill-open-btn').click();
+    await assertNoHorizontalOverflow(page);
     for (const loc of [
       page.getByTestId('drill-mode-dictation'),
       page.getByTestId('drill-source-badge'),
@@ -1616,6 +1637,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&che-do=luyen-cau`);
     await expect(page).toHaveURL(new RegExp(`/student/luyen-cau\\?ho-so=${enrollment.id}`));
     await expect(page.getByTestId('sentence-drill-studio')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    await page.getByTestId('sentence-personal-drill-open-btn').click();
     await page.getByTestId('drill-mode-order').click();
     await assertNoHorizontalOverflow(page);
     await assertTouchTargetsAtLeast44(

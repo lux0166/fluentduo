@@ -1864,6 +1864,10 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
   ).toBeVisible();
   await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   await expect(page.getByTestId('sentence-drill-studio')).toBeVisible();
+  await expect(page.getByTestId('sentence-topic-grid')).toBeVisible();
+  await page.getByTestId('sentence-topic-card-everyday-questions').click();
+  await expect(page.getByTestId('sentence-topic-modal')).toBeVisible();
+  await page.getByTestId('sentence-modal-start-dictation').click();
   await expect(page.getByTestId('drill-dictation-input')).toHaveAttribute(
     'placeholder',
     'Nhập câu tiếng Anh bạn nghe được...',

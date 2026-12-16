@@ -65,8 +65,8 @@ export function StudentPracticeGate({
 export function StudentSentenceDrillPage({ enrollment }: { enrollment: Enrollment }) {
   return (
     <StudentPracticeGate enrollment={enrollment}>
-      <div className="flex flex-col gap-5 practice-shell">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+      <div className="practice-shell flex flex-col gap-3">
+        <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
           Chép &amp; dịch câu
         </h1>
         <Suspense fallback={<LoadState />}>
