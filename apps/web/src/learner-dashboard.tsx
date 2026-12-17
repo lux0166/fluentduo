@@ -108,14 +108,8 @@ const HEATMAP_LEVEL_CLASSES = [
   'bg-[color:var(--learner-heat-4)]',
 ] as const;
 
-const SLEEK_TABS_LIST_CLASS =
-  'relative -my-1.5 h-auto gap-0.5 rounded-full border-0 bg-transparent p-0 before:pointer-events-none before:absolute before:inset-x-0 before:top-1/2 before:h-8 before:-translate-y-1/2 before:rounded-full before:border before:border-border/70 before:bg-muted/70';
-
-const SLEEK_TAB_TRIGGER_CLASS =
-  'group relative z-10 min-h-11 border-0 bg-transparent px-0.5 py-1.5 text-xs font-medium shadow-none sm:text-xs data-[state=active]:border-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none';
-
-const SLEEK_TAB_PILL_CLASS =
-  'inline-flex h-7 items-center gap-1 rounded-full px-2.5 transition-colors group-data-[state=active]:bg-card group-data-[state=active]:font-semibold group-data-[state=active]:text-foreground group-data-[state=active]:shadow-xs';
+const LINE_TAB_TRIGGER_CLASS =
+  'rounded-none border-x-0 border-t-0 border-b-2 px-3 py-2 text-xs font-medium focus-visible:ring-offset-0 focus-visible:ring-inset data-[state=active]:border-x-0 data-[state=active]:border-t-0 data-[state=active]:border-b-primary sm:text-sm';
 
 function buildWithEnrollment(path: string, enrollment: Enrollment) {
   return path + '?ho-so=' + encodeURIComponent(enrollment.id);
@@ -1100,43 +1094,40 @@ export function LearnerDashboard({
   const completedAssignmentsCount = submittedAssignments.length + reviewedAssignments.length;
 
   return (
-    <div className="flex min-w-0 flex-col gap-2.5">
-      {/* Left Bento Workspace Surface */}
-      <div className="flex min-w-0 flex-col gap-2.5">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         {controlledDashboardView === undefined && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div
-              role="group"
-              aria-label="Góc nhìn tổng quan học tập"
-              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-card p-1"
-            >
-              {(
-                [
-                  ['overview', 'Tổng quan'],
-                  ['throughput', 'Nhịp độ'],
-                  ['insights', 'Phân tích'],
-                ] as const
-              ).map(([viewKey, viewLabel]) => {
-                const active = dashboardView === viewKey;
-                return (
-                  <button
-                    key={viewKey}
-                    type="button"
-                    aria-pressed={active}
-                    data-testid={`dashboard-view-${viewKey}`}
-                    onClick={() => setInternalDashboardView(viewKey)}
-                    className={cn(
-                      'min-h-11 cursor-pointer rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
-                      active
-                        ? 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]'
-                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                    )}
-                  >
-                    {viewLabel}
-                  </button>
-                );
-              })}
-            </div>
+          <div
+            role="group"
+            aria-label="Góc nhìn tổng quan học tập"
+            className="flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-border"
+          >
+            {(
+              [
+                ['overview', 'Tổng quan'],
+                ['throughput', 'Nhịp độ'],
+                ['insights', 'Phân tích'],
+              ] as const
+            ).map(([viewKey, viewLabel]) => {
+              const active = dashboardView === viewKey;
+              return (
+                <button
+                  key={viewKey}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`dashboard-view-${viewKey}`}
+                  onClick={() => setInternalDashboardView(viewKey)}
+                  className={cn(
+                    'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-none border-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                    active
+                      ? 'border-b-primary font-semibold text-foreground'
+                      : 'border-b-transparent text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {viewLabel}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -1181,461 +1172,447 @@ export function LearnerDashboard({
           />
         ) : (
           <>
-            {/* Top Row: 2x2 KPI Grid + Activity Heatmap Card */}
-            <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[minmax(0,348px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,372px)_minmax(0,1fr)]">
-              {/* 2x2 KPI Bento Cards */}
-              <div className="grid grid-cols-1 items-stretch gap-2.5 min-[480px]:grid-cols-2">
-                {/* KPI 1: Số buổi học (preserves role="region" + .balance-main dd selector + unique link "Học phí & hoàn buổi") */}
-                <Card
-                  aria-label="Số buổi học"
-                  className="balance h-full justify-between gap-2 rounded-2xl border-border bg-[color:var(--learner-surface-card)] px-3.5 py-2.5 shadow-none"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">Số buổi học</span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="-mt-1 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
-                      asChild
-                    >
-                      <Link
-                        to={billingHref}
-                        aria-label="Học phí & hoàn buổi"
-                        title="Học phí & hoàn buổi"
-                      >
-                        <IconArrowUpRight stroke={1.75} aria-hidden="true" />
-                      </Link>
-                    </Button>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <dl className="m-0">
-                      <div className="balance-main flex flex-col-reverse gap-0.5">
-                        <dt className="text-[0.6875rem] whitespace-nowrap text-muted-foreground">
-                          Buổi còn lại
-                        </dt>
-                        <dd className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums sm:text-[1.75rem]">
-                          {availableCredits}
-                        </dd>
-                      </div>
-                    </dl>
-                    <dl className="balance-pair m-0 flex flex-wrap items-center gap-x-2 border-t-0 pt-0 text-[0.6875rem] text-muted-foreground tabular-nums">
-                      <div className="inline-flex flex-row items-baseline gap-1 border-l-0 pl-0">
-                        <dd className="m-0 text-[0.6875rem] font-medium text-foreground">
-                          {reservedCredits}
-                        </dd>
-                        <dt>giữ chỗ</dt>
-                      </div>
-                      <div className="inline-flex flex-row items-baseline gap-1 border-l-0 pl-0 before:mr-1 before:text-muted-foreground before:content-['·']">
-                        <dd className="m-0 text-[0.6875rem] font-medium text-foreground">
-                          {consumedCredits}
-                        </dd>
-                        <dt>đã học</dt>
-                      </div>
-                    </dl>
-                  </div>
-                </Card>
-
-                {/* KPI 2: Bài tập cần làm (calm hairline surface + semantic status badge) */}
-                <Card
-                  aria-label="Bài tập cần làm"
-                  className="h-full justify-between gap-2 rounded-2xl border-border bg-[color:var(--learner-surface-card)] px-3.5 py-2.5 text-foreground shadow-none"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Bài tập cần làm
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="-mt-1 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
-                      asChild
-                    >
-                      <Link
-                        to={buildWithEnrollment('/student/bai-tap', enrollment)}
-                        aria-label="Xem bài tập"
-                        title="Xem bài tập"
-                      >
-                        <IconArrowUpRight stroke={1.75} aria-hidden="true" />
-                      </Link>
-                    </Button>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-end justify-between gap-2">
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums sm:text-[1.75rem]">
-                          {todayData.tasks.length}
-                        </span>
-                        <span className="text-xs font-medium text-muted-foreground">bài</span>
-                      </div>
-                      {overdueTaskCount > 0 ? (
-                        <Badge variant="destructive" className="px-2 py-0 text-[11px] tabular-nums">
-                          {overdueTaskCount} quá hạn
-                        </Badge>
-                      ) : todayData.tasks.length > 0 ? (
-                        <Badge variant="warning" className="px-2 py-0 text-[11px]">
-                          Cần làm
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="success"
-                          className="px-2 py-0 text-[11px]"
-                          icon={<IconCheck size={12} stroke={2.2} aria-hidden="true" />}
-                        >
-                          Đã xong
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
-                      {overdueTaskCount > 0
-                        ? 'Cần ưu tiên nộp sớm'
-                        : todayData.tasks.length > 0
-                          ? 'Sắp tới hạn'
-                          : todayData.assignments.length > 0
-                            ? `Đã xong ${completedAssignmentsCount}/${todayData.assignments.length}`
-                            : 'Chưa có bài tập tồn đọng'}
-                    </p>
-                  </div>
-                </Card>
-
-                {/* KPI 3: Lộ trình học */}
-                <Card
-                  aria-label="Lộ trình học"
-                  className="h-full justify-between gap-2 rounded-2xl border-border bg-[color:var(--learner-surface-card)] px-3.5 py-2.5 shadow-none"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">Lộ trình học</span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="-mt-1 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
-                      asChild
-                    >
-                      <Link
-                        to={buildWithEnrollment('/student/lo-trinh', enrollment)}
-                        aria-label="Mở lộ trình học"
-                        title="Mở lộ trình học"
-                      >
-                        <IconArrowUpRight stroke={1.75} aria-hidden="true" />
-                      </Link>
-                    </Button>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums sm:text-[1.75rem]">
-                        {todayData.plan
-                          ? todayData.plan.items.length
-                          : (pceFallback?.outlineCount ?? 0)}
-                      </span>
-                      <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-                        {todayData.plan || !pceFallback ? 'mục tiêu' : 'chặng'}
-                      </span>
-                    </div>
-                    <p className="line-clamp-2 text-[0.6875rem] leading-snug text-muted-foreground">
-                      {todayData.plan
-                        ? todayData.plan.goal
-                        : (pceFallback?.kpiSubtitle ?? 'Chưa có lộ trình')}
-                    </p>
-                  </div>
-                </Card>
-
-                {/* KPI 4: Năng lực & Tiến độ */}
-                <Card
-                  aria-label="Tổng quan năng lực"
-                  className="h-full justify-between gap-2 rounded-2xl border-border bg-[color:var(--learner-surface-card)] px-3.5 py-2.5 shadow-none"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      {hasRealSkillScores ? 'Chỉ số năng lực' : 'Tiến độ gói học'}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="-mt-1 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
-                      asChild
-                    >
-                      <Link
-                        to={buildWithEnrollment('/student/nang-luc', enrollment)}
-                        aria-label="Hồ sơ năng lực"
-                        title="Hồ sơ năng lực"
-                      >
-                        <IconArrowUpRight stroke={1.75} aria-hidden="true" />
-                      </Link>
-                    </Button>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-baseline gap-0.5">
-                      <span className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums sm:text-[1.75rem]">
-                        {avgPercentDisplay}
-                      </span>
-                      <span className="text-xs font-medium text-muted-foreground">%</span>
-                    </div>
-                    <p className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
-                      {dueReviewCount > 0
-                        ? `${dueReviewCount} thẻ đến hạn`
-                        : `${progress?.lessons?.completed ?? consumedCredits} buổi xong`}
-                    </p>
-                  </div>
-                </Card>
-              </div>
-
-              {/* Right Large Activity Heatmap & Next Lesson Card */}
-              <Card
-                aria-label="Hiệu suất học tập"
-                className="h-full justify-between gap-2 rounded-2xl bg-[color:var(--learner-surface-card)] px-4 py-3 shadow-none"
+            {/* Top Unified 4-Column Hairline KPI Bar (uniform heights across all 4 metrics) */}
+            <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+              {/* KPI 1: Số buổi học (preserves role="region" + .balance-main dd selector + unique link "Học phí & hoàn buổi") */}
+              <section
+                aria-label="Số buổi học"
+                className="balance flex min-w-0 flex-col justify-between gap-2 bg-[color:var(--learner-surface-card)] px-4 py-3.5"
               >
-                <Tabs
-                  value={perfTab}
-                  onValueChange={(value) => setPerfTab(value as 'skills' | 'schedule')}
-                  className="flex flex-1 flex-col justify-between gap-2"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <h2 className="whitespace-nowrap text-base font-semibold tracking-tight text-foreground">
-                        Hiệu suất học tập
-                      </h2>
-                      <InfoTip label="Giải thích bản đồ hoạt động" className="-mx-2">
-                        Hiển thị tần suất học tập hàng ngày trong 36 tuần gần nhất (buổi học 1–1 đã
-                        hoàn thành, bài tập đã nộp, lượt tự luyện AI và ôn thẻ từ). Chọn một ô ngày
-                        để xem chi tiết.
-                      </InfoTip>
-                      <span className="whitespace-nowrap text-xs text-muted-foreground">
-                        36 tuần gần nhất
-                      </span>
-                      {liveLessonState && (
-                        <Badge
-                          variant="success"
-                          data-testid="dashboard-live-lesson-badge"
-                          className="gap-1.5 px-2 py-0.5 text-[11px] font-semibold"
-                        >
-                          <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                          <span>
-                            {liveLessonState.phase === 'live' ? 'Đang diễn ra' : 'Phòng học đã mở'}
-                          </span>
-                        </Badge>
-                      )}
-                      {hasRealSkillScores && (
-                        <span className="hidden rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap text-muted-foreground tabular-nums xl:inline-flex">
-                          {scale.scale_max === 9
-                            ? 'IELTS 0–9'
-                            : `${scale.scale_min}–${scale.scale_max}`}
-                        </span>
-                      )}
-                    </div>
-                    <TabsList
-                      aria-label="Chế độ xem hiệu suất"
-                      className={cn(SLEEK_TABS_LIST_CLASS, 'shrink-0')}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">Số buổi học</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="-mt-1.5 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
+                    asChild
+                  >
+                    <Link
+                      to={billingHref}
+                      aria-label="Học phí & hoàn buổi"
+                      title="Học phí & hoàn buổi"
                     >
-                      <TabsTrigger value="skills" className={SLEEK_TAB_TRIGGER_CLASS}>
-                        <span className={SLEEK_TAB_PILL_CLASS}>Kỹ năng</span>
-                      </TabsTrigger>
-                      <TabsTrigger value="schedule" className={SLEEK_TAB_TRIGGER_CLASS}>
-                        <span className={SLEEK_TAB_PILL_CLASS}>Lịch 1–1</span>
-                      </TabsTrigger>
-                    </TabsList>
-                  </div>
+                      <IconArrowUpRight stroke={1.75} aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <dl className="m-0">
+                    <div className="balance-main flex flex-col-reverse gap-0.5">
+                      <dt className="text-xs whitespace-nowrap text-muted-foreground">
+                        Buổi còn lại
+                      </dt>
+                      <dd className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                        {availableCredits}
+                      </dd>
+                    </div>
+                  </dl>
+                  <dl className="balance-pair m-0 flex flex-wrap items-center gap-x-2 border-t-0 pt-0 text-xs text-muted-foreground tabular-nums">
+                    <div className="inline-flex flex-row items-baseline gap-1 border-l-0 pl-0">
+                      <dd className="m-0 text-xs font-medium text-foreground">{reservedCredits}</dd>
+                      <dt>giữ chỗ</dt>
+                    </div>
+                    <div className="inline-flex flex-row items-baseline gap-1 border-l-0 pl-0 before:mr-1 before:text-muted-foreground before:content-['·']">
+                      <dd className="m-0 text-xs font-medium text-foreground">{consumedCredits}</dd>
+                      <dt>đã học</dt>
+                    </div>
+                  </dl>
+                </div>
+              </section>
 
-                  <TabsContent value="skills" className="flex flex-1 flex-col justify-center gap-2">
-                    {progressLoad.result.state === 'error' && (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <Notice error>
-                            Không tải được dữ liệu năng lực. {progressLoad.result.message}
-                          </Notice>
+              {/* KPI 2: Bài tập cần làm */}
+              <section
+                aria-label="Bài tập cần làm"
+                className="flex min-w-0 flex-col justify-between gap-2 bg-[color:var(--learner-surface-card)] px-4 py-3.5 text-foreground"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">Bài tập cần làm</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="-mt-1.5 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
+                    asChild
+                  >
+                    <Link
+                      to={buildWithEnrollment('/student/bai-tap', enrollment)}
+                      aria-label="Xem bài tập"
+                      title="Xem bài tập"
+                    >
+                      <IconArrowUpRight stroke={1.75} aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-end justify-between gap-2">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                        {todayData.tasks.length}
+                      </span>
+                      <span className="text-xs font-medium text-muted-foreground">bài</span>
+                    </div>
+                    {overdueTaskCount > 0 ? (
+                      <Badge variant="destructive" className="px-2 py-0 text-[11px] tabular-nums">
+                        {overdueTaskCount} quá hạn
+                      </Badge>
+                    ) : todayData.tasks.length > 0 ? (
+                      <Badge variant="warning" className="px-2 py-0 text-[11px]">
+                        Cần làm
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="success"
+                        className="px-2 py-0 text-[11px]"
+                        icon={<IconCheck size={12} stroke={2.2} aria-hidden="true" />}
+                      >
+                        Đã xong
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="m-0 truncate text-xs text-muted-foreground tabular-nums">
+                    {overdueTaskCount > 0
+                      ? 'Cần ưu tiên nộp sớm'
+                      : todayData.tasks.length > 0
+                        ? 'Sắp tới hạn'
+                        : todayData.assignments.length > 0
+                          ? `Đã xong ${completedAssignmentsCount}/${todayData.assignments.length}`
+                          : 'Chưa có bài tập tồn đọng'}
+                  </p>
+                </div>
+              </section>
+
+              {/* KPI 3: Lộ trình học */}
+              <section
+                aria-label="Lộ trình học"
+                className="flex min-w-0 flex-col justify-between gap-2 bg-[color:var(--learner-surface-card)] px-4 py-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">Lộ trình học</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="-mt-1.5 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
+                    asChild
+                  >
+                    <Link
+                      to={buildWithEnrollment('/student/lo-trinh', enrollment)}
+                      aria-label="Mở lộ trình học"
+                      title="Mở lộ trình học"
+                    >
+                      <IconArrowUpRight stroke={1.75} aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                      {todayData.plan
+                        ? todayData.plan.items.length
+                        : (pceFallback?.outlineCount ?? 0)}
+                    </span>
+                    <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
+                      {todayData.plan || !pceFallback ? 'mục tiêu' : 'chặng'}
+                    </span>
+                  </div>
+                  <p className="m-0 truncate text-xs text-muted-foreground">
+                    {todayData.plan
+                      ? todayData.plan.goal
+                      : (pceFallback?.kpiSubtitle ?? 'Chưa có lộ trình')}
+                  </p>
+                </div>
+              </section>
+
+              {/* KPI 4: Năng lực & Tiến độ */}
+              <section
+                aria-label="Tổng quan năng lực"
+                className="flex min-w-0 flex-col justify-between gap-2 bg-[color:var(--learner-surface-card)] px-4 py-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {hasRealSkillScores ? 'Chỉ số năng lực' : 'Tiến độ gói học'}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="-mt-1.5 -mr-1.5 rounded-full text-muted-foreground hover:text-foreground"
+                    asChild
+                  >
+                    <Link
+                      to={buildWithEnrollment('/student/nang-luc', enrollment)}
+                      aria-label="Hồ sơ năng lực"
+                      title="Hồ sơ năng lực"
+                    >
+                      <IconArrowUpRight stroke={1.75} aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-baseline gap-0.5">
+                    <span className="text-2xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                      {avgPercentDisplay}
+                    </span>
+                    <span className="text-xs font-medium text-muted-foreground">%</span>
+                  </div>
+                  <p className="m-0 truncate text-xs text-muted-foreground tabular-nums">
+                    {dueReviewCount > 0
+                      ? `${dueReviewCount} thẻ đến hạn`
+                      : `${progress?.lessons?.completed ?? consumedCredits} buổi xong`}
+                  </p>
+                </div>
+              </section>
+            </div>
+
+            {/* Full-Width Activity Heatmap & Next Lesson Card */}
+            <Card
+              aria-label="Hiệu suất học tập"
+              className="justify-between gap-3 rounded-xl border-border bg-[color:var(--learner-surface-card)] px-4 py-3.5 shadow-none sm:px-5 sm:py-4"
+            >
+              <Tabs
+                value={perfTab}
+                onValueChange={(value) => setPerfTab(value as 'skills' | 'schedule')}
+                className="flex flex-1 flex-col justify-between gap-3"
+              >
+                <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 pb-2">
+                    <h2 className="m-0 whitespace-nowrap text-base font-semibold tracking-tight text-foreground">
+                      Hiệu suất học tập
+                    </h2>
+                    <InfoTip label="Giải thích bản đồ hoạt động" className="-mx-2">
+                      Hiển thị tần suất học tập hàng ngày trong 36 tuần gần nhất (buổi học 1–1 đã
+                      hoàn thành, bài tập đã nộp, lượt tự luyện AI và ôn thẻ từ). Chọn một ô ngày để
+                      xem chi tiết.
+                    </InfoTip>
+                    <span className="whitespace-nowrap text-xs text-muted-foreground">
+                      36 tuần gần nhất
+                    </span>
+                    {liveLessonState && (
+                      <Badge
+                        variant="success"
+                        data-testid="dashboard-live-lesson-badge"
+                        className="gap-1.5 px-2 py-0.5 text-[11px] font-semibold"
+                      >
+                        <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                        <span>
+                          {liveLessonState.phase === 'live' ? 'Đang diễn ra' : 'Phòng học đã mở'}
+                        </span>
+                      </Badge>
+                    )}
+                    {hasRealSkillScores && (
+                      <span className="hidden rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap text-muted-foreground tabular-nums xl:inline-flex">
+                        {scale.scale_max === 9
+                          ? 'IELTS 0–9'
+                          : `${scale.scale_min}–${scale.scale_max}`}
+                      </span>
+                    )}
+                  </div>
+                  <TabsList
+                    variant="line"
+                    aria-label="Chế độ xem hiệu suất"
+                    className="shrink-0 p-0"
+                  >
+                    <TabsTrigger value="skills" className={LINE_TAB_TRIGGER_CLASS}>
+                      Kỹ năng
+                    </TabsTrigger>
+                    <TabsTrigger value="schedule" className={LINE_TAB_TRIGGER_CLASS}>
+                      Lịch 1–1
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
+
+                <TabsContent value="skills" className="flex flex-1 flex-col justify-center gap-2">
+                  {progressLoad.result.state === 'error' && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <Notice error>
+                          Không tải được dữ liệu năng lực. {progressLoad.result.message}
+                        </Notice>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 rounded-full"
+                        onClick={progressLoad.reload}
+                      >
+                        <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                        <span>Tải lại dữ liệu năng lực</span>
+                      </Button>
+                    </div>
+                  )}
+                  <StudyActivityHeatmap
+                    grid={heatmapGrid}
+                    selectedDate={selectedHeatmapDate}
+                    onSelectDate={(day) =>
+                      setSelectedHeatmapDate((prev) => (prev === day ? null : day))
+                    }
+                  />
+                </TabsContent>
+
+                <TabsContent value="schedule" className="flex flex-1 flex-col justify-center py-1">
+                  {upcoming.result.state === 'loading' ? (
+                    <div className="flex flex-col gap-3">
+                      <Skeleton className="h-6 w-48" />
+                      <Skeleton className="h-4 w-64" />
+                    </div>
+                  ) : upcoming.result.state === 'error' ? (
+                    <LoadState
+                      message={'Không tải được buổi học sắp tới. ' + upcoming.result.message}
+                      retry={upcoming.reload}
+                    />
+                  ) : scheduleTabLesson ? (
+                    <div className="flex flex-col justify-between gap-3 py-1 sm:flex-row sm:items-center">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        {liveLessonState && liveLessonState.lesson.id === scheduleTabLesson.id ? (
+                          <Badge variant="success" className="w-fit gap-1.5 font-semibold">
+                            <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                            <span>
+                              {liveLessonState.phase === 'live'
+                                ? 'Đang diễn ra'
+                                : 'Phòng học đã mở'}
+                            </span>
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="info"
+                            className="w-fit"
+                            icon={<IconCalendar size={13} stroke={1.75} aria-hidden="true" />}
+                          >
+                            Buổi học tiếp theo
+                          </Badge>
+                        )}
+                        <h3 className="text-base font-semibold text-foreground">
+                          Tiếng Anh <span className="whitespace-nowrap">1–1</span>
+                          {scheduleTabTeacher && ` với ${scheduleTabTeacher}`}
+                        </h3>
+                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums sm:text-sm">
+                          <IconClock size={15} stroke={1.75} aria-hidden="true" />
+                          <span>
+                            {dayWithWeekday(scheduleTabLesson.starts_at)} ·{' '}
+                            {timeRange(scheduleTabLesson.starts_at, scheduleTabLesson.ends_at)}
+                          </span>
+                        </p>
+                      </div>
+                      <div
+                        className="flex shrink-0 flex-col items-start justify-center border-t border-border/70 pt-2 sm:items-center sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4 sm:text-center"
+                        aria-hidden="true"
+                      >
+                        <span className="text-2xl font-bold leading-none text-foreground tabular-nums">
+                          {dateKey(scheduleTabLesson.starts_at).slice(8)}
+                        </span>
+                        <span className="mt-1 text-[0.6875rem] font-semibold text-muted-foreground">
+                          Tháng {Number(dateKey(scheduleTabLesson.starts_at).slice(5, 7))}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <Empty>
+                      {enrollment.status !== 'active'
+                        ? 'Hồ sơ hiện không thể đặt lịch.'
+                        : noCredits
+                          ? 'Đã hết số buổi có thể đặt.'
+                          : 'Chọn giáo viên và khung giờ trống để đặt lịch học 1–1.'}
+                    </Empty>
+                  )}
+                </TabsContent>
+              </Tabs>
+
+              {/* Bottom Heatmap Footer: Priority Readout + Heat Legend + Action CTA */}
+              {!(perfTab === 'schedule' && upcoming.result.state === 'error') && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
+                  <p
+                    className="min-w-[min(100%,180px)] flex-1 text-xs leading-snug text-muted-foreground tabular-nums"
+                    title={
+                      selectedHeatmapCell
+                        ? undefined
+                        : `${priorityReadout.headline}${priorityReadout.detail ? ` · ${priorityReadout.detail}` : ''}`
+                    }
+                    aria-live="polite"
+                  >
+                    {selectedHeatmapCell ? (
+                      <>
+                        <strong className="font-semibold text-foreground">
+                          {selectedHeatmapCell.labelVi}
+                        </strong>
+                        {' · '}
+                        {selectedHeatmapCell.isFuture
+                          ? 'Ngày sắp tới'
+                          : selectedHeatmapCell.count > 0
+                            ? `${selectedHeatmapCell.count} hoạt động`
+                            : 'Chưa có hoạt động'}
+                      </>
+                    ) : (
+                      <>
+                        <strong className="font-semibold text-foreground">
+                          {priorityReadout.headline}
+                        </strong>
+                        {priorityReadout.detail ? ` · ${priorityReadout.detail}` : null}
+                      </>
+                    )}
+                  </p>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                    {perfTab === 'skills' && (
+                      <div
+                        className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:flex"
+                        aria-hidden="true"
+                      >
+                        <span>Ít</span>
+                        <div className="flex items-center gap-1">
+                          {HEATMAP_LEVEL_CLASSES.map((cls, idx) => (
+                            <span key={idx} className={cn('size-2.5 rounded-[2px]', cls)} />
+                          ))}
                         </div>
+                        <span>Nhiều</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {nextLesson && bookingLabel && !onboardingGate && (
                         <Button
-                          type="button"
                           variant="outline"
                           size="sm"
-                          className="min-h-11 rounded-full"
-                          onClick={progressLoad.reload}
+                          className="min-h-11 rounded-full px-3.5 font-medium"
+                          asChild
                         >
-                          <IconRefresh data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                          <span>Tải lại dữ liệu năng lực</span>
+                          <Link to={scheduleHref}>{copy.book}</Link>
                         </Button>
-                      </div>
-                    )}
-                    <StudyActivityHeatmap
-                      grid={heatmapGrid}
-                      selectedDate={selectedHeatmapDate}
-                      onSelectDate={(day) =>
-                        setSelectedHeatmapDate((prev) => (prev === day ? null : day))
-                      }
-                    />
-                  </TabsContent>
-
-                  <TabsContent
-                    value="schedule"
-                    className="flex flex-1 flex-col justify-center py-1"
-                  >
-                    {upcoming.result.state === 'loading' ? (
-                      <div className="flex flex-col gap-3">
-                        <Skeleton className="h-6 w-48" />
-                        <Skeleton className="h-4 w-64" />
-                      </div>
-                    ) : upcoming.result.state === 'error' ? (
-                      <LoadState
-                        message={'Không tải được buổi học sắp tới. ' + upcoming.result.message}
-                        retry={upcoming.reload}
-                      />
-                    ) : scheduleTabLesson ? (
-                      <div className="flex flex-col justify-between gap-3 py-1 sm:flex-row sm:items-center">
-                        <div className="flex min-w-0 flex-col gap-1">
-                          {liveLessonState && liveLessonState.lesson.id === scheduleTabLesson.id ? (
-                            <Badge variant="success" className="w-fit gap-1.5 font-semibold">
-                              <span
-                                className="size-1.5 rounded-full bg-current"
-                                aria-hidden="true"
-                              />
-                              <span>
-                                {liveLessonState.phase === 'live'
-                                  ? 'Đang diễn ra'
-                                  : 'Phòng học đã mở'}
-                              </span>
-                            </Badge>
-                          ) : (
-                            <Badge
-                              variant="info"
-                              className="w-fit"
-                              icon={<IconCalendar size={13} stroke={1.75} aria-hidden="true" />}
-                            >
-                              Buổi học tiếp theo
-                            </Badge>
-                          )}
-                          <h3 className="text-base font-semibold text-foreground">
-                            Tiếng Anh <span className="whitespace-nowrap">1–1</span>
-                            {scheduleTabTeacher && ` với ${scheduleTabTeacher}`}
-                          </h3>
-                          <p className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums sm:text-sm">
-                            <IconClock size={15} stroke={1.75} aria-hidden="true" />
-                            <span>
-                              {dayWithWeekday(scheduleTabLesson.starts_at)} ·{' '}
-                              {timeRange(scheduleTabLesson.starts_at, scheduleTabLesson.ends_at)}
-                            </span>
-                          </p>
-                        </div>
-                        <div
-                          className="flex shrink-0 flex-col items-start justify-center border-t border-border/70 pt-2 sm:items-center sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4 sm:text-center"
-                          aria-hidden="true"
-                        >
-                          <span className="text-2xl font-bold leading-none text-foreground tabular-nums">
-                            {dateKey(scheduleTabLesson.starts_at).slice(8)}
-                          </span>
-                          <span className="mt-1 text-[0.6875rem] font-semibold text-muted-foreground">
-                            Tháng {Number(dateKey(scheduleTabLesson.starts_at).slice(5, 7))}
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <Empty>
-                        {enrollment.status !== 'active'
-                          ? 'Hồ sơ hiện không thể đặt lịch.'
-                          : noCredits
-                            ? 'Đã hết số buổi có thể đặt.'
-                            : 'Chọn giáo viên và khung giờ trống để đặt lịch học 1–1.'}
-                      </Empty>
-                    )}
-                  </TabsContent>
-                </Tabs>
-
-                {/* Bottom Heatmap Footer: Priority Readout + Heat Legend + Action CTA */}
-                {!(perfTab === 'schedule' && upcoming.result.state === 'error') && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
-                    <p
-                      className="min-w-[min(100%,180px)] flex-1 text-xs leading-snug text-muted-foreground tabular-nums"
-                      title={
-                        selectedHeatmapCell
-                          ? undefined
-                          : `${priorityReadout.headline}${priorityReadout.detail ? ` · ${priorityReadout.detail}` : ''}`
-                      }
-                      aria-live="polite"
-                    >
-                      {selectedHeatmapCell ? (
-                        <>
-                          <strong className="font-semibold text-foreground">
-                            {selectedHeatmapCell.labelVi}
-                          </strong>
-                          {' · '}
-                          {selectedHeatmapCell.isFuture
-                            ? 'Ngày sắp tới'
-                            : selectedHeatmapCell.count > 0
-                              ? `${selectedHeatmapCell.count} hoạt động`
-                              : 'Chưa có hoạt động'}
-                        </>
-                      ) : (
-                        <>
-                          <strong className="font-semibold text-foreground">
-                            {priorityReadout.headline}
-                          </strong>
-                          {priorityReadout.detail ? ` · ${priorityReadout.detail}` : null}
-                        </>
                       )}
-                    </p>
-
-                    <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-                      {perfTab === 'skills' && (
-                        <div
-                          className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:flex"
-                          aria-hidden="true"
-                        >
-                          <span>Ít</span>
-                          <div className="flex items-center gap-1">
-                            {HEATMAP_LEVEL_CLASSES.map((cls, idx) => (
-                              <span key={idx} className={cn('size-2.5 rounded-[2px]', cls)} />
-                            ))}
-                          </div>
-                          <span>Nhiều</span>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {nextLesson && bookingLabel && !onboardingGate && (
+                      {showBottomPrimaryAction && (
+                        <>
                           <Button
-                            variant="outline"
                             size="sm"
-                            className="min-h-11 rounded-full px-3.5 font-medium"
+                            className="min-h-11 rounded-full px-4 font-semibold"
                             asChild
                           >
-                            <Link to={scheduleHref}>{copy.book}</Link>
-                          </Button>
-                        )}
-                        {showBottomPrimaryAction && (
-                          <>
-                            <Button
-                              size="sm"
-                              className="min-h-11 rounded-full px-4 font-semibold"
-                              asChild
+                            <Link
+                              to={scheduleActionHref}
+                              {...(liveLessonState
+                                ? {
+                                    target: '_blank',
+                                    rel: 'noopener noreferrer',
+                                    'aria-describedby': classroomNewTabHintId,
+                                  }
+                                : {})}
                             >
-                              <Link
-                                to={scheduleActionHref}
-                                {...(liveLessonState
-                                  ? {
-                                      target: '_blank',
-                                      rel: 'noopener noreferrer',
-                                      'aria-describedby': classroomNewTabHintId,
-                                    }
-                                  : {})}
-                              >
-                                <span>{scheduleActionText}</span>
-                                <IconArrowRight
-                                  data-icon="inline-end"
-                                  stroke={1.85}
-                                  aria-hidden="true"
-                                />
-                              </Link>
-                            </Button>
-                            {liveLessonState && (
-                              <span id={classroomNewTabHintId} className="sr-only">
-                                Mở trong tab mới
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </div>
+                              <span>{scheduleActionText}</span>
+                              <IconArrowRight
+                                data-icon="inline-end"
+                                stroke={1.85}
+                                aria-hidden="true"
+                              />
+                            </Link>
+                          </Button>
+                          {liveLessonState && (
+                            <span id={classroomNewTabHintId} className="sr-only">
+                              Mở trong tab mới
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
-                )}
-              </Card>
-            </div>
+                </div>
+              )}
+            </Card>
 
             {perfTab === 'skills' &&
               selectedHeatmapCell &&
@@ -1654,11 +1631,11 @@ export function LearnerDashboard({
 
             <DashboardInProgressCard items={studySummary?.in_progress_items} />
 
-            {/* Bottom Row: Activity Tracker + Daily Study Plan side-by-side on desktop */}
-            <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-12">
+            {/* Bottom Row: Activity Tracker + Daily Study Plan balanced side-by-side */}
+            <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
               <Card
                 aria-label="Theo dõi học tập"
-                className="justify-between gap-2 rounded-2xl bg-[color:var(--learner-surface-card)] px-4 py-2.5 shadow-none lg:col-span-7"
+                className="justify-between gap-3 rounded-xl border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none sm:p-5"
               >
                 <Tabs
                   value={trackerTab}
@@ -1668,165 +1645,146 @@ export function LearnerDashboard({
                     );
                     if (trackerMode === 'agenda') setTrackerMode('list');
                   }}
-                  className="gap-2"
+                  className="gap-3"
                 >
                   <div className="flex flex-col gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-base font-semibold tracking-tight text-foreground">
+                      <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
                         Theo dõi học tập
                       </h2>
 
                       <div
                         role="group"
                         aria-label="Kiểu hiển thị theo dõi"
-                        className={cn(SLEEK_TABS_LIST_CLASS, 'inline-flex items-center')}
+                        className="inline-flex items-center gap-1"
                       >
                         <button
                           type="button"
                           aria-pressed={trackerMode === 'list'}
                           data-testid="tracker-mode-list"
                           onClick={() => setTrackerMode('list')}
-                          className="group relative z-10 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full bg-transparent px-0.5 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                          className={cn(
+                            'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                            trackerMode === 'list'
+                              ? 'border-border bg-muted/70 font-semibold text-foreground'
+                              : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                          )}
                         >
-                          <span
-                            className={cn(
-                              'inline-flex h-7 items-center rounded-full px-2.5 text-xs font-medium transition-colors',
-                              trackerMode === 'list'
-                                ? 'bg-card font-semibold text-foreground shadow-xs'
-                                : 'text-muted-foreground group-hover:text-foreground',
-                            )}
-                          >
-                            Danh sách
-                          </span>
+                          Danh sách
                         </button>
                         <button
                           type="button"
                           aria-pressed={trackerMode === 'agenda'}
                           data-testid="tracker-mode-agenda"
                           onClick={() => setTrackerMode('agenda')}
-                          className="group relative z-10 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full bg-transparent px-0.5 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                          className={cn(
+                            'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                            trackerMode === 'agenda'
+                              ? 'border-border bg-muted/70 font-semibold text-foreground'
+                              : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                          )}
                         >
-                          <span
-                            className={cn(
-                              'inline-flex h-7 items-center rounded-full px-2.5 text-xs font-medium transition-colors',
-                              trackerMode === 'agenda'
-                                ? 'bg-card font-semibold text-foreground shadow-xs'
-                                : 'text-muted-foreground group-hover:text-foreground',
-                            )}
-                          >
-                            Lịch gọn
-                          </span>
+                          Lịch gọn
                         </button>
                         <button
                           type="button"
                           aria-expanded={trackerExpanded}
                           data-testid="tracker-expand-btn"
                           onClick={() => setTrackerExpanded((prev) => !prev)}
-                          className="group relative z-10 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full bg-transparent px-0.5 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                          className={cn(
+                            'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
+                            trackerExpanded
+                              ? 'border-border bg-muted/70 font-semibold text-foreground'
+                              : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                          )}
                         >
-                          <span
-                            className={cn(
-                              'inline-flex h-7 items-center rounded-full px-2.5 text-xs font-medium transition-colors',
-                              trackerExpanded
-                                ? 'bg-card font-semibold text-foreground shadow-xs'
-                                : 'text-muted-foreground group-hover:text-foreground',
-                            )}
-                          >
-                            {trackerExpanded ? 'Thu gọn' : 'Mở rộng'}
-                          </span>
+                          {trackerExpanded ? 'Thu gọn' : 'Mở rộng'}
                         </button>
                       </div>
                     </div>
 
-                    <div className="-my-1 max-w-full overflow-x-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <div className="max-w-full overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       <TabsList
-                        className={cn(SLEEK_TABS_LIST_CLASS, 'w-fit flex-nowrap justify-start')}
+                        variant="line"
+                        className="w-fit flex-nowrap justify-start p-0"
                         aria-label="Lọc hoạt động học tập"
                       >
                         <TabsTrigger
                           value="all"
-                          className={SLEEK_TAB_TRIGGER_CLASS}
+                          className={LINE_TAB_TRIGGER_CLASS}
                           onClick={() => {
                             if (trackerMode === 'agenda') setTrackerMode('list');
                           }}
                         >
-                          <span className={SLEEK_TAB_PILL_CLASS}>Tất cả</span>
+                          Tất cả
                         </TabsTrigger>
                         <TabsTrigger
                           value="pending"
-                          className={SLEEK_TAB_TRIGGER_CLASS}
+                          className={LINE_TAB_TRIGGER_CLASS}
                           onClick={() => {
                             if (trackerMode === 'agenda') setTrackerMode('list');
                           }}
                         >
-                          <span className={SLEEK_TAB_PILL_CLASS}>
-                            <span>Cần làm</span>
-                            {todayData.tasks.length > 0 && (
-                              <span
-                                aria-hidden="true"
-                                className="text-[11px] font-semibold text-learner-coral tabular-nums"
-                              >
-                                ({todayData.tasks.length})
-                              </span>
-                            )}
-                          </span>
+                          <span>Cần làm</span>
+                          {todayData.tasks.length > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="text-xs font-semibold text-learner-coral tabular-nums"
+                            >
+                              ({todayData.tasks.length})
+                            </span>
+                          )}
                         </TabsTrigger>
                         <TabsTrigger
                           value="lessons"
-                          className={SLEEK_TAB_TRIGGER_CLASS}
+                          className={LINE_TAB_TRIGGER_CLASS}
                           onClick={() => {
                             if (trackerMode === 'agenda') setTrackerMode('list');
                           }}
                         >
-                          <span className={SLEEK_TAB_PILL_CLASS}>
-                            <span>Lịch học</span>
-                            {upcomingLessons.length > 0 && (
-                              <span
-                                aria-hidden="true"
-                                className="text-[11px] text-muted-foreground tabular-nums"
-                              >
-                                ({upcomingLessons.length})
-                              </span>
-                            )}
-                          </span>
+                          <span>Lịch học</span>
+                          {upcomingLessons.length > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="text-xs text-muted-foreground tabular-nums"
+                            >
+                              ({upcomingLessons.length})
+                            </span>
+                          )}
                         </TabsTrigger>
                         <TabsTrigger
                           value="submitted"
-                          className={SLEEK_TAB_TRIGGER_CLASS}
+                          className={LINE_TAB_TRIGGER_CLASS}
                           onClick={() => {
                             if (trackerMode === 'agenda') setTrackerMode('list');
                           }}
                         >
-                          <span className={SLEEK_TAB_PILL_CLASS}>
-                            <span>Chờ chấm</span>
-                            {submittedAssignments.length > 0 && (
-                              <span
-                                aria-hidden="true"
-                                className="text-[11px] text-muted-foreground tabular-nums"
-                              >
-                                ({submittedAssignments.length})
-                              </span>
-                            )}
-                          </span>
+                          <span>Chờ chấm</span>
+                          {submittedAssignments.length > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="text-xs text-muted-foreground tabular-nums"
+                            >
+                              ({submittedAssignments.length})
+                            </span>
+                          )}
                         </TabsTrigger>
                         <TabsTrigger
                           value="reviewed"
-                          className={SLEEK_TAB_TRIGGER_CLASS}
+                          className={LINE_TAB_TRIGGER_CLASS}
                           onClick={() => {
                             if (trackerMode === 'agenda') setTrackerMode('list');
                           }}
                         >
-                          <span className={SLEEK_TAB_PILL_CLASS}>
-                            <span>Đã chấm</span>
-                            {reviewedAssignments.length > 0 && (
-                              <span
-                                aria-hidden="true"
-                                className="text-[11px] text-muted-foreground tabular-nums"
-                              >
-                                ({reviewedAssignments.length})
-                              </span>
-                            )}
-                          </span>
+                          <span>Đã chấm</span>
+                          {reviewedAssignments.length > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="text-xs text-muted-foreground tabular-nums"
+                            >
+                              ({reviewedAssignments.length})
+                            </span>
+                          )}
                         </TabsTrigger>
                       </TabsList>
                     </div>
@@ -2058,7 +2016,7 @@ export function LearnerDashboard({
                 </div>
               </Card>
 
-              <div className="flex min-w-0 flex-col lg:col-span-5">
+              <div className="flex min-w-0 flex-col">
                 <StudentDailyPlan
                   enrollment={enrollment}
                   summaryLoad={studySummaryLoad}

@@ -62,6 +62,7 @@ import {
   CardTitle,
 } from './components/ui/card';
 import { NativeSelect } from './components/ui/native-select';
+import { cn } from './lib/utils';
 import { Empty, Field, Heading, LoadState, Modal, Notice } from './ui';
 
 type StudentCatalog = Output<'/api/v1/student/catalog'>;
@@ -700,7 +701,7 @@ export function StudentCatalogPage({
     const paidRequestKind: 'standard' | 'upgrade' = hasExistingEnrollment ? 'upgrade' : 'standard';
 
     return (
-      <Card key={course.id} className="flex flex-col justify-between">
+      <Card key={course.id} className="flex h-full flex-col rounded-xl shadow-none">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-base">{course.title}</CardTitle>
@@ -736,7 +737,7 @@ export function StudentCatalogPage({
                 })`}
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-1 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             {(course.cefr_from || course.cefr_to) && (
               <Badge variant="outline">
@@ -781,7 +782,7 @@ export function StudentCatalogPage({
             {onboardingPolicies[course.onboarding_policy]}
           </p>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="mt-auto flex flex-wrap gap-2 border-t border-border/70 pt-3">
             {course.already_enrolled && course.active_enrollment_id ? (
               <>
                 <Button variant="outline" size="sm" className="rounded-xl font-medium" asChild>
@@ -883,16 +884,21 @@ export function StudentCatalogPage({
         }
       />
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Gợi ý giáo trình & bài bắt đầu theo trình độ</CardTitle>
-          <CardDescription>
+      <section
+        aria-label="Gợi ý giáo trình và bài bắt đầu theo trình độ"
+        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:flex-row lg:items-end lg:justify-between"
+      >
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h2 className="m-0 text-sm font-semibold text-foreground sm:text-base">
+            Gợi ý giáo trình &amp; bài bắt đầu theo trình độ
+          </h2>
+          <p className="m-0 text-xs leading-relaxed text-muted-foreground">
             {pceFramework
               ? `Đã đồng bộ mức ${pceFramework.entry_cefr} từ đánh giá đầu vào; bạn có thể chỉnh lại bên dưới.`
               : 'Chọn trình độ ước tính và mục tiêu học để lọc đúng giáo trình và bài học bắt đầu.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2">
+          </p>
+        </div>
+        <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:min-w-[440px]">
           <Field id="catalog-placement-level" label="Trình độ hiện tại">
             <NativeSelect
               id="catalog-placement-level"
@@ -925,8 +931,8 @@ export function StudentCatalogPage({
               ))}
             </NativeSelect>
           </Field>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {notice && <Notice>{notice}</Notice>}
 
@@ -938,7 +944,7 @@ export function StudentCatalogPage({
             !trialUsed && freeTrialCourses.length > 0 ? (
               <div
                 data-testid="catalog-trial-redirect-banner"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-learner-accent-soft px-4 py-3.5"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-learner-accent-soft px-4 py-3.5"
               >
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-semibold text-foreground">
@@ -972,7 +978,16 @@ export function StudentCatalogPage({
                       : 'Mỗi học viên được tặng 1 buổi học thử 1–1 miễn phí (0 ₫).'}
                   </span>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div
+                  className={cn(
+                    'grid gap-4',
+                    freeTrialCourses.length <= 1
+                      ? 'grid-cols-1'
+                      : freeTrialCourses.length === 2 || freeTrialCourses.length === 4
+                        ? 'grid-cols-1 md:grid-cols-2'
+                        : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3',
+                  )}
+                >
                   {freeTrialCourses.map(renderCourseCard)}
                 </div>
               </section>
@@ -989,7 +1004,16 @@ export function StudentCatalogPage({
                   </span>
                 )}
               </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div
+                className={cn(
+                  'grid gap-4',
+                  paidCourses.length <= 1
+                    ? 'grid-cols-1'
+                    : paidCourses.length === 2 || paidCourses.length === 4
+                      ? 'grid-cols-1 md:grid-cols-2'
+                      : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3',
+                )}
+              >
                 {paidCourses.map(renderCourseCard)}
               </div>
             </section>

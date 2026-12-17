@@ -167,7 +167,7 @@ function StudentDailyPlanContent({
   if (result.state === 'loading') {
     return (
       <Card
-        className="h-full justify-between gap-2.5 rounded-2xl bg-[color:var(--learner-surface-card)] p-3.5 shadow-none"
+        className="h-full justify-between gap-2.5 rounded-xl bg-[color:var(--learner-surface-card)] p-4 shadow-none sm:p-5"
         aria-busy="true"
       >
         <div className="flex flex-col gap-2.5">
@@ -184,7 +184,7 @@ function StudentDailyPlanContent({
 
   if (result.state === 'error') {
     return (
-      <Card className="flex flex-row flex-wrap items-center justify-between gap-2 rounded-2xl bg-[color:var(--learner-surface-card)] px-3.5 py-3 shadow-none">
+      <Card className="flex flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-[color:var(--learner-surface-card)] px-4 py-3.5 shadow-none sm:px-5">
         <span className="text-xs text-muted-foreground">
           Chưa tải được kế hoạch tự học hàng ngày.
         </span>
@@ -299,7 +299,7 @@ function StudentDailyPlanContent({
 
   return (
     <Card
-      className="h-full min-w-0 justify-between gap-3 rounded-2xl border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none"
+      className="h-full min-w-0 justify-between gap-3 rounded-xl border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none sm:p-5"
       data-testid="student-daily-plan"
     >
       <div className="flex min-w-0 flex-col gap-3">

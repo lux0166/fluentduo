@@ -674,7 +674,7 @@ export function StudentRoadmapHub({
       <section
         data-testid="roadmap-scoreboard"
         aria-label="Mục tiêu và năng lực hiện tại"
-        className="overflow-hidden rounded-2xl border border-border bg-[color:var(--learner-surface-card)]"
+        className="overflow-hidden rounded-xl border border-border bg-[color:var(--learner-surface-card)]"
       >
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:px-5 sm:py-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -825,7 +825,7 @@ export function StudentRoadmapHub({
           <section
             data-testid="roadmap-stages-section"
             aria-label="Các giai đoạn"
-            className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+            className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -1029,7 +1029,7 @@ export function StudentRoadmapHub({
                                   <span className="text-xs font-semibold text-foreground">
                                     Nội dung sẽ học trong chặng {stage.index}
                                   </span>
-                                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                                  <ul className="m-0 flex list-none flex-col divide-y divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card p-0">
                                     {stage.steps.map((step) => {
                                       const isNextStep = step.status === 'next';
                                       const isStepDone = step.status === 'completed';
@@ -1041,10 +1041,10 @@ export function StudentRoadmapHub({
                                         <li
                                           key={step.id}
                                           className={cn(
-                                            'flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5',
+                                            'flex flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 transition-colors',
                                             isNextStep
-                                              ? 'border-accent-brand/45 bg-accent-brand/[0.06]'
-                                              : 'border-border/80 bg-muted/25',
+                                              ? 'bg-accent-brand/[0.05]'
+                                              : 'bg-transparent',
                                           )}
                                         >
                                           <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -1123,10 +1123,10 @@ export function StudentRoadmapHub({
                               <div
                                 data-testid={`roadmap-stage-eval-checkpoint-${stage.index}`}
                                 className={cn(
-                                  'flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-dashed px-3 py-2.5',
+                                  'flex flex-wrap items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5',
                                   isCompleted
-                                    ? 'border-primary/35 bg-primary/5'
-                                    : 'border-border bg-muted/25',
+                                    ? 'border-primary/25 bg-primary/5'
+                                    : 'border-border/70 bg-muted/35',
                                 )}
                               >
                                 <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -1264,7 +1264,7 @@ export function StudentRoadmapHub({
             <section
               data-testid="roadmap-weaknesses-card"
               aria-label="Cần cải thiện"
-              className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+              className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
             >
               <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
                 Cần cải thiện
@@ -1307,7 +1307,7 @@ export function StudentRoadmapHub({
             <section
               data-testid="roadmap-progress-card"
               aria-label="Tiến bộ theo thời gian"
-              className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+              className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
@@ -1330,7 +1330,7 @@ export function StudentRoadmapHub({
                   compact
                 />
               ) : (
-                <div className="flex flex-1 flex-col justify-center rounded-xl border border-dashed border-border bg-muted/30 p-4">
+                <div className="flex flex-1 flex-col justify-center rounded-lg bg-muted/35 p-4">
                   <p className="m-0 text-sm leading-relaxed text-muted-foreground">
                     {timelinePoints.length === 1 && timelinePoints[0]
                       ? `Đã ghi nhận 1 mốc đánh giá (${timelinePoints[0].label}). Biểu đồ xu hướng sẽ hiển thị khi có từ 2 mốc trở lên.`
@@ -1342,17 +1342,17 @@ export function StudentRoadmapHub({
           </div>
         </div>
 
-        {/* Right Sticky Companion Column: Next Steps, 1-1 Session, Vocab & Weekly Rhythm */}
+        {/* Right Sticky Companion Column: Unified Hairline Panel for Next Steps, 1-1 Session, Vocab & Weekly Rhythm */}
         <aside
           aria-label="Hành động hôm nay và lớp 1–1"
-          className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4"
+          className="flex min-w-0 flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-[color:var(--learner-surface-card)] lg:sticky lg:top-4"
         >
           <section
             data-testid="roadmap-today-tasks"
             aria-label="Việc hôm nay"
-            className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+            className="flex min-w-0 flex-col gap-3 p-4 sm:p-5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
                 Bước tiếp theo hôm nay
               </h2>
@@ -1448,7 +1448,7 @@ export function StudentRoadmapHub({
           <section
             data-testid="roadmap-1v1-card"
             aria-label="Lớp 1–1 và bài tập"
-            className="flex min-w-0 flex-col gap-3.5 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+            className="flex min-w-0 flex-col gap-3.5 p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
@@ -1527,11 +1527,11 @@ export function StudentRoadmapHub({
               </div>
 
               {visibleAssignments.length > 0 ? (
-                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                <ul className="m-0 flex list-none flex-col divide-y divide-border/70 p-0">
                   {visibleAssignments.map((task) => (
                     <li
                       key={task.id}
-                      className="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-card px-3 py-2"
+                      className="flex items-center justify-between gap-2.5 py-2.5 first:pt-1 last:pb-0"
                     >
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className="truncate text-sm font-medium text-foreground">
@@ -1556,7 +1556,7 @@ export function StudentRoadmapHub({
           <section
             data-testid="roadmap-vocab-strip"
             aria-label="Ôn từ vựng"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] px-4 py-3.5 sm:px-5"
+            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <h2 className="m-0 text-sm font-semibold text-foreground">Ôn từ vựng</h2>
@@ -1581,7 +1581,7 @@ export function StudentRoadmapHub({
           <section
             data-testid="roadmap-weekly-rhythm"
             aria-label="Tuần này"
-            className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+            className="flex min-w-0 flex-col gap-3 p-4 sm:p-5"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">

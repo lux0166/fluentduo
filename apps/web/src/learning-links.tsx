@@ -27,7 +27,7 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
             ['/admin/lich-su', 'Nhật ký thay đổi'],
           ];
 
-  if (role === 'teacher') {
+  if (role === 'teacher' || role === 'student') {
     return (
       <nav
         className="learning-links mb-5 flex w-full flex-nowrap items-center gap-1 overflow-x-auto border-b border-border"

@@ -401,68 +401,62 @@ function Today({ enrollment }: { enrollment: Enrollment }) {
 
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="page-heading mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <div className="page-heading mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-[1.375rem]">
             Hôm nay
           </h1>
-          {result.state === 'ready' && (
-            <div
-              role="group"
-              aria-label="Góc nhìn tổng quan học tập"
-              className="inline-flex flex-wrap items-center gap-0.5"
-            >
-              {(
-                [
-                  ['overview', 'Tổng quan'],
-                  ['throughput', 'Nhịp độ'],
-                  ['insights', 'Phân tích'],
-                ] as const
-              ).map(([viewKey, viewLabel]) => {
-                const active = dashboardView === viewKey;
-                return (
-                  <button
-                    key={viewKey}
-                    type="button"
-                    aria-pressed={active}
-                    data-testid={`dashboard-view-${viewKey}`}
-                    onClick={() => setDashboardView(viewKey)}
-                    className="group -my-1.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full bg-transparent px-0.5 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span
-                      className={cn(
-                        'inline-flex h-8 items-center justify-center rounded-full px-3 text-xs font-semibold transition-colors',
-                        active
-                          ? 'bg-learner-teal-soft text-[color:var(--learner-accent-ink)]'
-                          : 'text-muted-foreground group-hover:bg-muted group-hover:text-foreground',
-                      )}
-                    >
-                      {viewLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <IconCalendar size={14} stroke={1.75} aria-hidden="true" />
+            <span>{fullDay(new Date())}</span>
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge
-            variant="outline"
-            className="h-8 rounded-xl px-2.5 text-xs font-medium"
-            icon={<IconCalendar size={14} stroke={1.75} aria-hidden="true" />}
-          >
-            {fullDay(new Date())}
-          </Badge>
+        <div className="flex flex-wrap items-center gap-2">
           <EnrollmentChangeActions
             enrollment={enrollment}
             size="sm"
-            buttonClassName="rounded-xl font-medium"
+            buttonClassName="rounded-lg font-medium"
           />
-          <Button variant="outline" size="sm" className="rounded-xl font-medium" asChild>
+          <Button variant="outline" size="sm" className="rounded-lg font-medium" asChild>
             <Link to="/student/khoa-hoc">Khóa học</Link>
           </Button>
         </div>
       </div>
+
+      {result.state === 'ready' && (
+        <div
+          role="group"
+          aria-label="Góc nhìn tổng quan học tập"
+          className="mb-4 flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-border"
+        >
+          {(
+            [
+              ['overview', 'Tổng quan'],
+              ['throughput', 'Nhịp độ'],
+              ['insights', 'Phân tích'],
+            ] as const
+          ).map(([viewKey, viewLabel]) => {
+            const active = dashboardView === viewKey;
+            return (
+              <button
+                key={viewKey}
+                type="button"
+                aria-pressed={active}
+                data-testid={`dashboard-view-${viewKey}`}
+                onClick={() => setDashboardView(viewKey)}
+                className={cn(
+                  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-none border-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                  active
+                    ? 'border-b-primary font-semibold text-foreground'
+                    : 'border-b-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {viewLabel}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {trialBooked && (
         <div className="mb-3" data-testid="trial-booked-notice">
           <Notice>

@@ -1110,6 +1110,32 @@ html[data-learner-theme='dark']
     align-items: center;
   }
 
+  [data-workspace-shell='learner'] .learning-links {
+    gap: 4px;
+    margin-bottom: 16px;
+  }
+
+  [data-workspace-shell='learner'] .learning-links a {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    padding: 8px 12px;
+  }
+
+  [data-workspace-shell='learner'] .learning-links a:hover {
+    background: transparent;
+    color: var(--foreground);
+  }
+
+  [data-workspace-shell='learner'] .learning-links a[aria-current='page'] {
+    background: transparent;
+    color: var(--foreground);
+    border-bottom-color: var(--primary);
+    font-weight: 600;
+  }
+
   @media (min-width: 960px) {
     .fleet-tracker-row {
       grid-template-columns:

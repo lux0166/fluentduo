@@ -222,11 +222,11 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
         <>
           {assignments.length > 0 && (
             <div
-              className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+              className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-3"
               role="group"
               aria-label="Tổng quan bài tập"
             >
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
+              <div className="flex flex-col justify-between gap-2 bg-[color:var(--learner-surface-card)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">Cần hoàn thành</span>
                   <IconClock
@@ -248,7 +248,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
+              <div className="flex flex-col justify-between gap-2 bg-[color:var(--learner-surface-card)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
                     Cần sửa / Chờ chấm
@@ -270,7 +270,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                 </div>
               </div>
 
-              <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 shadow-none">
+              <div className="flex flex-col justify-between gap-2 bg-[color:var(--learner-surface-card)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">Đã chấm</span>
                   <IconCircleCheck
@@ -295,9 +295,9 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
           <Card
             role="region"
             aria-label="Danh sách bài tập"
-            className="overflow-hidden rounded-3xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+            className="overflow-hidden rounded-xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
           >
-            <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+            <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
               {assignments.length > 0 && (
                 <div className="flex flex-col gap-3 border-b border-border/70 pb-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -392,7 +392,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
               {assignments.length === 0 ? (
                 <Empty>{copy.noAssignments}</Empty>
               ) : filtered.length === 0 ? (
-                <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border bg-muted/25 p-5">
+                <div className="flex flex-col items-start gap-3 rounded-lg bg-muted/35 p-4">
                   <p className="text-sm text-muted-foreground">
                     Không có bài tập nào khớp bộ lọc đang chọn.
                   </p>
@@ -409,18 +409,32 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                   </Button>
                 </div>
               ) : (
-                <div className="flex flex-col divide-y divide-border/70">
-                  {filtered.map((assignment) => (
-                    <AssignmentRowCard
-                      key={assignment.id}
-                      assignment={assignment}
-                      enrollment={enrollment}
-                      expanded={expandedId === assignment.id}
-                      onToggle={() =>
-                        setExpandedId((prev) => (prev === assignment.id ? null : assignment.id))
-                      }
-                    />
-                  ))}
+                <div className="flex flex-col">
+                  <div
+                    className="hidden border-b border-border/70 pb-2.5 min-[960px]:block"
+                    aria-hidden="true"
+                  >
+                    <div className="fleet-tracker-row text-xs font-medium text-muted-foreground">
+                      <span>Bài tập</span>
+                      <span>Kỹ năng &amp; khóa học</span>
+                      <span>Hạn nộp</span>
+                      <span>Trạng thái</span>
+                      <span className="min-w-[94px] text-right">Thao tác</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col divide-y divide-border/70">
+                    {filtered.map((assignment) => (
+                      <AssignmentRowCard
+                        key={assignment.id}
+                        assignment={assignment}
+                        enrollment={enrollment}
+                        expanded={expandedId === assignment.id}
+                        onToggle={() =>
+                          setExpandedId((prev) => (prev === assignment.id ? null : assignment.id))
+                        }
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
             </CardContent>
