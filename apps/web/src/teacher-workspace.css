@@ -2172,6 +2172,32 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 }
 
 /* Phase 2 Teacher Workspace Screens (Today, AI Jobs, History) */
+.teacher-workspace .learning-links {
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.teacher-workspace .learning-links a {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tw-muted);
+  padding: 8px 12px;
+}
+
+.teacher-workspace .learning-links a:hover {
+  background: transparent;
+  color: var(--tw-ink);
+}
+
+.teacher-workspace .learning-links a[aria-current='page'] {
+  background: transparent;
+  color: var(--tw-ink);
+  border-bottom-color: var(--tw-primary);
+  font-weight: 600;
+}
+
 .teacher-workspace .teacher-hub-page,
 .teacher-workspace .teacher-ai-page,
 .teacher-workspace .teacher-history-page {

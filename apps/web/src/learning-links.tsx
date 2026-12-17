@@ -40,10 +40,10 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
             end
             className={({ isActive }) =>
               cn(
-                'inline-flex min-h-11 items-center justify-center border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                'inline-flex min-h-11 items-center justify-center rounded-none border-0 border-b-2 bg-transparent px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                 isActive
-                  ? 'border-b-primary font-semibold text-foreground'
-                  : 'border-b-transparent text-muted-foreground hover:text-foreground',
+                  ? 'border-b-primary bg-transparent font-semibold text-foreground'
+                  : 'border-b-transparent bg-transparent text-muted-foreground hover:text-foreground',
               )
             }
           >

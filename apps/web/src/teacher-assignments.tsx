@@ -221,7 +221,7 @@ export function TeacherAssignments({ user }: { user: User }) {
                 <TabsTrigger
                   key={tab.value || 'all'}
                   value={tab.value || 'all'}
-                  className="border-x-0 border-t-0 border-b-2 px-3 py-2.5 text-sm font-medium data-[state=active]:border-x-0 data-[state=active]:border-t-0 data-[state=active]:border-b-primary"
+                  className="rounded-none border-x-0 border-t-0 border-b-2 px-3 py-2.5 text-sm font-medium focus-visible:ring-offset-0 focus-visible:ring-inset data-[state=active]:border-x-0 data-[state=active]:border-t-0 data-[state=active]:border-b-primary"
                 >
                   {tab.label}
                 </TabsTrigger>
