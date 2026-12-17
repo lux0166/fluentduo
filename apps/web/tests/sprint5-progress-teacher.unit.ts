@@ -671,6 +671,7 @@ test('formatRosterProgressMeta formats Wave 1 roster metrics accurately and omit
 });
 
 test('Teacher shell navigation exposes /teacher/de-thi and /teacher/de-thi/tao-de in overflow and Ctrl+K quick entries', () => {
+  assert.equal(isTeacherSecondaryNavPath('/teacher/de-thi'), true);
   assert.equal(isTeacherSecondaryNavPath('/teacher/de-thi/tao-de'), true);
   const allEntries = buildTeacherQuickEntries([], new Map(), 'đề thi');
   assert.ok(allEntries.some((entry) => entry.to === '/teacher/de-thi' && entry.label === 'Đề thi'));

@@ -375,27 +375,27 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
   await page.goto('/teacher/hoc-vien');
   await expect(page.getByRole('heading', { name: 'Học viên', exact: true })).toBeVisible();
 
-  const kpiGrid = page.getByRole('region', { name: 'Thống kê học viên', exact: true });
-  await expect(kpiGrid.getByText('Cần chú ý', { exact: true })).toBeVisible();
-  await expect(kpiGrid.locator('.teacher-kpi-card.is-warn strong')).toContainText('2');
+  const summaryRegion = page.getByRole('region', { name: 'Thống kê học viên', exact: true });
+  await expect(summaryRegion).toBeVisible();
+  await expect(summaryRegion.getByTestId('roster-at-risk-count')).toHaveText('2');
 
-  const radarFilters = page.getByRole('group', { name: 'Bộ lọc tín hiệu cần chú ý', exact: true });
-  await expect(radarFilters).toBeVisible();
-  for (const label of [
-    'Tất cả',
-    'Cần chú ý',
-    'Sắp hết buổi (≤2)',
-    'Chưa đặt >7 ngày',
-    'Bài quá hạn',
-    'Đến hạn đánh giá lại',
-  ]) {
-    const btn = radarFilters.getByRole('button', { name: label, exact: true });
-    await expect(btn).toBeVisible();
-    const box = await btn.boundingBox();
-    expect(box && box.height >= 44, `Filter pill >= 44px for ${label}`).toBe(true);
+  const categoryTabs = page.getByRole('tablist', { name: 'Phân loại học viên', exact: true });
+  await expect(categoryTabs).toBeVisible();
+  for (const tabName of [/^Đang dạy/, /^Đã kết thúc/, /^Tất cả/]) {
+    const tab = categoryTabs.getByRole('tab', { name: tabName });
+    await expect(tab).toBeVisible();
+    const box = await tab.boundingBox();
+    expect(box && box.height >= 44, `Roster tab >= 44px for ${tabName}`).toBe(true);
   }
 
+  const signalSelect = page.getByLabel('Lọc tín hiệu cần chú ý', { exact: true });
+  await expect(signalSelect).toBeVisible();
+  const selectBox = await signalSelect.boundingBox();
+  expect(selectBox && selectBox.height >= 44, 'Signal select >= 44px').toBe(true);
+
   const rosterSection = page.getByRole('region', { name: 'Danh sách học viên', exact: true });
+  // Default "Đang dạy" tab shows 3 active students (hides closed student Đỗ Hoàng Nam)
+  await expect(rosterSection.locator('.teacher-roster-row')).toHaveCount(3);
   await expect(rosterSection.locator('[data-risk-level]')).toHaveCount(2);
   await expect(rosterSection.getByText('Còn 1 buổi', { exact: true })).toBeVisible();
   await expect(rosterSection.getByText('10 ngày chưa đặt lịch', { exact: true })).toBeVisible();
@@ -403,23 +403,31 @@ test('phase 2 teacher roster radar, zero N+1 profile calls, FIFO grading queue, 
   await expect(rosterSection.getByText('2 bài quá hạn', { exact: true })).toBeVisible();
   await expect(rosterSection.getByText('Đến hạn đánh giá lại', { exact: true })).toBeVisible();
 
-  // Filter by each radar pill
-  await radarFilters.getByRole('button', { name: 'Sắp hết buổi (≤2)', exact: true }).click();
+  // "Đã kết thúc" tab isolates archived/closed students
+  await categoryTabs.getByRole('tab', { name: /^Đã kết thúc/ }).click();
+  await expect(rosterSection.locator('.teacher-roster-row')).toHaveCount(1);
+  await expect(rosterSection.getByText('Đỗ Hoàng Nam', { exact: true })).toBeVisible();
+
+  // "Tất cả" tab displays all 4 students and supports signal filtering
+  await categoryTabs.getByRole('tab', { name: /^Tất cả/ }).click();
+  await expect(rosterSection.locator('.teacher-roster-row')).toHaveCount(4);
+
+  await signalSelect.selectOption('low_credits');
   await expect(rosterSection.getByText('Nguyễn Minh Hà', { exact: true })).toBeVisible();
   await expect(rosterSection.getByText('Phạm Quốc Bảo', { exact: true })).toHaveCount(0);
 
-  await radarFilters.getByRole('button', { name: 'Chưa đặt >7 ngày', exact: true }).click();
+  await signalSelect.selectOption('unbooked_over_7d');
   await expect(rosterSection.getByText('Nguyễn Minh Hà', { exact: true })).toBeVisible();
   await expect(rosterSection.getByText('Lê Thảo Vy', { exact: true })).toHaveCount(0);
 
-  await radarFilters.getByRole('button', { name: 'Bài quá hạn', exact: true }).click();
+  await signalSelect.selectOption('overdue_assignments');
   await expect(rosterSection.getByText('Phạm Quốc Bảo', { exact: true })).toBeVisible();
   await expect(rosterSection.getByText('Nguyễn Minh Hà', { exact: true })).toHaveCount(0);
 
-  await radarFilters.getByRole('button', { name: 'Đến hạn đánh giá lại', exact: true }).click();
+  await signalSelect.selectOption('reassessment_due');
   await expect(rosterSection.getByText('Phạm Quốc Bảo', { exact: true })).toBeVisible();
 
-  await radarFilters.getByRole('button', { name: 'Tất cả', exact: true }).click();
+  await signalSelect.selectOption('all');
   await expect(rosterSection.locator('.teacher-roster-row')).toHaveCount(4);
 
   expect(rosterRequests).toBe(1);

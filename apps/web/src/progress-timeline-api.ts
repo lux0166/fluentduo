@@ -311,6 +311,7 @@ export function resolveCertificateEligibilitySummary(
 
 export const TEACHER_SECONDARY_NAV_PATHS = [
   '/teacher/hom-nay',
+  '/teacher/de-thi',
   '/teacher/de-thi/tao-de',
   '/teacher/lich-su-buoi-hoc',
   '/teacher/chat-luong',

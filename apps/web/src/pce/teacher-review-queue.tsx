@@ -13,6 +13,7 @@ import { Empty, Field, Heading, LoadState, Notice } from '../ui';
 import {
   AutoReleaseSwitch,
   collectPackageAssets,
+  isDisplayablePackageAsset,
   PcePackageAssetList,
   PceValidationStrip,
   Stage3PlanPreview,
@@ -80,6 +81,7 @@ function collectCitations(item: PceReviewQueueItem): DisplayCitation[] {
 
   for (const pkg of item.packages) {
     for (const entry of pkg.items) {
+      if (!isDisplayablePackageAsset(entry)) continue;
       const key = entry.content_index_id ?? entry.id;
       if (seen.has(key)) continue;
       seen.add(key);

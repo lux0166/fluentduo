@@ -10,6 +10,12 @@ import {
 } from '@tabler/icons-react';
 import { isSessionLogoutInProgress, listPath, request, useLoad } from './api';
 import type { Assignment, Enrollment, Output, User } from './api';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 import { useRealtimeStream } from './realtime';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
@@ -143,32 +149,35 @@ export function TeacherAssignments({ user }: { user: User }) {
     return qs ? '?' + qs : '';
   }, [skillFilter, enrollmentFilter]);
 
+  const hasSecondaryFilters = Boolean(skillFilter || enrollmentFilter);
+
   return (
-    <div className="teacher-assignments-page">
+    <div className="teacher-assignments-page flex flex-col gap-5">
       <Heading
         title="Bài tập"
         description="Theo dõi bài tập đã giao, chấm bài đã nộp và quản lý yêu cầu sửa bài."
         aside={
-          <div className="teacher-assignments-actions">
-            <Link className="button secondary" to={'/teacher/bai-tap/cham-lien-tiep' + filterQuery}>
-              Chấm liên tiếp
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to={'/teacher/bai-tap/cham-lien-tiep' + filterQuery}>Chấm liên tiếp</Link>
+            </Button>
             {activeEnrollments.length > 0 && (
               <>
-                <button
+                <Button
                   type="button"
-                  className="button secondary"
+                  variant="outline"
+                  size="sm"
                   onClick={() => {
                     setConfirmation('');
                     setAssignFromTemplateOpen(true);
                   }}
                 >
-                  <IconBook size={16} aria-hidden="true" />
+                  <IconBook data-icon="inline-start" aria-hidden="true" />
                   <span>Giao từ mẫu</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="button primary"
+                  size="sm"
                   onClick={() => {
                     setConfirmation('');
                     if (
@@ -184,9 +193,9 @@ export function TeacherAssignments({ user }: { user: User }) {
                     }
                   }}
                 >
-                  <IconPlus size={16} aria-hidden="true" />
+                  <IconPlus data-icon="inline-start" aria-hidden="true" />
                   <span>Giao bài tập</span>
-                </button>
+                </Button>
               </>
             )}
           </div>
@@ -195,180 +204,283 @@ export function TeacherAssignments({ user }: { user: User }) {
 
       {confirmation && <Notice>{confirmation}</Notice>}
 
-      <section className="panel" aria-label="Bộ lọc bài tập">
-        <div className="teacher-tab-strip" role="tablist" aria-label="Trạng thái bài nộp">
-          {STATE_TABS.map((tab) => (
-            <button
-              key={tab.value || 'all'}
-              type="button"
-              role="tab"
-              aria-selected={stateFilter === tab.value}
-              className={'teacher-tab-btn' + (stateFilter === tab.value ? ' is-active' : '')}
-              onClick={() => updateFilters({ state: tab.value })}
+      <div className="flex flex-col gap-4">
+        <div className="border-b border-border">
+          <Tabs
+            value={stateFilter || 'all'}
+            onValueChange={(value) =>
+              updateFilters({ state: (value === 'all' ? '' : value) as SubmissionStateFilter })
+            }
+          >
+            <TabsList
+              variant="line"
+              aria-label="Trạng thái bài nộp"
+              className="w-full justify-start overflow-x-auto p-0 sm:w-auto"
             >
-              {tab.label}
-            </button>
-          ))}
+              {STATE_TABS.map((tab) => (
+                <TabsTrigger
+                  key={tab.value || 'all'}
+                  value={tab.value || 'all'}
+                  className="border-x-0 border-t-0 border-b-2 px-3 py-2.5 text-sm font-medium data-[state=active]:border-x-0 data-[state=active]:border-t-0 data-[state=active]:border-b-primary"
+                >
+                  {tab.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
 
-        <div className="teacher-filter-bar teacher-filter-bar-compact">
-          <Field id="assign-filter-skill" label="Kỹ năng">
-            <select
-              id="assign-filter-skill"
-              value={skillFilter}
-              onChange={(event) => updateFilters({ skill: event.target.value as '' | Skill })}
-            >
-              <option value="">Tất cả kỹ năng</option>
-              {assessmentSkills.map((skill) => (
-                <option key={skill} value={skill}>
-                  {skillNames[skill]}
-                </option>
-              ))}
-            </select>
-          </Field>
+        <div
+          className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
+          role="group"
+          aria-label="Bộ lọc bài tập"
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="w-full sm:w-48">
+              <NativeSelect
+                id="assign-filter-skill"
+                aria-label="Kỹ năng"
+                value={skillFilter}
+                onChange={(event) => updateFilters({ skill: event.target.value as '' | Skill })}
+              >
+                <option value="">Tất cả kỹ năng</option>
+                {assessmentSkills.map((skill) => (
+                  <option key={skill} value={skill}>
+                    {skillNames[skill]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
 
-          <Field id="assign-filter-enrollment" label="Học viên / Hồ sơ">
-            <select
-              id="assign-filter-enrollment"
-              value={enrollmentFilter}
-              onChange={(event) => updateFilters({ enrollment: event.target.value })}
-            >
-              <option value="">Tất cả học viên</option>
-              {workspace.enrollments.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {resolveStudentName(
-                    row.student_id,
-                    workspace.studentNames,
-                    row.student_display_name,
-                  )}{' '}
-                  · {row.course_title_snapshot}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      </section>
+            <div className="w-full sm:w-64">
+              <NativeSelect
+                id="assign-filter-enrollment"
+                aria-label="Học viên / Hồ sơ"
+                value={enrollmentFilter}
+                onChange={(event) => updateFilters({ enrollment: event.target.value })}
+              >
+                <option value="">Tất cả học viên</option>
+                {workspace.enrollments.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {resolveStudentName(
+                      row.student_id,
+                      workspace.studentNames,
+                      row.student_display_name,
+                    )}{' '}
+                    · {row.course_title_snapshot}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
 
-      <section className="panel section-gap" aria-label="Danh sách bài tập">
-        <div className="panel-heading">
-          <h2>Danh sách bài tập</h2>
+            {hasSecondaryFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => updateFilters({ skill: '', enrollment: '' })}
+              >
+                Xóa bộ lọc
+              </Button>
+            )}
+          </div>
+
           {result.state === 'ready' && (
-            <span className="pill">{result.data.items.length} bài trong trang</span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {result.data.items.length} bài trong trang
+            </span>
           )}
         </div>
 
-        {result.state !== 'ready' ? (
-          <LoadState
-            {...(result.state === 'error' && { message: result.message, retry: reload })}
-          />
-        ) : result.data.items.length === 0 ? (
-          <Empty
-            action={
-              stateFilter || skillFilter || enrollmentFilter ? (
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => updateFilters({ state: '', skill: '', enrollment: '' })}
-                >
-                  Xóa bộ lọc
-                </button>
-              ) : undefined
-            }
+        <section
+          className="overflow-hidden rounded-xl border border-border bg-card"
+          aria-label="Danh sách bài tập"
+        >
+          <div
+            className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(124px,0.9fr)_minmax(120px,0.9fr)_auto] items-center gap-4 border-b border-border bg-muted/35 px-4 py-2.5 text-xs font-medium text-muted-foreground md:grid"
+            aria-hidden="true"
           >
-            Chưa có bài tập phù hợp với bộ lọc hiện tại.
-          </Empty>
-        ) : (
-          <>
-            {result.data.items.map((task) => {
-              const enrollment = enrollmentById.get(task.enrollment_id);
-              const studentName = enrollment
-                ? resolveStudentName(
-                    enrollment.student_id,
-                    workspace.studentNames,
-                    enrollment.student_display_name,
-                  )
-                : 'Học viên';
-              return (
-                <div className="flex flex-wrap items-center gap-2" key={task.id}>
-                  <Link
-                    className="list-row task-link min-w-0 flex-1"
-                    to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + task.enrollment_id}
-                  >
-                    {enrollment ? (
-                      <span className={'teacher-avatar tone-' + avatarTone(enrollment.student_id)}>
-                        {studentInitials(studentName)}
-                      </span>
-                    ) : (
-                      <span className="tile-icon">
-                        <IconClipboardText size={22} aria-hidden="true" />
-                      </span>
-                    )}
-                    <span className="row-copy">
-                      <strong>{task.title}</strong>
-                      <span>
-                        {studentName}
-                        {enrollment ? ' · ' + enrollment.course_title_snapshot : ''} ·{' '}
+            <span>Bài tập</span>
+            <span>Học viên &amp; khóa học</span>
+            <span>Hạn nộp</span>
+            <span>Trạng thái</span>
+            <span className="text-right">Thao tác</span>
+          </div>
+
+          {result.state !== 'ready' ? (
+            <div className="p-6">
+              <LoadState
+                {...(result.state === 'error' && { message: result.message, retry: reload })}
+              />
+            </div>
+          ) : result.data.items.length === 0 ? (
+            <div className="p-6">
+              <Empty
+                action={
+                  stateFilter || skillFilter || enrollmentFilter ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => updateFilters({ state: '', skill: '', enrollment: '' })}
+                    >
+                      Xóa bộ lọc
+                    </Button>
+                  ) : undefined
+                }
+              >
+                Chưa có bài tập phù hợp với bộ lọc hiện tại.
+              </Empty>
+            </div>
+          ) : (
+            <>
+              <div className="divide-y divide-border">
+                {result.data.items.map((task) => {
+                  const enrollment = enrollmentById.get(task.enrollment_id);
+                  const studentName = enrollment
+                    ? resolveStudentName(
+                        enrollment.student_id,
+                        workspace.studentNames,
+                        enrollment.student_display_name,
+                      )
+                    : 'Học viên';
+                  const detailHref =
+                    '/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + task.enrollment_id;
+
+                  return (
+                    <article
+                      key={task.id}
+                      className="grid grid-cols-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/35 md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(124px,0.9fr)_minmax(120px,0.9fr)_auto] md:gap-4"
+                    >
+                      {/* Col 1: Assignment title + skill */}
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <Link
+                          to={detailHref}
+                          className="task-link truncate text-sm font-semibold text-foreground hover:underline"
+                        >
+                          {task.title}
+                        </Link>
+                        {task.focus_skill && (
+                          <div>
+                            <Badge variant="outline" className="font-normal">
+                              {skillNames[task.focus_skill]}
+                            </Badge>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Col 2: Student + course */}
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {enrollment ? (
+                          <Avatar className="size-8 rounded-lg border-0">
+                            <AvatarFallback
+                              className={cn(
+                                'rounded-lg text-[11px] font-semibold',
+                                'tone-' + avatarTone(enrollment.student_id),
+                              )}
+                            >
+                              {studentInitials(studentName)}
+                            </AvatarFallback>
+                          </Avatar>
+                        ) : (
+                          <span className="tile-icon shrink-0">
+                            <IconClipboardText size={18} aria-hidden="true" />
+                          </span>
+                        )}
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-sm font-medium text-foreground">
+                            {studentName}
+                          </span>
+                          {enrollment && (
+                            <span className="truncate text-xs text-muted-foreground">
+                              {enrollment.course_title_snapshot}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Col 3: Deadline */}
+                      <div className="text-xs text-muted-foreground tabular-nums md:text-sm">
                         {assignmentDeadline(task)}
-                        {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
-                      </span>
-                    </span>
-                    <AssignmentState assignment={task} />
-                    <IconChevronRight size={19} aria-hidden="true" />
-                  </Link>
-                  {task.submission_state !== 'reviewed' && (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      aria-label={`Sửa / Gia hạn ${task.title}`}
-                      onClick={() => {
-                        setConfirmation('');
-                        setEditingTask(task);
-                      }}
-                    >
-                      <IconEdit size={15} aria-hidden="true" />
-                      <span>Sửa / Gia hạn</span>
-                    </button>
-                  )}
-                  {task.submission_state === 'not_submitted' && (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      aria-label={`Thu hồi ${task.title}`}
-                      onClick={() => {
-                        setConfirmation('');
-                        setDeletingTask(task);
-                      }}
-                    >
-                      <IconTrash size={15} aria-hidden="true" />
-                      <span>Thu hồi</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            <PageControls
-              label="Phân trang bài tập"
-              previous={
-                cursor
-                  ? () => {
-                      const prev = popCursor();
-                      changeCursor(prev);
-                    }
-                  : undefined
-              }
-              next={
-                result.data.next_cursor
-                  ? () => {
-                      const nextCursor = result.data.next_cursor ?? '';
-                      pushCursor(nextCursor);
-                      changeCursor(nextCursor);
-                    }
-                  : undefined
-              }
-            />
-          </>
-        )}
-      </section>
+                      </div>
+
+                      {/* Col 4: Submission state */}
+                      <div className="flex items-center">
+                        <AssignmentState assignment={task} />
+                      </div>
+
+                      {/* Col 5: Compact inline actions */}
+                      <div className="flex items-center justify-end gap-0.5">
+                        {task.submission_state !== 'reviewed' && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Sửa / Gia hạn ${task.title}`}
+                            title="Sửa / Gia hạn"
+                            onClick={() => {
+                              setConfirmation('');
+                              setEditingTask(task);
+                            }}
+                          >
+                            <IconEdit stroke={1.75} aria-hidden="true" />
+                          </Button>
+                        )}
+                        {task.submission_state === 'not_submitted' && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Thu hồi ${task.title}`}
+                            title="Thu hồi bài tập"
+                            onClick={() => {
+                              setConfirmation('');
+                              setDeletingTask(task);
+                            }}
+                          >
+                            <IconTrash stroke={1.75} aria-hidden="true" />
+                          </Button>
+                        )}
+                        <Button variant="ghost" size="icon" asChild>
+                          <Link
+                            to={detailHref}
+                            aria-label={`Mở bài tập ${task.title}`}
+                            title="Mở chi tiết bài tập"
+                          >
+                            <IconChevronRight stroke={1.75} aria-hidden="true" />
+                          </Link>
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              <div className="border-t border-border px-4 py-2">
+                <PageControls
+                  label="Phân trang bài tập"
+                  previous={
+                    cursor
+                      ? () => {
+                          const prev = popCursor();
+                          changeCursor(prev);
+                        }
+                      : undefined
+                  }
+                  next={
+                    result.data.next_cursor
+                      ? () => {
+                          const nextCursor = result.data.next_cursor ?? '';
+                          pushCursor(nextCursor);
+                          changeCursor(nextCursor);
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            </>
+          )}
+        </section>
+      </div>
 
       {pickingEnrollment && (
         <Modal title="Chọn hồ sơ để giao bài tập" close={() => setPickingEnrollment(false)}>

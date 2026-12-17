@@ -40,6 +40,7 @@ import {
   useTeacherTheme,
 } from './teacher-theme';
 import { getUserInitials } from './components/shell/user-initials';
+import { Separator } from './components/ui/separator';
 import {
   avatarTone,
   groupCoursesFromEnrollments,
@@ -542,16 +543,9 @@ export function TeacherShell({
           </nav>
 
           <div className="teacher-sidebar-extra">
+            <Separator className="my-1" />
             <div className="teacher-sidebar-section">
-              <NavLink
-                className="teacher-side-link"
-                to="/teacher/de-thi"
-                end
-                title={desktopCollapsed ? 'Đề thi' : undefined}
-              >
-                <IconFileText size={17} stroke={1.75} aria-hidden="true" />
-                <span className="teacher-side-label">Đề thi</span>
-              </NavLink>
+              <span className="teacher-nav-group-label">Công cụ</span>
               <NavLink
                 className="teacher-side-link"
                 to="/teacher/kiem-duyet-noi-dung"
@@ -631,6 +625,15 @@ export function TeacherShell({
                 </NavLink>
                 <NavLink
                   className="teacher-side-link"
+                  to="/teacher/de-thi"
+                  end
+                  title={desktopCollapsed ? 'Đề thi' : undefined}
+                >
+                  <IconFileText size={17} stroke={1.75} aria-hidden="true" />
+                  <span className="teacher-side-label">Đề thi</span>
+                </NavLink>
+                <NavLink
+                  className="teacher-side-link"
                   to="/teacher/de-thi/tao-de"
                   title={desktopCollapsed ? 'Tạo đề thi' : undefined}
                 >
@@ -707,9 +710,9 @@ export function TeacherShell({
               </div>
             </details>
 
-            {courses.length > 0 && (
+            {pathname === '/teacher' && courses.length > 0 && (
               <div className="teacher-sidebar-section teacher-course-section">
-                <span className="teacher-nav-group-label">Khóa học</span>
+                <span className="teacher-nav-group-label">Lọc lịch theo khóa</span>
                 <div className="teacher-course-list">
                   {courses.slice(0, 6).map((course) => {
                     const isActive = activeCourseFilter === course.courseTitle;

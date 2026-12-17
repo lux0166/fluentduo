@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
-import { IconChevronRight, IconClipboardText } from '@tabler/icons-react';
+import { IconChevronRight, IconClipboardText, IconPlus } from '@tabler/icons-react';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { collectPages, readStudentProfile, useLoad } from './api';
 import type { Assignment, Enrollment, User } from './api';
 import { skillNames } from './assessment-data';
@@ -35,9 +37,20 @@ import { TeacherEnrollmentEvaluationsPanel } from './pce/module-eval-panel';
 import { TeacherStudentInsights } from './teacher-student-insights';
 import { Empty, Heading, LoadState, Notice, TextLink } from './ui';
 
+type StudentFileSection = 'all' | 'roadmap' | 'assignments' | 'insights' | 'profile';
+
+const STUDENT_FILE_TABS: ReadonlyArray<{ value: StudentFileSection; label: string }> = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'roadmap', label: 'Lộ trình & Chặng' },
+  { value: 'assignments', label: 'Bài tập' },
+  { value: 'insights', label: 'Phân tích & Ngữ cảnh' },
+  { value: 'profile', label: 'Thông tin' },
+];
+
 function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User }) {
   const [assign, setAssign] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
+  const [activeSection, setActiveSection] = useState<StudentFileSection>('all');
   const [confirmation, setConfirmation] = useState('');
   const { result, reload } = useLoad(enrollment.id, async (signal) => {
     const [profile, tasks] = await Promise.all([
@@ -46,8 +59,18 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
     ]);
     return { profile, tasks };
   });
+  const canManageEnrollment =
+    user.roles.includes('teacher') &&
+    user.id === enrollment.mentor_id &&
+    user.id !== enrollment.student_id &&
+    enrollment.status !== 'closed';
+  const showProfile = !editingPlan && (activeSection === 'all' || activeSection === 'profile');
+  const showRoadmap = editingPlan || activeSection === 'all' || activeSection === 'roadmap';
+  const showInsights = !editingPlan && (activeSection === 'all' || activeSection === 'insights');
+  const showAssignments =
+    !editingPlan && (activeSection === 'all' || activeSection === 'assignments');
   return (
-    <>
+    <div className="flex flex-col gap-5">
       <Heading
         title="Hồ sơ học viên"
         description={
@@ -56,9 +79,9 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
             : undefined
         }
         aside={
-          <Link className="button secondary" to={'/teacher/danh-gia?ho-so=' + enrollment.id}>
-            Xem đánh giá năng lực
-          </Link>
+          <Button variant="outline" size="sm" asChild>
+            <Link to={'/teacher/danh-gia?ho-so=' + enrollment.id}>Xem đánh giá năng lực</Link>
+          </Button>
         }
       />
       {confirmation && <Notice>{confirmation}</Notice>}
@@ -76,91 +99,146 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
       {result.state !== 'ready' ? (
         <LoadState {...(result.state === 'error' && { message: result.message, retry: reload })} />
       ) : (
-        <>
+        <div className="flex flex-col gap-5">
           {!editingPlan && (
-            <section className="panel section-gap student-profile" aria-label="Thông tin học viên">
-              <h2>Thông tin học viên</h2>
+            <div className="border-b border-border">
+              <Tabs
+                value={activeSection}
+                onValueChange={(value) => setActiveSection(value as StudentFileSection)}
+              >
+                <TabsList
+                  variant="line"
+                  aria-label="Khu vực hồ sơ học viên"
+                  className="w-full justify-start overflow-x-auto p-0 sm:w-auto"
+                >
+                  {STUDENT_FILE_TABS.map((tab) => (
+                    <TabsTrigger
+                      key={tab.value}
+                      value={tab.value}
+                      className="border-x-0 border-t-0 border-b-2 px-3 py-2 text-sm font-medium data-[state=active]:border-x-0 data-[state=active]:border-t-0 data-[state=active]:border-b-primary"
+                    >
+                      <span>{tab.label}</span>
+                      {tab.value === 'assignments' && (
+                        <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                          ({result.data.tasks.length})
+                        </span>
+                      )}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
+
+          {showProfile && (
+            <section
+              className="student-profile rounded-xl border border-border bg-card p-5"
+              aria-label="Thông tin học viên"
+            >
+              <h2 className="mb-3 text-base font-semibold text-foreground">Thông tin học viên</h2>
               <StudentProfileDetails profile={result.data.profile} showContact={false} />
             </section>
           )}
-          <TeacherPlans
-            enrollment={enrollment}
-            user={user}
-            profile={result.data.profile}
-            onEditing={setEditingPlan}
-          />
-          {!editingPlan && (
-            <TeacherEnrollmentEvaluationsPanel
-              enrollmentId={enrollment.id}
-              canManage={
-                user.roles.includes('teacher') &&
-                user.id === enrollment.mentor_id &&
-                user.id !== enrollment.student_id &&
-                enrollment.status !== 'closed'
-              }
-            />
-          )}
-          {!editingPlan && (
-            <TeachingContext
-              enrollmentId={enrollment.id}
-              revision={enrollment.version}
-              sections={['assessment', 'recent_lessons', 'practice']}
-              title="Bản đồ tri thức, đánh giá & tự luyện AI"
-            />
-          )}
-          {!editingPlan && <TeacherStudentInsights enrollmentId={enrollment.id} />}
-          {!editingPlan && (
-            <section className="panel section-gap">
-              <div className="panel-heading">
-                <h2>Bài tập</h2>
-                {enrollment.status !== 'closed' && (
-                  <button className="button primary" onClick={() => setAssign(true)}>
-                    Giao bài tập
-                  </button>
-                )}
-              </div>
-              {result.data.tasks.length ? (
-                result.data.tasks.map((task) => (
-                  <Link
-                    className="list-row task-link"
-                    key={task.id}
-                    to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + enrollment.id}
-                  >
-                    <span className="tile-icon">
-                      <IconClipboardText size={23} aria-hidden="true" />
-                    </span>
-                    <span className="row-copy">
-                      <strong>{task.title}</strong>
-                      <span>
-                        {assignmentDeadline(task)}
-                        {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
-                      </span>
-                    </span>
-                    <AssignmentState assignment={task} />
-                    <IconChevronRight size={19} aria-hidden="true" />
-                  </Link>
-                ))
-              ) : (
-                <Empty>Chưa có bài tập cho học viên này. Chọn Giao bài tập để tạo bài mới.</Empty>
+
+          {showRoadmap && (
+            <div className="flex flex-col gap-5">
+              <TeacherPlans
+                enrollment={enrollment}
+                user={user}
+                profile={result.data.profile}
+                onEditing={setEditingPlan}
+              />
+              {!editingPlan && (
+                <TeacherEnrollmentEvaluationsPanel
+                  enrollmentId={enrollment.id}
+                  canManage={canManageEnrollment}
+                />
               )}
-            </section>
+            </div>
           )}
-        </>
+
+          {showInsights && (
+            <div className="flex flex-col gap-5">
+              <TeachingContext
+                enrollmentId={enrollment.id}
+                revision={enrollment.version}
+                sections={['assessment', 'recent_lessons', 'practice']}
+                title="Bản đồ tri thức, đánh giá & tự luyện AI"
+              />
+              <TeacherStudentInsights enrollmentId={enrollment.id} />
+            </div>
+          )}
+
+          {showAssignments && (
+            <div className="flex flex-col gap-5">
+              <section
+                className="overflow-hidden rounded-xl border border-border bg-card"
+                aria-label="Bài tập của học viên"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <h2 className="m-0 text-base font-semibold text-foreground">Bài tập</h2>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      ({result.data.tasks.length})
+                    </span>
+                  </div>
+                  {enrollment.status !== 'closed' && (
+                    <Button type="button" size="sm" onClick={() => setAssign(true)}>
+                      <IconPlus data-icon="inline-start" aria-hidden="true" />
+                      <span>Giao bài tập</span>
+                    </Button>
+                  )}
+                </div>
+                {result.data.tasks.length ? (
+                  <div className="divide-y divide-border">
+                    {result.data.tasks.map((task) => (
+                      <Link
+                        className="task-link flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-muted/35"
+                        key={task.id}
+                        to={'/teacher/hoc-vien/bai-tap/' + task.id + '?ho-so=' + enrollment.id}
+                      >
+                        <span className="tile-icon shrink-0">
+                          <IconClipboardText size={20} aria-hidden="true" />
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <strong className="truncate text-sm font-semibold text-foreground">
+                            {task.title}
+                          </strong>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {assignmentDeadline(task)}
+                            {task.focus_skill ? ' · ' + skillNames[task.focus_skill] : ''}
+                          </span>
+                        </span>
+                        <AssignmentState assignment={task} />
+                        <IconChevronRight
+                          size={18}
+                          className="shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-5">
+                    <Empty>
+                      Chưa có bài tập cho học viên này. Chọn Giao bài tập để tạo bài mới.
+                    </Empty>
+                  </div>
+                )}
+              </section>
+
+              {canManageEnrollment && (
+                <AiAssignmentSuggestionPanel
+                  enrollmentId={enrollment.id}
+                  onCreated={() => {
+                    reload();
+                  }}
+                />
+              )}
+            </div>
+          )}
+        </div>
       )}
-      {!editingPlan &&
-        user.roles.includes('teacher') &&
-        user.id === enrollment.mentor_id &&
-        user.id !== enrollment.student_id &&
-        enrollment.status !== 'closed' && (
-          <div className="section-gap">
-            <AiAssignmentSuggestionPanel
-              enrollmentId={enrollment.id}
-              onCreated={() => {
-                reload();
-              }}
-            />
-          </div>
-        )}
       {assign && (
         <AssignForm
           enrollmentId={enrollment.id}
@@ -172,7 +250,7 @@ function StudentFile({ enrollment, user }: { enrollment: Enrollment; user: User 
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 

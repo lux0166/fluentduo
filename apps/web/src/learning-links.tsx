@@ -27,6 +27,33 @@ export function LearningLinks({ role, enrollment }: { role: Role; enrollment: En
             ['/admin/lich-su', 'Nhật ký thay đổi'],
           ];
 
+  if (role === 'teacher') {
+    return (
+      <nav
+        className="learning-links mb-5 flex w-full flex-nowrap items-center gap-1 overflow-x-auto border-b border-border"
+        aria-label="Nội dung hồ sơ học"
+      >
+        {links.map(([path, label]) => (
+          <NavLink
+            key={path}
+            to={path + '?ho-so=' + enrollment.id}
+            end
+            className={({ isActive }) =>
+              cn(
+                'inline-flex min-h-11 items-center justify-center border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                isActive
+                  ? 'border-b-primary font-semibold text-foreground'
+                  : 'border-b-transparent text-muted-foreground hover:text-foreground',
+              )
+            }
+          >
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+    );
+  }
+
   return (
     <nav
       className={cn(

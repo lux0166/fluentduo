@@ -43,6 +43,12 @@ export interface PceDisplayAsset {
   streamUrl: string | null;
 }
 
+export function isDisplayablePackageAsset(entry: PcePackageItemView): boolean {
+  return Boolean(
+    entry.content_index_id || resolvePackageItemStreamUrl(entry) || resolvePackageItemMime(entry),
+  );
+}
+
 export function collectPackageAssets(
   items: readonly PcePackageItemView[],
   citations: readonly PceCitationView[] = [],
@@ -66,6 +72,7 @@ export function collectPackageAssets(
   }
 
   for (const entry of items) {
+    if (!isDisplayablePackageAsset(entry)) continue;
     const key = entry.content_index_id ?? entry.id;
     if (seen.has(key)) continue;
     seen.add(key);

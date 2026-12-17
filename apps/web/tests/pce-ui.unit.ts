@@ -52,7 +52,7 @@ import {
 } from '../src/pce/pce-data';
 import { resolveStudentGateDestination } from '../src/first-conversation-data';
 import { CompetencyReportView } from '../src/pce/competency-report-view';
-import { LessonPcePanelContent } from '../src/pce/lesson-pce-panel';
+import { collectPackageAssets, LessonPcePanelContent } from '../src/pce/lesson-pce-panel';
 import { StudentModuleEvalCard } from '../src/pce/module-eval-panel';
 import { PceCompetencyVisualizer, PceEntryExitSpider } from '../src/pce/pce-competency-radar';
 import { StudentRoadmapContent } from '../src/pce/student-roadmap-view';
@@ -1730,4 +1730,69 @@ test('StudentRoadmapContent renders real ai_live evaluation card on bento, opt-i
   assert.equal(bentoHtml.includes('pce-ai-brief '), false);
   assert.equal(bentoHtml.includes('pce-ai-tag'), false);
   assert.equal(optInWorkspaceHtml.includes('pce-ai-tag'), false);
+});
+
+test('collectPackageAssets excludes raw Stage 5 question items without media/content_index_id and keeps real assets', () => {
+  const assets = collectPackageAssets([
+    {
+      id: 'item-q1',
+      content_index_id: null,
+      item_order: 1,
+      item_kind: 'mcq',
+      source_origin: 'generated',
+      title: null,
+      source_kind: null,
+      cefr_level: null,
+      license: null,
+      mime_type: null,
+      stream_url: null,
+      payload: { prompt: 'Choose the right tense' },
+    },
+    {
+      id: 'item-q2',
+      content_index_id: null,
+      item_order: 2,
+      item_kind: 'speaking_prompt',
+      source_origin: 'generated',
+      title: null,
+      source_kind: null,
+      cefr_level: null,
+      license: null,
+      mime_type: null,
+      stream_url: null,
+      payload: { prompt: 'Describe your routine' },
+    },
+    {
+      id: 'item-q3',
+      content_index_id: null,
+      item_order: 3,
+      item_kind: 'short_answer',
+      source_origin: 'generated',
+      title: null,
+      source_kind: null,
+      cefr_level: null,
+      license: null,
+      mime_type: null,
+      stream_url: null,
+      payload: { prompt: 'Write one sentence' },
+    },
+    {
+      id: 'item-audio',
+      content_index_id: 'asset-real-1',
+      item_order: 4,
+      item_kind: 'audio',
+      source_origin: 'retrieved',
+      title: 'Listening Dialogue A2',
+      source_kind: 'r2_asset',
+      cefr_level: 'A2',
+      license: 'CC-BY-4.0',
+      mime_type: 'audio/mpeg',
+      stream_url: '/api/v1/pce/content-assets/asset-real-1/stream',
+      payload: {},
+    },
+  ]);
+
+  assert.equal(assets.length, 1);
+  assert.equal(assets[0]?.title, 'Listening Dialogue A2');
+  assert.equal(assets[0]?.streamUrl, '/api/v1/pce/content-assets/asset-real-1/stream');
 });

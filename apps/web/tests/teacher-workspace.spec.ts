@@ -1367,6 +1367,7 @@ test('phase 1 & phase 2 teacher workspace screens, filters, popover actions, and
   await page.goto('/teacher/hoc-vien');
   await expect(page.getByRole('heading', { name: 'Học viên', exact: true })).toBeVisible();
   await expect(page.getByText('Nguyễn Minh Hà', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /^Đã kết thúc/ }).click();
   await expect(page.getByText('Phạm Quốc Bảo', { exact: true })).toBeVisible();
 
   // 4. Assignments inbox (/teacher/bai-tap)

@@ -414,14 +414,14 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 .teacher-workspace .teacher-brand-card {
   flex: 1;
   min-width: 0;
-  min-height: 46px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
   border-radius: 10px;
-  background: var(--tw-surface);
-  border: 1px solid var(--fd-color-line);
+  background: transparent;
+  border: 1px solid transparent;
   color: var(--tw-ink);
   transition:
     background-color var(--fd-duration-press) var(--fd-ease-out),
@@ -721,19 +721,23 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
 }
 
 .teacher-workspace .teacher-sidebar-profile {
-  min-height: 48px;
+  min-height: 46px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border-radius: 10px;
-  background: var(--tw-surface);
-  border: 1px solid var(--fd-color-line);
+  background: transparent;
+  border: 1px solid transparent;
   color: var(--tw-ink);
+  transition:
+    background-color var(--fd-duration-press) var(--fd-ease-out),
+    border-color var(--fd-duration-press) var(--fd-ease-out);
 }
 
 .teacher-workspace .teacher-sidebar-profile[aria-current='page'] {
-  border-color: var(--tw-border-strong);
+  background: var(--tw-surface);
+  border-color: var(--tw-border-soft);
   box-shadow: 0 1px 2px rgb(17 19 24 / 0.05);
 }
 
@@ -2167,10 +2171,8 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   color: var(--tw-muted);
 }
 
-/* Phase 2 Teacher Workspace Screens (Today, Roster, Assignments, AI Jobs, History) */
+/* Phase 2 Teacher Workspace Screens (Today, AI Jobs, History) */
 .teacher-workspace .teacher-hub-page,
-.teacher-workspace .teacher-roster-page,
-.teacher-workspace .teacher-assignments-page,
 .teacher-workspace .teacher-ai-page,
 .teacher-workspace .teacher-history-page {
   display: grid;
@@ -2328,8 +2330,7 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   min-height: 44px;
 }
 
-.teacher-workspace .teacher-hub-row,
-.teacher-workspace .teacher-roster-row {
+.teacher-workspace .teacher-hub-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2339,30 +2340,20 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   flex-wrap: wrap;
 }
 
-.teacher-workspace .teacher-hub-row .row-copy,
-.teacher-workspace .teacher-roster-row .row-copy {
+.teacher-workspace .teacher-hub-row .row-copy {
   flex: 1 1 220px;
   min-width: 0;
 }
 
-.teacher-workspace .teacher-hub-actions,
-.teacher-workspace .teacher-roster-actions {
+.teacher-workspace .teacher-hub-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.teacher-workspace .teacher-hub-actions .button,
-.teacher-workspace .teacher-roster-actions .button {
+.teacher-workspace .teacher-hub-actions .button {
   min-height: 44px;
-}
-
-.teacher-workspace .teacher-roster-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
 }
 
 /* Hover states */
@@ -2658,8 +2649,7 @@ html[data-teacher-theme='dark'] [data-workspace-shell='teacher'] {
   .teacher-workspace .teacher-filter-bar {
     grid-template-columns: minmax(0, 1fr);
   }
-  .teacher-workspace .teacher-hub-actions,
-  .teacher-workspace .teacher-roster-actions {
+  .teacher-workspace .teacher-hub-actions {
     width: 100%;
   }
   .teacher-workspace .shell-header.teacher-topbar {
