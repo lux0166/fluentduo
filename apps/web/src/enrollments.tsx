@@ -164,6 +164,36 @@ export function resolveEnrollmentSelectionNavigation(input: {
   return { kind: 'set-params', params: next };
 }
 
+export function isComplimentaryTrialEnrollment(
+  row: Pick<Enrollment, 'agreed_price_vnd' | 'package_units_snapshot'>,
+): boolean {
+  return row.agreed_price_vnd === 0 && row.package_units_snapshot <= 2;
+}
+
+export function pickPreferredStudentEnrollment(
+  items: readonly Enrollment[],
+): Enrollment | undefined {
+  return (
+    items.find((row) => row.status === 'active' && !isComplimentaryTrialEnrollment(row)) ??
+    items.find((row) => row.status === 'active') ??
+    items.find((row) => !isComplimentaryTrialEnrollment(row)) ??
+    items[0]
+  );
+}
+
+export function resolveStudentSwitcherEnrollments(
+  items: readonly Enrollment[],
+  current: Enrollment | undefined,
+): Enrollment[] {
+  const hasActivePaid = items.some(
+    (row) => row.status === 'active' && !isComplimentaryTrialEnrollment(row),
+  );
+  if (hasActivePaid && (!current || !isComplimentaryTrialEnrollment(current))) {
+    return items.filter((row) => !isComplimentaryTrialEnrollment(row));
+  }
+  return [...items];
+}
+
 export function EnrollmentArea({
   scope,
   heading,
@@ -187,6 +217,7 @@ export function EnrollmentArea({
   const [updates, setUpdates] = useState<{ scope: string; rows: Record<string, Enrollment> }>();
   const admin = scope.startsWith('admin:');
   const teacher = scope.startsWith('teacher:');
+  const student = scope.startsWith('student:');
   const workspace = useTeacherWorkspace();
   const reuseWorkspace = teacher && workspace.inShell;
   const selected = params.get('ho-so');
@@ -244,7 +275,9 @@ export function EnrollmentArea({
   const defaultEnrollment = findDefault
     ? ((active.result.state === 'ready' ? active.result.data?.items[0] : undefined) ??
       (active.result.state === 'loading' ? undefined : page?.items[0]))
-    : (firstActive ?? page?.items[0]);
+    : student
+      ? pickPreferredStudentEnrollment(page?.items ?? [])
+      : (firstActive ?? page?.items[0]);
   const row = selected
     ? detail.result.state === 'ready'
       ? detail.result.data
@@ -253,6 +286,7 @@ export function EnrollmentArea({
   const current = row ? withLatest(row) : undefined;
   const items = page?.items.map(withLatest) ?? [];
   if (current && !items.some((item) => item.id === current.id)) items.unshift(current);
+  const switcherItems = student ? resolveStudentSwitcherEnrollments(items, current) : items;
   const teacherStudentIds =
     teacher && !reuseWorkspace && items.length > 1
       ? [
@@ -306,6 +340,26 @@ export function EnrollmentArea({
           : undefined;
   const loadingDefault = !selected && findDefault && active.result.state === 'loading';
 
+  function handleEnrollmentChange(selectedEnrollmentId: string) {
+    const target = resolveEnrollmentSelectionNavigation({
+      scope,
+      selectedEnrollmentId,
+      routePathname: location.pathname,
+      routeParams: params,
+      resetParamsOnEnrollmentChange,
+      browserLocation:
+        typeof window !== 'undefined'
+          ? { pathname: window.location.pathname, search: window.location.search }
+          : undefined,
+      syncedWithBrowserHistory: syncedWithBrowserHistoryRef.current,
+    });
+    if (target.kind === 'set-params') {
+      setParams(target.params);
+    } else if (target.kind === 'navigate') {
+      navigate({ pathname: target.pathname, search: target.search });
+    }
+  }
+
   return (
     <>
       {!current && heading && (
@@ -315,96 +369,114 @@ export function EnrollmentArea({
           {...(heading.hint !== undefined && { hint: heading.hint })}
         />
       )}
-      {(admin || (items.length > 0 && (items.length > 1 || !current))) && (
-        <div className="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3.5">
-          {admin && (
-            <form
-              className="flex min-w-0 flex-1 flex-wrap items-end gap-2"
-              key={query}
-              onSubmit={(event) => {
-                event.preventDefault();
-                const fields = new FormData(event.currentTarget);
-                browse(String(fields.get('query') ?? '').trim(), '');
-              }}
+      {student
+        ? switcherItems.length > 0 &&
+          (switcherItems.length > 1 || !current) && (
+            <div
+              data-testid="student-course-switcher"
+              className="mb-3 flex flex-wrap items-center justify-end gap-2"
             >
-              <div className="min-w-[200px] flex-1">
-                <Field id="enrollment-query" label="Tìm theo tên học viên hoặc mã hồ sơ">
-                  <Input
-                    id="enrollment-query"
-                    name="query"
-                    type="search"
-                    maxLength={120}
-                    defaultValue={query}
-                    placeholder="Tên học viên hoặc mã…"
-                  />
-                </Field>
-              </div>
-              <Button variant="outline" type="submit">
-                <IconSearch data-icon="inline-start" stroke={1.75} aria-hidden="true" />
-                Tìm hồ sơ
-              </Button>
-            </form>
-          )}
-          {items.length > 0 && (items.length > 1 || !current || admin) && (
-            <div className="min-w-[240px] flex-1">
-              <Field id="enrollment" label="Hồ sơ học">
-                <NativeSelect
-                  id="enrollment"
-                  value={current?.id ?? ''}
-                  onChange={(event) => {
-                    const target = resolveEnrollmentSelectionNavigation({
-                      scope,
-                      selectedEnrollmentId: event.target.value,
-                      routePathname: location.pathname,
-                      routeParams: params,
-                      resetParamsOnEnrollmentChange,
-                      browserLocation:
-                        typeof window !== 'undefined'
-                          ? { pathname: window.location.pathname, search: window.location.search }
-                          : undefined,
-                      syncedWithBrowserHistory: syncedWithBrowserHistoryRef.current,
-                    });
-                    if (target.kind === 'set-params') {
-                      setParams(target.params);
-                    } else if (target.kind === 'navigate') {
-                      navigate({ pathname: target.pathname, search: target.search });
-                    }
+              <span aria-hidden="true" className="text-xs font-medium text-muted-foreground">
+                Khóa đang học
+              </span>
+              <NativeSelect
+                id="enrollment"
+                aria-label="Hồ sơ học"
+                value={current?.id ?? ''}
+                className="min-h-11 w-auto max-w-full rounded-full border-border/80 bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs sm:max-w-[340px]"
+                onChange={(event) => handleEnrollmentChange(event.target.value)}
+              >
+                {!current && (
+                  <option value="" disabled>
+                    Chọn khóa học
+                  </option>
+                )}
+                {switcherItems.map((item) => {
+                  const statusSuffix =
+                    item.status !== 'active'
+                      ? ' (' + enrollmentStatusLabels[item.status] + ')'
+                      : '';
+                  return (
+                    <option key={item.id} value={item.id}>
+                      {item.course_title_snapshot + statusSuffix}
+                    </option>
+                  );
+                })}
+              </NativeSelect>
+            </div>
+          )
+        : (admin || (items.length > 0 && (items.length > 1 || !current))) && (
+            <div className="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3.5">
+              {admin && (
+                <form
+                  className="flex min-w-0 flex-1 flex-wrap items-end gap-2"
+                  key={query}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const fields = new FormData(event.currentTarget);
+                    browse(String(fields.get('query') ?? '').trim(), '');
                   }}
                 >
-                  {!current && (
-                    <option value="" disabled>
-                      Chọn hồ sơ học
-                    </option>
-                  )}
-                  {items.map((item) => {
-                    const statusSuffix =
-                      item.status !== 'active'
-                        ? ' (' + enrollmentStatusLabels[item.status] + ')'
-                        : '';
-                    return (
-                      <option key={item.id} value={item.id}>
-                        {admin
-                          ? [item.student_display_name, item.course_title_snapshot, item.id]
-                              .filter(Boolean)
-                              .join(' - ')
-                          : teacher
-                            ? [
-                                teacherStudentNames?.get(item.student_id) ??
-                                  item.student_display_name,
-                                item.course_title_snapshot,
-                              ]
-                                .filter(Boolean)
-                                .join(' - ') + statusSuffix
-                            : item.course_title_snapshot + statusSuffix}
-                      </option>
-                    );
-                  })}
-                </NativeSelect>
-              </Field>
+                  <div className="min-w-[200px] flex-1">
+                    <Field id="enrollment-query" label="Tìm theo tên học viên hoặc mã hồ sơ">
+                      <Input
+                        id="enrollment-query"
+                        name="query"
+                        type="search"
+                        maxLength={120}
+                        defaultValue={query}
+                        placeholder="Tên học viên hoặc mã…"
+                      />
+                    </Field>
+                  </div>
+                  <Button variant="outline" type="submit">
+                    <IconSearch data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                    Tìm hồ sơ
+                  </Button>
+                </form>
+              )}
+              {items.length > 0 && (items.length > 1 || !current || admin) && (
+                <div className="min-w-[240px] flex-1">
+                  <Field id="enrollment" label="Hồ sơ học">
+                    <NativeSelect
+                      id="enrollment"
+                      value={current?.id ?? ''}
+                      onChange={(event) => handleEnrollmentChange(event.target.value)}
+                    >
+                      {!current && (
+                        <option value="" disabled>
+                          Chọn hồ sơ học
+                        </option>
+                      )}
+                      {items.map((item) => {
+                        const statusSuffix =
+                          item.status !== 'active'
+                            ? ' (' + enrollmentStatusLabels[item.status] + ')'
+                            : '';
+                        return (
+                          <option key={item.id} value={item.id}>
+                            {admin
+                              ? [item.student_display_name, item.course_title_snapshot, item.id]
+                                  .filter(Boolean)
+                                  .join(' - ')
+                              : teacher
+                                ? [
+                                    teacherStudentNames?.get(item.student_id) ??
+                                      item.student_display_name,
+                                    item.course_title_snapshot,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' - ') + statusSuffix
+                                : item.course_title_snapshot + statusSuffix}
+                          </option>
+                        );
+                      })}
+                    </NativeSelect>
+                  </Field>
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
       {admin && query && page?.items.length === 0 && (
         <div className="mb-4">
           <Empty>Không có hồ sơ phù hợp với tìm kiếm.</Empty>

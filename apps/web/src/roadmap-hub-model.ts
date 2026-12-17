@@ -54,6 +54,16 @@ export interface RoadmapScoreboardModel {
   skills: readonly RoadmapSkillCell[];
 }
 
+export interface RoadmapStageStep {
+  id: string;
+  index: number;
+  title: string;
+  kind: 'lesson' | 'topic' | 'objective';
+  status: 'completed' | 'next' | 'upcoming';
+  skill: RoadmapSkillKey | null;
+  skillLabel: string | null;
+}
+
 export interface RoadmapStageCard {
   index: number;
   id: string;
@@ -67,6 +77,11 @@ export interface RoadmapStageCard {
   targetPercent: number | null;
   skillsLabel: string | null;
   outcomeLabel: string | null;
+  focusSkills: readonly { key: RoadmapSkillKey | null; label: string }[];
+  primarySkill: RoadmapSkillKey | null;
+  steps: readonly RoadmapStageStep[];
+  objectives: readonly string[];
+  isPreviewOnly: boolean;
 }
 
 export interface RoadmapStageProgressModel {
@@ -465,9 +480,34 @@ export function buildRoadmapStages(input: BuildRoadmapStagesInput): RoadmapStage
         ? extractOutlineGapScore(effectiveOutline, pceProfile)
         : null;
 
-      const focusSkills = outline?.focus_skills ?? milestone?.focus_skills ?? [];
+      const focusSkillsRaw = outline?.focus_skills ?? milestone?.focus_skills ?? [];
+      const focusSkills = focusSkillsRaw.map((raw) => {
+        const key = asRoadmapSkill(raw);
+        return { key, label: formatPceSkill(raw) };
+      });
       const skillsLabel =
-        focusSkills.length > 0 ? focusSkills.slice(0, 2).map(formatPceSkill).join(', ') : null;
+        focusSkills.length > 0
+          ? focusSkills
+              .slice(0, 2)
+              .map((s) => s.label)
+              .join(', ')
+          : null;
+
+      const rawObjectives =
+        mod && mod.learning_objectives.length > 0
+          ? mod.learning_objectives
+          : (outline?.learning_objectives ?? []);
+      const objectives: string[] = [];
+      const seenObjectives = new Set<string>();
+      for (const rawObj of rawObjectives) {
+        const clean = sanitizeRoadmapCopy(rawObj, contexts);
+        if (!clean) continue;
+        const key = normalizeCompareKey(clean);
+        if (!key || seenObjectives.has(key)) continue;
+        seenObjectives.add(key);
+        objectives.push(clean);
+        if (objectives.length >= 3) break;
+      }
 
       const rawOutcome =
         milestone?.key_outcome ??
@@ -475,6 +515,102 @@ export function buildRoadmapStages(input: BuildRoadmapStagesInput): RoadmapStage
         outline?.learning_objectives?.[0] ??
         null;
       const outcomeLabel = rawOutcome ? sanitizeRoadmapCopy(rawOutcome, contexts) || null : null;
+
+      const rawTopics = mod && mod.topics.length > 0 ? mod.topics : (outline?.topics ?? []);
+      const humanizedTopics: Array<{ label: string; skill: RoadmapSkillKey | null }> = [];
+      const seenTopics = new Set<string>();
+      for (const rawTopic of rawTopics) {
+        const parsed = humanizeWeakTopic(rawTopic);
+        if (!parsed || !parsed.label) continue;
+        const key = normalizeCompareKey(parsed.label);
+        if (!key || seenTopics.has(key)) continue;
+        seenTopics.add(key);
+        humanizedTopics.push(parsed);
+      }
+
+      const primarySkill: RoadmapSkillKey | null =
+        focusSkills.find((s) => s.key !== null)?.key ??
+        humanizedTopics.find((t) => t.skill !== null)?.skill ??
+        null;
+
+      const steps: RoadmapStageStep[] = [];
+      if (mod && mod.lessons.length > 0) {
+        const sortedLessons = [...mod.lessons].sort((a, b) => a.lesson_index - b.lesson_index);
+        let assignedNext = false;
+        sortedLessons.forEach((lesson, lessonPos) => {
+          const cleanLessonTitle = sanitizeRoadmapCopy(lesson.title, contexts) || lesson.title;
+          const isLessonDone = state === 'completed' || lesson.status === 'delivered';
+          let stepStatus: RoadmapStageStep['status'] = 'upcoming';
+          if (isLessonDone) {
+            stepStatus = 'completed';
+          } else if (state === 'current' && !assignedNext) {
+            stepStatus = 'next';
+            assignedNext = true;
+          }
+          const matchedSkill =
+            focusSkills[lessonPos % Math.max(1, focusSkills.length)]?.key ?? primarySkill;
+          steps.push({
+            id: lesson.id,
+            index: lesson.lesson_index || lessonPos + 1,
+            title: cleanLessonTitle,
+            kind: 'lesson',
+            status: stepStatus,
+            skill: matchedSkill,
+            skillLabel: matchedSkill ? ROADMAP_SKILL_LABELS[matchedSkill] : null,
+          });
+        });
+      } else {
+        const stepCandidates: Array<{
+          title: string;
+          kind: 'topic' | 'objective';
+          skill: RoadmapSkillKey | null;
+        }> = [];
+        const seenStepKeys = new Set<string>();
+        for (const topic of humanizedTopics) {
+          const key = normalizeCompareKey(topic.label);
+          if (!key || seenStepKeys.has(key)) continue;
+          seenStepKeys.add(key);
+          stepCandidates.push({
+            title: topic.label,
+            kind: 'topic',
+            skill: topic.skill ?? primarySkill,
+          });
+        }
+        if (stepCandidates.length < 2) {
+          for (const obj of objectives) {
+            const key = normalizeCompareKey(obj);
+            if (!key || seenStepKeys.has(key)) continue;
+            seenStepKeys.add(key);
+            stepCandidates.push({
+              title: obj,
+              kind: 'objective',
+              skill: primarySkill,
+            });
+            if (stepCandidates.length >= 4) break;
+          }
+        }
+        stepCandidates.slice(0, 5).forEach((candidate, idx) => {
+          const stepSkill =
+            candidate.skill ??
+            focusSkills[idx % Math.max(1, focusSkills.length)]?.key ??
+            primarySkill;
+          const stepStatus: RoadmapStageStep['status'] =
+            state === 'completed'
+              ? 'completed'
+              : state === 'current' && idx === 0
+                ? 'next'
+                : 'upcoming';
+          steps.push({
+            id: `stage-${moduleIndex}-step-${idx + 1}`,
+            index: idx + 1,
+            title: candidate.title,
+            kind: candidate.kind,
+            status: stepStatus,
+            skill: stepSkill,
+            skillLabel: stepSkill ? ROADMAP_SKILL_LABELS[stepSkill] : null,
+          });
+        });
+      }
 
       return {
         index: moduleIndex,
@@ -489,6 +625,11 @@ export function buildRoadmapStages(input: BuildRoadmapStagesInput): RoadmapStage
         targetPercent,
         skillsLabel,
         outcomeLabel,
+        focusSkills,
+        primarySkill,
+        steps,
+        objectives,
+        isPreviewOnly: !mod,
       };
     });
 
@@ -609,6 +750,21 @@ export function buildRoadmapStages(input: BuildRoadmapStagesInput): RoadmapStage
         targetPercent,
         skillsLabel: formatPceSkill(item.skill),
         outcomeLabel,
+        focusSkills: [{ key: sk, label: formatPceSkill(item.skill) }],
+        primarySkill: sk,
+        steps: [
+          {
+            id: `${item.id}-step-1`,
+            index: 1,
+            title,
+            kind: 'objective',
+            status: state === 'completed' ? 'completed' : state === 'current' ? 'next' : 'upcoming',
+            skill: sk,
+            skillLabel: sk ? ROADMAP_SKILL_LABELS[sk] : null,
+          },
+        ],
+        objectives: [],
+        isPreviewOnly: false,
       };
     });
 
@@ -649,10 +805,12 @@ export function buildRoadmapStages(input: BuildRoadmapStagesInput): RoadmapStage
           : 'upcoming';
       const dateLabel =
         goal.target_date && isCalendarDate(goal.target_date) ? stageDate(goal.target_date) : null;
+      const goalSkill = asRoadmapSkill(goal.skill);
+      const goalTitle = stripModulePrefix(goal.objective);
       return {
         index: goal.sequence_no ?? pos + 1,
         id: goal.id,
-        title: stripModulePrefix(goal.objective),
+        title: goalTitle,
         targetCefr: null,
         lessonsCount: null,
         weekRangeLabel: dateLabel,
@@ -663,6 +821,21 @@ export function buildRoadmapStages(input: BuildRoadmapStagesInput): RoadmapStage
         targetPercent: null,
         skillsLabel: formatPceSkill(goal.skill),
         outcomeLabel: dateLabel ? `Hạn ${dateLabel}` : null,
+        focusSkills: [{ key: goalSkill, label: formatPceSkill(goal.skill) }],
+        primarySkill: goalSkill,
+        steps: [
+          {
+            id: `${goal.id}-step-1`,
+            index: 1,
+            title: goalTitle,
+            kind: 'objective',
+            status: state === 'completed' ? 'completed' : state === 'current' ? 'next' : 'upcoming',
+            skill: goalSkill,
+            skillLabel: goalSkill ? ROADMAP_SKILL_LABELS[goalSkill] : null,
+          },
+        ],
+        objectives: [],
+        isPreviewOnly: false,
       };
     });
 
@@ -703,11 +876,17 @@ export function buildRoadmapScoreboard(input: BuildRoadmapScoreboardInput): Road
     rubric: resolvedRubric,
   });
 
+  const rawProfileTarget = sanitizeRoadmapCopy(input.studentProfile?.target_description);
+  const hasMeaningfulProfileTarget =
+    rawProfileTarget.length >= 6 ||
+    /\s/.test(rawProfileTarget) ||
+    /\b(?:A[12]|B[12]|C[12]|IELTS|TOEIC)\b/i.test(rawProfileTarget);
   const title =
-    sanitizeRoadmapCopy(input.studentProfile?.target_description) ||
+    (hasMeaningfulProfileTarget ? rawProfileTarget : '') ||
     sanitizeRoadmapCopy(pceRoadmap?.title) ||
     sanitizeRoadmapCopy(input.plan?.goal) ||
     sanitizeRoadmapCopy(input.studySummary?.roadmap?.plan_goal) ||
+    rawProfileTarget ||
     'Lộ trình học cá nhân';
 
   let currentLabel = 'Chưa đo';

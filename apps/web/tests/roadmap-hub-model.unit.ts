@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { Output, Plan, StudentProfile } from '../src/api';
+import type { Enrollment, Output, Plan, StudentProfile } from '../src/api';
 import type { Assessment } from '../src/assessment-data';
+import {
+  isComplimentaryTrialEnrollment,
+  pickPreferredStudentEnrollment,
+  resolveStudentSwitcherEnrollments,
+} from '../src/enrollments';
 import {
   extractFrameworkProfile,
   extractFrameworkRoadmap,
@@ -747,4 +752,114 @@ test('buildImprovementAreas merges, deduplicates, sanitizes enums, and builds di
 
   // Empty inputs produce empty list cleanly
   assert.deepEqual(buildImprovementAreas({}), []);
+});
+
+test('buildRoadmapScoreboard ignores short gibberish target_description and falls back to AI roadmap title', () => {
+  const roadmap = makeLegacyProductionRoadmap();
+  const withGibberish = buildRoadmapScoreboard({
+    roadmap,
+    studentProfile: {
+      target_description: 'hgj',
+      cefr_target: 'B2',
+      target_deadline: null,
+      weekly_study_goal_days: 4,
+    },
+  });
+  assert.equal(withGibberish.title, 'Tiếng Anh Tiếng Anh giao tiếp B1 → B2');
+
+  const withRealGoal = buildRoadmapScoreboard({
+    roadmap,
+    studentProfile: {
+      target_description: 'IELTS 6.5',
+      cefr_target: 'B2',
+      target_deadline: null,
+      weekly_study_goal_days: 4,
+    },
+  });
+  assert.equal(withRealGoal.title, 'IELTS 6.5');
+});
+
+test('buildRoadmapStages exposes humanized Vietnamese steps, lessons, and next-step status', () => {
+  const roadmap = makeLegacyProductionRoadmap();
+  const stageModel = buildRoadmapStages({ roadmap });
+
+  // Stage 2 is active (approved with 2 real lessons) -> first lesson marked "next"
+  const activeStage = stageModel.stages[1];
+  assert.ok(activeStage);
+  assert.equal(activeStage.state, 'current');
+  assert.equal(activeStage.steps.length, 2);
+  assert.equal(activeStage.steps[0]?.title, 'Ngữ pháp câu phức');
+  assert.equal(activeStage.steps[0]?.status, 'next');
+  assert.equal(activeStage.steps[1]?.status, 'upcoming');
+  assert.equal(activeStage.primarySkill, 'reading');
+
+  // Stage 3 is preview-only outline -> raw snake_case topic humanized cleanly
+  const upcomingStage = stageModel.stages[2];
+  assert.ok(upcomingStage);
+  assert.equal(upcomingStage.isPreviewOnly, true);
+  assert.ok(upcomingStage.steps.length >= 1);
+  assert.equal(upcomingStage.steps[0]?.title, 'Nghe hội thoại ngắn');
+  assert.equal(upcomingStage.steps[0]?.skill, 'listening');
+});
+
+test('student enrollment helpers prefer active paid course and hide old trial clutter from switcher', () => {
+  const trialEnrollment = {
+    id: 'enr-trial',
+    student_id: 'stu-1',
+    mentor_id: 'tea-1',
+    course_id: 'c-trial',
+    course_title_snapshot: 'Buổi học thử Tiếng Anh 1–1 miễn phí',
+    package_units_snapshot: 1,
+    agreed_price_vnd: 0,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'ready',
+    status: 'active',
+    version: 1,
+    created_at: NOW,
+  } as Enrollment;
+  const paidEnrollment = {
+    ...trialEnrollment,
+    id: 'enr-paid-1',
+    course_id: 'c-paid-1',
+    course_title_snapshot: 'Tiếng Anh Công Việc & IELTS Speaking 1–1 (16 buổi)',
+    package_units_snapshot: 16,
+    agreed_price_vnd: 4800000,
+  } as Enrollment;
+  const secondPaidEnrollment = {
+    ...paidEnrollment,
+    id: 'enr-paid-2',
+    course_id: 'c-paid-2',
+    course_title_snapshot: 'Tiếng Anh Giao Tiếp 1–1 (12 buổi)',
+  } as Enrollment;
+
+  assert.equal(isComplimentaryTrialEnrollment(trialEnrollment), true);
+  assert.equal(isComplimentaryTrialEnrollment(paidEnrollment), false);
+
+  // Even if trial appears first in API response, default selection picks the active paid course
+  assert.equal(pickPreferredStudentEnrollment([trialEnrollment, paidEnrollment])?.id, 'enr-paid-1');
+
+  // 1 paid + 1 trial -> switcher collapses to just the 1 paid course (hiding switcher UI!)
+  assert.deepEqual(
+    resolveStudentSwitcherEnrollments([trialEnrollment, paidEnrollment], paidEnrollment).map(
+      (r) => r.id,
+    ),
+    ['enr-paid-1'],
+  );
+
+  // Explicit deep link to trial -> keeps both so learner can switch back to paid course
+  assert.deepEqual(
+    resolveStudentSwitcherEnrollments([trialEnrollment, paidEnrollment], trialEnrollment).map(
+      (r) => r.id,
+    ),
+    ['enr-trial', 'enr-paid-1'],
+  );
+
+  // 2 paid courses + 1 trial -> switcher shows only the 2 official paid courses
+  assert.deepEqual(
+    resolveStudentSwitcherEnrollments(
+      [trialEnrollment, paidEnrollment, secondPaidEnrollment],
+      paidEnrollment,
+    ).map((r) => r.id),
+    ['enr-paid-1', 'enr-paid-2'],
+  );
 });

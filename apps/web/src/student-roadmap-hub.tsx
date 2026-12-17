@@ -4,10 +4,14 @@ import {
   IconArrowRight,
   IconCalendar,
   IconChartRadar,
+  IconCheck,
+  IconChevronDown,
   IconCircle,
   IconCircleCheck,
   IconEdit,
   IconFlame,
+  IconMap2,
+  IconPlayerPlay,
   IconVideo,
 } from '@tabler/icons-react';
 import {
@@ -32,6 +36,7 @@ import { fullDay, timeRange } from './dates';
 import { cn } from './lib/utils';
 import {
   extractFrameworkProfile,
+  extractFrameworkRoadmap,
   hasSkillLevelSpread,
   type PceRoadmapResponse,
 } from './pce/pce-data';
@@ -136,6 +141,27 @@ function skillPillToneClass(skill: RoadmapSkillKey | null): string {
     default:
       return 'border-border bg-secondary text-secondary-foreground';
   }
+}
+
+function skillBarPercent(scoreLabel: string, measured: boolean): number | null {
+  if (!measured) return null;
+  const fracMatch = /^(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/.exec(scoreLabel);
+  if (fracMatch?.[1] && fracMatch[2]) {
+    const num = Number(fracMatch[1].replace(',', '.'));
+    const den = Number(fracMatch[2].replace(',', '.'));
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) {
+      return Math.max(6, Math.min(100, Math.round((num / den) * 100)));
+    }
+  }
+  const plainMatch = /^(\d+(?:[.,]\d+)?)/.exec(scoreLabel);
+  if (plainMatch?.[1]) {
+    const val = Number(plainMatch[1].replace(',', '.'));
+    if (Number.isFinite(val)) {
+      if (val <= 9) return Math.max(8, Math.min(100, Math.round((val / 9) * 100)));
+      if (val <= 100) return Math.max(6, Math.min(100, Math.round(val)));
+    }
+  }
+  return null;
 }
 
 function resolveUpcomingLessonEntry(
@@ -477,6 +503,7 @@ export function StudentRoadmapHub({
   const newTabHintId = useId();
   const [editGoalOpen, setEditGoalOpen] = useState(false);
   const [radarOpen, setRadarOpen] = useState(false);
+  const [expandedStageSelection, setExpandedStageSelection] = useState<string | null>(null);
   const [savedProfileState, setSavedProfileState] = useState<{
     studentId: string;
     profile: StudentProfile;
@@ -567,7 +594,22 @@ export function StudentRoadmapHub({
 
   const framework = studentVisibleRoadmap?.framework ?? null;
   const pceProfile = extractFrameworkProfile(framework);
+  const pceRoadmapData = extractFrameworkRoadmap(framework);
+  const roadmapSummary = sanitizeRoadmapCopy(pceRoadmapData?.summary);
   const hasLevelSpread = framework ? hasSkillLevelSpread(pceProfile, framework.entry_cefr) : false;
+
+  const defaultOpenStageId =
+    stageModel.stages[stageModel.activeStageIndex]?.id ?? stageModel.stages[0]?.id ?? null;
+  const resolvedOpenStageId =
+    expandedStageSelection === '__none__' ? null : (expandedStageSelection ?? defaultOpenStageId);
+  const journeyPercent =
+    stageModel.totalCount > 0
+      ? Math.round(
+          ((stageModel.completedCount + (stageModel.activeStageIndex >= 0 ? 0.25 : 0)) /
+            stageModel.totalCount) *
+            100,
+        )
+      : 0;
 
   const dailySteps = studySummary?.daily_plan?.steps ?? [];
   const totalDailySteps = studySummary?.daily_plan?.total_steps ?? dailySteps.length;
@@ -626,15 +668,18 @@ export function StudentRoadmapHub({
         Mở trong tab mới
       </span>
 
-      {/* Section 1: Hero Scoreboard Card */}
+      {/* Section 1: Compact Journey Header Banner */}
       <section
         data-testid="roadmap-scoreboard"
         aria-label="Mục tiêu và năng lực hiện tại"
         className="overflow-hidden rounded-2xl border border-border bg-[color:var(--learner-surface-card)]"
       >
-        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:px-5 sm:py-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full bg-accent-brand/12 px-2.5 py-0.5 text-xs font-bold tracking-tight text-[color:var(--brand-coral)] tabular-nums">
+                {scoreboard.currentLabel} → {scoreboard.targetLabel}
+              </span>
               <h2 className="m-0 text-lg font-semibold leading-snug tracking-tight text-foreground sm:text-xl">
                 {scoreboard.title}
               </h2>
@@ -642,6 +687,13 @@ export function StudentRoadmapHub({
                 <Badge variant={scoreboard.statusBadge.tone}>{scoreboard.statusBadge.label}</Badge>
               )}
             </div>
+
+            {roadmapSummary &&
+              normalizeCompareText(roadmapSummary) !== normalizeCompareText(scoreboard.title) && (
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                  {roadmapSummary}
+                </p>
+              )}
 
             {hasTimelineMeta && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
@@ -658,6 +710,11 @@ export function StudentRoadmapHub({
                       : scoreboard.remainingDays === 0
                         ? 'Đến hạn hôm nay'
                         : `Quá hạn ${Math.abs(scoreboard.remainingDays)} ngày`}
+                  </span>
+                )}
+                {stageModel.totalCount > 0 && (
+                  <span className="font-medium text-foreground">
+                    Tiến độ lộ trình: {stageModel.completedCount}/{stageModel.totalCount} chặng
                   </span>
                 )}
               </div>
@@ -700,52 +757,542 @@ export function StudentRoadmapHub({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-px border-t border-border bg-border lg:grid-cols-[1.15fr_repeat(4,1fr)]">
-          <div className="col-span-2 flex min-w-0 flex-col justify-between gap-1 bg-[color:var(--learner-surface-card)] p-4 lg:col-span-1">
-            <span className="text-xs font-medium text-muted-foreground">Hiện tại → Mục tiêu</span>
-            <span className="text-lg font-semibold tracking-tight text-[color:var(--brand-coral)] tabular-nums">
-              {scoreboard.currentLabel} → {scoreboard.targetLabel}
-            </span>
-          </div>
-
-          {scoreboard.skills.map((cell) => (
-            <div
-              key={cell.skill}
-              className="flex min-w-0 flex-col justify-between gap-1 bg-[color:var(--learner-surface-card)] p-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{cell.label}</span>
-                {cell.measured && cell.cefrLabel && (
-                  <Badge variant="outline" className="px-2 py-0 text-xs tabular-nums">
-                    {cell.cefrLabel}
-                  </Badge>
-                )}
-              </div>
-              <span
-                className={cn(
-                  'text-base font-semibold tracking-tight tabular-nums',
-                  cell.measured ? 'text-foreground' : 'text-muted-foreground',
-                )}
+        <div className="grid grid-cols-2 gap-px border-t border-border bg-border lg:grid-cols-4">
+          {scoreboard.skills.map((cell) => {
+            const pct = skillBarPercent(cell.scoreLabel, cell.measured);
+            return (
+              <div
+                key={cell.skill}
+                className="flex min-w-0 flex-col justify-between gap-1.5 bg-[color:var(--learner-surface-card)] px-4 py-3"
               >
-                {cell.scoreLabel}
-              </span>
-              <span className="text-xs text-muted-foreground">{cell.helperText}</span>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">{cell.label}</span>
+                  {cell.measured && cell.cefrLabel ? (
+                    <Badge variant="outline" className="px-2 py-0 text-xs tabular-nums">
+                      {cell.cefrLabel}
+                    </Badge>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">{cell.helperText}</span>
+                  )}
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <span
+                    className={cn(
+                      'text-sm font-semibold tracking-tight tabular-nums',
+                      cell.measured ? 'text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {cell.scoreLabel}
+                  </span>
+                  {cell.measured && (
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      {cell.helperText}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                  aria-hidden="true"
+                >
+                  {pct !== null && (
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {framework && hasLevelSpread && (
-          <div className="border-t border-border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground sm:px-5">
+          <div className="border-t border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground sm:px-5">
             Trình độ chung {framework.entry_cefr} tính trên toàn bài; từng kỹ năng có thể cao hoặc
             thấp hơn.
           </div>
         )}
       </section>
 
-      {/* Section 2: 2-Column Action Command Center */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(290px,0.85fr)]">
-        {/* Left Column: Today Tasks + Vocab Strip */}
+      {/* Section 2: 2-Column Interactive Roadmap Workspace (Left: Learning Path, Right: Sticky Next Actions) */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.85fr)]">
+        {/* Left Primary Column: Connected Interactive Learning Path */}
         <div className="flex min-w-0 flex-col gap-4">
+          <section
+            data-testid="roadmap-stages-section"
+            aria-label="Các giai đoạn"
+            className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent-brand/12 text-[color:var(--brand-coral)]"
+                >
+                  <IconMap2 size={17} stroke={1.9} />
+                </span>
+                <div className="flex flex-col">
+                  <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                    Bản đồ lộ trình học
+                  </h2>
+                  {stageModel.stages.length > 0 && (
+                    <span className="text-xs text-muted-foreground">
+                      Bấm từng chặng để xem bài sẽ học tiếp theo và luyện ngay
+                    </span>
+                  )}
+                </div>
+              </div>
+              {stageCounterLabel && (
+                <div className="flex items-center gap-2 tabular-nums">
+                  <span className="text-xs font-semibold text-foreground">{stageCounterLabel}</span>
+                  {stageModel.totalCount > 0 && (
+                    <Badge variant="outline" className="text-xs">
+                      {journeyPercent}%
+                    </Badge>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {stageModel.stages.length > 0 ? (
+              <>
+                <div className="flex gap-1.5" aria-hidden="true">
+                  {stageModel.stages.map((stage) => (
+                    <span
+                      key={stage.id}
+                      className={cn(
+                        'h-2 flex-1 rounded-full transition-colors duration-200',
+                        stage.state === 'completed'
+                          ? 'bg-primary'
+                          : stage.state === 'current'
+                            ? 'bg-accent-brand'
+                            : 'bg-muted',
+                      )}
+                    />
+                  ))}
+                </div>
+
+                <ol
+                  aria-label="Các giai đoạn lộ trình"
+                  className="m-0 flex list-none flex-col gap-3 p-0"
+                >
+                  {stageModel.stages.map((stage, stagePos) => {
+                    const isCurrent = stage.state === 'current';
+                    const isCompleted = stage.state === 'completed';
+                    const isLast = stagePos === stageModel.stages.length - 1;
+                    const isExpanded = resolvedOpenStageId === stage.id;
+                    const stagePracticeHref = stage.primarySkill
+                      ? `/student/tu-luyen?ho-so=${enrollmentParam}&ky-nang=${stage.primarySkill}`
+                      : practiceBaseHref;
+                    const stepTitleKeys = new Set(
+                      stage.steps.map((step) => normalizeCompareText(step.title)),
+                    );
+                    const distinctObjectives = stage.objectives.filter(
+                      (obj) => !stepTitleKeys.has(normalizeCompareText(obj)),
+                    );
+
+                    return (
+                      <li
+                        key={stage.id}
+                        data-stage-state={stage.state}
+                        aria-current={isCurrent ? 'step' : undefined}
+                        className="relative flex min-w-0 gap-3"
+                      >
+                        {/* Left Milestone Rail */}
+                        <div className="flex shrink-0 flex-col items-center" aria-hidden="true">
+                          <span
+                            className={cn(
+                              'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums transition-colors',
+                              isCompleted
+                                ? 'bg-primary text-primary-foreground'
+                                : isCurrent
+                                  ? 'bg-[color:var(--brand-coral)] text-[color:var(--fd-color-on-ink)] ring-4 ring-accent-brand/15'
+                                  : 'border-2 border-border bg-card text-muted-foreground',
+                            )}
+                          >
+                            {isCompleted ? <IconCheck size={16} stroke={2.4} /> : stage.index}
+                          </span>
+                          {!isLast && (
+                            <span
+                              className={cn(
+                                'mt-1.5 w-0.5 flex-1 rounded-full',
+                                isCompleted ? 'bg-primary/45' : 'bg-border',
+                              )}
+                            />
+                          )}
+                        </div>
+
+                        {/* Interactive Stage Card */}
+                        <div
+                          className={cn(
+                            'flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border transition-colors duration-150',
+                            isCurrent
+                              ? 'border-accent-brand/55 bg-accent-brand/[0.04] shadow-xs'
+                              : isCompleted
+                                ? 'border-primary/30 bg-card'
+                                : 'border-border bg-card',
+                          )}
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            data-testid={`roadmap-stage-toggle-${stage.index}`}
+                            onClick={() =>
+                              setExpandedStageSelection(isExpanded ? '__none__' : stage.id)
+                            }
+                            className="flex min-h-11 w-full cursor-pointer items-start justify-between gap-3 p-4 text-left transition-colors hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                                <span
+                                  className={cn(
+                                    'pce-module-code font-semibold',
+                                    isCurrent ? 'text-[color:var(--brand-coral)]' : 'text-primary',
+                                  )}
+                                >
+                                  Chặng {stage.index}
+                                </span>
+                                {stage.weekRangeLabel && (
+                                  <span className="text-muted-foreground">
+                                    {stage.weekRangeLabel}
+                                  </span>
+                                )}
+                                {stage.lessonsCount !== null && (
+                                  <span className="text-muted-foreground">
+                                    · {stage.lessonsCount} buổi
+                                  </span>
+                                )}
+                                {isCurrent ? (
+                                  <span className="inline-flex items-center rounded-full bg-[color:var(--brand-coral)] px-2.5 py-0.5 text-[11px] font-semibold text-[color:var(--fd-color-on-ink)] whitespace-nowrap">
+                                    Đang học
+                                  </span>
+                                ) : isCompleted ? (
+                                  <Badge variant="success">Hoàn thành</Badge>
+                                ) : null}
+                                {stage.targetCefr && (
+                                  <Badge variant="outline" className="px-2 py-0 text-[11px]">
+                                    Đích {stage.targetCefr}
+                                  </Badge>
+                                )}
+                              </div>
+
+                              <h3 className="m-0 text-sm font-semibold leading-snug text-foreground sm:text-[15px]">
+                                {stage.title}
+                              </h3>
+
+                              {stage.focusSkills.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                  {stage.focusSkills.slice(0, 3).map((sk) => (
+                                    <Badge
+                                      key={`${stage.id}-${sk.label}`}
+                                      variant="outline"
+                                      className={cn(
+                                        'px-2 py-0 text-[11px]',
+                                        skillPillToneClass(sk.key),
+                                      )}
+                                    >
+                                      {sk.label}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
+
+                              {stage.outcomeLabel && (
+                                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                                  {stage.outcomeLabel}
+                                </p>
+                              )}
+                            </div>
+
+                            <IconChevronDown
+                              size={18}
+                              stroke={1.85}
+                              aria-hidden="true"
+                              className={cn(
+                                'mt-1 shrink-0 text-muted-foreground transition-transform duration-200',
+                                isExpanded && 'rotate-180 text-foreground',
+                              )}
+                            />
+                          </button>
+
+                          {isExpanded && (
+                            <div
+                              data-testid={`roadmap-stage-body-${stage.index}`}
+                              className="flex flex-col gap-3.5 border-t border-border/80 bg-card/85 px-4 py-3.5"
+                            >
+                              {stage.steps.length > 0 && (
+                                <div className="flex flex-col gap-2">
+                                  <span className="text-xs font-semibold text-foreground">
+                                    Nội dung sẽ học trong chặng {stage.index}
+                                  </span>
+                                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                                    {stage.steps.map((step) => {
+                                      const isNextStep = step.status === 'next';
+                                      const isStepDone = step.status === 'completed';
+                                      const stepHref = step.skill
+                                        ? `/student/tu-luyen?ho-so=${enrollmentParam}&ky-nang=${step.skill}`
+                                        : stagePracticeHref;
+
+                                      return (
+                                        <li
+                                          key={step.id}
+                                          className={cn(
+                                            'flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5',
+                                            isNextStep
+                                              ? 'border-accent-brand/45 bg-accent-brand/[0.06]'
+                                              : 'border-border/80 bg-muted/25',
+                                          )}
+                                        >
+                                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                            <span
+                                              aria-hidden="true"
+                                              className={cn(
+                                                'flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums',
+                                                isStepDone
+                                                  ? 'bg-primary text-primary-foreground'
+                                                  : isNextStep
+                                                    ? 'bg-[color:var(--brand-coral)] text-[color:var(--fd-color-on-ink)]'
+                                                    : 'border border-border bg-card text-muted-foreground',
+                                              )}
+                                            >
+                                              {isStepDone ? (
+                                                <IconCheck size={13} stroke={2.4} />
+                                              ) : isNextStep ? (
+                                                <IconPlayerPlay size={11} stroke={2.4} />
+                                              ) : (
+                                                step.index
+                                              )}
+                                            </span>
+                                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                                              <span
+                                                className={cn(
+                                                  'text-xs font-medium leading-snug sm:text-sm',
+                                                  isStepDone
+                                                    ? 'text-muted-foreground line-through'
+                                                    : 'text-foreground',
+                                                )}
+                                              >
+                                                {step.title}
+                                              </span>
+                                              {isNextStep && (
+                                                <Badge
+                                                  variant="info"
+                                                  className="px-2 py-0 text-[11px]"
+                                                >
+                                                  Bước tiếp theo
+                                                </Badge>
+                                              )}
+                                              {step.skillLabel && (
+                                                <span className="text-[11px] text-muted-foreground">
+                                                  · {step.skillLabel}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          {!isStepDone && (isCurrent || isNextStep) && (
+                                            <Button
+                                              variant={isNextStep ? 'default' : 'outline'}
+                                              size="sm"
+                                              className="min-h-11 shrink-0"
+                                              asChild
+                                            >
+                                              <Link to={stepHref}>
+                                                <span>
+                                                  {isNextStep ? 'Luyện bước này' : 'Luyện'}
+                                                </span>
+                                                <IconArrowRight
+                                                  data-icon="inline-end"
+                                                  stroke={1.8}
+                                                  aria-hidden="true"
+                                                />
+                                              </Link>
+                                            </Button>
+                                          )}
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                </div>
+                              )}
+
+                              {distinctObjectives.length > 0 && (
+                                <div className="flex flex-col gap-1.5">
+                                  <span className="text-xs font-semibold text-foreground">
+                                    Kết quả đầu ra chặng {stage.index}
+                                  </span>
+                                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                                    {distinctObjectives.map((obj) => (
+                                      <li
+                                        key={obj}
+                                        className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground"
+                                      >
+                                        <IconCircleCheck
+                                          size={14}
+                                          stroke={1.9}
+                                          className="mt-0.5 shrink-0 text-primary"
+                                          aria-hidden="true"
+                                        />
+                                        <span>{obj}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-3">
+                                {stage.currentPercent !== null && stage.targetPercent !== null ? (
+                                  <div className="flex min-w-[160px] flex-1 flex-col gap-1">
+                                    <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                                      <span className="text-muted-foreground">Mức hiện tại</span>
+                                      <span className="font-medium text-foreground">
+                                        {stage.currentPercent}% →{' '}
+                                        {stage.targetCefr ?? `${stage.targetPercent}%`}
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                      <div
+                                        className={cn(
+                                          'h-full rounded-full',
+                                          isCurrent ? 'bg-accent-brand' : 'bg-primary',
+                                        )}
+                                        style={{
+                                          width: `${Math.max(4, Math.min(100, stage.currentPercent))}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    {stage.isPreviewOnly
+                                      ? 'Khung đề xuất AI · Giáo viên xác nhận chi tiết sau buổi 1–1'
+                                      : 'Đã mở theo lộ trình học của bạn'}
+                                  </span>
+                                )}
+
+                                <Button
+                                  variant={isCurrent ? 'default' : 'outline'}
+                                  size="sm"
+                                  className="min-h-11 shrink-0"
+                                  asChild
+                                >
+                                  <Link to={stagePracticeHref}>
+                                    <span>Luyện chặng {stage.index}</span>
+                                    <IconArrowRight
+                                      data-icon="inline-end"
+                                      stroke={1.8}
+                                      aria-hidden="true"
+                                    />
+                                  </Link>
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            ) : (
+              <p className="m-0 text-sm text-muted-foreground">
+                Chưa có giai đoạn lộ trình nào được thiết lập cho hồ sơ này.
+              </p>
+            )}
+          </section>
+
+          {children}
+
+          {/* Insights: Weaknesses & Progress Timeline */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <section
+              data-testid="roadmap-weaknesses-card"
+              aria-label="Cần cải thiện"
+              className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+            >
+              <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                Cần cải thiện
+              </h2>
+
+              {improvementAreas.length > 0 ? (
+                <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+                  {improvementAreas.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                    >
+                      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                        <Badge variant="outline" className={skillPillToneClass(item.skill)}>
+                          {item.skillLabel}
+                        </Badge>
+                        <span className="text-sm font-medium leading-snug text-foreground">
+                          {item.label}
+                        </span>
+                      </div>
+                      <Button variant="outline" size="sm" className="min-h-11 shrink-0" asChild>
+                        <Link to={item.practiceHref}>Luyện ngay</Link>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="flex flex-1 flex-col items-start justify-between gap-3">
+                  <p className="m-0 text-sm leading-relaxed text-muted-foreground">
+                    Chưa ghi nhận điểm yếu cụ thể. Hoàn thành bài đánh giá hoặc phiên tự luyện để
+                    nhận gợi ý trọng tâm.
+                  </p>
+                  <Button variant="outline" size="sm" className="min-h-11" asChild>
+                    <Link to={practiceBaseHref}>Tự luyện ngay</Link>
+                  </Button>
+                </div>
+              )}
+            </section>
+
+            <section
+              data-testid="roadmap-progress-card"
+              aria-label="Tiến bộ theo thời gian"
+              className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                  Tiến bộ theo thời gian
+                </h2>
+                <Link
+                  to={progressHref}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-medium text-primary underline-offset-4 transition-colors duration-150 hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>Xem chi tiết tiến bộ</span>
+                  <IconArrowRight size={14} stroke={1.8} aria-hidden="true" />
+                </Link>
+              </div>
+
+              {hasTimelineChart && progressTimeline ? (
+                <ProgressTimelineChart
+                  timeline={progressTimeline}
+                  enrollmentId={enrollment.id}
+                  role="student"
+                  compact
+                />
+              ) : (
+                <div className="flex flex-1 flex-col justify-center rounded-xl border border-dashed border-border bg-muted/30 p-4">
+                  <p className="m-0 text-sm leading-relaxed text-muted-foreground">
+                    {timelinePoints.length === 1 && timelinePoints[0]
+                      ? `Đã ghi nhận 1 mốc đánh giá (${timelinePoints[0].label}). Biểu đồ xu hướng sẽ hiển thị khi có từ 2 mốc trở lên.`
+                      : 'Chưa đủ dữ liệu để vẽ xu hướng. Biểu đồ sẽ cập nhật sau ít nhất 2 mốc đánh giá hoặc bài kiểm tra.'}
+                  </p>
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+
+        {/* Right Sticky Companion Column: Next Steps, 1-1 Session, Vocab & Weekly Rhythm */}
+        <aside
+          aria-label="Hành động hôm nay và lớp 1–1"
+          className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4"
+        >
           <section
             data-testid="roadmap-today-tasks"
             aria-label="Việc hôm nay"
@@ -753,7 +1300,7 @@ export function StudentRoadmapHub({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
               <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-                Việc hôm nay
+                Bước tiếp theo hôm nay
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 {totalDailySteps > 0 && (
@@ -779,7 +1326,7 @@ export function StudentRoadmapHub({
                   return (
                     <li
                       key={step.step_id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                      className="flex flex-wrap items-center justify-between gap-2.5 py-3 first:pt-1 last:pb-0"
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-2.5">
                         {done ? (
@@ -807,7 +1354,7 @@ export function StudentRoadmapHub({
                             {cleanTitle}
                           </span>
                           {showDetail && (
-                            <span className="line-clamp-1 text-xs text-muted-foreground">
+                            <span className="line-clamp-2 text-xs text-muted-foreground">
                               {cleanDetail}
                             </span>
                           )}
@@ -845,37 +1392,9 @@ export function StudentRoadmapHub({
           </section>
 
           <section
-            data-testid="roadmap-vocab-strip"
-            aria-label="Ôn từ vựng"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] px-4 py-3.5 sm:px-5"
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <h2 className="m-0 text-sm font-semibold text-foreground">Ôn từ vựng</h2>
-              <p className="m-0 text-xs text-muted-foreground tabular-nums">
-                {vocabTotalCards === 0
-                  ? 'Chưa có thẻ từ nào'
-                  : vocabDueCount > 0
-                    ? `${vocabDueCount} thẻ cần ôn hôm nay`
-                    : `Đã ôn hết thẻ đến hạn (${vocabTotalCards} thẻ)`}
-              </p>
-            </div>
-            <Button
-              variant={vocabDueCount > 0 ? 'default' : 'outline'}
-              size="sm"
-              className="min-h-11 shrink-0"
-              asChild
-            >
-              <Link to={vocabHref}>{vocabDueCount > 0 ? 'Ôn từ' : 'Học từ'}</Link>
-            </Button>
-          </section>
-        </div>
-
-        {/* Right Column: 1-1 Session & Homework + Weekly Rhythm */}
-        <div className="flex min-w-0 flex-col gap-4">
-          <section
             data-testid="roadmap-1v1-card"
             aria-label="Lớp 1–1 và bài tập"
-            className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
+            className="flex min-w-0 flex-col gap-3.5 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
@@ -943,7 +1462,7 @@ export function StudentRoadmapHub({
               </div>
             )}
 
-            <div className="flex flex-col gap-2 border-t border-border pt-3.5">
+            <div className="flex flex-col gap-2 border-t border-border pt-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground">Bài tập cần làm</span>
                 {pendingList.length > 0 && (
@@ -978,6 +1497,31 @@ export function StudentRoadmapHub({
                 <p className="m-0 text-xs text-muted-foreground">Không có bài tập tồn</p>
               )}
             </div>
+          </section>
+
+          <section
+            data-testid="roadmap-vocab-strip"
+            aria-label="Ôn từ vựng"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] px-4 py-3.5 sm:px-5"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <h2 className="m-0 text-sm font-semibold text-foreground">Ôn từ vựng</h2>
+              <p className="m-0 text-xs text-muted-foreground tabular-nums">
+                {vocabTotalCards === 0
+                  ? 'Chưa có thẻ từ nào'
+                  : vocabDueCount > 0
+                    ? `${vocabDueCount} thẻ cần ôn hôm nay`
+                    : `Đã ôn hết thẻ đến hạn (${vocabTotalCards} thẻ)`}
+              </p>
+            </div>
+            <Button
+              variant={vocabDueCount > 0 ? 'default' : 'outline'}
+              size="sm"
+              className="min-h-11 shrink-0"
+              asChild
+            >
+              <Link to={vocabHref}>{vocabDueCount > 0 ? 'Ôn từ' : 'Học từ'}</Link>
+            </Button>
           </section>
 
           <section
@@ -1034,231 +1578,7 @@ export function StudentRoadmapHub({
               ))}
             </div>
           </section>
-        </div>
-      </div>
-
-      {/* Section 3: Full-Width Stages Ribbon */}
-      <section
-        data-testid="roadmap-stages-section"
-        aria-label="Các giai đoạn"
-        className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-            Các giai đoạn
-          </h2>
-          {stageCounterLabel && (
-            <span className="text-xs font-medium text-muted-foreground tabular-nums">
-              {stageCounterLabel}
-            </span>
-          )}
-        </div>
-
-        {stageModel.stages.length > 0 ? (
-          <>
-            <div className="flex gap-1.5" aria-hidden="true">
-              {stageModel.stages.map((stage) => (
-                <span
-                  key={stage.id}
-                  className={cn(
-                    'h-2 flex-1 rounded-full',
-                    stage.state === 'completed'
-                      ? 'bg-primary'
-                      : stage.state === 'current'
-                        ? 'bg-accent-brand'
-                        : 'bg-muted',
-                  )}
-                />
-              ))}
-            </div>
-
-            <ol
-              aria-label="Các giai đoạn lộ trình"
-              className="m-0 grid list-none grid-cols-1 gap-3 p-0 md:grid-cols-3"
-            >
-              {stageModel.stages.map((stage) => {
-                const isCurrent = stage.state === 'current';
-                const isCompleted = stage.state === 'completed';
-
-                return (
-                  <li
-                    key={stage.id}
-                    data-stage-state={stage.state}
-                    aria-current={isCurrent ? 'step' : undefined}
-                    className={cn(
-                      'flex min-w-0 flex-col justify-between gap-3 rounded-xl border p-4 transition-colors duration-150',
-                      isCurrent
-                        ? 'border-accent-brand/60 bg-accent-brand/5'
-                        : isCompleted
-                          ? 'border-primary/30 bg-card'
-                          : 'border-border bg-card',
-                    )}
-                  >
-                    <div className="flex flex-col gap-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-                          <span
-                            className={cn(
-                              'pce-module-code font-semibold',
-                              isCurrent ? 'text-[color:var(--brand-coral)]' : 'text-primary',
-                            )}
-                          >
-                            Chặng {stage.index}
-                          </span>
-                          {stage.weekRangeLabel && (
-                            <span className="text-muted-foreground">{stage.weekRangeLabel}</span>
-                          )}
-                        </div>
-
-                        {isCurrent ? (
-                          <span className="inline-flex items-center rounded-full bg-[color:var(--brand-coral)] px-2.5 py-0.5 text-xs font-semibold text-[color:var(--fd-color-on-ink)] whitespace-nowrap">
-                            Đang học
-                          </span>
-                        ) : isCompleted ? (
-                          <Badge variant="success">Hoàn thành</Badge>
-                        ) : stage.targetCefr ? (
-                          <Badge variant="outline" className="tabular-nums">
-                            {stage.targetCefr}
-                          </Badge>
-                        ) : null}
-                      </div>
-
-                      <h3 className="m-0 text-sm font-semibold leading-snug text-foreground">
-                        {stage.title}
-                      </h3>
-
-                      {(stage.skillsLabel || stage.outcomeLabel) && (
-                        <div className="flex flex-col gap-1">
-                          {stage.skillsLabel && (
-                            <span className="text-xs font-medium text-muted-foreground">
-                              {stage.skillsLabel}
-                            </span>
-                          )}
-                          {stage.outcomeLabel && (
-                            <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                              {stage.outcomeLabel}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {stage.currentPercent !== null && stage.targetPercent !== null && (
-                      <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
-                        <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                          <span className="text-muted-foreground">Mức hiện tại</span>
-                          <span className="font-medium text-foreground">
-                            {stage.currentPercent}% →{' '}
-                            {stage.targetCefr ?? `${stage.targetPercent}%`}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                          <div
-                            className={cn(
-                              'h-full rounded-full',
-                              isCurrent ? 'bg-accent-brand' : 'bg-primary',
-                            )}
-                            style={{
-                              width: `${Math.max(4, Math.min(100, stage.currentPercent))}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </>
-        ) : (
-          <p className="m-0 text-sm text-muted-foreground">
-            Chưa có giai đoạn lộ trình nào được thiết lập cho hồ sơ này.
-          </p>
-        )}
-      </section>
-
-      {children}
-
-      {/* Section 4: Bottom 2-Column Insights */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section
-          data-testid="roadmap-weaknesses-card"
-          aria-label="Cần cải thiện"
-          className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
-        >
-          <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-            Cần cải thiện
-          </h2>
-
-          {improvementAreas.length > 0 ? (
-            <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
-              {improvementAreas.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                    <Badge variant="outline" className={skillPillToneClass(item.skill)}>
-                      {item.skillLabel}
-                    </Badge>
-                    <span className="text-sm font-medium leading-snug text-foreground">
-                      {item.label}
-                    </span>
-                  </div>
-                  <Button variant="outline" size="sm" className="min-h-11 shrink-0" asChild>
-                    <Link to={item.practiceHref}>Luyện ngay</Link>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="flex flex-1 flex-col items-start justify-between gap-3">
-              <p className="m-0 text-sm leading-relaxed text-muted-foreground">
-                Chưa ghi nhận điểm yếu cụ thể. Hoàn thành bài đánh giá hoặc phiên tự luyện để nhận
-                gợi ý trọng tâm.
-              </p>
-              <Button variant="outline" size="sm" className="min-h-11" asChild>
-                <Link to={practiceBaseHref}>Tự luyện ngay</Link>
-              </Button>
-            </div>
-          )}
-        </section>
-
-        <section
-          data-testid="roadmap-progress-card"
-          aria-label="Tiến bộ theo thời gian"
-          className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
-              Tiến bộ theo thời gian
-            </h2>
-            <Link
-              to={progressHref}
-              className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-medium text-primary underline-offset-4 transition-colors duration-150 hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span>Xem chi tiết tiến bộ</span>
-              <IconArrowRight size={14} stroke={1.8} aria-hidden="true" />
-            </Link>
-          </div>
-
-          {hasTimelineChart && progressTimeline ? (
-            <ProgressTimelineChart
-              timeline={progressTimeline}
-              enrollmentId={enrollment.id}
-              role="student"
-              compact
-            />
-          ) : (
-            <div className="flex flex-1 flex-col justify-center rounded-xl border border-dashed border-border bg-muted/30 p-4">
-              <p className="m-0 text-sm leading-relaxed text-muted-foreground">
-                {timelinePoints.length === 1 && timelinePoints[0]
-                  ? `Đã ghi nhận 1 mốc đánh giá (${timelinePoints[0].label}). Biểu đồ xu hướng sẽ hiển thị khi có từ 2 mốc trở lên.`
-                  : 'Chưa đủ dữ liệu để vẽ xu hướng. Biểu đồ sẽ cập nhật sau ít nhất 2 mốc đánh giá hoặc bài kiểm tra.'}
-              </p>
-            </div>
-          )}
-        </section>
+        </aside>
       </div>
 
       {/* Goal Edit Modal */}

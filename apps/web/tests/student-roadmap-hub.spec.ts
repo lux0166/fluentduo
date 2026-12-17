@@ -604,7 +604,7 @@ test('Populated Actionable Student Roadmap Hub: scoreboard, goal edit PATCH, rad
   const dayTiles = weeklyRhythm.getByRole('list', { name: 'Nhịp độ học 7 ngày trong tuần' });
   await expect(dayTiles.getByRole('listitem')).toHaveCount(7);
 
-  // 7. Stages Ribbon: single active "Đang học", healed "Đọc hiểu văn bản · Part 7", zero "general_english", pending drafts hidden
+  // 7. Interactive Vertical Learning Path: single active "Đang học", expanded by default showing next lessons/topics, expandable upcoming stage, healed title, zero "general_english", pending drafts hidden
   const stagesSection = page.getByTestId('roadmap-stages-section');
   await expect(stagesSection).toBeVisible();
   await expect(stagesSection.locator('[data-stage-state="current"]')).toHaveCount(1);
@@ -612,6 +612,17 @@ test('Populated Actionable Student Roadmap Hub: scoreboard, goal edit PATCH, rad
   await expect(
     stagesSection.getByRole('heading', { name: 'Đọc hiểu văn bản · Part 7', exact: true }),
   ).toBeVisible();
+  await expect(stagesSection.getByTestId('roadmap-stage-body-1')).toBeVisible();
+  await expect(stagesSection.getByTestId('roadmap-stage-body-1')).toContainText('Bước tiếp theo');
+  await expect(
+    stagesSection.getByTestId('roadmap-stage-body-1').getByRole('link', { name: /Luyện bước này/ }),
+  ).toBeVisible();
+  // Clicking stage 2 expands stage 2 preview cleanly
+  await stagesSection.getByTestId('roadmap-stage-toggle-2').click();
+  await expect(stagesSection.getByTestId('roadmap-stage-body-2')).toBeVisible();
+  // Re-open stage 1 for remaining checks
+  await stagesSection.getByTestId('roadmap-stage-toggle-1').click();
+  await expect(stagesSection.getByTestId('roadmap-stage-body-1')).toBeVisible();
   await expect(page.getByText('Bản nháp nội bộ chưa duyệt — KHÔNG HIỂN THỊ')).toHaveCount(0);
 
   // 8. Weaknesses & Progress Timeline
