@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
-import { IconCheck, IconFileText, IconSend } from '@tabler/icons-react';
+import { IconCheck, IconClipboardCheck, IconFileText, IconSend } from '@tabler/icons-react';
 import { useLoad } from '../api';
 import { errorMessage } from '../copy';
 import { Alert, AlertDescription } from '../components/ui/alert';
@@ -31,10 +31,13 @@ import {
   formatMasteryDecision,
   formatPceSkill,
   formatQuestionKind,
+  generateTeacherStage5Eval,
   generateTeacherStage6Report,
   gradeTeacherModuleEvaluation,
   isStudentVisibleEvaluation,
+  loadStudentPceRoadmap,
   loadTeacherEnrollmentEvaluations,
+  stripModulePrefix,
   type PceBadgeMeta,
   type PceCitationView,
   type PceCoreSkill,
@@ -42,6 +45,7 @@ import {
   type PceGradeEvaluationResponse,
   type PceLearningPackageView,
   type PceModuleEvaluationView,
+  type PceModuleView,
   type PceSubmitEvaluationInput,
 } from './pce-data';
 
@@ -550,10 +554,27 @@ export function TeacherEnrollmentEvaluationsPanel({
 }) {
   const { result, reload } = useLoad(
     'teacher-pce-evaluations:' + enrollmentId,
-    (signal) => loadTeacherEnrollmentEvaluations(enrollmentId, signal),
+    async (signal) => {
+      const [evalData, roadmap] = await Promise.all([
+        loadTeacherEnrollmentEvaluations(enrollmentId, signal),
+        canManage
+          ? loadStudentPceRoadmap(signal, enrollmentId).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      const modules: readonly PceModuleView[] = Array.isArray(roadmap?.modules)
+        ? roadmap.modules
+        : [];
+      return {
+        evaluations: evalData?.evaluations ?? [],
+        modules,
+      };
+    },
     { retainOnReload: true },
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [stage5BusyModuleId, setStage5BusyModuleId] = useState<string | null>(null);
+  const [stage5Notice, setStage5Notice] = useState('');
+  const [stage5Error, setStage5Error] = useState('');
   const [stage6Busy, setStage6Busy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [gradeResults, setGradeResults] = useState<Record<string, PceGradeEvaluationResponse>>({});
@@ -565,11 +586,36 @@ export function TeacherEnrollmentEvaluationsPanel({
   }
 
   const evaluations = result.data.evaluations;
-  if (evaluations.length === 0) {
+  const evaluatedModuleIds = new Set(evaluations.map((ev) => ev.module_id));
+  const eligibleStage5Modules = canManage
+    ? result.data.modules.filter(
+        (mod) => mod.status === 'approved' && !evaluatedModuleIds.has(mod.id),
+      )
+    : [];
+
+  if (evaluations.length === 0 && eligibleStage5Modules.length === 0) {
     return null;
   }
 
   const hasGraded = evaluations.some((ev) => ev.status === 'graded');
+
+  async function handleGenerateStage5(mod: PceModuleView) {
+    if (stage5BusyModuleId) return;
+    setStage5BusyModuleId(mod.id);
+    setStage5Notice('');
+    setStage5Error('');
+    try {
+      await generateTeacherStage5Eval(mod.id, {}, crypto.randomUUID());
+      setStage5Notice(
+        `Đã tạo bản nháp bài kiểm tra cuối Chặng ${mod.module_index} chờ duyệt và phát cho học viên.`,
+      );
+      reload();
+    } catch (caught) {
+      setStage5Error(errorMessage(caught));
+    } finally {
+      setStage5BusyModuleId(null);
+    }
+  }
 
   async function handleGrade(evaluationId: string, body: PceGradeEvaluationInput) {
     if (busyId) return;
@@ -613,12 +659,13 @@ export function TeacherEnrollmentEvaluationsPanel({
       aria-label="Đánh giá cuối module"
     >
       <div className="pce-stage-header">
-        <h2 className="pce-roadmap-heading">Đánh giá cuối module</h2>
+        <h2 className="pce-roadmap-heading">Đánh giá cuối chặng</h2>
         {canManage && hasGraded && (
           <Button
             type="button"
             variant="outline"
             size="sm"
+            data-testid="teacher-generate-stage6-btn"
             disabled={stage6Busy}
             onClick={() => void handleGenerateStage6()}
           >
@@ -627,6 +674,61 @@ export function TeacherEnrollmentEvaluationsPanel({
           </Button>
         )}
       </div>
+
+      {eligibleStage5Modules.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {eligibleStage5Modules.map((mod) => (
+            <div
+              key={mod.id}
+              data-testid={`teacher-stage5-ready-${mod.module_index}`}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3"
+            >
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-sm font-semibold text-foreground">
+                  Chặng {mod.module_index}: {stripModulePrefix(mod.title)}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  Chặng đã duyệt · Tạo bài kiểm tra cuối chặng bằng AI rồi duyệt phát cho học viên.
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-11 shrink-0"
+                data-testid={`teacher-generate-stage5-${mod.module_index}`}
+                disabled={stage5BusyModuleId !== null}
+                onClick={() => void handleGenerateStage5(mod)}
+              >
+                <IconClipboardCheck data-icon="inline-start" aria-hidden="true" />
+                <span>
+                  {stage5BusyModuleId === mod.id
+                    ? 'Đang tạo đề…'
+                    : `Tạo bài kiểm tra cuối Chặng ${mod.module_index}`}
+                </span>
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {stage5Notice && (
+        <Alert variant="success">
+          <AlertDescription>
+            {stage5Notice}{' '}
+            <Link
+              className="font-medium underline underline-offset-4"
+              to="/teacher/kiem-duyet-noi-dung"
+            >
+              Mở hàng chờ duyệt
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
+      {stage5Error && (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{stage5Error}</AlertDescription>
+        </Alert>
+      )}
 
       {stage6Notice && (
         <Alert variant="success">

@@ -8,8 +8,10 @@ import {
   IconChevronDown,
   IconCircle,
   IconCircleCheck,
+  IconClipboardCheck,
   IconEdit,
   IconFlame,
+  IconLock,
   IconMap2,
   IconPlayerPlay,
   IconVideo,
@@ -1117,6 +1119,58 @@ export function StudentRoadmapHub({
                                   </ul>
                                 </div>
                               )}
+
+                              <div
+                                data-testid={`roadmap-stage-eval-checkpoint-${stage.index}`}
+                                className={cn(
+                                  'flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-dashed px-3 py-2.5',
+                                  isCompleted
+                                    ? 'border-primary/35 bg-primary/5'
+                                    : 'border-border bg-muted/25',
+                                )}
+                              >
+                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full',
+                                      isCompleted
+                                        ? 'bg-primary text-primary-foreground'
+                                        : 'border border-border bg-card text-muted-foreground',
+                                    )}
+                                  >
+                                    {isCompleted ? (
+                                      <IconClipboardCheck size={13} stroke={2.1} />
+                                    ) : (
+                                      <IconLock size={13} stroke={2} />
+                                    )}
+                                  </span>
+                                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                    <span className="text-xs font-semibold text-foreground">
+                                      Bài kiểm tra cuối Chặng {stage.index}
+                                    </span>
+                                    <span className="text-[11px] leading-relaxed text-muted-foreground">
+                                      {isCompleted
+                                        ? 'Đã hoàn thành đánh giá cuối chặng.'
+                                        : stage.isPreviewOnly
+                                          ? 'Mở khóa sau khi giáo viên duyệt chặng và phát đề kiểm tra.'
+                                          : isLast
+                                            ? 'Giáo viên giao đề khi học xong chặng để mở Báo cáo năng lực & lộ trình bậc tiếp theo.'
+                                            : `Giáo viên giao đề khi học xong chặng để AI tự điều chỉnh Chặng ${stage.index + 1}.`}
+                                    </span>
+                                  </div>
+                                </div>
+                                <Badge
+                                  variant={isCompleted ? 'success' : 'outline'}
+                                  className="shrink-0 text-[11px]"
+                                >
+                                  {isCompleted
+                                    ? 'Đã đạt'
+                                    : stage.isPreviewOnly
+                                      ? 'Chờ mở khóa'
+                                      : 'Chờ giáo viên giao'}
+                                </Badge>
+                              </div>
 
                               {distinctObjectives.length > 0 && (
                                 <div className="flex flex-col gap-1.5">
