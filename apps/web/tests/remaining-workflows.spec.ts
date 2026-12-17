@@ -850,7 +850,8 @@ test('writing practice updates pending grading notice cleanly when polling succe
     }
   });
 
-  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  await page.goto(`/student/tu-luyen/viet?ho-so=${enrollment.id}&phien=${sessionId}`);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
   await page
     .getByLabel('Bài viết của bạn')
     .fill('We should hold a short team check-in every Tuesday morning.');
@@ -1126,7 +1127,8 @@ test('speaking practice surfaces failure notice cleanly when polled grading fail
     }
   });
 
-  await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
+  await page.goto(`/student/tu-luyen/noi?ho-so=${enrollment.id}&phien=${sessionId}`);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
   await page
     .getByLabel('Nội dung bài nói (nhận diện giọng nói hoặc nhập văn bản)', { exact: true })
     .fill('I practice facilitating concise weekly retrospectives with my team.');
@@ -2690,11 +2692,9 @@ test('student runs a 1-on-1 AI conversation, views micro-correction, and saves F
   await mkdir(folder, { recursive: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
-  await page
-    .locator('.learner-fleet-rail nav.nav-dock')
-    .getByRole('link', { name: 'Luyện nói với AI', exact: true })
-    .click();
+  await page.getByTestId('study-hub-studio-speaking-ai').click();
   await expect(page).toHaveURL(/\/student\/luyen-noi/);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
   await expect(page.getByTestId('practice-conversation-workspace')).toBeVisible();
   await page.screenshot({
     path: resolve(folder, 'ai-conversation-setup-1440.png'),

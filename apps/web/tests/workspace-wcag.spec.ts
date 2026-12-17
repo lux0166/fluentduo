@@ -698,7 +698,7 @@ for (const [role, routePath, heading] of [
       // Role-specific navigation & 44px touch targets
       if (role === 'student') {
         const links = page.locator('nav.nav-dock a');
-        await expect(links).toHaveCount(width >= 768 ? 12 : 5);
+        await expect(links).toHaveCount(width >= 768 ? 7 : 5);
         for (const link of await links.all()) {
           const box = await link.boundingBox();
           expect(box && box.width >= 44 && box.height >= 44).toBe(true);
@@ -897,11 +897,21 @@ test('secondary workspace routes satisfy WCAG 2.0 AA touch targets, valid markup
     {
       role: 'student',
       path: '/student/tu-luyen',
-      heading: 'Luyện 4 kỹ năng',
+      heading: 'Chọn ôn tập',
       ready: async (p) => {
         await expect(p.getByTestId('ai-practice-settings-btn')).toBeVisible();
-        await expect(p.getByRole('heading', { name: 'Luyện Đọc', exact: true })).toBeVisible();
+        await expect(p.getByTestId('study-hub-skills-grid')).toBeVisible();
         await expect(p.getByTestId('practice-review-deck')).toHaveCount(0);
+      },
+    },
+    {
+      role: 'student',
+      path: '/student/tu-luyen/nghe',
+      heading: 'Luyện Nghe',
+      ready: async (p) => {
+        await expect(p.locator('[data-learner-surface="focus"]')).toBeVisible();
+        await expect(p.getByTestId('learner-focus-return')).toBeVisible();
+        await expect(p.locator('.learner-fleet-rail')).toHaveCount(0);
       },
     },
     {
@@ -5078,11 +5088,11 @@ test('LearnerAssignmentsView renders KPIs, status ToggleGroup, skill chips, urge
   await page.setViewportSize({ width: 1440, height: 900 });
   await taskLinks.first().click();
   await expect(page).toHaveURL(/\/student\/bai-tap\/00000000-0000-4000-8000-000000000902/);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+  await expect(page.getByTestId('learner-focus-return')).toBeVisible();
+  await expect(page.locator('.learner-fleet-rail')).toHaveCount(0);
   const aiSkillCta = page.getByRole('link', { name: 'Luyện Nói với AI', exact: true });
-  await expect(aiSkillCta).toHaveAttribute(
-    'href',
-    `/student/tu-luyen?ho-so=${enrollmentId}&ky-nang=speaking`,
-  );
+  await expect(aiSkillCta).toHaveAttribute('href', `/student/tu-luyen/noi?ho-so=${enrollmentId}`);
   await page.screenshot({
     path: resolve(folder, 'student-assignment-detail-1440.png'),
     fullPage: true,
@@ -5373,27 +5383,26 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
   await expect(consentCard).toContainText('Quyền đồng thuận AI: Đang bật');
   await page.keyboard.press('Escape');
 
-  // 2. Dedicated skill sidebar links (no redundant top folder tabs) + in-page 4-skill selector outside creatorRegion + progressive "Tùy chỉnh" drawer
+  // 2. Streamlined dashboard hub (/student/tu-luyen) launches standalone Focus Page (/student/tu-luyen/viet) with progressive "Tùy chỉnh" drawer
   await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   const railNav = page.locator('.learner-fleet-rail nav.nav-dock');
-  await expect(railNav.getByRole('link', { name: 'Luyện 4 kỹ năng', exact: true })).toHaveAttribute(
+  await expect(railNav.getByRole('link', { name: 'Chọn ôn tập', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await expect(railNav.getByRole('link', { name: 'Ôn tập & Sổ tay', exact: true })).toBeVisible();
   await expect(railNav.getByRole('link', { name: 'Thi & Luyện đề', exact: true })).toBeVisible();
-  const writingBtn = page
-    .getByTestId('practice-skill-selector')
-    .getByRole('button', { name: 'Viết', exact: true });
-  await writingBtn.click();
-  await expect(writingBtn).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('study-hub-skill-writing').click();
+  await expect(page).toHaveURL(/\/student\/tu-luyen\/viet/);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+  await expect(page.locator('.learner-fleet-rail')).toHaveCount(0);
+  await expect(page.getByTestId('learner-focus-return')).toBeVisible();
 
   const creatorRegion = page.getByRole('region', {
     name: 'Tự chọn cấu hình phiên luyện tập',
     exact: true,
   });
   await expect(
-    creatorRegion.getByRole('heading', { name: 'Luyện Viết', exact: true }),
+    creatorRegion.getByRole('heading', { name: 'Tạo bài Viết mới', exact: true }),
   ).toBeVisible();
   await expect(creatorRegion.getByRole('button', { name: 'Nghe', exact: true })).toHaveCount(0);
   await expect(
@@ -5410,10 +5419,8 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
 
   await expect(page.getByTestId('practice-review-deck')).toHaveCount(0);
 
-  // 3. WCAG contrast + 5 responsive viewports + 44px touch targets on Tự luyện AI (Viết tab without FSRS)
-  expect(
-    await contrastRatio(page.locator('nav.nav-dock a[aria-current="page"]')),
-  ).toBeGreaterThanOrEqual(4.5);
+  // 3. WCAG contrast + 5 responsive viewports + 44px touch targets on standalone Ôn Viết Focus Page
+  expect(await contrastRatio(page.getByTestId('learner-focus-return'))).toBeGreaterThanOrEqual(4.5);
 
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -5489,9 +5496,7 @@ test('AiPracticeWorkspace and 3-mode FSRS Focus Study Player pass interactions, 
   // Switch back to Flashcard before viewport audit & screenshot of /student/on-tap
   await deck.getByRole('radio', { name: 'Lật thẻ', exact: true }).click();
 
-  expect(
-    await contrastRatio(page.locator('nav.nav-dock a[aria-current="page"]')),
-  ).toBeGreaterThanOrEqual(4.5);
+  expect(await contrastRatio(page.getByTestId('learner-focus-return'))).toBeGreaterThanOrEqual(4.5);
 
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -5547,7 +5552,7 @@ test('Learner Fleet shell shows floating 3-capsule sidebar, official FluentDuo l
   await waitForWorkspaceReady(page, 'student', 'Hôm nay');
 
   const railLinks = page.locator('.learner-fleet-rail nav.nav-dock a');
-  await expect(railLinks).toHaveCount(12);
+  await expect(railLinks).toHaveCount(7);
   for (const link of await railLinks.all()) {
     const box = await link.boundingBox();
     expect(box && box.width >= 44 && box.height >= 44).toBe(true);

@@ -6,16 +6,20 @@ import {
   LEARNER_DESKTOP_NAV_GROUPS,
   buildLearnerFolderTabs,
   buildMobilePracticeSubNav,
+  buildPracticeSkillPath,
+  isLearnerFocusPath,
   isLearnerMobileNavItemGroupedActive,
   isLearnerNavItemGroupedActive,
+  parsePracticeSkillSlug,
+  resolveLearnerFocusMeta,
   resolveLegacyPracticeRedirect,
 } from '../src/components/shell/learner-shell-nav';
 import { detectCoachRouteContext } from '../src/components/shell/learner-coach-engine';
 
-test('LEARNER_DESKTOP_NAV_GROUPS organizes 12 dedicated learner routes into 3 clear groups', () => {
+test('LEARNER_DESKTOP_NAV_GROUPS organizes 7 streamlined dashboard routes into 3 clear groups', () => {
   assert.deepEqual(
     LEARNER_DESKTOP_NAV_GROUPS.map((group) => group.label),
-    ['Học 1–1', 'Tự luyện kỹ năng', 'Cá nhân'],
+    ['Học 1–1', 'Ôn & Thi', 'Cá nhân'],
   );
 
   assert.deepEqual(
@@ -31,12 +35,7 @@ test('LEARNER_DESKTOP_NAV_GROUPS organizes 12 dedicated learner routes into 3 cl
   assert.deepEqual(
     LEARNER_DESKTOP_NAV_GROUPS[1]?.items.map((item) => [item.to, item.label]),
     [
-      ['/student/tu-luyen', 'Luyện 4 kỹ năng'],
-      ['/student/luyen-cau', 'Chép & dịch câu'],
-      ['/student/cum-tu', 'Cụm từ thực chiến'],
-      ['/student/video', 'Video & Shadowing'],
-      ['/student/luyen-noi', 'Luyện nói với AI'],
-      ['/student/on-tap', 'Ôn tập & Sổ tay'],
+      ['/student/tu-luyen', 'Chọn ôn tập'],
       ['/student/de-thi', 'Thi & Luyện đề'],
     ],
   );
@@ -47,92 +46,169 @@ test('LEARNER_DESKTOP_NAV_GROUPS organizes 12 dedicated learner routes into 3 cl
   );
 
   const allPaths = LEARNER_DESKTOP_NAV_GROUPS.flatMap((group) => group.items.map((i) => i.to));
-  assert.equal(allPaths.length, 12);
-  assert.equal(new Set(allPaths).size, 12);
+  assert.equal(allPaths.length, 7);
+  assert.equal(new Set(allPaths).size, 7);
 });
 
-test('buildLearnerFolderTabs returns empty array on all 7 dedicated self-study skill routes', () => {
-  const dedicatedSkillRoutes = [
-    '/student/tu-luyen',
+test('isLearnerFocusPath isolates every active study, assignment, and exam screen from the student dashboard', () => {
+  const focusRoutes = [
+    '/student/tu-luyen/nghe',
+    '/student/tu-luyen/noi',
+    '/student/tu-luyen/doc',
+    '/student/tu-luyen/viet',
+    '/student/tu-luyen/phien/sess-123',
     '/student/luyen-cau',
     '/student/cum-tu',
     '/student/video',
     '/student/luyen-noi',
     '/student/on-tap',
-    '/student/de-thi',
+    '/student/bai-tap/asgn-456',
+    '/student/de-thi/lam-bai/attempt-789',
     '/student/de-thi/tao-de',
-    '/student/de-thi/lam-bai/attempt-123',
   ];
 
-  for (const path of dedicatedSkillRoutes) {
+  for (const path of focusRoutes) {
+    assert.equal(
+      isLearnerFocusPath(path),
+      true,
+      `Expected ${path} to run in standalone focus mode`,
+    );
     assert.deepEqual(
       buildLearnerFolderTabs(path, '?ho-so=enr-1'),
       [],
-      `Expected no redundant folder tabs on ${path}`,
+      `Expected no dashboard folder tabs on focus route ${path}`,
     );
   }
 
-  // Non-practice routes preserve their top folder tabs
+  const dashboardRoutes = [
+    '/student',
+    '/student/lich-hoc',
+    '/student/lich-hoc/lesson-1',
+    '/student/lo-trinh',
+    '/student/nang-luc',
+    '/student/bai-tap',
+    '/student/tu-luyen',
+    '/student/de-thi',
+    '/student/hoc-phi',
+    '/student/khoa-hoc',
+    '/student/ho-so',
+  ];
+
+  for (const path of dashboardRoutes) {
+    assert.equal(
+      isLearnerFocusPath(path),
+      false,
+      `Expected dashboard/selector route ${path} to stay inside dashboard shell`,
+    );
+  }
+
+  // Hub routes omit redundant top folder tabs while core dashboard routes preserve them
+  assert.deepEqual(buildLearnerFolderTabs('/student/tu-luyen', '?ho-so=enr-1'), []);
+  assert.deepEqual(buildLearnerFolderTabs('/student/de-thi', '?ho-so=enr-1'), []);
   assert.equal(buildLearnerFolderTabs('/student', '?ho-so=enr-1').length, 4);
   assert.equal(buildLearnerFolderTabs('/student/lich-hoc', '?ho-so=enr-1').length, 4);
 });
 
-test('desktop sidebar keeps each skill route independent while mobile bottom dock groups all 7 under /student/tu-luyen', () => {
-  const siblingSkillRoutes = [
-    '/student/luyen-cau',
-    '/student/cum-tu',
-    '/student/video',
-    '/student/luyen-noi',
-    '/student/on-tap',
-    '/student/de-thi',
-    '/student/de-thi/tao-de',
-  ];
+test('resolveLearnerFocusMeta resolves canonical Return targets, respects safe state.returnTo, and blocks unsafe or cyclic return URLs', () => {
+  const listening = resolveLearnerFocusMeta('/student/tu-luyen/nghe', '?ho-so=enr-1');
+  assert.equal(listening.title, 'Ôn Nghe');
+  assert.equal(listening.skill, 'listening');
+  assert.equal(listening.returnTo, '/student/tu-luyen?ho-so=enr-1');
+  assert.equal(listening.returnLabel, 'Về chọn ôn');
 
-  for (const path of siblingSkillRoutes) {
+  const assignment = resolveLearnerFocusMeta('/student/bai-tap/a1', '?ho-so=enr-2');
+  assert.equal(assignment.title, 'Bài tập');
+  assert.equal(assignment.returnTo, '/student/bai-tap?ho-so=enr-2');
+  assert.equal(assignment.returnLabel, 'Về bài tập');
+
+  const examRun = resolveLearnerFocusMeta('/student/de-thi/lam-bai/att-1', '?ho-so=enr-3');
+  assert.equal(examRun.title, 'Làm bài thi');
+  assert.equal(examRun.returnTo, '/student/de-thi?ho-so=enr-3');
+  assert.equal(examRun.returnLabel, 'Về đề thi');
+
+  // Honors safe dashboard returnTo from location.state
+  const fromToday = resolveLearnerFocusMeta('/student/bai-tap/a1', '?ho-so=enr-2', {
+    returnTo: '/student?ho-so=enr-2',
+  });
+  assert.equal(fromToday.returnTo, '/student?ho-so=enr-2');
+  assert.equal(fromToday.returnLabel, 'Về Hôm nay');
+
+  const fromRoadmap = resolveLearnerFocusMeta('/student/tu-luyen/viet', '?ho-so=enr-2', {
+    returnTo: '/student/lo-trinh?ho-so=enr-2',
+  });
+  assert.equal(fromRoadmap.returnTo, '/student/lo-trinh?ho-so=enr-2');
+  assert.equal(fromRoadmap.returnLabel, 'Về lộ trình');
+
+  // Rejects external / protocol-relative / backslash / non-student / focus-to-focus cyclic returnTo
+  for (const badReturnTo of [
+    'https://evil.example/student',
+    '//evil.example/student',
+    '/student\\evil',
+    '/admin',
+    '/student/tu-luyen/doc',
+    '/student/bai-tap/other-id',
+  ]) {
+    const guarded = resolveLearnerFocusMeta('/student/tu-luyen/nghe', '?ho-so=enr-9', {
+      returnTo: badReturnTo,
+    });
     assert.equal(
-      isLearnerNavItemGroupedActive('/student/tu-luyen', path),
-      false,
-      `Desktop /student/tu-luyen must not steal active state from ${path}`,
-    );
-    assert.equal(
-      isLearnerMobileNavItemGroupedActive('/student/tu-luyen', path),
-      true,
-      `Mobile bottom dock Tự luyện must stay active on ${path}`,
+      guarded.returnTo,
+      '/student/tu-luyen?ho-so=enr-9',
+      `Must reject unsafe or cyclic returnTo: ${badReturnTo}`,
     );
   }
+});
 
+test('parsePracticeSkillSlug and buildPracticeSkillPath round-trip all 4 Vietnamese skill slugs cleanly', () => {
+  assert.equal(parsePracticeSkillSlug('nghe'), 'listening');
+  assert.equal(parsePracticeSkillSlug('NOI'), 'speaking');
+  assert.equal(parsePracticeSkillSlug(' doc '), 'reading');
+  assert.equal(parsePracticeSkillSlug('viet'), 'writing');
+  assert.equal(parsePracticeSkillSlug('unknown'), null);
+  assert.equal(parsePracticeSkillSlug(undefined), null);
+
+  assert.equal(
+    buildPracticeSkillPath('listening', 'enr-1', { phien: 's-1' }),
+    '/student/tu-luyen/nghe?ho-so=enr-1&phien=s-1',
+  );
+  assert.equal(buildPracticeSkillPath('writing', null), '/student/tu-luyen/viet');
+});
+
+test('sidebar grouped active state maps sub-routes cleanly without stealing sibling top-level hubs', () => {
+  assert.equal(isLearnerNavItemGroupedActive('/student/tu-luyen', '/student/tu-luyen/nghe'), true);
+  assert.equal(isLearnerNavItemGroupedActive('/student/tu-luyen', '/student/luyen-cau'), true);
+  assert.equal(isLearnerNavItemGroupedActive('/student/tu-luyen', '/student/de-thi'), false);
+  assert.equal(isLearnerMobileNavItemGroupedActive('/student/tu-luyen', '/student/de-thi'), true);
   assert.equal(isLearnerNavItemGroupedActive('/student/lo-trinh', '/student/nang-luc'), true);
   assert.equal(isLearnerNavItemGroupedActive('/student/lich-hoc', '/student/lop-hoc/abc'), true);
 });
 
-test('buildMobilePracticeSubNav exposes all 7 dedicated skill studios with enrollment query on skill routes only', () => {
-  const subNav = buildMobilePracticeSubNav('/student/cum-tu', '?ho-so=enr-9');
-  assert.ok(subNav);
-  assert.equal(subNav.length, 7);
+test('buildMobilePracticeSubNav shows Chọn ôn & Thi & Đề switcher on hub routes only and hides on focus pages', () => {
+  const hubNav = buildMobilePracticeSubNav('/student/tu-luyen', '?ho-so=enr-9');
+  assert.ok(hubNav);
   assert.deepEqual(
-    subNav.map((tab) => [tab.to, tab.active]),
+    hubNav.map((tab) => [tab.label, tab.to, tab.active]),
     [
-      ['/student/tu-luyen?ho-so=enr-9', false],
-      ['/student/luyen-cau?ho-so=enr-9', false],
-      ['/student/cum-tu?ho-so=enr-9', true],
-      ['/student/video?ho-so=enr-9', false],
-      ['/student/luyen-noi?ho-so=enr-9', false],
-      ['/student/on-tap?ho-so=enr-9', false],
-      ['/student/de-thi?ho-so=enr-9', false],
+      ['Chọn ôn', '/student/tu-luyen?ho-so=enr-9', true],
+      ['Thi & Đề', '/student/de-thi?ho-so=enr-9', false],
     ],
   );
 
-  const examSubNav = buildMobilePracticeSubNav('/student/de-thi/tao-de', '');
-  assert.ok(examSubNav);
-  assert.equal(examSubNav[6]?.active, true);
-  assert.equal(examSubNav[6]?.to, '/student/de-thi');
+  const examHubNav = buildMobilePracticeSubNav('/student/de-thi', '');
+  assert.ok(examHubNav);
+  assert.equal(examHubNav[1]?.active, true);
+  assert.equal(examHubNav[1]?.to, '/student/de-thi');
 
+  // Focus pages & unrelated dashboard routes omit mobile practice subnav
+  assert.equal(buildMobilePracticeSubNav('/student/tu-luyen/nghe', '?ho-so=enr-9'), null);
+  assert.equal(buildMobilePracticeSubNav('/student/cum-tu', '?ho-so=enr-9'), null);
+  assert.equal(buildMobilePracticeSubNav('/student/de-thi/tao-de', ''), null);
   assert.equal(buildMobilePracticeSubNav('/student', ''), null);
   assert.equal(buildMobilePracticeSubNav('/student/lich-hoc', ''), null);
   assert.equal(buildMobilePracticeSubNav('/student/bai-tap', ''), null);
 });
 
-test('resolveLegacyPracticeRedirect seamlessly maps legacy ?che-do= and ?muc= deep links while preserving parameters', () => {
+test('resolveLegacyPracticeRedirect maps legacy ?che-do=, ?muc=, ?ky-nang=, and ?phien= deep links to dedicated focus pages', () => {
   assert.equal(
     resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&che-do=luyen-cau')),
     '/student/luyen-cau?ho-so=enr-1',
@@ -160,8 +236,24 @@ test('resolveLegacyPracticeRedirect seamlessly maps legacy ?che-do= and ?muc= de
     '/student/luyen-noi?ho-so=enr-1&chu-de=Job+interview',
   );
   assert.equal(
-    resolveLegacyPracticeRedirect(new URLSearchParams('che-do=video')),
-    '/student/video',
+    resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&muc=so-tu')),
+    '/student/on-tap?ho-so=enr-1&xem=danh-sach',
+  );
+  assert.equal(
+    resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&den-han=1')),
+    '/student/on-tap?ho-so=enr-1&den-han=1',
+  );
+  assert.equal(
+    resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&ky-nang=listening')),
+    '/student/tu-luyen/nghe?ho-so=enr-1',
+  );
+  assert.equal(
+    resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&ky-nang=reading&phien=sess-1')),
+    '/student/tu-luyen/doc?ho-so=enr-1&phien=sess-1',
+  );
+  assert.equal(
+    resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&phien=sess-1')),
+    '/student/tu-luyen/phien/sess-1?ho-so=enr-1',
   );
   assert.equal(
     resolveLegacyPracticeRedirect(
@@ -182,16 +274,9 @@ test('resolveLegacyPracticeRedirect seamlessly maps legacy ?che-do= and ?muc= de
     '/student/luyen-cau',
   );
 
-  // Non-legacy 4-skill practice queries stay on /student/tu-luyen
+  // Bare hub URL stays on /student/tu-luyen
   assert.equal(resolveLegacyPracticeRedirect(new URLSearchParams('')), null);
-  assert.equal(
-    resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&ky-nang=reading')),
-    null,
-  );
-  assert.equal(
-    resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&phien=sess-1')),
-    null,
-  );
+  assert.equal(resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1')), null);
   assert.equal(
     resolveLegacyPracticeRedirect(new URLSearchParams('ho-so=enr-1&che-do=unknown')),
     null,
@@ -200,6 +285,10 @@ test('resolveLegacyPracticeRedirect seamlessly maps legacy ?che-do= and ?muc= de
 
 test('detectCoachRouteContext treats all dedicated skill studio routes as practice context', () => {
   assert.equal(detectCoachRouteContext('/student/tu-luyen'), 'practice');
+  assert.equal(detectCoachRouteContext('/student/tu-luyen/nghe'), 'practice');
+  assert.equal(detectCoachRouteContext('/student/tu-luyen/noi'), 'practice');
+  assert.equal(detectCoachRouteContext('/student/tu-luyen/doc'), 'practice');
+  assert.equal(detectCoachRouteContext('/student/tu-luyen/viet'), 'practice');
   assert.equal(detectCoachRouteContext('/student/luyen-cau'), 'practice');
   assert.equal(detectCoachRouteContext('/student/cum-tu'), 'practice');
   assert.equal(detectCoachRouteContext('/student/video'), 'practice');
@@ -248,6 +337,10 @@ test('P3-3 & clean architecture guards: font-sans on Vietnamese gloss box and ze
     shellSrc.includes('onFocus={() => setCollapsedNavTarget(null)}'),
     'Keyboard focus returning to rail nav must clear collapsed-after-click latch',
   );
+  assert.ok(
+    shellSrc.includes('data-testid="learner-focus-return"'),
+    'Standalone focus shell must expose an accessible Return link',
+  );
 
   // Guard against awkward Vietnamese calques ("nói đuổi" / "đọc đuổi") in learner Video & Shadowing UI
   for (const relPath of [
@@ -255,6 +348,7 @@ test('P3-3 & clean architecture guards: font-sans on Vietnamese gloss box and ze
     'components/shell/learner-shell.tsx',
     'lib/video-shadowing-utils.ts',
     'student-practice-studios.tsx',
+    'student-study-hub.tsx',
     'student.tsx',
     'video-shadowing-studio.tsx',
   ]) {

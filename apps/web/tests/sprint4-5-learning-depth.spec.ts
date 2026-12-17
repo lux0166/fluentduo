@@ -1878,12 +1878,12 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
     'Nhập bản dịch tiếng Anh...',
   );
 
-  // Phrase Studio via dedicated sidebar link -> /student/cum-tu
-  await page
-    .locator('.learner-fleet-rail nav.nav-dock')
-    .getByRole('link', { name: 'Cụm từ thực chiến', exact: true })
-    .click();
+  // Phrase Studio: Return to Study Hub -> open Cụm từ thực chiến standalone Focus Page
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(/\/student\/tu-luyen/);
+  await page.getByTestId('study-hub-studio-phrases').click();
   await expect(page).toHaveURL(/\/student\/cum-tu/);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Cụm từ thực chiến', exact: true }),
   ).toBeVisible();
@@ -1930,12 +1930,12 @@ test('Sprint 5: P3-2 Vietnamese sentence drill placeholders, 4-step Phrase Studi
   expect(lastPhrasePut?.body.mark_completed).toBe(true);
   await expect(page.getByTestId('phrase-model-sentences')).toBeVisible();
 
-  // Video Shadowing Studio via dedicated sidebar link -> /student/video
-  await page
-    .locator('.learner-fleet-rail nav.nav-dock')
-    .getByRole('link', { name: 'Video & Shadowing', exact: true })
-    .click();
+  // Video Shadowing Studio: Return to Study Hub -> open Video & Shadowing standalone Focus Page
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(/\/student\/tu-luyen/);
+  await page.getByTestId('study-hub-studio-video').click();
   await expect(page).toHaveURL(/\/student\/video/);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Video & Shadowing', exact: true }),
   ).toBeVisible();
@@ -2085,8 +2085,11 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&phien=${readingSessionId}`);
+  await expect(page).toHaveURL(new RegExp(`/student/tu-luyen/phien/${readingSessionId}`));
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+  await expect(page.locator('.learner-fleet-rail')).toHaveCount(0);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Luyện 4 kỹ năng', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Luyện Đọc', exact: true }),
   ).toBeVisible();
   await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   await expect(page.locator('[aria-label="Chế độ Tự luyện AI"]')).toHaveCount(0);
@@ -2098,29 +2101,39 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
     .evaluate((el) => getComputedStyle(el).fontFamily);
   expect(supportFont.toLowerCase()).not.toContain('georgia');
 
-  // Verify 3 sidebar groups + all 12 dedicated links + clicking every skill route opens its own clean page
+  // Return to Study Selector Hub -> verify streamlined 3-group 7-link dashboard sidebar & every studio opens standalone with Return button
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(new RegExp(`/student/tu-luyen\\?ho-so=${enrollment.id}`));
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Chọn ôn tập', exact: true }),
+  ).toBeVisible();
   const navRail = page.locator('.learner-fleet-rail nav.nav-dock');
   await expect(navRail.getByTestId('learner-rail-group-hoc-1-1')).toBeVisible();
   await expect(navRail.getByTestId('learner-rail-group-tu-luyen')).toBeVisible();
   await expect(navRail.getByTestId('learner-rail-group-ca-nhan')).toBeVisible();
-  await expect(navRail.locator('a')).toHaveCount(12);
+  await expect(navRail.locator('a')).toHaveCount(7);
 
-  await navRail.hover();
-  for (const [linkLabel, expectedUrlPart, expectedH1] of [
-    ['Chép & dịch câu', '/student/luyen-cau', 'Chép & dịch câu'],
-    ['Cụm từ thực chiến', '/student/cum-tu', 'Cụm từ thực chiến'],
-    ['Video & Shadowing', '/student/video', 'Video & Shadowing'],
-    ['Luyện nói với AI', '/student/luyen-noi', 'Luyện nói với AI'],
-    ['Ôn tập & Sổ tay', '/student/on-tap', 'Ôn tập & Sổ tay'],
-    ['Thi & Luyện đề', '/student/de-thi', 'Thi & Luyện đề'],
-    ['Luyện 4 kỹ năng', '/student/tu-luyen', 'Luyện 4 kỹ năng'],
+  for (const [cardTestId, expectedUrlPart, expectedH1] of [
+    ['study-hub-skill-listening', '/student/tu-luyen/nghe', 'Luyện Nghe'],
+    ['study-hub-skill-speaking', '/student/tu-luyen/noi', 'Luyện Nói'],
+    ['study-hub-skill-reading', '/student/tu-luyen/doc', 'Luyện Đọc'],
+    ['study-hub-skill-writing', '/student/tu-luyen/viet', 'Luyện Viết'],
+    ['study-hub-studio-sentence', '/student/luyen-cau', 'Chép & dịch câu'],
+    ['study-hub-studio-phrases', '/student/cum-tu', 'Cụm từ thực chiến'],
+    ['study-hub-studio-video', '/student/video', 'Video & Shadowing'],
+    ['study-hub-studio-speaking-ai', '/student/luyen-noi', 'Luyện nói với AI'],
+    ['study-hub-studio-review', '/student/on-tap', 'Ôn tập & Sổ tay'],
   ] as const) {
-    await navRail.getByRole('link', { name: linkLabel, exact: true }).click();
+    await page.getByTestId(cardTestId).click();
     await expect(page).toHaveURL(new RegExp(expectedUrlPart));
+    await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+    await expect(page.locator('.learner-fleet-rail')).toHaveCount(0);
+    await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
     await expect(
       page.getByRole('heading', { level: 1, name: expectedH1, exact: true }),
     ).toBeVisible();
-    await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
+    await page.getByTestId('learner-focus-return').click();
+    await expect(page).toHaveURL(new RegExp(`/student/tu-luyen\\?ho-so=${enrollment.id}`));
   }
 
   // Verify legacy query redirects preserve &module=, &clip=, and #hash fragments
@@ -2134,17 +2147,18 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
   await expect(page).toHaveURL(/\/student\/video\?.*clip=teacher-cafe-order#transcript$/);
   await expect(page.getByTestId('video-drill-player')).toBeVisible();
 
-  // Keyboard-only rail navigation: Enter navigates cleanly without latching collapsed state on subsequent Tab focus
+  // Keyboard-only rail navigation on dashboard: Enter navigates cleanly without latching collapsed state on subsequent Tab focus
+  await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}`);
   await page.mouse.move(900, 450);
-  const sentenceNavLink = navRail.getByRole('link', { name: 'Chép & dịch câu', exact: true });
-  await sentenceNavLink.focus();
+  const examNavLink = navRail.getByRole('link', { name: 'Thi & Luyện đề', exact: true });
+  await examNavLink.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/student\/luyen-cau/);
+  await expect(page).toHaveURL(/\/student\/de-thi/);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Chép & dịch câu', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Thi & Luyện đề', exact: true }),
   ).toBeVisible();
-  const videoNavLink = navRail.getByRole('link', { name: 'Video & Shadowing', exact: true });
-  await videoNavLink.focus();
+  const billingNavLink = navRail.getByRole('link', { name: 'Học phí', exact: true });
+  await billingNavLink.focus();
   await expect
     .poll(async () =>
       navRail.evaluate((el) => ({
@@ -2154,7 +2168,7 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
     )
     .toEqual({ width: 232, collapsedAttr: null });
 
-  // Short laptop viewport (1280x720): bottom theme/profile capsule stays inside viewport while middle nav scrolls cleanly
+  // Short laptop viewport (1280x720): bottom theme/profile capsule stays inside viewport cleanly
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(`/student/hoc-phi?ho-so=${enrollment.id}`);
   await expect(navRail).toBeVisible();
@@ -2169,21 +2183,19 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
       themeInViewport: (themeBtn?.getBoundingClientRect().bottom ?? 9999) <= window.innerHeight,
       profileInViewport:
         (profileLink?.getBoundingClientRect().bottom ?? 9999) <= window.innerHeight,
-      navScrollable: Boolean(nav && nav.scrollHeight > nav.clientHeight),
       activeVisibleInNav: Boolean(nr && ar && ar.top >= nr.top - 1 && ar.bottom <= nr.bottom + 1),
     };
   });
   expect(shortDesktopMetrics.themeInViewport).toBe(true);
   expect(shortDesktopMetrics.profileInViewport).toBe(true);
-  expect(shortDesktopMetrics.navScrollable).toBe(true);
   expect(shortDesktopMetrics.activeVisibleInNav).toBe(true);
 
-  // P3-2: Mobile 390px single-row scrollable 7-studio subnav with 0px horizontal overflow, >= 44px touch targets, and active pill scrolled into view
+  // P3-2: Mobile 390px hub subnav with 0px horizontal overflow, >= 44px touch targets, and active pill visible
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/student/de-thi?ho-so=${enrollment.id}`);
   const subnav = page.getByTestId('mobile-practice-subnav');
   await expect(subnav).toBeVisible();
-  await expect(subnav.getByRole('link')).toHaveCount(7);
+  await expect(subnav.getByRole('link')).toHaveCount(2);
   await expect
     .poll(async () =>
       page.evaluate(() => {
@@ -2211,7 +2223,7 @@ test('Dedicated 3-group sidebar routes, legacy query redirects, P3-2 mobile 390p
       allAtLeast44: true,
       maxHeightOk: true,
       activeFullyVisible: true,
-      activeText: 'Đề thi',
+      activeText: 'Thi & Đề',
     });
 });
 

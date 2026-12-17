@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
-  IconArrowLeft,
   IconBolt,
   IconCheck,
   IconChevronDown,
@@ -245,30 +244,22 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <Button asChild variant="ghost" size="icon" className="mt-0.5 shrink-0 rounded-full">
-            <Link to={backHref} aria-label="Quay về Thi & Luyện đề">
-              <IconArrowLeft aria-hidden="true" />
-            </Link>
-          </Button>
-          <div>
-            <h1 className="m-0 text-2xl font-semibold tracking-tight text-foreground">
-              Tạo đề thi
-            </h1>
-            <p className="m-0 mt-1 text-sm text-muted-foreground">
-              Tạo đề đánh giá phù hợp với mục tiêu và trình độ của bạn, ưu tiên kho đề chuẩn hóa
-              hoặc để AI biên soạn trực tiếp.
-            </p>
-          </div>
+        <div>
+          <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            Tạo đề thi
+          </h1>
+          <p className="m-0 mt-1 text-xs text-muted-foreground sm:text-sm">
+            Chọn mục tiêu, cấp độ và kỹ năng để tạo đề phù hợp.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline" size="sm" className="min-h-11">
             <Link to={`${backHref}&tab=bank`}>
               <IconDatabase data-icon="inline-start" aria-hidden="true" />
               Kho đề chuẩn hóa
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline" size="sm" className="min-h-11">
             <Link to={`${backHref}&tab=history`}>Lịch sử thi thử</Link>
           </Button>
         </div>

@@ -67,7 +67,10 @@ import { StudentJourneyCards } from './trial-offer-cta';
 import { EnrollmentChangeActions } from './enrollment-change-modal';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import { useLearnerAside } from './components/shell/learner-fleet-aside';
-import { resolveLegacyPracticeRedirect } from './components/shell/learner-shell-nav';
+import {
+  parsePracticeSkillSlug,
+  resolveLegacyPracticeRedirect,
+} from './components/shell/learner-shell-nav';
 import {
   StudentAiSpeakingPage,
   StudentPhraseStudioPage,
@@ -166,6 +169,9 @@ const ReassessmentReminder = lazy(() =>
 );
 const AiPracticeWorkspace = lazy(() =>
   import('./ai-practice').then((m) => ({ default: m.AiPracticeWorkspace })),
+);
+const StudentStudyHub = lazy(() =>
+  import('./student-study-hub').then((m) => ({ default: m.StudentStudyHub })),
 );
 const ChatWorkspace = lazy(() =>
   import('./chat-workspace').then((m) => ({ default: m.ChatWorkspace })),
@@ -1484,26 +1490,18 @@ function StudentPlan({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
-function StudentPractice({ enrollment }: { enrollment: Enrollment }) {
-  return (
-    <StudentPracticeGate enrollment={enrollment}>
-      <AiPracticeWorkspace enrollment={enrollment} />
-    </StudentPracticeGate>
-  );
-}
-
 function StudentPracticeRoute() {
   const [searchParams] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, state } = useLocation();
   const legacyRedirect = resolveLegacyPracticeRedirect(searchParams, hash);
   if (legacyRedirect) {
-    return <Navigate to={legacyRedirect} replace />;
+    return <Navigate to={legacyRedirect} replace state={state} />;
   }
   return (
     <EnrollmentArea
       scope="student:practice"
       heading={{
-        title: 'Luyện 4 kỹ năng',
+        title: 'Chọn ôn tập',
         description: aiPracticeDescription,
       }}
       resetParamsOnEnrollmentChange={[
@@ -1515,7 +1513,75 @@ function StudentPracticeRoute() {
         'ky-nang',
       ]}
     >
-      {(enrollment) => <StudentPractice key={enrollment.id} enrollment={enrollment} />}
+      {(enrollment) => (
+        <StudentPracticeGate enrollment={enrollment}>
+          <StudentStudyHub key={enrollment.id} enrollment={enrollment} />
+        </StudentPracticeGate>
+      )}
+    </EnrollmentArea>
+  );
+}
+
+function StudentSkillPracticeRoute() {
+  const { skillSlug } = useParams();
+  const [searchParams] = useSearchParams();
+  const skill = parsePracticeSkillSlug(skillSlug);
+  if (!skill) {
+    const hoSo = searchParams.get('ho-so');
+    return (
+      <Navigate
+        to={hoSo ? `/student/tu-luyen?ho-so=${encodeURIComponent(hoSo)}` : '/student/tu-luyen'}
+        replace
+      />
+    );
+  }
+  const skillHeadingTitle = `Luyện ${skillNames[skill]}`;
+  return (
+    <EnrollmentArea
+      scope={`student:practice:${skill}`}
+      heading={{
+        title: skillHeadingTitle,
+        description: aiPracticeDescription,
+      }}
+      resetParamsOnEnrollmentChange={['phien', 'muc-tieu', 'loi', 'loi-buoi-hoc', 'ghi-nho']}
+    >
+      {(enrollment) => (
+        <StudentPracticeGate enrollment={enrollment}>
+          <AiPracticeWorkspace
+            key={`${enrollment.id}:${skill}`}
+            enrollment={enrollment}
+            skill={skill}
+          />
+        </StudentPracticeGate>
+      )}
+    </EnrollmentArea>
+  );
+}
+
+function StudentPracticeSessionRoute() {
+  const { sessionId } = useParams();
+  const id = (sessionId ?? '').trim();
+  if (!id) {
+    return <Navigate to="/student/tu-luyen" replace />;
+  }
+  return (
+    <EnrollmentArea
+      scope="student:practice:session"
+      heading={{
+        title: 'Phiên ôn tập',
+        description: aiPracticeDescription,
+      }}
+      resetParamsOnEnrollmentChange={['muc-tieu', 'loi', 'loi-buoi-hoc', 'ghi-nho']}
+    >
+      {(enrollment) => (
+        <StudentPracticeGate enrollment={enrollment}>
+          <AiPracticeWorkspace
+            key={`${enrollment.id}:session:${id}`}
+            enrollment={enrollment}
+            initialSessionId={id}
+          />
+        </StudentPracticeGate>
+      )}
     </EnrollmentArea>
   );
 }
@@ -1767,6 +1833,8 @@ export function StudentArea({ user }: { user: User }) {
           }
         />
         <Route path="tu-luyen" element={<StudentPracticeRoute />} />
+        <Route path="tu-luyen/phien/:sessionId" element={<StudentPracticeSessionRoute />} />
+        <Route path="tu-luyen/:skillSlug" element={<StudentSkillPracticeRoute />} />
         <Route
           path="luyen-cau"
           element={

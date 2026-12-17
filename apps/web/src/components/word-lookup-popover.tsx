@@ -1001,7 +1001,10 @@ export function SelectionTranslateWrapper({
                   role="dialog"
                   aria-label="Dịch đoạn tiếng Anh đã chọn"
                   data-testid="selection-translate-popover"
-                  className="flex max-h-[75dvh] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-border bg-popover p-0 shadow-lg"
+                  style={{
+                    maxHeight: `min(75dvh, calc(100dvh - ${Math.max(12, popoverPosition.top) + 16}px))`,
+                  }}
+                  className="flex w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-border bg-popover p-0 shadow-lg"
                 >
                   <div
                     className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4"

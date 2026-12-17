@@ -532,6 +532,7 @@ function TrackerAssignmentList({
             <div className="fleet-row-wrap rounded-[10px] border-0 bg-transparent px-2 py-1 transition-colors hover:bg-muted/45 @[34rem]:px-2.5">
               <Link
                 to={detailHref}
+                state={{ returnTo: buildWithEnrollment('/student', enrollment) }}
                 className={cn(
                   linkKind === 'pending' ? 'task-link' : 'assignment-history-link',
                   'group flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-[6px] focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring @[20rem]:flex-nowrap @[34rem]:gap-x-3',
@@ -1837,6 +1838,7 @@ export function LearnerDashboard({
                                     '/student/bai-tap/' + task.id,
                                     enrollment,
                                   )}
+                                  state={{ returnTo: buildWithEnrollment('/student', enrollment) }}
                                   className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/45 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <div className="flex min-w-0 flex-col gap-1">

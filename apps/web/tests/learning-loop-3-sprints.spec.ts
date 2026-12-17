@@ -1416,12 +1416,12 @@ test('Sprint 3: Bilingual paragraph reading [1]..[n], 5-min Sentence Drill Studi
     .click();
   await expect(page.getByTestId('reading-paragraph-2')).toBeVisible();
 
-  // 2. 5-Minute Sentence Drill Studio via dedicated sidebar link -> /student/luyen-cau
-  await page
-    .locator('.learner-fleet-rail nav.nav-dock')
-    .getByRole('link', { name: 'Chép & dịch câu', exact: true })
-    .click();
+  // 2. 5-Minute Sentence Drill Studio: Return from standalone Reading page to Study Hub, then launch /student/luyen-cau
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(/\/student\/tu-luyen/);
+  await page.getByTestId('study-hub-studio-sentence').click();
   await expect(page).toHaveURL(/\/student\/luyen-cau/);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Chép & dịch câu', exact: true }),
   ).toBeVisible();

@@ -1022,17 +1022,7 @@ export function ExamRunner() {
 
     return (
       <div className="flex flex-col gap-6">
-        <div className="flex items-center justify-between gap-3">
-          <Button asChild variant="outline" size="sm">
-            <Link to={`/student/de-thi?ho-so=${encodeURIComponent(attempt.enrollment_id)}`}>
-              <IconArrowLeft data-icon="inline-start" aria-hidden="true" />
-              Về danh sách đề
-            </Link>
-          </Button>
-          <Badge variant="outline">{resolveExamAttemptModeLabel(attempt.attempt_mode)}</Badge>
-        </div>
-
-        <Card className="border-border bg-card shadow-xs">
+        <Card className="rounded-xl border-border bg-card shadow-none">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1.5">
@@ -1042,6 +1032,9 @@ export function ExamRunner() {
                       ? `Kiểm tra thích ứng (${adaptiveSummary.target_track.toUpperCase()})`
                       : paperDisplay.title}
                   </h1>
+                  <Badge variant="outline">
+                    {resolveExamAttemptModeLabel(attempt.attempt_mode)}
+                  </Badge>
                   {paper.learning_package && (
                     <Badge
                       variant={
@@ -1401,35 +1394,25 @@ export function ExamRunner() {
     <div className="flex flex-col gap-5">
       {/* Header matching mockup */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <Button asChild variant="ghost" size="icon" className="mt-0.5 shrink-0 rounded-full">
-            <Link
-              to={`/student/de-thi?ho-so=${encodeURIComponent(attempt.enrollment_id)}`}
-              aria-label="Thoát về danh sách đề"
-            >
-              <IconArrowLeft aria-hidden="true" />
-            </Link>
-          </Button>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-                {isAdaptiveInProgress && adaptiveSummary
-                  ? `Kiểm tra thích ứng (${adaptiveSummary.target_track.toUpperCase()})`
-                  : paperDisplay.title}
-              </h1>
-              <Badge variant="secondary">
-                {isAdaptiveInProgress && catProgress
-                  ? `Ước lượng ${catProgress.estimatedCefr}`
-                  : paper.cefr_level}
-              </Badge>
-              <Badge variant="outline">{resolveExamAttemptModeLabel(attempt.attempt_mode)}</Badge>
-            </div>
-            <p className="m-0 mt-1 text-xs text-muted-foreground sm:text-sm">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
               {isAdaptiveInProgress && adaptiveSummary
-                ? `Kiểm tra thích ứng theo trình độ thực tế · Tối đa ${adaptiveSummary.max_items} câu`
-                : `${provenanceHeaderText} · ${questions.length} câu · ~${paper.duration_minutes} phút`}
-            </p>
+                ? `Kiểm tra thích ứng (${adaptiveSummary.target_track.toUpperCase()})`
+                : paperDisplay.title}
+            </h1>
+            <Badge variant="secondary">
+              {isAdaptiveInProgress && catProgress
+                ? `Ước lượng ${catProgress.estimatedCefr}`
+                : paper.cefr_level}
+            </Badge>
+            <Badge variant="outline">{resolveExamAttemptModeLabel(attempt.attempt_mode)}</Badge>
           </div>
+          <p className="m-0 mt-1 text-xs text-muted-foreground sm:text-sm">
+            {isAdaptiveInProgress && adaptiveSummary
+              ? `Kiểm tra thích ứng theo trình độ thực tế · Tối đa ${adaptiveSummary.max_items} câu`
+              : `${provenanceHeaderText} · ${questions.length} câu · ~${paper.duration_minutes} phút`}
+          </p>
         </div>
         {savedNotice && <Badge variant="outline">{savedNotice}</Badge>}
       </div>

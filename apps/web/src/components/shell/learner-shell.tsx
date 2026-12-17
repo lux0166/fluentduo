@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import {
+  IconArrowLeft,
+  IconBook,
   IconBook2,
   IconCalendar,
   IconCards,
@@ -14,6 +16,7 @@ import {
   IconMessageCircle,
   IconMicrophone,
   IconMoon,
+  IconPencil,
   IconPlayerPlay,
   IconSearch,
   IconSparkles,
@@ -27,6 +30,7 @@ import { formatUnreadBadgeCount, subscribeUnreadChatChanged } from '@/chat-works
 import { getChatUnreadCount } from '@/classroom-booking-api';
 import { Aurora } from '@/components/ui/aurora';
 import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
 import { applyLearnerThemeToDocument, useLearnerTheme } from '@/learner-theme';
 import { cn } from '@/lib/utils';
 import { useMotion } from '@/motion';
@@ -46,9 +50,12 @@ import {
   appendEnrollmentQuery,
   buildLearnerFolderTabs,
   buildMobilePracticeSubNav,
+  isLearnerFocusPath,
   isLearnerMobileNavItemGroupedActive,
   isLearnerNavItemGroupedActive,
+  resolveLearnerFocusMeta,
   type LearnerDesktopNavIconKey,
+  type LearnerFocusIconKey,
 } from './learner-shell-nav';
 import { getUserInitials } from './user-initials';
 
@@ -60,20 +67,45 @@ const LEARNER_DESKTOP_NAV_ICONS: Record<LearnerDesktopNavIconKey, typeof IconHom
   map: IconMap2,
   clipboard: IconClipboardText,
   sparkles: IconSparkles,
-  headphones: IconHeadphones,
-  book: IconBook2,
-  video: IconPlayerPlay,
-  microphone: IconMicrophone,
-  cards: IconCards,
   exam: IconFileCheck,
   wallet: IconWallet,
+};
+
+const LEARNER_FOCUS_ICONS: Record<LearnerFocusIconKey, typeof IconSparkles> = {
+  headphones: IconHeadphones,
+  microphone: IconMicrophone,
+  reading: IconBook,
+  writing: IconPencil,
+  sentence: IconHeadphones,
+  phrases: IconBook2,
+  video: IconPlayerPlay,
+  'speaking-ai': IconMicrophone,
+  review: IconCards,
+  assignment: IconClipboardText,
+  exam: IconFileCheck,
+  sparkles: IconSparkles,
+};
+
+const LEARNER_FOCUS_ICON_TONE: Record<LearnerFocusIconKey, string> = {
+  headphones: 'bg-learner-skill-listening-bg text-learner-skill-listening-fg',
+  microphone: 'bg-learner-skill-speaking-bg text-learner-skill-speaking-fg',
+  reading: 'bg-learner-skill-reading-bg text-learner-skill-reading-fg',
+  writing: 'bg-learner-skill-writing-bg text-learner-skill-writing-fg',
+  sentence: 'bg-learner-skill-listening-bg text-learner-skill-listening-fg',
+  phrases: 'bg-learner-skill-reading-bg text-learner-skill-reading-fg',
+  video: 'bg-learner-skill-listening-bg text-learner-skill-listening-fg',
+  'speaking-ai': 'bg-learner-skill-speaking-bg text-learner-skill-speaking-fg',
+  review: 'bg-learner-skill-reading-bg text-learner-skill-reading-fg',
+  assignment: 'bg-muted text-foreground',
+  exam: 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]',
+  sparkles: 'bg-learner-accent-soft text-[color:var(--learner-accent-ink)]',
 };
 
 const learnerMobileNavigation = [
   ['/student', 'Hôm nay', IconHome],
   ['/student/lich-hoc', 'Lịch học', IconCalendar],
   ['/student/lo-trinh', 'Lộ trình', IconMap2],
-  ['/student/tu-luyen', 'Tự luyện', IconSparkles],
+  ['/student/tu-luyen', 'Chọn ôn', IconSparkles],
   ['/student/bai-tap', 'Bài tập', IconClipboardText],
 ] as const;
 
@@ -109,10 +141,34 @@ const QUICK_DESTINATIONS = [
     keywords: 'bai tap nop bai cham diem',
   },
   {
-    label: 'Luyện 4 kỹ năng (Nghe, Nói, Đọc, Viết)',
-    tag: '4 kỹ năng',
+    label: 'Chọn ôn tập (Trung tâm tự luyện)',
+    tag: 'Chọn ôn',
     to: '/student/tu-luyen',
-    keywords: 'tu luyen ai 4 ky nang nghe noi doc viet listening speaking reading writing',
+    keywords: 'chon on tap tu luyen ai 4 ky nang nghe noi doc viet',
+  },
+  {
+    label: 'Ôn Nghe (Trang luyện riêng)',
+    tag: 'Nghe',
+    to: '/student/tu-luyen/nghe',
+    keywords: 'on nghe luyen nghe listening audio',
+  },
+  {
+    label: 'Ôn Nói (Trang luyện riêng)',
+    tag: 'Nói',
+    to: '/student/tu-luyen/noi',
+    keywords: 'on noi luyen noi speaking phat am',
+  },
+  {
+    label: 'Ôn Đọc (Trang luyện riêng)',
+    tag: 'Đọc',
+    to: '/student/tu-luyen/doc',
+    keywords: 'on doc luyen doc reading song ngu',
+  },
+  {
+    label: 'Ôn Viết (Trang luyện riêng)',
+    tag: 'Viết',
+    to: '/student/tu-luyen/viet',
+    keywords: 'on viet luyen viet writing essay',
   },
   {
     label: 'Chép & dịch câu 5 phút',
@@ -333,8 +389,9 @@ function LearnerShellInner({
   onToggleAi: () => void;
   children: ReactNode;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, state: locationState } = useLocation();
   const [searchParams] = useSearchParams();
+  const isFocusMode = isLearnerFocusPath(pathname);
   const isDesktop = useMediaMatch(DESKTOP_QUERY);
   const { reduced } = useMotion();
   const { theme, toggleTheme } = useLearnerTheme();
@@ -465,10 +522,11 @@ function LearnerShellInner({
   }, [isAiVisible, searchOpen, tourOpen, onSetAiVisible]);
 
   useEffect(() => {
+    if (isFocusMode) return;
     if (searchParams.get('huong-dan') === '1') {
       onOpenTour();
     }
-  }, [searchParams, onOpenTour]);
+  }, [isFocusMode, searchParams, onOpenTour]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -495,12 +553,125 @@ function LearnerShellInner({
     : null;
   const setAsideHost = asideCtx?.setAsideHost;
   const hasCustomAside = asideCtx?.hasCustomAside ?? false;
-  const unreadChatCount = useUnreadChatCount(userId);
+  const unreadChatCount = useUnreadChatCount(isFocusMode ? undefined : userId);
   const unreadChatBadge = formatUnreadBadgeCount(unreadChatCount);
+
+  if (isFocusMode) {
+    const focusMeta = resolveLearnerFocusMeta(pathname, searchParams, locationState);
+    const FocusIcon = LEARNER_FOCUS_ICONS[focusMeta.iconKey];
+    const focusIconTone = LEARNER_FOCUS_ICON_TONE[focusMeta.iconKey];
+
+    return (
+      <div
+        data-workspace-shell="learner"
+        data-learner-surface="focus"
+        data-role="student"
+        data-learner-theme={theme}
+        className="flex min-h-dvh flex-col bg-background text-foreground"
+      >
+        <a
+          className="skip-link fixed top-3 left-3 z-50 -translate-y-40 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground shadow-md focus:translate-y-0"
+          href="#main"
+        >
+          Đến nội dung chính
+        </a>
+
+        <header
+          data-testid="learner-focus-header"
+          className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm"
+        >
+          <div className="mx-auto flex min-h-14 w-full max-w-[1200px] items-center justify-between gap-2 px-3 py-1.5 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Button
+                variant="outline"
+                size="sm"
+                asChild
+                className="min-h-11 shrink-0 rounded-lg px-3 text-xs font-medium sm:text-sm"
+              >
+                <Link to={focusMeta.returnTo} data-testid="learner-focus-return">
+                  <IconArrowLeft data-icon="inline-start" stroke={1.75} aria-hidden="true" />
+                  <span>{focusMeta.returnLabel}</span>
+                </Link>
+              </Button>
+              <Separator orientation="vertical" className="hidden h-5 sm:block" />
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={cn(
+                    'hidden size-7 shrink-0 items-center justify-center rounded-md sm:inline-flex',
+                    focusIconTone,
+                  )}
+                  aria-hidden="true"
+                >
+                  <FocusIcon size={16} stroke={1.85} />
+                </span>
+                <span
+                  data-testid="learner-focus-title"
+                  className="truncate text-sm font-semibold tracking-tight text-foreground"
+                >
+                  {focusMeta.title}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="learner-theme-toggle"
+                aria-label={themeLabel}
+                title={themeTip}
+                onClick={toggleTheme}
+                className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground"
+              >
+                <ThemeIcon size={18} stroke={1.75} aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </header>
+
+        <main
+          ref={mainRef}
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full min-w-0 max-w-[1200px] flex-1 px-3 py-5 sm:px-6 sm:py-6 focus:outline-none"
+        >
+          {children}
+        </main>
+
+        {hasOpenedAi && isAiVisible && (
+          <div
+            ref={aiPopupRef}
+            role="region"
+            aria-label="Trợ lý học tập"
+            data-testid="learner-ai-popup"
+            className="learner-fleet-aside-panel fixed right-4 bottom-4 z-40 flex h-[min(540px,calc(100dvh-6rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden"
+          >
+            <div
+              ref={setAsideHost}
+              className={cn('min-h-0 flex-1 flex-col', hasCustomAside ? 'flex' : 'hidden')}
+            />
+            {!hasCustomAside && <LearnerDefaultCoachPanel />}
+          </div>
+        )}
+
+        <LearnerCommandPalette
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          enrollmentId={enrollmentId}
+          destinations={QUICK_DESTINATIONS}
+          query={searchQuery}
+          onQueryChange={setSearchQuery}
+          returnFocusTo={lastTriggerRef.current}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
       data-workspace-shell="learner"
+      data-learner-surface="dashboard"
       data-role="student"
       data-learner-theme={theme}
       className="relative min-h-screen bg-background text-foreground md:h-dvh md:overflow-hidden"

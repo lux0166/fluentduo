@@ -123,27 +123,24 @@ test('V3-04 & V3-05: learner shell maps /student/lop-hoc to Lịch học and con
   }
 });
 
-test('V3-02: buildMobilePracticeSubNav exposes 7 dedicated practice routes with enrollment query on practice pages only', () => {
+test('V3-02: buildMobilePracticeSubNav exposes Chọn ôn & Thi & Đề switcher on hub pages only and omits it on standalone focus pages', () => {
   const practiceTabs = buildMobilePracticeSubNav('/student/tu-luyen', '?ho-so=enr-1');
   assert.ok(practiceTabs);
   assert.deepEqual(
     practiceTabs.map((t) => [t.label, t.to, t.active]),
     [
-      ['4 kỹ năng', '/student/tu-luyen?ho-so=enr-1', true],
-      ['Chép & dịch', '/student/luyen-cau?ho-so=enr-1', false],
-      ['Cụm từ', '/student/cum-tu?ho-so=enr-1', false],
-      ['Video', '/student/video?ho-so=enr-1', false],
-      ['Nói với AI', '/student/luyen-noi?ho-so=enr-1', false],
-      ['Ôn tập', '/student/on-tap?ho-so=enr-1', false],
-      ['Đề thi', '/student/de-thi?ho-so=enr-1', false],
+      ['Chọn ôn', '/student/tu-luyen?ho-so=enr-1', true],
+      ['Thi & Đề', '/student/de-thi?ho-so=enr-1', false],
     ],
   );
 
-  const examTabs = buildMobilePracticeSubNav('/student/de-thi/tao-de', '');
+  const examTabs = buildMobilePracticeSubNav('/student/de-thi', '');
   assert.ok(examTabs);
-  assert.equal(examTabs[6]?.active, true);
-  assert.equal(examTabs[6]?.to, '/student/de-thi');
+  assert.equal(examTabs[1]?.active, true);
+  assert.equal(examTabs[1]?.to, '/student/de-thi');
 
+  assert.equal(buildMobilePracticeSubNav('/student/de-thi/tao-de', ''), null);
+  assert.equal(buildMobilePracticeSubNav('/student/tu-luyen/nghe', '?ho-so=enr-1'), null);
   assert.equal(buildMobilePracticeSubNav('/student', ''), null);
   assert.equal(buildMobilePracticeSubNav('/student/lich-hoc', ''), null);
 });

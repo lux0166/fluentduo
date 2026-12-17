@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   IconAlertTriangle,
   IconArrowUpRight,
@@ -24,6 +24,10 @@ import {
 } from './learner-assignments-utils';
 import type { AssignmentStatusFilter } from './learner-assignments-utils';
 import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
+import {
+  buildPracticeSkillPath,
+  type LearnerPracticeSkill,
+} from './components/shell/learner-shell-nav';
 import { cn } from './lib/utils';
 import { Empty, Heading, LoadState } from './ui';
 import { Badge } from '@/components/ui/badge';
@@ -38,11 +42,13 @@ function withEnrollment(path: string, enrollment: Enrollment) {
 function AssignmentRowCard({
   assignment,
   enrollment,
+  returnTo,
   expanded,
   onToggle,
 }: {
   assignment: Assignment;
   enrollment: Enrollment;
+  returnTo: string;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -51,9 +57,9 @@ function AssignmentRowCard({
   const skill = assignment.focus_skill;
   const isUrgent = bucket === 'overdue' || bucket === 'revision';
   const detailHref = withEnrollment('/student/bai-tap/' + assignment.id, enrollment);
-  const practiceHref =
-    withEnrollment('/student/tu-luyen', enrollment) +
-    (skill ? '&ky-nang=' + encodeURIComponent(skill) : '');
+  const practiceHref = skill
+    ? buildPracticeSkillPath(skill as LearnerPracticeSkill, enrollment.id)
+    : withEnrollment('/student/tu-luyen', enrollment);
 
   return (
     <div
@@ -67,6 +73,7 @@ function AssignmentRowCard({
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <Link
             to={detailHref}
+            state={{ returnTo }}
             className="task-link inline-flex min-h-11 max-w-full items-center text-sm font-medium leading-relaxed text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <span className="truncate">{assignment.title}</span>
@@ -127,6 +134,7 @@ function AssignmentRowCard({
           </button>
           <Link
             to={detailHref}
+            state={{ returnTo }}
             className="fleet-circle-btn"
             aria-label={'Mở bài tập · ' + assignment.title}
           >
@@ -142,12 +150,14 @@ function AssignmentRowCard({
               'Mở trang chi tiết để nộp bài và xem hướng dẫn đầy đủ.'}
           </p>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" className="rounded-full" asChild>
-              <Link to={detailHref}>Xem chi tiết</Link>
+            <Button variant="outline" size="sm" className="min-h-11 rounded-lg" asChild>
+              <Link to={detailHref} state={{ returnTo }}>
+                Xem chi tiết
+              </Link>
             </Button>
-            <Button size="sm" className="rounded-full" asChild>
-              <Link to={practiceHref}>
-                {skill ? `Luyện ${skillNames[skill]} với AI` : 'Tự luyện AI'}
+            <Button size="sm" className="min-h-11 rounded-lg" asChild>
+              <Link to={practiceHref} state={{ returnTo }}>
+                {skill ? `Luyện ${skillNames[skill]} với AI` : 'Chọn ôn tập'}
               </Link>
             </Button>
           </div>
@@ -158,6 +168,8 @@ function AssignmentRowCard({
 }
 
 export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment }) {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const [statusFilter, setStatusFilter] = useState<AssignmentStatusFilter>('all');
   const [skillFilter, setSkillFilter] = useState<Skill | ''>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -428,6 +440,7 @@ export function LearnerAssignmentsView({ enrollment }: { enrollment: Enrollment 
                         key={assignment.id}
                         assignment={assignment}
                         enrollment={enrollment}
+                        returnTo={returnTo}
                         expanded={expandedId === assignment.id}
                         onToggle={() =>
                           setExpandedId((prev) => (prev === assignment.id ? null : assignment.id))

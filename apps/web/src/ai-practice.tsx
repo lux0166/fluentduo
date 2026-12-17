@@ -3,11 +3,10 @@ import { Link, useSearchParams } from 'react-router';
 import {
   IconAdjustmentsHorizontal,
   IconBolt,
-  IconFlame,
   IconMessageChatbot,
+  IconPlus,
   IconRefresh,
   IconSettings,
-  IconTargetArrow,
 } from '@tabler/icons-react';
 import { ApiError, collectPages, listPath, request, useAction, useLoad } from './api';
 import { useAiConsent } from './ai-consent';
@@ -19,8 +18,6 @@ import { fullDay, timeLabel } from './dates';
 import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
 import { formatScaleSubtitle } from './rubric-catalog';
 import type { PlanGoalOption } from './practice-card-editor';
-import { PracticeProgressChart } from './practice-progress-chart';
-import { PracticeReviewDeck } from './practice-review-deck';
 import { Empty, Field, LoadState, Notice, PageControls } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,21 +44,9 @@ const PracticeWritingWorkspace = lazy(() =>
 );
 
 type RecommendationsResponse = Output<'/api/v1/ai-practice/recommendations'>;
-type StudySummaryResponse = Output<'/api/v1/ai-practice/study-summary'>;
 type SessionListResponse = Output<'/api/v1/ai-practice/sessions'>;
 type PracticeSession = Output<'/api/v1/ai-practice/sessions/{id}'>;
 type CreateSessionBody = Input<'/api/v1/ai-practice/sessions'>;
-type PracticeFocusTab = 'all' | 'luyen-bai' | 'so-tu' | 'tien-bo';
-
-const STUDY_WEEK_DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
-const PRACTICE_SKILLS: readonly PracticeSkill[] = ['listening', 'speaking', 'reading', 'writing'];
-
-function parseFocusTab(value: string | null): PracticeFocusTab {
-  if (value === 'luyen-bai' || value === 'so-tu' || value === 'tien-bo') {
-    return value;
-  }
-  return 'all';
-}
 
 type PracticeSkill = CreateSessionBody['skill'];
 type PracticeMode = CreateSessionBody['mode'];
@@ -104,13 +89,6 @@ const SPEAKING_PART_LABELS: Record<SpeakingPartKind, string> = {
   roleplay_scenario: 'Tình huống giao tiếp thực tế',
 };
 
-function parseSkillParam(value: string | null): PracticeSkill {
-  if (value === 'writing' || value === 'listening' || value === 'speaking') {
-    return value;
-  }
-  return 'reading';
-}
-
 function isSessionPending(session: PracticeSession | undefined): boolean {
   if (!session) return false;
   if (session.status === 'queued') return true;
@@ -119,33 +97,32 @@ function isSessionPending(session: PracticeSession | undefined): boolean {
 
 export const aiPracticeDescription = 'Tự luyện Nghe, Nói, Đọc, Viết cùng AI.';
 
-export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) {
+export function AiPracticeWorkspace({
+  enrollment,
+  skill: lockedSkill,
+  initialSessionId: propSessionId,
+}: {
+  enrollment: Enrollment;
+  skill?: PracticeSkill | undefined;
+  initialSessionId?: string | undefined;
+}) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialSessionId = searchParams.get('phien') ?? undefined;
+  const initialSessionId = searchParams.get('phien') ?? propSessionId ?? undefined;
   const focusGoalIdParam = searchParams.get('muc-tieu') ?? undefined;
   const sourceErrorIdParam =
     searchParams.get('loi') ?? searchParams.get('loi-buoi-hoc') ?? undefined;
   const sourceTakeawayIdParam = searchParams.get('ghi-nho') ?? undefined;
-  const initialSkillParam = searchParams.get('ky-nang');
   const deepLinks = parsePracticeDeepLinks(searchParams);
-  const focusTabParam = searchParams.get('muc');
-  const effectiveFocusParam = focusTabParam ?? (deepLinks.focusReviewDeck ? 'so-tu' : null);
-  const dueOnlyParam = searchParams.get('den-han') === '1';
-
-  const [focusTab, setFocusTab] = useState<PracticeFocusTab>(() =>
-    parseFocusTab(effectiveFocusParam),
-  );
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | undefined>(initialSessionId);
   const [sessionSnapshot, setSessionSnapshot] = useState<PracticeSession | undefined>();
   const selectedSessionRef = useRef(initialSessionId);
   const snapshotRef = useRef<PracticeSession | undefined>(undefined);
   const activeSession = sessionSnapshot?.id === selectedSessionId ? sessionSnapshot : undefined;
+  const skill: PracticeSkill = lockedSkill ?? activeSession?.skill ?? 'reading';
   const [sessionLoadError, setSessionLoadError] = useState('');
   const [sessionRevision, setSessionRevision] = useState(0);
-  const [deckRevision, setDeckRevision] = useState(0);
 
-  const [skill, setSkill] = useState<PracticeSkill>(() => parseSkillParam(initialSkillParam));
   const [mode, setMode] = useState<PracticeMode>(() =>
     focusGoalIdParam ? 'goal_rehearsal' : sourceErrorIdParam ? 'error_drill' : 'skill_practice',
   );
@@ -169,9 +146,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   const consent = useAiConsent(enrollment.id);
   const consentState = consent.result.state === 'ready' ? consent.result.data : undefined;
 
-  function chooseSession(sessionId: string) {
+  function chooseSession(sessionId: string | undefined) {
     selectedSessionRef.current = sessionId;
     setSelectedSessionId(sessionId);
+    if (!sessionId) {
+      snapshotRef.current = undefined;
+      setSessionSnapshot(undefined);
+      setSessionLoadError('');
+    }
   }
 
   function retainSnapshot(candidate: PracticeSession) {
@@ -222,51 +204,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     } else if (sourceErrorIdParam) {
       setMode('error_drill');
     }
-    if (initialSkillParam) {
-      setSkill(parseSkillParam(initialSkillParam));
-    }
-  }, [focusGoalIdParam, sourceErrorIdParam, initialSkillParam]);
+  }, [focusGoalIdParam, sourceErrorIdParam]);
 
   useEffect(() => {
     if (deepLinks.topicHint) {
       setTopicHint(deepLinks.topicHint);
     }
-    if (deepLinks.focusReviewDeck) {
-      window.setTimeout(() => {
-        document.getElementById('practice-review-deck')?.scrollIntoView({ behavior: 'smooth' });
-      }, 120);
-    }
-  }, [deepLinks.topicHint, deepLinks.focusReviewDeck]);
-
-  useEffect(() => {
-    setFocusTab(parseFocusTab(effectiveFocusParam));
-  }, [effectiveFocusParam]);
-
-  function selectFocusTab(nextTab: PracticeFocusTab) {
-    setFocusTab(nextTab);
-    const next = new URLSearchParams(searchParams);
-    if (nextTab === 'all') {
-      next.delete('muc');
-    } else {
-      next.set('muc', nextTab);
-    }
-    setSearchParams(next, { replace: true });
-  }
-
-  function selectSkill(nextSkill: PracticeSkill) {
-    setSkill(nextSkill);
-    const next = new URLSearchParams(searchParams);
-    next.set('ky-nang', nextSkill);
-    if (nextSkill !== skill) {
-      selectedSessionRef.current = undefined;
-      setSelectedSessionId(undefined);
-      snapshotRef.current = undefined;
-      setSessionSnapshot(undefined);
-      setSessionLoadError('');
-      next.delete('phien');
-    }
-    setSearchParams(next, { replace: true });
-  }
+  }, [deepLinks.topicHint]);
 
   const prevInitialSessionIdRef = useRef(initialSessionId);
 
@@ -279,22 +223,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
       return;
     }
 
-    if (
-      (prevInitialSessionId && !initialSessionId) ||
-      (activeSession &&
-        initialSkillParam &&
-        activeSession.skill !== parseSkillParam(initialSkillParam))
-    ) {
-      selectedSessionRef.current = undefined;
-      setSelectedSessionId(undefined);
-      snapshotRef.current = undefined;
-      setSessionSnapshot(undefined);
-      setSessionLoadError('');
+    if (prevInitialSessionId && !initialSessionId) {
+      chooseSession(undefined);
     }
-  }, [initialSessionId, initialSkillParam, activeSession, selectedSessionId]);
+  }, [initialSessionId, selectedSessionId]);
 
   const recommendations = useLoad(
-    `ai-practice:${enrollment.id}`,
+    `ai-practice:${enrollment.id}:${lockedSkill ?? 'session'}`,
     async (signal) => {
       const recs = await request<RecommendationsResponse>(
         '/ai-practice/recommendations?enrollment_id=' + encodeURIComponent(enrollment.id),
@@ -305,23 +240,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     { retainOnReload: true },
   );
   const { result } = recommendations;
-  const summaryLoad = useLoad(
-    `ai-practice-summary:${enrollment.id}`,
-    async (signal) => {
-      try {
-        return await request<StudySummaryResponse>(
-          '/ai-practice/study-summary?enrollment_id=' + encodeURIComponent(enrollment.id),
-          { signal },
-        );
-      } catch (caught) {
-        if (caught instanceof ApiError && (caught.status === 404 || caught.status === 403)) {
-          return null;
-        }
-        throw caught;
-      }
-    },
-    { retainOnReload: true },
-  );
+
   const plansLoad = useLoad(`ai-practice-plans:${enrollment.id}`, async (signal) => {
     try {
       return await collectPages<Plan>(
@@ -347,10 +266,11 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           })),
         )
       : [];
+
   const historyPath = listPath('/ai-practice/sessions', {
     enrollment_id: enrollment.id,
     limit: '10',
-    skill: historySkill || undefined,
+    skill: lockedSkill || historySkill || undefined,
     status: historyStatus || undefined,
     cursor: historyPages.cursor,
   });
@@ -359,19 +279,14 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   );
   const nextSessionCursor =
     history.result.state === 'ready' ? history.result.data.next_cursor : null;
+
   function reload() {
     recommendations.reload();
     history.reload();
-    summaryLoad.reload();
     plansLoad.reload();
   }
-  function handleLearningMutated() {
-    recommendations.reload();
-    summaryLoad.reload();
-  }
   function handleCardSaved() {
-    setDeckRevision((revision) => revision + 1);
-    handleLearningMutated();
+    recommendations.reload();
   }
 
   const reloadOverview = useEffectEvent(reload);
@@ -408,26 +323,13 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
   useEffect(() => {
     if (history.result.state !== 'ready') return;
-    if (!selectedSessionId && history.result.data.items.length > 0 && !activeSession) {
-      const requestedSkill = initialSkillParam ? parseSkillParam(initialSkillParam) : null;
-      const first = requestedSkill
-        ? history.result.data.items.find((item) => item.skill === requestedSkill)
-        : history.result.data.items[0];
-      if (first) {
-        chooseSession(first.id);
-        retainSnapshot(first);
-      }
-    } else if (selectedSessionId && !activeSession) {
+    if (selectedSessionId && !activeSession) {
       const matched = history.result.data.items.find((item) => item.id === selectedSessionId);
       if (matched) {
         retainSnapshot(matched);
       }
     }
-  }, [
-    history.result.state === 'ready' ? history.result.data.items : null,
-    initialSkillParam,
-    selectedSessionId,
-  ]);
+  }, [history.result.state === 'ready' ? history.result.data.items : null, selectedSessionId]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
@@ -449,7 +351,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         if (isSessionPending(retained)) timer = window.setTimeout(readSession, 500);
         else if (wasPending) {
           reloadOverview();
-          setDeckRevision((revision) => revision + 1);
         }
       } catch (caught) {
         if (controller.signal.aborted || selectedSessionRef.current !== selectedSessionId) return;
@@ -471,15 +372,16 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
   function selectSession(session: PracticeSession) {
     chooseSession(session.id);
     if (snapshotRef.current?.id !== session.id) retainSnapshot(session);
-    setSkill(session.skill);
     setSessionRevision((revision) => revision + 1);
     const next = new URLSearchParams(searchParams);
     next.set('phien', session.id);
-    next.set('ky-nang', session.skill);
-    if (!showPracticeSection) {
-      setFocusTab('luyen-bai');
-      next.set('muc', 'luyen-bai');
-    }
+    setSearchParams(next, { replace: true });
+  }
+
+  function closeActiveSession() {
+    chooseSession(undefined);
+    const next = new URLSearchParams(searchParams);
+    next.delete('phien');
     setSearchParams(next, { replace: true });
   }
 
@@ -489,7 +391,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
       setSessionRevision((revision) => revision + 1);
     } else {
       reload();
-      setDeckRevision((revision) => revision + 1);
     }
   }
 
@@ -599,26 +500,59 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
     Boolean(attachedGoalId) ||
     (result.state === 'ready' && result.data.recs.practice_access === 'diagnostic_warmup');
 
-  const showPracticeSection = focusTab === 'all' || focusTab === 'luyen-bai';
-  const showDeckSection = focusTab === 'so-tu';
-  const showProgressSection = focusTab === 'all' || focusTab === 'tien-bo';
-  const summaryData = summaryLoad.result.state === 'ready' ? summaryLoad.result.data : null;
+  const skillHistoryItems =
+    history.result.state === 'ready'
+      ? lockedSkill
+        ? history.result.data.items.filter((item) => item.skill === lockedSkill)
+        : history.result.data.items
+      : [];
+  const resumableSkillSession = !selectedSessionId
+    ? skillHistoryItems.find((item) => item.status === 'in_progress' || item.status === 'ready')
+    : undefined;
 
   return (
-    <div className="flex flex-col gap-5 practice-shell">
+    <div
+      className="practice-shell flex flex-col gap-5"
+      data-testid={`skill-practice-page-${skill}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-          Luyện 4 kỹ năng
-        </h1>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={cn(
+              'flex size-9 shrink-0 items-center justify-center rounded-lg border',
+              LEARNER_SKILL_META[skill].chipClass,
+            )}
+            aria-hidden="true"
+          >
+            {renderSkillIcon(skill, 18)}
+          </span>
+          <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            Luyện {skillNames[skill]}
+          </h1>
+        </div>
+
         {result.state === 'ready' && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeSession && !creationUnavailable && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 rounded-lg"
+                data-testid="practice-new-session-btn"
+                onClick={closeActiveSession}
+              >
+                <IconPlus data-icon="inline-start" aria-hidden="true" />
+                <span>Bài mới</span>
+              </Button>
+            )}
             <Popover>
               <PopoverTrigger asChild>
                 <Button
                   type="button"
                   variant="outline"
                   size="icon"
-                  className="rounded-full"
+                  className="size-11 rounded-lg"
                   aria-label="Cài đặt Tự luyện AI"
                   title="Cài đặt Tự luyện AI"
                   data-testid="ai-practice-settings-btn"
@@ -709,11 +643,6 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
                       </dd>
                     </div>
                   </dl>
-
-                  <p className="border-t border-border pt-2.5 text-xs leading-relaxed text-muted-foreground">
-                    Kết quả AI chỉ dùng để tự luyện bổ sung; đánh giá và lộ trình chính thức luôn do
-                    giáo viên công bố.
-                  </p>
                 </div>
               </PopoverContent>
             </Popover>
@@ -721,7 +650,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
               type="button"
               variant="outline"
               size="icon"
-              className="rounded-full"
+              className="size-11 rounded-lg"
               aria-label="Làm mới"
               title="Làm mới"
               onClick={() => {
@@ -742,7 +671,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
         <>
           {creationBlock && (
             <div
-              className="rounded-2xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-3 text-sm font-medium text-status-warning-fg"
+              className="rounded-xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-3 text-sm font-medium text-status-warning-fg"
               role="status"
             >
               {creationBlock}
@@ -752,7 +681,7 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
           {consentState && !consentState.allowed && !creationUnavailable && (
             <div className="flex flex-col gap-2">
               <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-2.5 text-sm text-status-warning-fg"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-2.5 text-sm text-status-warning-fg"
                 role="status"
                 data-testid="ai-consent-off-banner"
               >
@@ -775,22 +704,20 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
 
           {showReviewLinks && (
             <nav className="flex flex-wrap gap-2" aria-label="Xem lại bài tự luyện">
-              <Button asChild>
+              <Button asChild className="min-h-11">
                 <Link to={'/student/on-tap?ho-so=' + encodeURIComponent(enrollment.id)}>
                   Ôn thẻ
                 </Link>
               </Button>
-              <Button asChild variant="outline">
-                <a href="#practice-history" onClick={() => selectFocusTab('all')}>
-                  Lịch sử tự luyện
-                </a>
+              <Button asChild variant="outline" className="min-h-11">
+                <a href="#practice-history">Lịch sử tự luyện</a>
               </Button>
             </nav>
           )}
 
           {result.data.recs.practice_access === 'diagnostic_warmup' && (
             <section
-              className="rounded-2xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-3 text-sm text-status-warning-fg"
+              className="rounded-xl border border-status-warning-border bg-status-warning-bg/70 px-4 py-3 text-sm text-status-warning-fg"
               role="status"
               data-testid="practice-warmup-banner"
             >
@@ -804,796 +731,581 @@ export function AiPracticeWorkspace({ enrollment }: { enrollment: Enrollment }) 
             </section>
           )}
 
+          {/* Active Session Workspace */}
+          {(selectedSessionId || activeSession || sessionLoadError) && (
+            <section
+              aria-label="Không gian làm bài tự luyện"
+              className={cn(
+                'flex flex-col gap-4',
+                (!activeSession ||
+                  activeSession.status === 'queued' ||
+                  activeSession.status === 'failed' ||
+                  activeSession.status === 'expired') &&
+                  'rounded-xl border border-border bg-[color:var(--learner-surface-card)] p-5',
+              )}
+            >
+              {(!activeSession ||
+                activeSession.status === 'queued' ||
+                activeSession.status === 'failed' ||
+                activeSession.status === 'expired') && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeSession && (
+                      <Badge
+                        variant="outline"
+                        className={LEARNER_SKILL_META[activeSession.skill].chipClass}
+                        icon={renderSkillIcon(activeSession.skill, 13)}
+                      >
+                        <span>{skillNames[activeSession.skill]}</span>
+                      </Badge>
+                    )}
+                    <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                      {activeSession ? activeSession.topic_title : 'Đang tải phiên tự luyện…'}
+                    </h2>
+                  </div>
+                  {activeSession && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline">{MODE_LABELS[activeSession.mode]}</Badge>
+                      <Badge
+                        variant={activeSession.status === 'failed' ? 'destructive' : 'warning'}
+                      >
+                        {SESSION_STATUS_LABELS[activeSession.status]}
+                      </Badge>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {sessionLoadError && <Notice error>{sessionLoadError}</Notice>}
+
+              {!activeSession && !sessionLoadError ? (
+                <LoadState />
+              ) : !activeSession ? null : activeSession.status === 'queued' ? (
+                <Notice>Hệ thống đang chuẩn bị nội dung bài tập cho phiên này…</Notice>
+              ) : activeSession.status === 'failed' ? (
+                <Notice error>
+                  Hệ thống tạm thời chưa khởi tạo được đề cho phiên này. Vui lòng tạo phiên mới.
+                </Notice>
+              ) : activeSession.status === 'expired' ? (
+                <Notice>
+                  Phiên tự luyện này đã hết hạn (sau 7 ngày không hoàn tất). Hãy tạo phiên mới để
+                  tiếp tục.
+                </Notice>
+              ) : (
+                <Suspense fallback={<LoadState />}>
+                  {activeSession.skill === 'listening' ? (
+                    <PracticeListeningWorkspace
+                      key={activeSession.id}
+                      session={activeSession}
+                      audioMode={result.data.recs.audio_mode}
+                      isVisible={true}
+                      onSessionUpdated={handleSessionUpdated}
+                      canSaveVocab={enrollment.status === 'active'}
+                      planGoals={planGoals}
+                      onCardSaved={handleCardSaved}
+                    />
+                  ) : activeSession.skill === 'speaking' ? (
+                    <PracticeSpeakingWorkspace
+                      key={activeSession.id}
+                      session={activeSession}
+                      audioMode={result.data.recs.audio_mode}
+                      supportedAudioMimes={result.data.recs.supported_audio_mimes}
+                      attemptAudioReplays={speakingReplays[activeSession.id] ?? {}}
+                      isVisible={true}
+                      onAttemptAudioSaved={handleSpeakingAudioSaved}
+                      onSessionUpdated={handleSessionUpdated}
+                    />
+                  ) : activeSession.skill === 'reading' ? (
+                    <PracticeReadingWorkspace
+                      key={activeSession.id}
+                      session={activeSession}
+                      onSessionUpdated={handleSessionUpdated}
+                      canSaveVocab={enrollment.status === 'active'}
+                      planGoals={planGoals}
+                      onCardSaved={handleCardSaved}
+                    />
+                  ) : (
+                    <PracticeWritingWorkspace
+                      key={activeSession.id}
+                      session={activeSession}
+                      onSessionUpdated={handleSessionUpdated}
+                    />
+                  )}
+                </Suspense>
+              )}
+            </section>
+          )}
+
+          {/* Resume prompt if there's an in-progress session of this skill */}
+          {resumableSkillSession && (
+            <Card className="rounded-xl border-border bg-[color:var(--learner-surface-card)] shadow-none">
+              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="warning">Đang làm dở</Badge>
+                    <strong className="truncate text-sm font-semibold text-foreground">
+                      {resumableSkillSession.topic_title}
+                    </strong>
+                  </div>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {MODE_LABELS[resumableSkillSession.mode]} ·{' '}
+                    {fullDay(resumableSkillSession.created_at)}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="min-h-11 shrink-0"
+                  onClick={() => selectSession(resumableSkillSession)}
+                >
+                  Tiếp tục phiên này
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Session Creator + Skill Recommendations */}
           <div className="flex flex-col gap-5">
-            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-[color:var(--learner-surface-card)] p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <div
-                role="group"
-                aria-label="Chọn kỹ năng tự luyện"
-                data-testid="practice-skill-selector"
-                className="grid w-full grid-cols-4 gap-1 rounded-full border border-border/75 bg-muted/85 p-1 sm:inline-flex sm:w-fit sm:flex-wrap sm:items-center"
-              >
-                {PRACTICE_SKILLS.map((item) => {
-                  const selected = skill === item;
-                  return (
-                    <button
-                      key={item}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => selectSkill(item)}
-                      className={cn(
-                        'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5',
-                        selected
-                          ? 'border-border/80 bg-card text-foreground shadow-xs'
-                          : 'border-transparent bg-transparent text-muted-foreground hover:text-foreground',
-                      )}
+            <Card
+              hidden={creationUnavailable}
+              role="region"
+              aria-label="Tự chọn cấu hình phiên luyện tập"
+              className="rounded-xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+            >
+              <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                    Tạo bài {skillNames[skill]} mới
+                  </h2>
+                  {(result.data.recs.execution_mode === 'live' ||
+                    !result.data.recs.ai_enabled ||
+                    result.data.recs.execution_mode === 'disabled') && (
+                    <Badge
+                      variant={result.data.recs.execution_mode === 'live' ? 'success' : 'secondary'}
                     >
-                      <span className="hidden sm:inline-flex" aria-hidden="true">
-                        {renderSkillIcon(item, 14)}
-                      </span>
-                      <span>{skillNames[item]}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                      {result.data.recs.execution_mode === 'live' ? 'AI trực tiếp' : 'AI đang tắt'}
+                    </Badge>
+                  )}
+                </div>
 
-              <nav
-                className="practice-focus-tabs fleet-segmented"
-                aria-label="Chọn khu vực tự luyện"
-              >
-                {(
-                  [
-                    { id: 'all', label: 'Tất cả' },
-                    { id: 'luyen-bai', label: 'Luyện bài' },
-                    { id: 'so-tu', label: 'Sổ từ' },
-                    { id: 'tien-bo', label: 'Tiến bộ' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    className="fleet-segmented-btn inline-flex items-center gap-1.5"
-                    aria-pressed={focusTab === tab.id}
-                    onClick={() => selectFocusTab(tab.id)}
-                  >
-                    <span>{tab.label}</span>
-                    {tab.id === 'so-tu' && result.data.recs.due_review_count > 0 && (
-                      <span className="tab-count" aria-hidden="true">
-                        {result.data.recs.due_review_count}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </nav>
-            </div>
+                {createAction.error && <Notice error>{createAction.error}</Notice>}
 
-            <div className="flex flex-col gap-5">
-              <div className="practice-tab-panel" hidden={!showPracticeSection}>
-                {(activeSession || sessionLoadError || showReviewLinks) && (
-                  <section
-                    aria-label="Không gian làm bài tự luyện"
-                    className={cn(
-                      'flex flex-col gap-4',
-                      (!activeSession ||
-                        activeSession.status === 'queued' ||
-                        activeSession.status === 'failed' ||
-                        activeSession.status === 'expired') &&
-                        'fleet-canvas-card',
-                    )}
-                  >
-                    {(!activeSession ||
-                      activeSession.status === 'queued' ||
-                      activeSession.status === 'failed' ||
-                      activeSession.status === 'expired') && (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {activeSession && (
-                            <Badge
-                              variant="outline"
-                              className={LEARNER_SKILL_META[activeSession.skill].chipClass}
-                              icon={renderSkillIcon(activeSession.skill, 13)}
-                            >
-                              <span>{skillNames[activeSession.skill]}</span>
-                            </Badge>
-                          )}
-                          <h2 className="text-base font-semibold tracking-tight text-foreground">
-                            {activeSession ? activeSession.topic_title : 'Chưa chọn bài tự luyện'}
-                          </h2>
-                        </div>
-                        {activeSession && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="outline">{MODE_LABELS[activeSession.mode]}</Badge>
-                            <Badge
-                              variant={
-                                activeSession.status === 'failed' ? 'destructive' : 'warning'
-                              }
-                            >
-                              {SESSION_STATUS_LABELS[activeSession.status]}
-                            </Badge>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {sessionLoadError && <Notice error>{sessionLoadError}</Notice>}
-
-                    {!activeSession && showReviewLinks && history.result.state !== 'ready' ? (
-                      <LoadState
-                        {...(history.result.state === 'error' && {
-                          message: 'Chưa tải được lịch sử tự luyện.',
-                          retry: history.reload,
-                        })}
-                      />
-                    ) : !activeSession ? (
-                      <Empty>
-                        {history.result.state === 'ready' && history.result.data.items.length > 0
-                          ? 'Chọn một bài trong lịch sử để mở lại.'
-                          : 'Chưa có bài tự luyện để mở.'}
-                      </Empty>
-                    ) : activeSession.status === 'queued' ? (
-                      <Notice>Hệ thống đang chuẩn bị nội dung bài tập cho phiên này…</Notice>
-                    ) : activeSession.status === 'failed' ? (
-                      <Notice error>
-                        Hệ thống tạm thời chưa khởi tạo được đề cho phiên này. Vui lòng bấm tạo lại
-                        phiên mới.
-                      </Notice>
-                    ) : activeSession.status === 'expired' ? (
-                      <Notice>
-                        Phiên tự luyện này đã hết hạn (sau 7 ngày không hoàn tất). Hãy chọn một bài
-                        gợi ý hoặc tạo phiên mới để tiếp tục.
-                      </Notice>
-                    ) : (
-                      <Suspense fallback={<LoadState />}>
-                        {activeSession.skill === 'listening' ? (
-                          <PracticeListeningWorkspace
-                            key={activeSession.id}
-                            session={activeSession}
-                            audioMode={result.data.recs.audio_mode}
-                            isVisible={showPracticeSection}
-                            onSessionUpdated={handleSessionUpdated}
-                            canSaveVocab={enrollment.status === 'active'}
-                            planGoals={planGoals}
-                            onCardSaved={handleCardSaved}
-                          />
-                        ) : activeSession.skill === 'speaking' ? (
-                          <PracticeSpeakingWorkspace
-                            key={activeSession.id}
-                            session={activeSession}
-                            audioMode={result.data.recs.audio_mode}
-                            supportedAudioMimes={result.data.recs.supported_audio_mimes}
-                            attemptAudioReplays={speakingReplays[activeSession.id] ?? {}}
-                            isVisible={showPracticeSection}
-                            onAttemptAudioSaved={handleSpeakingAudioSaved}
-                            onSessionUpdated={handleSessionUpdated}
-                          />
-                        ) : activeSession.skill === 'reading' ? (
-                          <PracticeReadingWorkspace
-                            key={activeSession.id}
-                            session={activeSession}
-                            onSessionUpdated={handleSessionUpdated}
-                            canSaveVocab={enrollment.status === 'active'}
-                            planGoals={planGoals}
-                            onCardSaved={handleCardSaved}
-                          />
-                        ) : (
-                          <PracticeWritingWorkspace
-                            key={activeSession.id}
-                            session={activeSession}
-                            onSessionUpdated={handleSessionUpdated}
-                          />
-                        )}
-                      </Suspense>
-                    )}
-                  </section>
+                {attachedGoalId && result.data.recs.practice_access !== 'diagnostic_warmup' && (
+                  <Notice>
+                    Đang gắn với mục tiêu từ lộ trình học của bạn.{' '}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setAttachedGoalId(undefined)}
+                    >
+                      Bỏ gắn mục tiêu
+                    </Button>
+                  </Notice>
                 )}
 
-                <div
-                  className={cn(
-                    !activeSession && !creationUnavailable && hasRecommendationsSection
-                      ? 'learner-fleet-canvas-grid'
-                      : 'flex flex-col gap-5',
-                  )}
-                >
-                  <Card
-                    hidden={creationUnavailable}
-                    role="region"
-                    aria-label="Tự chọn cấu hình phiên luyện tập"
-                    className={cn(
-                      'rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none',
-                      !activeSession && hasRecommendationsSection && 'learner-canvas-span-5',
-                    )}
-                  >
-                    <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            className={cn(
-                              'flex size-7 shrink-0 items-center justify-center rounded-xl border',
-                              LEARNER_SKILL_META[skill].chipClass,
-                            )}
-                          >
-                            {renderSkillIcon(skill, 15)}
-                          </span>
-                          <h2 className="text-base font-semibold tracking-tight text-foreground">
-                            Luyện {skillNames[skill]}
-                          </h2>
-                        </div>
-                        {(result.data.recs.execution_mode === 'live' ||
+                <form className="flex flex-col gap-3" onSubmit={handleCustomSubmit}>
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <div className="min-w-0 w-full sm:flex-1">
+                      <label htmlFor={`practice-topic-${enrollment.id}`} className="sr-only">
+                        Chủ đề mong muốn (tùy chọn)
+                      </label>
+                      <TextInput
+                        id={`practice-topic-${enrollment.id}`}
+                        type="text"
+                        maxLength={200}
+                        value={topicHint}
+                        onChange={(event) => setTopicHint(event.target.value)}
+                        placeholder={`Nhập chủ đề ${skillNames[skill].toLowerCase()} muốn luyện (tùy chọn)…`}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11"
+                        aria-expanded={advancedOpen}
+                        onClick={() => setShowAdvancedOptions((prev) => !prev)}
+                      >
+                        <IconAdjustmentsHorizontal data-icon="inline-start" aria-hidden="true" />
+                        <span>Tùy chỉnh</span>
+                      </Button>
+                      <Button
+                        type="submit"
+                        className="min-h-11"
+                        disabled={
                           !result.data.recs.ai_enabled ||
-                          result.data.recs.execution_mode === 'disabled') && (
-                          <Badge
-                            variant={
-                              result.data.recs.execution_mode === 'live' ? 'success' : 'secondary'
+                          !consentState?.allowed ||
+                          result.data.recs.practice_access === 'closed' ||
+                          createAction.busy
+                        }
+                      >
+                        <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
+                        <span>
+                          {createAction.busy ? 'Đang tạo phiên…' : 'Tạo phiên luyện tập mới'}
+                        </span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {advancedOpen && (
+                    <div className="grid grid-cols-1 gap-3 border-t border-border/70 pt-3 sm:grid-cols-3">
+                      <Field id={`practice-mode-${enrollment.id}`} label="Chế độ luyện tập">
+                        <NativeSelect
+                          id={`practice-mode-${enrollment.id}`}
+                          value={
+                            result.data.recs.practice_access === 'diagnostic_warmup'
+                              ? 'diagnostic_warmup'
+                              : mode
+                          }
+                          disabled={result.data.recs.practice_access === 'diagnostic_warmup'}
+                          onChange={(event) => setMode(event.target.value as PracticeMode)}
+                        >
+                          {result.data.recs.practice_access === 'diagnostic_warmup' ? (
+                            <option value="diagnostic_warmup">Khởi động chẩn đoán</option>
+                          ) : (
+                            <>
+                              <option value="skill_practice">Luyện kỹ năng</option>
+                              <option value="error_drill">Sửa lỗi bài học</option>
+                              <option value="goal_rehearsal">Ôn mục tiêu lộ trình</option>
+                            </>
+                          )}
+                        </NativeSelect>
+                      </Field>
+
+                      <Field id={`practice-diff-${enrollment.id}`} label="Độ khó">
+                        <NativeSelect
+                          id={`practice-diff-${enrollment.id}`}
+                          value={difficulty}
+                          onChange={(event) => setDifficulty(event.target.value as DifficultyBand)}
+                        >
+                          <option value="foundation">Nền tảng</option>
+                          <option value="core">Trọng tâm</option>
+                          <option value="stretch">Mở rộng</option>
+                        </NativeSelect>
+                      </Field>
+
+                      {skill === 'writing' && (
+                        <Field id={`practice-task-type-${enrollment.id}`} label="Dạng bài Viết">
+                          <NativeSelect
+                            id={`practice-task-type-${enrollment.id}`}
+                            value={writingTaskType}
+                            onChange={(event) =>
+                              setWritingTaskType(event.target.value as WritingTaskType)
                             }
                           >
-                            {result.data.recs.execution_mode === 'live'
-                              ? 'AI trực tiếp'
-                              : 'AI đang tắt'}
-                          </Badge>
-                        )}
-                      </div>
-
-                      {createAction.error && <Notice error>{createAction.error}</Notice>}
-
-                      {attachedGoalId &&
-                        result.data.recs.practice_access !== 'diagnostic_warmup' && (
-                          <Notice>
-                            Đang gắn với mục tiêu từ lộ trình học của bạn.{' '}
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setAttachedGoalId(undefined)}
-                            >
-                              Bỏ gắn mục tiêu
-                            </Button>
-                          </Notice>
-                        )}
-
-                      <form className="flex flex-col gap-3" onSubmit={handleCustomSubmit}>
-                        <div
-                          className={cn(
-                            'flex flex-col gap-2.5',
-                            (!hasRecommendationsSection || Boolean(activeSession)) &&
-                              'sm:flex-row sm:items-center',
-                          )}
-                        >
-                          <div
-                            className={cn(
-                              'min-w-0 w-full',
-                              (!hasRecommendationsSection || Boolean(activeSession)) && 'sm:flex-1',
+                            {result.data.recs.resolved_rubric.version === 'ielts-academic-v1' ? (
+                              <>
+                                <option value="ielts_writing_task1">
+                                  {WRITING_TASK_LABELS.ielts_writing_task1}
+                                </option>
+                                <option value="ielts_writing_task2">
+                                  {WRITING_TASK_LABELS.ielts_writing_task2}
+                                </option>
+                              </>
+                            ) : (
+                              <option value="general_writing">
+                                {WRITING_TASK_LABELS.general_writing}
+                              </option>
                             )}
+                          </NativeSelect>
+                        </Field>
+                      )}
+
+                      {skill === 'speaking' && (
+                        <Field id={`practice-speaking-part-${enrollment.id}`} label="Dạng bài Nói">
+                          <NativeSelect
+                            id={`practice-speaking-part-${enrollment.id}`}
+                            value={speakingPartKind}
+                            onChange={(event) =>
+                              setSpeakingPartKind(event.target.value as SpeakingPartKind)
+                            }
                           >
-                            <label htmlFor={`practice-topic-${enrollment.id}`} className="sr-only">
-                              Chủ đề mong muốn (tùy chọn)
-                            </label>
-                            <TextInput
-                              id={`practice-topic-${enrollment.id}`}
-                              type="text"
-                              maxLength={200}
-                              value={topicHint}
-                              onChange={(event) => setTopicHint(event.target.value)}
-                              placeholder={`Nhập chủ đề ${skillNames[skill].toLowerCase()} muốn luyện (tùy chọn)…`}
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
+                            <option value="part1_interview">
+                              {SPEAKING_PART_LABELS.part1_interview}
+                            </option>
+                            <option value="part2_cue_card">
+                              {SPEAKING_PART_LABELS.part2_cue_card}
+                            </option>
+                            <option value="part3_discussion">
+                              {SPEAKING_PART_LABELS.part3_discussion}
+                            </option>
+                            <option value="roleplay_scenario">
+                              {SPEAKING_PART_LABELS.roleplay_scenario}
+                            </option>
+                          </NativeSelect>
+                        </Field>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span role="note" data-testid="ai-safety-note">
+                      Không nhập mật khẩu, số CMND/CCCD, số thẻ ngân hàng hoặc thông tin nhạy cảm
+                      vào bài luyện AI.
+                    </span>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            {hasRecommendationsSection && (
+              <Card
+                role="region"
+                aria-label="Gợi ý bài tự luyện"
+                className="rounded-xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+              >
+                <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                      Gợi ý {skillNames[skill]} theo mục tiêu
+                    </h2>
+                    {result.data.recs.practice_access !== 'diagnostic_warmup' &&
+                      skillWeakest.length > 0 && (
+                        <div
+                          className="flex flex-wrap items-center gap-1.5"
+                          aria-label="Kỹ năng nên ưu tiên"
+                        >
+                          <span className="text-xs font-medium text-muted-foreground">
+                            Ưu tiên:
+                          </span>
+                          {skillWeakest.map((item) => {
+                            const meta = LEARNER_SKILL_META[item.skill];
+                            return (
+                              <Badge
+                                key={item.skill}
+                                variant="outline"
+                                className={meta.chipClass}
+                                icon={renderSkillIcon(item.skill, 13)}
+                              >
+                                <span>
+                                  {skillNames[item.skill]}
+                                  {item.latest_score !== null && item.scale_max !== null
+                                    ? ` ${item.latest_score}/${item.scale_max}`
+                                    : ''}
+                                </span>
+                              </Badge>
+                            );
+                          })}
+                        </div>
+                      )}
+                  </div>
+
+                  {skillRecommendations.length > 0 ? (
+                    <div
+                      className={cn(
+                        'grid grid-cols-1 gap-3',
+                        skillRecommendations.length > 1 && 'xl:grid-cols-2',
+                      )}
+                    >
+                      {skillRecommendations.map((rec) => {
+                        const meta = LEARNER_SKILL_META[rec.skill];
+                        return (
+                          <article
+                            key={rec.recommendation_id}
+                            className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-[color:var(--learner-panel-bg)] p-4"
+                          >
+                            <div className="flex flex-col gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge
+                                  variant="outline"
+                                  className={meta.chipClass}
+                                  icon={renderSkillIcon(rec.skill, 13)}
+                                >
+                                  <span>{skillNames[rec.skill]}</span>
+                                </Badge>
+                                <Badge variant="warning">{MODE_LABELS[rec.mode]}</Badge>
+                                <Badge variant="secondary">
+                                  {DIFFICULTY_LABELS[rec.difficulty_band]}
+                                </Badge>
+                              </div>
+                              <h3 className="m-0 text-sm font-semibold text-foreground">
+                                {rec.topic_title}
+                              </h3>
+                              <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                                {rec.rationale}
+                              </p>
+                            </div>
                             <Button
                               type="button"
                               variant="outline"
-                              aria-expanded={advancedOpen}
-                              onClick={() => setShowAdvancedOptions((prev) => !prev)}
-                            >
-                              <IconAdjustmentsHorizontal
-                                data-icon="inline-start"
-                                aria-hidden="true"
-                              />
-                              <span>Tùy chỉnh</span>
-                            </Button>
-                            <Button
-                              type="submit"
+                              className="min-h-11 self-start"
                               disabled={
+                                !rec.runnable ||
                                 !result.data.recs.ai_enabled ||
                                 !consentState?.allowed ||
                                 result.data.recs.practice_access === 'closed' ||
                                 createAction.busy
                               }
+                              onClick={() =>
+                                startSession({
+                                  enrollment_id: enrollment.id,
+                                  skill: rec.skill,
+                                  mode: rec.mode,
+                                  difficulty_band: rec.difficulty_band,
+                                  ...(rec.writing_task_type
+                                    ? { writing_task_type: rec.writing_task_type }
+                                    : {}),
+                                  ...(rec.speaking_part_kind
+                                    ? { speaking_part_kind: rec.speaking_part_kind }
+                                    : {}),
+                                  ...(rec.focus_goal_id
+                                    ? { focus_goal_id: rec.focus_goal_id }
+                                    : {}),
+                                  ...(rec.source_lesson_error_id
+                                    ? { source_lesson_error_id: rec.source_lesson_error_id }
+                                    : {}),
+                                  ...(rec.source_takeaway_id
+                                    ? { source_takeaway_id: rec.source_takeaway_id }
+                                    : {}),
+                                  topic_hint: rec.topic_title,
+                                })
+                              }
                             >
-                              <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
-                              <span>
-                                {createAction.busy ? 'Đang tạo phiên…' : 'Tạo phiên luyện tập mới'}
-                              </span>
+                              <IconBolt data-icon="inline-start" aria-hidden="true" />
+                              <span>{createAction.busy ? 'Đang tạo…' : 'Bắt đầu bài này'}</span>
                             </Button>
-                          </div>
-                        </div>
-
-                        {advancedOpen && (
-                          <div
-                            className={cn(
-                              'grid grid-cols-1 gap-3 border-t border-border/70 pt-3',
-                              !activeSession && hasRecommendationsSection
-                                ? 'xl:grid-cols-2'
-                                : 'sm:grid-cols-3',
-                            )}
-                          >
-                            <Field id={`practice-mode-${enrollment.id}`} label="Chế độ luyện tập">
-                              <NativeSelect
-                                id={`practice-mode-${enrollment.id}`}
-                                value={
-                                  result.data.recs.practice_access === 'diagnostic_warmup'
-                                    ? 'diagnostic_warmup'
-                                    : mode
-                                }
-                                disabled={result.data.recs.practice_access === 'diagnostic_warmup'}
-                                onChange={(event) => setMode(event.target.value as PracticeMode)}
-                              >
-                                {result.data.recs.practice_access === 'diagnostic_warmup' ? (
-                                  <option value="diagnostic_warmup">Khởi động chẩn đoán</option>
-                                ) : (
-                                  <>
-                                    <option value="skill_practice">Luyện kỹ năng</option>
-                                    <option value="error_drill">Sửa lỗi bài học</option>
-                                    <option value="goal_rehearsal">Ôn mục tiêu lộ trình</option>
-                                  </>
-                                )}
-                              </NativeSelect>
-                            </Field>
-
-                            <Field id={`practice-diff-${enrollment.id}`} label="Độ khó">
-                              <NativeSelect
-                                id={`practice-diff-${enrollment.id}`}
-                                value={difficulty}
-                                onChange={(event) =>
-                                  setDifficulty(event.target.value as DifficultyBand)
-                                }
-                              >
-                                <option value="foundation">Nền tảng</option>
-                                <option value="core">Trọng tâm</option>
-                                <option value="stretch">Mở rộng</option>
-                              </NativeSelect>
-                            </Field>
-
-                            {skill === 'writing' && (
-                              <Field
-                                id={`practice-task-type-${enrollment.id}`}
-                                label="Dạng bài Viết"
-                              >
-                                <NativeSelect
-                                  id={`practice-task-type-${enrollment.id}`}
-                                  value={writingTaskType}
-                                  onChange={(event) =>
-                                    setWritingTaskType(event.target.value as WritingTaskType)
-                                  }
-                                >
-                                  {result.data.recs.resolved_rubric.version ===
-                                  'ielts-academic-v1' ? (
-                                    <>
-                                      <option value="ielts_writing_task1">
-                                        {WRITING_TASK_LABELS.ielts_writing_task1}
-                                      </option>
-                                      <option value="ielts_writing_task2">
-                                        {WRITING_TASK_LABELS.ielts_writing_task2}
-                                      </option>
-                                    </>
-                                  ) : (
-                                    <option value="general_writing">
-                                      {WRITING_TASK_LABELS.general_writing}
-                                    </option>
-                                  )}
-                                </NativeSelect>
-                              </Field>
-                            )}
-
-                            {skill === 'speaking' && (
-                              <Field
-                                id={`practice-speaking-part-${enrollment.id}`}
-                                label="Dạng bài Nói"
-                              >
-                                <NativeSelect
-                                  id={`practice-speaking-part-${enrollment.id}`}
-                                  value={speakingPartKind}
-                                  onChange={(event) =>
-                                    setSpeakingPartKind(event.target.value as SpeakingPartKind)
-                                  }
-                                >
-                                  <option value="part1_interview">
-                                    {SPEAKING_PART_LABELS.part1_interview}
-                                  </option>
-                                  <option value="part2_cue_card">
-                                    {SPEAKING_PART_LABELS.part2_cue_card}
-                                  </option>
-                                  <option value="part3_discussion">
-                                    {SPEAKING_PART_LABELS.part3_discussion}
-                                  </option>
-                                  <option value="roleplay_scenario">
-                                    {SPEAKING_PART_LABELS.roleplay_scenario}
-                                  </option>
-                                </NativeSelect>
-                              </Field>
-                            )}
-                          </div>
-                        )}
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                          <span role="note" data-testid="ai-safety-note">
-                            Không nhập mật khẩu, số CMND/CCCD, số thẻ ngân hàng hoặc thông tin nhạy
-                            cảm vào bài luyện AI.
-                          </span>
-                        </div>
-                      </form>
-                    </CardContent>
-                  </Card>
-
-                  {hasRecommendationsSection && (
-                    <Card
-                      role="region"
-                      aria-label="Gợi ý bài tự luyện"
-                      className={cn(
-                        'rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none',
-                        !activeSession && !creationUnavailable && 'learner-canvas-span-7',
-                      )}
-                    >
-                      <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h2 className="text-base font-semibold tracking-tight text-foreground">
-                            Gợi ý theo mục tiêu
-                          </h2>
-                          {result.data.recs.practice_access !== 'diagnostic_warmup' &&
-                            skillWeakest.length > 0 && (
-                              <div
-                                className="flex flex-wrap items-center gap-1.5"
-                                aria-label="Kỹ năng nên ưu tiên"
-                              >
-                                <span className="text-xs font-medium text-muted-foreground">
-                                  Ưu tiên:
-                                </span>
-                                {skillWeakest.map((item) => {
-                                  const meta = LEARNER_SKILL_META[item.skill];
-                                  return (
-                                    <Badge
-                                      key={item.skill}
-                                      variant="outline"
-                                      className={meta.chipClass}
-                                      icon={renderSkillIcon(item.skill, 13)}
-                                    >
-                                      <span>
-                                        {skillNames[item.skill]}
-                                        {item.latest_score !== null && item.scale_max !== null
-                                          ? ` ${item.latest_score}/${item.scale_max}`
-                                          : ''}
-                                      </span>
-                                    </Badge>
-                                  );
-                                })}
-                              </div>
-                            )}
-                        </div>
-
-                        {skillRecommendations.length > 0 ? (
-                          <div
-                            className={cn(
-                              'grid grid-cols-1 gap-3',
-                              skillRecommendations.length > 1 && 'xl:grid-cols-2',
-                            )}
-                          >
-                            {skillRecommendations.map((rec) => {
-                              const meta = LEARNER_SKILL_META[rec.skill];
-                              return (
-                                <article
-                                  key={rec.recommendation_id}
-                                  className="flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-[color:var(--learner-panel-bg)] p-4"
-                                >
-                                  <div className="flex flex-col gap-2">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <Badge
-                                        variant="outline"
-                                        className={meta.chipClass}
-                                        icon={renderSkillIcon(rec.skill, 13)}
-                                      >
-                                        <span>{skillNames[rec.skill]}</span>
-                                      </Badge>
-                                      <Badge variant="warning">{MODE_LABELS[rec.mode]}</Badge>
-                                      <Badge variant="secondary">
-                                        {DIFFICULTY_LABELS[rec.difficulty_band]}
-                                      </Badge>
-                                    </div>
-                                    <h3 className="text-sm font-semibold text-foreground">
-                                      {rec.topic_title}
-                                    </h3>
-                                    <p className="text-xs leading-relaxed text-muted-foreground">
-                                      {rec.rationale}
-                                    </p>
-                                  </div>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="self-start"
-                                    disabled={
-                                      !rec.runnable ||
-                                      !result.data.recs.ai_enabled ||
-                                      !consentState?.allowed ||
-                                      result.data.recs.practice_access === 'closed' ||
-                                      createAction.busy
-                                    }
-                                    onClick={() =>
-                                      startSession({
-                                        enrollment_id: enrollment.id,
-                                        skill: rec.skill,
-                                        mode: rec.mode,
-                                        difficulty_band: rec.difficulty_band,
-                                        ...(rec.writing_task_type
-                                          ? { writing_task_type: rec.writing_task_type }
-                                          : {}),
-                                        ...(rec.speaking_part_kind
-                                          ? { speaking_part_kind: rec.speaking_part_kind }
-                                          : {}),
-                                        ...(rec.focus_goal_id
-                                          ? { focus_goal_id: rec.focus_goal_id }
-                                          : {}),
-                                        ...(rec.source_lesson_error_id
-                                          ? { source_lesson_error_id: rec.source_lesson_error_id }
-                                          : {}),
-                                        ...(rec.source_takeaway_id
-                                          ? { source_takeaway_id: rec.source_takeaway_id }
-                                          : {}),
-                                        topic_hint: rec.topic_title,
-                                      })
-                                    }
-                                  >
-                                    <IconBolt data-icon="inline-start" aria-hidden="true" />
-                                    <span>
-                                      {createAction.busy ? 'Đang tạo…' : 'Bắt đầu bài này'}
-                                    </span>
-                                  </Button>
-                                </article>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                            Chưa có bài gợi ý riêng cho kỹ năng {skillNames[skill]}. Hãy nhập chủ đề
-                            để AI tạo bài ngay.
-                          </p>
-                        )}
-                      </CardContent>
-                    </Card>
-                  )}
-                </div>
-              </div>
-
-              {summaryData && summaryData.streak && summaryData.weekly_goal && (
-                <div className="study-loop-wrap" data-testid="practice-study-summary">
-                  <div className="study-loop-strip">
-                    <div className="study-loop-metric">
-                      <span className="study-loop-metric-label">
-                        <IconFlame size={16} aria-hidden="true" />
-                        <span>Chuỗi học tập</span>
-                      </span>
-                      <strong className="tabular-nums">
-                        {summaryData.streak.current_streak_days} ngày liên tiếp
-                      </strong>
-                      {(summaryData.streak.studied_today ||
-                        summaryData.streak.current_streak_days > 0) && (
-                        <span className="text-xs text-muted-foreground">
-                          {summaryData.streak.studied_today
-                            ? 'Hôm nay đã học'
-                            : 'Ôn hôm nay để giữ chuỗi'}
-                        </span>
-                      )}
+                          </article>
+                        );
+                      })}
                     </div>
+                  ) : (
+                    <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                      Chưa có bài gợi ý riêng cho kỹ năng {skillNames[skill]}. Nhập chủ đề ở trên để
+                      tạo bài ngay.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
 
-                    <div className="study-loop-metric">
-                      <span className="study-loop-metric-label">
-                        <IconTargetArrow size={16} aria-hidden="true" />
-                        <span>
-                          Mục tiêu tuần: {summaryData.weekly_goal.active_days}/
-                          {summaryData.weekly_goal.target_days} ngày
-                          {summaryData.weekly_goal.goal_met ? ' (Đã đạt)' : ''}
-                        </span>
-                      </span>
-                      <div className="weekly-dots" aria-label="Tiến độ học từ Thứ Hai đến Chủ Nhật">
-                        {summaryData.weekly_goal.days.map((day, idx) => (
-                          <span
-                            key={day.date}
-                            className={
-                              'weekly-dot' +
-                              (day.active ? ' active' : '') +
-                              (day.is_today ? ' today' : '') +
-                              (day.is_future ? ' future' : '')
-                            }
-                            title={`${STUDY_WEEK_DAY_LABELS[idx] ?? ''} (${day.date}): ${day.activity_count} hoạt động`}
-                          >
-                            {STUDY_WEEK_DAY_LABELS[idx]}
-                          </span>
-                        ))}
+            {/* Skill Session History */}
+            <Card
+              className="practice-jump-target rounded-xl border-border bg-[color:var(--learner-surface-card)] shadow-none"
+              id="practice-history"
+              role="region"
+              tabIndex={-1}
+              aria-label="Lịch sử phiên tự luyện"
+            >
+              <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <h2 className="m-0 text-base font-semibold tracking-tight text-foreground">
+                    Lịch sử {skillNames[skill]}
+                  </h2>
+
+                  <div
+                    className={cn(
+                      'grid gap-2',
+                      lockedSkill
+                        ? 'grid-cols-1 sm:w-52'
+                        : 'grid-cols-2 sm:w-auto sm:min-w-[300px]',
+                    )}
+                  >
+                    {!lockedSkill && (
+                      <div>
+                        <label htmlFor="practice-history-skill" className="sr-only">
+                          Kỹ năng của phiên
+                        </label>
+                        <NativeSelect
+                          id="practice-history-skill"
+                          value={historySkill}
+                          onChange={(event) => {
+                            setHistorySkill(event.target.value as PracticeSkill | '');
+                            historyPages.reset();
+                          }}
+                        >
+                          <option value="">Tất cả kỹ năng</option>
+                          {assessmentSkills.map((value) => (
+                            <option key={value} value={value}>
+                              {skillNames[value]}
+                            </option>
+                          ))}
+                        </NativeSelect>
                       </div>
+                    )}
+                    <div>
+                      <label htmlFor="practice-history-status" className="sr-only">
+                        Trạng thái phiên
+                      </label>
+                      <NativeSelect
+                        id="practice-history-status"
+                        value={historyStatus}
+                        onChange={(event) => {
+                          setHistoryStatus(event.target.value as PracticeSession['status'] | '');
+                          historyPages.reset();
+                        }}
+                      >
+                        <option value="">Tất cả trạng thái</option>
+                        {Object.entries(SESSION_STATUS_LABELS).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </NativeSelect>
                     </div>
                   </div>
-                  {summaryData.roadmap?.focus_goal && (
-                    <div className="study-roadmap-focus">
-                      <div className="study-roadmap-head">
-                        <Badge variant="outline">
-                          Trọng tâm {skillNames[summaryData.roadmap.focus_goal.skill]}
-                        </Badge>
-                        <span className="muted">
-                          {summaryData.roadmap.completed_goals}/{summaryData.roadmap.total_goals}{' '}
-                          mục tiêu lộ trình ({summaryData.roadmap.completion_percent}%)
-                        </span>
-                      </div>
-                      <p className="muted" style={{ margin: '4px 0 0' }}>
-                        {summaryData.roadmap.focus_goal.objective}
-                      </p>
-                    </div>
-                  )}
                 </div>
-              )}
 
-              {showDeckSection && (
-                <PracticeReviewDeck
-                  key={`${enrollment.id}:${deckRevision}`}
-                  enrollmentId={enrollment.id}
-                  initialSkill={deepLinks.reviewSkill}
-                  initialDueOnly={dueOnlyParam}
-                  initialGoalId={focusGoalIdParam ?? ''}
-                  initialViewMode={focusTab === 'so-tu' ? 'list' : 'focus'}
-                  planGoals={planGoals}
-                  canMutate={enrollment.status === 'active'}
-                  onReviewed={handleLearningMutated}
+                {history.result.state !== 'ready' ? (
+                  <LoadState
+                    {...(history.result.state === 'error' && {
+                      message: history.result.message,
+                      retry: history.reload,
+                    })}
+                  />
+                ) : skillHistoryItems.length === 0 ? (
+                  <Empty>
+                    {historyStatus
+                      ? 'Không có phiên khớp với bộ lọc.'
+                      : `Chưa có phiên luyện ${skillNames[skill]} nào.`}
+                  </Empty>
+                ) : (
+                  <div className="flex flex-col divide-y divide-border/70">
+                    {skillHistoryItems.map((item) => {
+                      const isOpen = activeSession?.id === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            'practice-history-row flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-1',
+                            isOpen && 'rounded-lg bg-muted/45 px-3',
+                          )}
+                        >
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <strong className="truncate text-sm font-semibold text-foreground">
+                                {item.topic_title}
+                              </strong>
+                              <Badge variant="secondary">
+                                {SESSION_STATUS_LABELS[item.status]}
+                              </Badge>
+                            </div>
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {MODE_LABELS[item.mode]}, {fullDay(item.created_at)}{' '}
+                              {timeLabel(item.created_at)} ({item.attempts.length} lượt đã làm)
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            className="min-h-11 shrink-0"
+                            variant={isOpen ? 'default' : 'outline'}
+                            onClick={() => selectSession(item)}
+                          >
+                            {isOpen ? 'Đang mở' : 'Mở phiên'}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <PageControls
+                  label="Trang lịch sử tự luyện"
+                  previous={historyPages.previous}
+                  next={nextSessionCursor ? () => historyPages.next(nextSessionCursor) : undefined}
                 />
-              )}
-
-              {showProgressSection && (
-                <>
-                  {summaryData?.skill_progress ? (
-                    <PracticeProgressChart skills={summaryData.skill_progress} />
-                  ) : summaryLoad.result.state === 'error' ? (
-                    <Card
-                      className="practice-jump-target rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
-                      id="practice-progress"
-                      tabIndex={-1}
-                      aria-label="Tiến bộ tự luyện 4 kỹ năng"
-                    >
-                      <CardContent className="flex flex-col gap-3 p-5 sm:p-6">
-                        <h2 className="text-base font-semibold tracking-tight text-foreground">
-                          Tiến bộ 4 kỹ năng
-                        </h2>
-                        <LoadState
-                          message={summaryLoad.result.message}
-                          retry={summaryLoad.reload}
-                        />
-                      </CardContent>
-                    </Card>
-                  ) : null}
-
-                  <Card
-                    className="practice-jump-target rounded-3xl border-border/80 bg-[color:var(--learner-surface-card)] shadow-none"
-                    id="practice-history"
-                    role="region"
-                    tabIndex={-1}
-                    aria-label="Lịch sử phiên tự luyện"
-                  >
-                    <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <h2 className="text-base font-semibold tracking-tight text-foreground">
-                          Lịch sử tự luyện
-                        </h2>
-
-                        <div className="grid grid-cols-2 gap-2 sm:w-auto sm:min-w-[300px]">
-                          <div>
-                            <label htmlFor="practice-history-skill" className="sr-only">
-                              Kỹ năng của phiên
-                            </label>
-                            <NativeSelect
-                              id="practice-history-skill"
-                              value={historySkill}
-                              onChange={(event) => {
-                                setHistorySkill(event.target.value as PracticeSkill | '');
-                                historyPages.reset();
-                              }}
-                            >
-                              <option value="">Tất cả kỹ năng</option>
-                              {assessmentSkills.map((value) => (
-                                <option key={value} value={value}>
-                                  {skillNames[value]}
-                                </option>
-                              ))}
-                            </NativeSelect>
-                          </div>
-                          <div>
-                            <label htmlFor="practice-history-status" className="sr-only">
-                              Trạng thái phiên
-                            </label>
-                            <NativeSelect
-                              id="practice-history-status"
-                              value={historyStatus}
-                              onChange={(event) => {
-                                setHistoryStatus(
-                                  event.target.value as PracticeSession['status'] | '',
-                                );
-                                historyPages.reset();
-                              }}
-                            >
-                              <option value="">Tất cả trạng thái</option>
-                              {Object.entries(SESSION_STATUS_LABELS).map(([value, label]) => (
-                                <option key={value} value={value}>
-                                  {label}
-                                </option>
-                              ))}
-                            </NativeSelect>
-                          </div>
-                        </div>
-                      </div>
-                      {history.result.state !== 'ready' ? (
-                        <LoadState
-                          {...(history.result.state === 'error' && {
-                            message: history.result.message,
-                            retry: history.reload,
-                          })}
-                        />
-                      ) : history.result.data.items.length === 0 ? (
-                        <Empty>
-                          {historySkill || historyStatus
-                            ? 'Không có phiên khớp với bộ lọc.'
-                            : 'Bạn chưa có phiên tự luyện AI nào cho hồ sơ này.'}
-                        </Empty>
-                      ) : (
-                        <div className="flex flex-col gap-2.5">
-                          {history.result.data.items.map((item) => {
-                            const meta = LEARNER_SKILL_META[item.skill];
-                            const isOpen = activeSession?.id === item.id;
-                            return (
-                              <div
-                                key={item.id}
-                                className={cn(
-                                  'practice-history-row flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 transition-colors',
-                                  isOpen
-                                    ? 'border-foreground/25 bg-muted/70 shadow-xs'
-                                    : 'border-border/80 bg-card hover:bg-muted/35',
-                                )}
-                              >
-                                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <Badge
-                                      variant="outline"
-                                      className={meta.chipClass}
-                                      icon={renderSkillIcon(item.skill, 13)}
-                                    >
-                                      <span>{skillNames[item.skill]}</span>
-                                    </Badge>
-                                    <strong className="text-sm font-semibold text-foreground">
-                                      {item.topic_title}
-                                    </strong>
-                                    <Badge variant="secondary">
-                                      {SESSION_STATUS_LABELS[item.status]}
-                                    </Badge>
-                                  </div>
-                                  <span className="text-xs text-muted-foreground tabular-nums">
-                                    {MODE_LABELS[item.mode]}, {fullDay(item.created_at)}{' '}
-                                    {timeLabel(item.created_at)} ({item.attempts.length} lượt đã
-                                    làm)
-                                  </span>
-                                </div>
-                                <Button
-                                  type="button"
-                                  variant={isOpen ? 'default' : 'outline'}
-                                  onClick={() => selectSession(item)}
-                                >
-                                  {isOpen ? 'Đang mở' : 'Mở phiên'}
-                                </Button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                      <PageControls
-                        label="Trang lịch sử tự luyện"
-                        previous={historyPages.previous}
-                        next={
-                          nextSessionCursor ? () => historyPages.next(nextSessionCursor) : undefined
-                        }
-                      />
-                    </CardContent>
-                  </Card>
-                </>
-              )}
-            </div>
+              </CardContent>
+            </Card>
           </div>
         </>
       )}

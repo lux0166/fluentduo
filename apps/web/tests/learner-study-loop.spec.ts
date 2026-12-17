@@ -795,7 +795,7 @@ test('student Today shows streak, weekly dots, guided steps isolated from .task-
   await setupStudyLoopRoutes(page);
   await page.goto('/student?ho-so=' + enrollment.id);
 
-  await expect(page.locator('nav.nav-dock a')).toHaveCount(12);
+  await expect(page.locator('nav.nav-dock a')).toHaveCount(7);
   const dailyPlan = page.getByTestId('student-daily-plan');
   await expect(dailyPlan).toBeVisible();
   await expect(dailyPlan.getByText(/3 ngày liên tiếp/)).toBeVisible();
@@ -903,8 +903,10 @@ test('roadmap goal links directly to goal-filtered vocab notebook on Tự luyệ
 
   await vocabGoalLink.click();
   await expect(page).toHaveURL(
-    new RegExp(`/student/tu-luyen\\?ho-so=${enrollment.id}&muc=so-tu&muc-tieu=${goalTwoId}`),
+    new RegExp(`/student/on-tap\\?ho-so=${enrollment.id}&muc-tieu=${goalTwoId}`),
   );
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+  await expect(page.getByTestId('learner-focus-return')).toBeVisible();
   await expect(page.getByTestId('practice-review-deck')).toBeVisible();
   await expect(page.getByText('mitigate environmental impact', { exact: true })).toBeVisible();
   await expect(page.getByText('discuss about the issue')).toHaveCount(0);
@@ -1060,15 +1062,12 @@ test('1-click Lưu vào sổ từ works from lesson notes and completed Reading 
     learning_plan_item_id: goalTwoId,
   });
 
-  // Preserve custom topic hint when switching focus tabs and back
-  const topicInput = page.getByLabel('Chủ đề mong muốn (tùy chọn)');
-  await topicInput.fill('Renewable energy cities');
-  await page.getByRole('button', { name: 'Sổ từ', exact: true }).click();
-  await expect(page.getByTestId('practice-review-deck')).toBeVisible();
-  await page.getByRole('button', { name: 'Luyện bài', exact: true }).click();
-  await expect(topicInput).toHaveValue('Renewable energy cities');
+  // Standalone Reading Focus Page has Return button back to Chọn ôn tập hub
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(new RegExp(`/student/tu-luyen\\?ho-so=${enrollment.id}`));
 
-  // 3. Tiến bộ tab renders 4-skill SVG chart and clicking Đang mở switches cleanly to practice workspace
+  // 3. Tiến bộ tab on Chọn ôn tập renders 4-skill SVG chart, and Phiên gần đây opens session in standalone Focus Mode
   await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&muc=tien-bo`);
   const chart = page.getByTestId('practice-progress-chart');
   await expect(chart).toBeVisible();
@@ -1076,9 +1075,11 @@ test('1-click Lưu vào sổ từ works from lesson notes and completed Reading 
   await expect(chart.locator('svg polyline')).toHaveCount(3);
   await expect(chart.locator('svg circle.sparkline-dot')).toHaveCount(7);
   await expect(chart.locator('svg line.sparkline-baseline')).toHaveCount(3);
+  await page.getByRole('tab', { name: 'Phiên gần đây', exact: true }).click();
   const historyPanel = page.locator('#practice-history');
   await expect(historyPanel).toBeVisible();
-  await historyPanel.getByRole('button', { name: 'Đang mở', exact: true }).click();
+  await historyPanel.getByRole('link', { name: 'Mở phiên', exact: true }).first().click();
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
   await expect(page.getByTestId('practice-reading-workspace')).toBeVisible();
 });
 

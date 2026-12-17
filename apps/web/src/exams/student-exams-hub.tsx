@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   IconArrowRight,
   IconBolt,
@@ -278,6 +278,8 @@ function PaperCard({
 
 export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const [params, setParams] = useSearchParams();
   const explicitTabParam = params.get('tab');
   const [trackFilter, setTrackFilter] = useState<'all' | ExamTrack>('all');
@@ -366,7 +368,9 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         },
       );
       setModePicker(null);
-      void navigate(buildExamAttemptLaunchUrl(started.attempt.id, focusSkill));
+      void navigate(buildExamAttemptLaunchUrl(started.attempt.id, focusSkill), {
+        state: { returnTo },
+      });
     });
   }
 
@@ -397,7 +401,9 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         },
       });
       setCatDialogOpen(false);
-      void navigate(buildExamAttemptLaunchUrl(started.attempt.id));
+      void navigate(buildExamAttemptLaunchUrl(started.attempt.id), {
+        state: { returnTo },
+      });
     });
   }
 
@@ -476,16 +482,24 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
     <div className="flex min-w-0 flex-col gap-6">
       <Heading
         title="Thi & Luyện đề"
-        description="Kiểm tra theo lộ trình giảng viên, đề AI bám điểm yếu và kho luyện đề có giải thích."
+        description="Chọn đề giảng viên giao hoặc tạo đề thi bấm giờ."
         aside={
           <div className="flex flex-wrap items-center gap-2">
-            <Button asChild>
-              <Link to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}>
+            <Button asChild className="min-h-11">
+              <Link
+                to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}
+                state={{ returnTo }}
+              >
                 <IconSparkles data-icon="inline-start" aria-hidden="true" />
                 Tạo đề thi
               </Link>
             </Button>
-            <Button type="button" variant="outline" onClick={() => setCatDialogOpen(true)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setCatDialogOpen(true)}
+            >
               <IconTargetArrow data-icon="inline-start" aria-hidden="true" />
               Kiểm tra thích ứng
             </Button>
@@ -499,7 +513,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         <section
           aria-label="Bài đang làm"
           data-testid="exams-in-progress-strip"
-          className="flex flex-col gap-3 rounded-2xl border border-status-warning-border bg-card p-4 shadow-xs"
+          className="flex flex-col gap-3 rounded-xl border border-status-warning-border bg-card p-4 shadow-none"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -532,8 +546,8 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                       {skills.length > 0 ? ` · ${formatExamSkillListShort(skills)}` : ''}
                     </span>
                   </div>
-                  <Button asChild size="sm" className="w-full shrink-0 sm:w-auto">
-                    <Link to={buildExamAttemptLaunchUrl(attempt.id)}>
+                  <Button asChild size="sm" className="min-h-11 w-full shrink-0 sm:w-auto">
+                    <Link to={buildExamAttemptLaunchUrl(attempt.id)} state={{ returnTo }}>
                       <span>Tiếp tục</span>
                       <IconArrowRight data-icon="inline-end" aria-hidden="true" />
                     </Link>

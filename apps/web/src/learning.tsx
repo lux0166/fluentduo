@@ -13,6 +13,10 @@ import {
 import type { Assignment, Input, Output, Submission } from './api';
 import { useRealtimeStream } from './realtime';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
+import {
+  buildPracticeSkillPath,
+  type LearnerPracticeSkill,
+} from './components/shell/learner-shell-nav';
 import { assessmentSkills, skillNames } from './assessment-data';
 import type { Skill } from './assessment-data';
 import { ActivityGoals } from './activity-goals';
@@ -969,7 +973,11 @@ export function AssignmentDetail({
         ).map((item) => ({
           id: item.id,
           label: item.title,
-          to: '/student/bai-tap/' + encodeURIComponent(item.id),
+          to:
+            '/student/bai-tap/' +
+            encodeURIComponent(item.id) +
+            '?ho-so=' +
+            encodeURIComponent(item.enrollment_id),
         }))
       : [];
   const assignmentTabs = [
@@ -981,7 +989,7 @@ export function AssignmentDetail({
 
   return (
     <div className="flex flex-col gap-5">
-      {(role !== 'student' || result.state !== 'ready') && (
+      {role !== 'student' && (
         <div>
           <TextLink direction="back" to={backHref}>
             {role === 'teacher' ? 'Về hồ sơ học viên' : 'Về bài tập'}
@@ -1011,16 +1019,15 @@ export function AssignmentDetail({
                 onTabChange={(next) => setActiveTab(next as 'all' | 'task' | 'history' | 'goals')}
                 backTo={backHref}
                 backLabel="Về bài tập"
+                hideBackButton
                 trailingAction={
                   result.data.assignment.focus_skill ? (
-                    <Button variant="outline" size="sm" className="min-h-11 rounded-full" asChild>
+                    <Button variant="outline" size="sm" className="min-h-11 rounded-lg" asChild>
                       <Link
-                        to={
-                          '/student/tu-luyen?ho-so=' +
-                          encodeURIComponent(result.data.assignment.enrollment_id) +
-                          '&ky-nang=' +
-                          encodeURIComponent(result.data.assignment.focus_skill)
-                        }
+                        to={buildPracticeSkillPath(
+                          result.data.assignment.focus_skill as LearnerPracticeSkill,
+                          result.data.assignment.enrollment_id,
+                        )}
                       >
                         <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
                         <span>Luyện {skillNames[result.data.assignment.focus_skill]} với AI</span>
@@ -1031,7 +1038,7 @@ export function AssignmentDetail({
               />
 
               {(activeTab === 'all' || activeTab === 'task') && (
-                <Card className="rounded-3xl border-border/80 bg-card shadow-xs">
+                <Card className="rounded-xl border-border bg-card shadow-none">
                   <CardContent className="flex flex-col gap-3 p-5 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="text-base font-semibold tracking-tight text-foreground">

@@ -4,19 +4,74 @@ export interface LearnerFolderTabItem {
   active: boolean;
 }
 
+export type LearnerPracticeSkill = 'listening' | 'speaking' | 'reading' | 'writing';
+
+export type LearnerPracticeSkillSlug = 'nghe' | 'noi' | 'doc' | 'viet';
+
+export const PRACTICE_SKILL_SLUGS: Readonly<
+  Record<LearnerPracticeSkill, LearnerPracticeSkillSlug>
+> = {
+  listening: 'nghe',
+  speaking: 'noi',
+  reading: 'doc',
+  writing: 'viet',
+};
+
+const PRACTICE_SLUG_TO_SKILL: Readonly<Record<string, LearnerPracticeSkill>> = {
+  nghe: 'listening',
+  noi: 'speaking',
+  doc: 'reading',
+  viet: 'writing',
+};
+
+export function parsePracticeSkillSlug(
+  slug: string | null | undefined,
+): LearnerPracticeSkill | null {
+  if (!slug) return null;
+  return PRACTICE_SLUG_TO_SKILL[slug.trim().toLowerCase()] ?? null;
+}
+
+export function buildPracticeSkillPath(
+  skill: LearnerPracticeSkill,
+  enrollmentId?: string | null,
+  extraParams?: Record<string, string | undefined>,
+): string {
+  const base = `/student/tu-luyen/${PRACTICE_SKILL_SLUGS[skill]}`;
+  const params = new URLSearchParams();
+  if (enrollmentId) params.set('ho-so', enrollmentId);
+  if (extraParams) {
+    for (const [key, value] of Object.entries(extraParams)) {
+      if (value) params.set(key, value);
+    }
+  }
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+}
+
 export type LearnerDesktopNavIconKey =
-  | 'home'
-  | 'calendar'
-  | 'map'
-  | 'clipboard'
-  | 'sparkles'
+  'home' | 'calendar' | 'map' | 'clipboard' | 'sparkles' | 'exam' | 'wallet';
+
+export type LearnerFocusIconKey =
   | 'headphones'
-  | 'book'
-  | 'video'
   | 'microphone'
-  | 'cards'
+  | 'reading'
+  | 'writing'
+  | 'sentence'
+  | 'phrases'
+  | 'video'
+  | 'speaking-ai'
+  | 'review'
+  | 'assignment'
   | 'exam'
-  | 'wallet';
+  | 'sparkles';
+
+export interface LearnerFocusMeta {
+  title: string;
+  iconKey: LearnerFocusIconKey;
+  skill?: LearnerPracticeSkill | undefined;
+  returnTo: string;
+  returnLabel: string;
+}
 
 export interface LearnerDesktopNavItem {
   to: string;
@@ -43,14 +98,9 @@ export const LEARNER_DESKTOP_NAV_GROUPS: readonly LearnerDesktopNavGroup[] = [
   },
   {
     id: 'tu-luyen',
-    label: 'Tự luyện kỹ năng',
+    label: 'Ôn & Thi',
     items: [
-      { to: '/student/tu-luyen', label: 'Luyện 4 kỹ năng', iconKey: 'sparkles' },
-      { to: '/student/luyen-cau', label: 'Chép & dịch câu', iconKey: 'headphones' },
-      { to: '/student/cum-tu', label: 'Cụm từ thực chiến', iconKey: 'book' },
-      { to: '/student/video', label: 'Video & Shadowing', iconKey: 'video' },
-      { to: '/student/luyen-noi', label: 'Luyện nói với AI', iconKey: 'microphone' },
-      { to: '/student/on-tap', label: 'Ôn tập & Sổ tay', iconKey: 'cards' },
+      { to: '/student/tu-luyen', label: 'Chọn ôn tập', iconKey: 'sparkles' },
       { to: '/student/de-thi', label: 'Thi & Luyện đề', iconKey: 'exam' },
     ],
   },
@@ -78,29 +128,203 @@ const LEGACY_PRACTICE_MODE_ROUTES: Readonly<Record<string, string>> = {
   'tro-chuyen': '/student/luyen-noi',
 };
 
+const VALID_SKILL_PARAMS: Readonly<Record<string, LearnerPracticeSkill>> = {
+  listening: 'listening',
+  speaking: 'speaking',
+  reading: 'reading',
+  writing: 'writing',
+};
+
+function normalizePath(pathname: string): string {
+  const clean = (pathname.split(/[?#]/)[0] ?? '').replace(/\/+$/, '');
+  return clean || '/';
+}
+
 export function isSelfStudySkillPath(pathname: string): boolean {
   return SELF_STUDY_SKILL_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+export function isLearnerFocusPath(pathname: string): boolean {
+  const clean = normalizePath(pathname);
+  if (/^\/student\/tu-luyen\/.+/.test(clean)) return true;
+  if (clean === '/student/luyen-cau' || clean.startsWith('/student/luyen-cau/')) return true;
+  if (clean === '/student/cum-tu' || clean.startsWith('/student/cum-tu/')) return true;
+  if (clean === '/student/video' || clean.startsWith('/student/video/')) return true;
+  if (clean === '/student/luyen-noi' || clean.startsWith('/student/luyen-noi/')) return true;
+  if (clean === '/student/on-tap' || clean.startsWith('/student/on-tap/')) return true;
+  if (/^\/student\/bai-tap\/[^/]+/.test(clean)) return true;
+  if (/^\/student\/de-thi\/lam-bai\/[^/]+/.test(clean)) return true;
+  if (clean === '/student/de-thi/tao-de' || clean.startsWith('/student/de-thi/tao-de/')) {
+    return true;
+  }
+  return false;
+}
+
+function labelForReturnPath(target: string): string {
+  const clean = normalizePath(target);
+  if (clean === '/student') return 'Về Hôm nay';
+  if (clean.startsWith('/student/bai-tap')) return 'Về bài tập';
+  if (clean.startsWith('/student/de-thi')) return 'Về đề thi';
+  if (clean.startsWith('/student/tu-luyen')) return 'Về chọn ôn';
+  if (clean.startsWith('/student/lo-trinh')) return 'Về lộ trình';
+  if (clean.startsWith('/student/nang-luc')) return 'Về năng lực';
+  if (clean.startsWith('/student/lich-hoc')) return 'Về lịch học';
+  if (clean.startsWith('/student/bang-hoc')) return 'Về bảng học';
+  if (clean.startsWith('/student/khoa-hoc')) return 'Về khóa học';
+  return 'Quay về';
+}
+
+function extractSafeReturnTo(locationState: unknown): string | null {
+  if (!locationState || typeof locationState !== 'object') return null;
+  const candidate = (locationState as { returnTo?: unknown }).returnTo;
+  if (typeof candidate !== 'string') return null;
+  const trimmed = candidate.trim();
+  if (!trimmed.startsWith('/student') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return null;
+  }
+  if (isLearnerFocusPath(trimmed)) return null;
+  return trimmed;
+}
+
+export function resolveLearnerFocusMeta(
+  pathname: string,
+  suffixOrSearch: string | URLSearchParams,
+  locationState?: unknown,
+): LearnerFocusMeta {
+  const clean = normalizePath(pathname);
+  const enrollmentId =
+    typeof suffixOrSearch === 'string'
+      ? enrollmentIdFromSuffix(suffixOrSearch)
+      : suffixOrSearch.get('ho-so');
+  const safeReturnTo = extractSafeReturnTo(locationState);
+
+  let defaultReturnPath = '/student/tu-luyen';
+  let defaultReturnLabel = 'Về chọn ôn';
+  let title = 'Ôn tập';
+  let iconKey: LearnerFocusIconKey = 'sparkles';
+  let skill: LearnerPracticeSkill | undefined;
+
+  if (/^\/student\/bai-tap\/[^/]+/.test(clean)) {
+    defaultReturnPath = '/student/bai-tap';
+    defaultReturnLabel = 'Về bài tập';
+    title = 'Bài tập';
+    iconKey = 'assignment';
+  } else if (/^\/student\/de-thi\/lam-bai\/[^/]+/.test(clean)) {
+    defaultReturnPath = '/student/de-thi';
+    defaultReturnLabel = 'Về đề thi';
+    title = 'Làm bài thi';
+    iconKey = 'exam';
+  } else if (clean === '/student/de-thi/tao-de' || clean.startsWith('/student/de-thi/tao-de/')) {
+    defaultReturnPath = '/student/de-thi';
+    defaultReturnLabel = 'Về đề thi';
+    title = 'Tạo đề thi';
+    iconKey = 'exam';
+  } else if (clean === '/student/tu-luyen/nghe' || clean.startsWith('/student/tu-luyen/nghe/')) {
+    title = 'Ôn Nghe';
+    iconKey = 'headphones';
+    skill = 'listening';
+  } else if (clean === '/student/tu-luyen/noi' || clean.startsWith('/student/tu-luyen/noi/')) {
+    title = 'Ôn Nói';
+    iconKey = 'microphone';
+    skill = 'speaking';
+  } else if (clean === '/student/tu-luyen/doc' || clean.startsWith('/student/tu-luyen/doc/')) {
+    title = 'Ôn Đọc';
+    iconKey = 'reading';
+    skill = 'reading';
+  } else if (clean === '/student/tu-luyen/viet' || clean.startsWith('/student/tu-luyen/viet/')) {
+    title = 'Ôn Viết';
+    iconKey = 'writing';
+    skill = 'writing';
+  } else if (clean.startsWith('/student/tu-luyen/phien/')) {
+    title = 'Phiên ôn tập';
+    iconKey = 'sparkles';
+  } else if (clean === '/student/luyen-cau' || clean.startsWith('/student/luyen-cau/')) {
+    title = 'Chép & dịch câu';
+    iconKey = 'sentence';
+  } else if (clean === '/student/cum-tu' || clean.startsWith('/student/cum-tu/')) {
+    title = 'Cụm từ thực chiến';
+    iconKey = 'phrases';
+  } else if (clean === '/student/video' || clean.startsWith('/student/video/')) {
+    title = 'Video & Shadowing';
+    iconKey = 'video';
+  } else if (clean === '/student/luyen-noi' || clean.startsWith('/student/luyen-noi/')) {
+    title = 'Luyện nói với AI';
+    iconKey = 'speaking-ai';
+  } else if (clean === '/student/on-tap' || clean.startsWith('/student/on-tap/')) {
+    title = 'Ôn tập & Sổ tay';
+    iconKey = 'review';
+  }
+
+  return {
+    title,
+    iconKey,
+    ...(skill ? { skill } : {}),
+    returnTo: safeReturnTo ?? appendEnrollmentQuery(defaultReturnPath, enrollmentId),
+    returnLabel: safeReturnTo ? labelForReturnPath(safeReturnTo) : defaultReturnLabel,
+  };
 }
 
 export function resolveLegacyPracticeRedirect(
   searchParams: URLSearchParams,
   hash = '',
 ): string | null {
+  const cleanHash = hash && hash !== '#' ? (hash.startsWith('#') ? hash : `#${hash}`) : '';
+
   const modeParam = searchParams.get('che-do')?.trim().toLowerCase() ?? null;
   const mucParam = searchParams.get('muc')?.trim().toLowerCase() ?? null;
   const modeTarget = modeParam ? LEGACY_PRACTICE_MODE_ROUTES[modeParam] : undefined;
   const mucTarget = !modeTarget && mucParam ? LEGACY_PRACTICE_MODE_ROUTES[mucParam] : undefined;
-  const targetPath = modeTarget ?? mucTarget;
-  if (!targetPath) return null;
-
-  const nextParams = new URLSearchParams(searchParams);
-  nextParams.delete('che-do');
-  if (mucParam && LEGACY_PRACTICE_MODE_ROUTES[mucParam]) {
-    nextParams.delete('muc');
+  const studioTarget = modeTarget ?? mucTarget;
+  if (studioTarget) {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('che-do');
+    if (mucParam && LEGACY_PRACTICE_MODE_ROUTES[mucParam]) {
+      nextParams.delete('muc');
+    }
+    const query = nextParams.toString();
+    return `${studioTarget}${query ? `?${query}` : ''}${cleanHash}`;
   }
-  const query = nextParams.toString();
-  const cleanHash = hash && hash !== '#' ? (hash.startsWith('#') ? hash : `#${hash}`) : '';
-  return `${targetPath}${query ? `?${query}` : ''}${cleanHash}`;
+
+  if (mucParam === 'so-tu' || searchParams.get('den-han') === '1') {
+    const nextParams = new URLSearchParams(searchParams);
+    if (mucParam === 'so-tu') {
+      nextParams.delete('muc');
+      if (!nextParams.has('xem')) {
+        nextParams.set('xem', 'danh-sach');
+      }
+    }
+    const query = nextParams.toString();
+    return `/student/on-tap${query ? `?${query}` : ''}${cleanHash}`;
+  }
+
+  const rawSkill = searchParams.get('ky-nang')?.trim().toLowerCase() ?? null;
+  const resolvedSkill = rawSkill ? VALID_SKILL_PARAMS[rawSkill] : undefined;
+  if (resolvedSkill) {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('ky-nang');
+    const query = nextParams.toString();
+    return `/student/tu-luyen/${PRACTICE_SKILL_SLUGS[resolvedSkill]}${query ? `?${query}` : ''}${cleanHash}`;
+  }
+
+  const sessionId = searchParams.get('phien')?.trim() ?? '';
+  if (sessionId) {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('phien');
+    const query = nextParams.toString();
+    return `/student/tu-luyen/phien/${encodeURIComponent(sessionId)}${query ? `?${query}` : ''}${cleanHash}`;
+  }
+
+  if (
+    searchParams.get('loi') ||
+    searchParams.get('loi-buoi-hoc') ||
+    searchParams.get('ghi-nho') ||
+    searchParams.get('muc-tieu')
+  ) {
+    const query = searchParams.toString();
+    return `/student/tu-luyen/doc${query ? `?${query}` : ''}${cleanHash}`;
+  }
+
+  return null;
 }
 
 export function appendEnrollmentQuery(target: string, enrollmentId: string | null): string {
@@ -126,6 +350,16 @@ export function isLearnerNavItemGroupedActive(itemPath: string, pathname: string
   if (itemPath === '/student/lich-hoc') {
     return pathname.startsWith('/student/lop-hoc');
   }
+  if (itemPath === '/student/tu-luyen') {
+    return (
+      pathname.startsWith('/student/tu-luyen/') ||
+      pathname.startsWith('/student/luyen-cau') ||
+      pathname.startsWith('/student/cum-tu') ||
+      pathname.startsWith('/student/video') ||
+      pathname.startsWith('/student/luyen-noi') ||
+      pathname.startsWith('/student/on-tap')
+    );
+  }
   return false;
 }
 
@@ -134,14 +368,7 @@ export function isLearnerMobileNavItemGroupedActive(itemPath: string, pathname: 
     return true;
   }
   if (itemPath === '/student/tu-luyen') {
-    return (
-      pathname.startsWith('/student/luyen-cau') ||
-      pathname.startsWith('/student/cum-tu') ||
-      pathname.startsWith('/student/video') ||
-      pathname.startsWith('/student/luyen-noi') ||
-      pathname.startsWith('/student/on-tap') ||
-      pathname.startsWith('/student/de-thi')
-    );
+    return pathname.startsWith('/student/de-thi');
   }
   return false;
 }
@@ -150,7 +377,7 @@ export function buildLearnerFolderTabs(
   pathname: string,
   suffixOrSearch: string | URLSearchParams,
 ): LearnerFolderTabItem[] {
-  if (isSelfStudySkillPath(pathname)) {
+  if (isSelfStudySkillPath(pathname) || isLearnerFocusPath(pathname)) {
     return [];
   }
 
@@ -217,9 +444,6 @@ export function buildLearnerFolderTabs(
     ];
   }
 
-  // Learning & analytics routes (/student, /student/lo-trinh, /student/bang-hoc,
-  // /student/bai-tap, /student/nang-luc, /student/tien-bo, /student/lich-su-hoc)
-  // share one consistent top folder-tab bar; in-page LearningLinks provides sub-views.
   const isLearningRecordPath =
     pathname === '/student/lo-trinh' ||
     pathname.startsWith('/student/nang-luc') ||
@@ -242,7 +466,8 @@ export function buildMobilePracticeSubNav(
   pathname: string,
   suffixOrSearch: string | URLSearchParams,
 ): LearnerFolderTabItem[] | null {
-  if (!isSelfStudySkillPath(pathname)) {
+  const clean = normalizePath(pathname);
+  if (clean !== '/student/tu-luyen' && clean !== '/student/de-thi') {
     return null;
   }
   const enrollmentId =
@@ -253,39 +478,14 @@ export function buildMobilePracticeSubNav(
 
   return [
     {
-      label: '4 kỹ năng',
+      label: 'Chọn ôn',
       to: link('/student/tu-luyen'),
-      active: pathname.startsWith('/student/tu-luyen'),
+      active: clean === '/student/tu-luyen',
     },
     {
-      label: 'Chép & dịch',
-      to: link('/student/luyen-cau'),
-      active: pathname.startsWith('/student/luyen-cau'),
-    },
-    {
-      label: 'Cụm từ',
-      to: link('/student/cum-tu'),
-      active: pathname.startsWith('/student/cum-tu'),
-    },
-    {
-      label: 'Video',
-      to: link('/student/video'),
-      active: pathname.startsWith('/student/video'),
-    },
-    {
-      label: 'Nói với AI',
-      to: link('/student/luyen-noi'),
-      active: pathname.startsWith('/student/luyen-noi'),
-    },
-    {
-      label: 'Ôn tập',
-      to: link('/student/on-tap'),
-      active: pathname.startsWith('/student/on-tap'),
-    },
-    {
-      label: 'Đề thi',
+      label: 'Thi & Đề',
       to: link('/student/de-thi'),
-      active: pathname.startsWith('/student/de-thi'),
+      active: clean === '/student/de-thi',
     },
   ];
 }

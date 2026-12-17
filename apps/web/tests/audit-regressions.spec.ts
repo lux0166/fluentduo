@@ -276,8 +276,10 @@ for (const action of ['stop', 'leave'] as const) {
       await page.getByTestId('speaking-stop-rec-btn').click();
       await expect(page.getByTestId('speaking-start-rec-btn')).toBeVisible();
     } else {
-      await page.getByRole('link', { name: 'Thông báo', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Thông báo', exact: true })).toBeVisible();
+      await page.getByTestId('learner-focus-return').click();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Chọn ôn tập', exact: true }),
+      ).toBeVisible();
     }
     await page.evaluate(() => Reflect.get(window, 'audioFixture').grant());
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').stops)).toBe(1);
@@ -285,9 +287,7 @@ for (const action of ['stop', 'leave'] as const) {
   });
 }
 
-test('switching to Sổ từ stops active speaking capture while preserving draft', async ({
-  page,
-}) => {
+test('leaving a standalone speaking focus page stops active capture cleanly', async ({ page }) => {
   await installMicrophoneFixture(page);
   await page.goto('/student/tu-luyen?phien=' + speaking.id);
   const transcript = page.getByLabel(/Nội dung bài nói/);
@@ -297,15 +297,10 @@ test('switching to Sổ từ stops active speaking capture while preserving draf
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').starts)).toBe(1);
   await expect(page.getByTestId('speaking-stop-rec-btn')).toBeVisible();
 
-  const focusTabs = page.getByRole('navigation', { name: 'Chọn khu vực tự luyện' });
-  await focusTabs.getByRole('button', { name: 'Sổ từ' }).click();
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(/\/student\/tu-luyen/);
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioFixture').stops)).toBe(1);
   await page.evaluate(() => Reflect.get(window, 'audioFixture').finish());
-
-  await focusTabs.getByRole('button', { name: 'Luyện bài' }).click();
-  await expect(page.getByTestId('speaking-start-rec-btn')).toBeVisible();
-  await expect(page.getByTestId('speaking-start-rec-btn')).toBeEnabled();
-  await expect(transcript).toHaveValue('Speaking draft preserved.');
 });
 
 test('practice checks an unchanged queued session across a transient error and refreshes the selected session', async ({
@@ -788,11 +783,10 @@ test('practice filters reset cursors while preserving the open session', async (
     .poll(() => queries.at(-1))
     .toEqual({ skill: 'listening', status: 'ready', cursor: null });
   await expect(history.getByRole('button', { name: 'Đang mở' })).toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Chọn khu vực tự luyện' })
-    .getByRole('button', { name: 'Sổ từ' })
-    .click();
+  await page.getByTestId('learner-focus-return').click();
+  await page.getByTestId('study-hub-studio-review').click();
   const deck = page.getByTestId('practice-review-deck');
+  await deck.getByRole('radio', { name: 'Danh sách' }).click();
   await deck.getByLabel('Kỹ năng của thẻ').selectOption('reading');
   await deck.getByLabel('Trạng thái thẻ').selectOption('mastered');
   await expect.poll(() => new URLSearchParams(deckQueries.at(-1)).get('status')).toBe('mastered');
@@ -1927,62 +1921,59 @@ test('Wave 3: mobile 390px skill switching on /student/tu-luyen, humanized FSRS 
     return route.fulfill({ json: empty });
   });
 
-  // 1. Desktop /student/tu-luyen has clean H1 "Luyện 4 kỹ năng", zero redundant folder tabs, and dedicated skill sidebar items
+  // 1. Desktop /student/tu-luyen has clean Study Selector Hub "Chọn ôn tập", zero redundant folder tabs, and streamlined 2-item Ôn & Thi sidebar group
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/student/tu-luyen?ho-so=' + enrollment.id);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Luyện 4 kỹ năng', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Chọn ôn tập', exact: true }),
   ).toBeVisible();
   await expect(page.locator('.learner-folder-tabs')).toHaveCount(0);
   const skillGroup = page.getByTestId('learner-rail-group-tu-luyen');
-  await expect(skillGroup.getByRole('link')).toHaveCount(7);
+  await expect(skillGroup.getByRole('link')).toHaveCount(2);
 
-  // 2. Mobile 390px: horizontal 7-studio sub-nav + 4-skill selector switch all 4 skills with >= 44px hit areas and zero overflow
+  // 2. Mobile 390px: 2-item Chọn ôn / Thi & Đề sub-nav + clicking each of 4 skills launches its own standalone Focus Page with Return button and zero overflow
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId('mobile-practice-subnav').getByRole('link')).toHaveCount(7);
-  const skillSelector = page.getByTestId('practice-skill-selector');
-  await expect(skillSelector).toBeVisible();
-  for (const [label, expectedHeading, expectedParam] of [
-    ['Nghe', 'Luyện Nghe', 'listening'],
-    ['Nói', 'Luyện Nói', 'speaking'],
-    ['Viết', 'Luyện Viết', 'writing'],
-    ['Đọc', 'Luyện Đọc', 'reading'],
+  await expect(page.getByTestId('mobile-practice-subnav').getByRole('link')).toHaveCount(2);
+  const skillsGrid = page.getByTestId('study-hub-skills-grid');
+  await expect(skillsGrid).toBeVisible();
+  for (const [skillKey, expectedSlug, expectedHeading] of [
+    ['listening', 'nghe', 'Luyện Nghe'],
+    ['speaking', 'noi', 'Luyện Nói'],
+    ['writing', 'viet', 'Luyện Viết'],
+    ['reading', 'doc', 'Luyện Đọc'],
   ] as const) {
-    const btn = skillSelector.getByRole('button', { name: label, exact: true });
-    await btn.click();
-    await expect(btn).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('heading', { name: expectedHeading, exact: true })).toBeVisible();
-    expect(new URL(page.url()).searchParams.get('ky-nang')).toBe(expectedParam);
+    await page.getByTestId(`study-hub-skill-${skillKey}`).click();
+    await expect(page).toHaveURL(new RegExp(`/student/tu-luyen/${expectedSlug}`));
+    await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+    await expect(page.locator('.learner-fleet-rail')).toHaveCount(0);
+    await expect(page.locator('nav.nav-dock')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { level: 1, name: expectedHeading, exact: true }),
+    ).toBeVisible();
+    const mobileMetrics = await page.evaluate(() => {
+      const yellowButtons = document.querySelectorAll('.learner-btn-yellow').length;
+      const sub44 = Array.from(
+        document.querySelectorAll(
+          '[data-workspace-shell] main button, [data-workspace-shell] main a[href]',
+        ),
+      )
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5);
+        })
+        .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim());
+      return {
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        yellowButtons,
+        sub44,
+      };
+    });
+    expect(mobileMetrics.overflow).toBe(false);
+    expect(mobileMetrics.yellowButtons).toBe(0);
+    expect(mobileMetrics.sub44).toEqual([]);
+    await page.getByTestId('learner-focus-return').click();
+    await expect(page).toHaveURL(/\/student\/tu-luyen(?:\?|$)/);
   }
-  const mobileMetrics = await page.evaluate(() => {
-    const skillBarBox = document
-      .querySelector('[data-testid="practice-skill-selector"]')
-      ?.getBoundingClientRect();
-    const creatorBox = document
-      .querySelector('[aria-label="Tự chọn cấu hình phiên luyện tập"]')
-      ?.getBoundingClientRect();
-    const yellowButtons = document.querySelectorAll('.learner-btn-yellow').length;
-    const sub44 = Array.from(
-      document.querySelectorAll(
-        '[data-workspace-shell] main button, [data-workspace-shell] main a[href]',
-      ),
-    )
-      .filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5);
-      })
-      .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim());
-    return {
-      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      tabsAboveCreator: Boolean(skillBarBox && creatorBox && skillBarBox.top < creatorBox.top),
-      yellowButtons,
-      sub44,
-    };
-  });
-  expect(mobileMetrics.overflow).toBe(false);
-  expect(mobileMetrics.tabsAboveCreator).toBe(true);
-  expect(mobileMetrics.yellowButtons).toBe(0);
-  expect(mobileMetrics.sub44).toEqual([]);
 
   // 3. /student/on-tap: visible <h1> and humanized Vietnamese spaced-review recall label
   await page.goto('/student/on-tap?ho-so=' + enrollment.id);
