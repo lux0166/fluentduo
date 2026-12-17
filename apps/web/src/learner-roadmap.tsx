@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   IconAlertTriangle,
   IconArrowRight,
@@ -644,6 +644,8 @@ export function LearnerRoadmap({
     (signal) => (current ? loadStageReport(current.id, signal) : Promise.resolve(null)),
   );
 
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const [filter, setFilter] = useState<MilestoneFilter>('all');
   const [selectedNodeId, setSelectedNodeId] = useState<string | undefined>(undefined);
   const [evidenceItem, setEvidenceItem] = useState<string>();
@@ -1288,6 +1290,7 @@ export function LearnerRoadmap({
                               <Link
                                 aria-label={'Tự luyện AI · ' + item.objective}
                                 to={buildPracticeHref(enrollment, item)}
+                                state={{ returnTo }}
                               >
                                 <IconMessageChatbot
                                   data-icon="inline-start"
@@ -1301,6 +1304,7 @@ export function LearnerRoadmap({
                             <Link
                               aria-label={'Tự luyện AI · ' + item.objective}
                               to={buildPracticeHref(enrollment, item)}
+                              state={{ returnTo }}
                               className="fleet-pill-btn"
                             >
                               <IconMessageChatbot size={14} stroke={1.75} aria-hidden="true" />
@@ -1310,6 +1314,7 @@ export function LearnerRoadmap({
                           <Link
                             aria-label={'Sổ từ mục tiêu · ' + item.objective}
                             to={buildVocabHref(enrollment, item)}
+                            state={{ returnTo }}
                             className="fleet-pill-btn"
                           >
                             <span>Sổ từ mục tiêu</span>

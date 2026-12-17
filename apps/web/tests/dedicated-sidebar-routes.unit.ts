@@ -13,7 +13,9 @@ import {
   parsePracticeSkillSlug,
   resolveLearnerFocusMeta,
   resolveLegacyPracticeRedirect,
+  resolveSafeDashboardReturnTo,
 } from '../src/components/shell/learner-shell-nav';
+import { buildExamAttemptLaunchUrl } from '../src/exams/exams-utils';
 import { detectCoachRouteContext } from '../src/components/shell/learner-coach-engine';
 
 test('LEARNER_DESKTOP_NAV_GROUPS organizes 7 streamlined dashboard routes into 3 clear groups', () => {
@@ -139,15 +141,45 @@ test('resolveLearnerFocusMeta resolves canonical Return targets, respects safe s
   assert.equal(fromRoadmap.returnTo, '/student/lo-trinh?ho-so=enr-2');
   assert.equal(fromRoadmap.returnLabel, 'Về lộ trình');
 
-  // Rejects external / protocol-relative / backslash / non-student / focus-to-focus cyclic returnTo
+  const fromLessonDetail = resolveLearnerFocusMeta('/student/bai-tap/a1', '?ho-so=enr-2', {
+    returnTo: '/student/lich-hoc/lesson-99?ho-so=enr-2',
+  });
+  assert.equal(fromLessonDetail.returnTo, '/student/lich-hoc/lesson-99?ho-so=enr-2');
+  assert.equal(fromLessonDetail.returnLabel, 'Về buổi học');
+
+  // Syncs active enrollment ?ho-so= onto returnTo when user switches enrollment inside Focus Mode
+  const switchedEnrollment = resolveLearnerFocusMeta('/student/tu-luyen/nghe', '?ho-so=enr-2', {
+    returnTo: '/student/tu-luyen?ho-so=enr-1&muc=lich-su',
+  });
+  assert.equal(switchedEnrollment.returnTo, '/student/tu-luyen?ho-so=enr-2&muc=lich-su');
+  assert.equal(switchedEnrollment.returnLabel, 'Về chọn ôn');
+
+  // Non-enrollment account routes keep clean path without injecting ?ho-so=
+  const fromCatalog = resolveLearnerFocusMeta('/student/tu-luyen/nghe', '?ho-so=enr-2', {
+    returnTo: '/student/khoa-hoc',
+  });
+  assert.equal(fromCatalog.returnTo, '/student/khoa-hoc');
+  assert.equal(fromCatalog.returnLabel, 'Về khóa học');
+
+  // Rejects external / protocol-relative / backslash / prefix-bypass / traversal / non-student / focus-to-focus cyclic returnTo
   for (const badReturnTo of [
     'https://evil.example/student',
     '//evil.example/student',
     '/student\\evil',
+    '/student-evil',
+    '/studentfoo?x=1',
+    '/student/../admin',
+    '/student/%2e%2e/admin',
+    '/student\n/evil',
     '/admin',
     '/student/tu-luyen/doc',
     '/student/bai-tap/other-id',
   ]) {
+    assert.equal(
+      resolveSafeDashboardReturnTo({ returnTo: badReturnTo }),
+      null,
+      `resolveSafeDashboardReturnTo must reject: ${badReturnTo}`,
+    );
     const guarded = resolveLearnerFocusMeta('/student/tu-luyen/nghe', '?ho-so=enr-9', {
       returnTo: badReturnTo,
     });
@@ -157,6 +189,22 @@ test('resolveLearnerFocusMeta resolves canonical Return targets, respects safe s
       `Must reject unsafe or cyclic returnTo: ${badReturnTo}`,
     );
   }
+});
+
+test('buildExamAttemptLaunchUrl preserves optional focusSkill first and enrollmentId second', () => {
+  assert.equal(buildExamAttemptLaunchUrl('att-1'), '/student/de-thi/lam-bai/att-1');
+  assert.equal(
+    buildExamAttemptLaunchUrl('att-1', 'reading'),
+    '/student/de-thi/lam-bai/att-1?ky-nang=reading',
+  );
+  assert.equal(
+    buildExamAttemptLaunchUrl('att-1', 'reading', 'enr-7'),
+    '/student/de-thi/lam-bai/att-1?ky-nang=reading&ho-so=enr-7',
+  );
+  assert.equal(
+    buildExamAttemptLaunchUrl('att-1', null, 'enr-7'),
+    '/student/de-thi/lam-bai/att-1?ho-so=enr-7',
+  );
 });
 
 test('parsePracticeSkillSlug and buildPracticeSkillPath round-trip all 4 Vietnamese skill slugs cleanly', () => {
@@ -323,8 +371,21 @@ test('P3-3 & clean architecture guards: font-sans on Vietnamese gloss box and ze
     cssSrc.includes('flex: 0 1 auto;') && cssSrc.includes('overscroll-behavior: contain;'),
     'Middle rail nav capsule must shrink and scroll internally on short desktop viewports without clipping bottom capsules',
   );
+  assert.equal(
+    cssSrc.includes('--learner-highlight-accent: #78350f;'),
+    false,
+    'Dark mode --learner-highlight-accent must not use low-contrast dark brown #78350f',
+  );
+  assert.ok(
+    cssSrc.includes('--learner-highlight-accent: #fde047;'),
+    'Dark mode --learner-highlight-accent must use high-contrast gold #fde047 for WCAG AA compliance',
+  );
 
   const shellSrc = readFileSync(resolve(srcRoot, 'components/shell/learner-shell.tsx'), 'utf8');
+  assert.ok(
+    shellSrc.includes('const [focusAiOpen, setFocusAiOpen] = useState(false);'),
+    'LearnerShell must isolate ephemeral Focus Mode AI popup state from dashboard preference',
+  );
   assert.ok(
     shellSrc.includes('md:grid-rows-[minmax(0,1fr)]'),
     'Desktop shell grid must bound row height so short viewports never clip bottom sidebar capsules',

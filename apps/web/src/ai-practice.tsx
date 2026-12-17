@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   IconAdjustmentsHorizontal,
   IconBolt,
@@ -16,6 +16,11 @@ import { assessmentSkills, skillNames } from './assessment-data';
 import { errorCode, errorMessage } from './copy';
 import { fullDay, timeLabel } from './dates';
 import { LEARNER_SKILL_META, renderSkillIcon } from './learner-skill-meta';
+import {
+  appendEnrollmentQuery,
+  buildPracticeSkillPath,
+  resolveSafeDashboardReturnTo,
+} from './components/shell/learner-shell-nav';
 import { formatScaleSubtitle } from './rubric-catalog';
 import type { PlanGoalOption } from './practice-card-editor';
 import { Empty, Field, LoadState, Notice, PageControls } from './ui';
@@ -107,6 +112,8 @@ export function AiPracticeWorkspace({
   initialSessionId?: string | undefined;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const initialSessionId = searchParams.get('phien') ?? propSessionId ?? undefined;
   const focusGoalIdParam = searchParams.get('muc-tieu') ?? undefined;
   const sourceErrorIdParam =
@@ -370,19 +377,43 @@ export function AiPracticeWorkspace({
   }, [selectedSessionId, sessionRevision]);
 
   function selectSession(session: PracticeSession) {
+    if (propSessionId && session.id !== propSessionId) {
+      const extra: Record<string, string | undefined> = { phien: session.id };
+      for (const [key, value] of searchParams.entries()) {
+        if (key !== 'ho-so' && key !== 'phien') extra[key] = value;
+      }
+      void navigate(buildPracticeSkillPath(session.skill, enrollment.id, extra), {
+        replace: true,
+        state: location.state,
+      });
+      return;
+    }
     chooseSession(session.id);
     if (snapshotRef.current?.id !== session.id) retainSnapshot(session);
     setSessionRevision((revision) => revision + 1);
-    const next = new URLSearchParams(searchParams);
-    next.set('phien', session.id);
-    setSearchParams(next, { replace: true });
+    if (!propSessionId) {
+      const next = new URLSearchParams(searchParams);
+      next.set('phien', session.id);
+      setSearchParams(next, { replace: true, state: location.state });
+    }
   }
 
   function closeActiveSession() {
     chooseSession(undefined);
+    if (propSessionId) {
+      const extra: Record<string, string | undefined> = {};
+      for (const [key, value] of searchParams.entries()) {
+        if (key !== 'ho-so' && key !== 'phien') extra[key] = value;
+      }
+      void navigate(buildPracticeSkillPath(skill, enrollment.id, extra), {
+        replace: true,
+        state: location.state,
+      });
+      return;
+    }
     const next = new URLSearchParams(searchParams);
     next.delete('phien');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
   }
 
   function handleSessionUpdated(nextSession: PracticeSession) {
@@ -705,7 +736,14 @@ export function AiPracticeWorkspace({
           {showReviewLinks && (
             <nav className="flex flex-wrap gap-2" aria-label="Xem lại bài tự luyện">
               <Button asChild className="min-h-11">
-                <Link to={'/student/on-tap?ho-so=' + encodeURIComponent(enrollment.id)}>
+                <Link
+                  to={'/student/on-tap?ho-so=' + encodeURIComponent(enrollment.id)}
+                  state={{
+                    returnTo:
+                      resolveSafeDashboardReturnTo(location.state) ??
+                      appendEnrollmentQuery('/student/tu-luyen', enrollment.id),
+                  }}
+                >
                   Ôn thẻ
                 </Link>
               </Button>

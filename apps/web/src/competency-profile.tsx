@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { IconCircleCheck, IconClock, IconUser } from '@tabler/icons-react';
 import { collectPages, readStudentProfile, request, useLoad } from './api';
 import type { Enrollment, Output, Plan } from './api';
@@ -316,6 +316,8 @@ export function AssessmentPicker({
 }
 
 export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const [params, setParams] = useSearchParams();
   const graphState = useLoad(`${enrollment.id}:knowledge-graph`, (signal) =>
     request<KnowledgeGraphData>(`/enrollments/${enrollment.id}/knowledge-graph`, { signal }),
@@ -505,6 +507,7 @@ export function CompetencyProfile({ enrollment }: { enrollment: Enrollment }) {
                       '&ky-nang=' +
                       encodeURIComponent(card.skill)
                     }
+                    state={{ returnTo }}
                   >
                     Sửa lỗi
                   </Link>

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { request, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
 import { assessmentSkills, skillNames } from './assessment-data';
@@ -382,6 +382,8 @@ export function StudentLessonVocabList({
   revision: number;
 }) {
   const titleId = useId();
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const reviewHref = enrollmentId
     ? `/student/on-tap?ho-so=${encodeURIComponent(enrollmentId)}`
     : '/student/on-tap';
@@ -402,7 +404,7 @@ export function StudentLessonVocabList({
           <h2 id={titleId}>Từ vựng và cấu trúc từ buổi học</h2>
           <p className="muted">Các thẻ giáo viên đã lưu vào Sổ ôn tập của bạn từ buổi học này.</p>
         </div>
-        <Link className="button secondary" to={reviewHref}>
+        <Link className="button secondary" to={reviewHref} state={{ returnTo }}>
           Mở Sổ ôn tập
         </Link>
       </div>

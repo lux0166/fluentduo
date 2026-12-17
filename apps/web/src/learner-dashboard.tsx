@@ -2002,6 +2002,11 @@ export function LearnerDashboard({
                         >
                           <Link
                             to={item.to}
+                            state={
+                              item.kind === 'deadline'
+                                ? { returnTo: buildWithEnrollment('/student', enrollment) }
+                                : undefined
+                            }
                             className="group flex min-h-11 min-w-0 flex-col justify-center gap-0.5 rounded-md transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span className="truncate text-xs font-semibold text-foreground tabular-nums group-hover:underline">

@@ -94,17 +94,24 @@ function parseHubTab(mucParam: string | null): 'recommended' | 'history' | 'prog
 export function StudentStudyHub({ enrollment }: { enrollment: Enrollment }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const returnTo = `${location.pathname}${location.search}`;
   const mucParam = searchParams.get('muc');
   const [activeTab, setActiveTab] = useState<'recommended' | 'history' | 'progress'>(() =>
     parseHubTab(mucParam),
   );
   useEffect(() => {
-    if (mucParam) {
-      setActiveTab(parseHubTab(mucParam));
-    }
+    setActiveTab(parseHubTab(mucParam));
   }, [mucParam]);
+
+  function handleTabChange(nextTab: 'recommended' | 'history' | 'progress') {
+    setActiveTab(nextTab);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'history') nextParams.set('muc', 'lich-su');
+    else if (nextTab === 'progress') nextParams.set('muc', 'tien-bo');
+    else nextParams.delete('muc');
+    setSearchParams(nextParams, { replace: true });
+  }
   const [historySkill, setHistorySkill] = useState<LearnerPracticeSkill | ''>('');
   const [historyStatus, setHistoryStatus] = useState<PracticeSession['status'] | ''>('');
   const historyPages = usePageCursor();
@@ -690,7 +697,7 @@ export function StudentStudyHub({ enrollment }: { enrollment: Enrollment }) {
               <Tabs
                 value={activeTab}
                 onValueChange={(next) =>
-                  setActiveTab(next as 'recommended' | 'history' | 'progress')
+                  handleTabChange(next as 'recommended' | 'history' | 'progress')
                 }
               >
                 <TabsList

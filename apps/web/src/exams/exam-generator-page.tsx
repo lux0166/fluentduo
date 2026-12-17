@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import {
   IconBolt,
   IconCheck,
@@ -36,8 +36,10 @@ import {
   STUDIO_LEVEL_OPTIONS,
   STUDIO_SKILL_BAR_CLASSES,
 } from './exam-studio-shared';
+import { resolveSafeDashboardReturnTo } from '@/components/shell/learner-shell-nav';
 import { loadStudentPceRoadmap } from '../pce/pce-data';
 import {
+  buildExamAttemptLaunchUrl,
   clampExamDurationInput,
   computeExamSkillBlueprint,
   estimateExamDurationMinutes,
@@ -61,6 +63,7 @@ const SKILL_BAR_CLASSES = STUDIO_SKILL_BAR_CLASSES;
 type WizardStep = 1 | 2 | 3;
 
 export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
+  const location = useLocation();
   const navigate = useNavigate();
   const action = useAction();
 
@@ -186,7 +189,13 @@ export function ExamGeneratorPage({ enrollment }: { enrollment: Enrollment }) {
         },
       },
     );
-    void navigate(`/student/de-thi/lam-bai/${started.attempt.id}`);
+    void navigate(buildExamAttemptLaunchUrl(started.attempt.id, null, enrollment.id), {
+      state: {
+        returnTo:
+          resolveSafeDashboardReturnTo(location.state) ??
+          `/student/de-thi?ho-so=${encodeURIComponent(enrollment.id)}`,
+      },
+    });
   }
 
   function handleGenerate() {

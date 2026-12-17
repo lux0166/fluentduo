@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   IconBulb,
   IconChevronRight,
@@ -162,6 +162,8 @@ function StudentDailyPlanContent({
   scale?: RubricMetadata | undefined;
   dailyTip?: string | null | undefined;
 }) {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const [dismissedTipKey, setDismissedTipKey] = useState<string | null>(null);
 
   if (result.state === 'loading') {
@@ -453,6 +455,7 @@ function StudentDailyPlanContent({
                   <div key={step.step_id} className="py-0.5 first:pt-0 last:pb-0">
                     <Link
                       to={step.action_href}
+                      state={{ returnTo }}
                       data-step-status={done ? 'completed' : 'pending'}
                       className="daily-step-row group flex min-h-12 items-center justify-between gap-2.5 rounded-lg px-2 py-2 text-inherit no-underline transition-colors hover:bg-muted/55 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                     >

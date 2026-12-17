@@ -323,11 +323,11 @@ export function buildContextualPrompts(
 export function mapCoachAskResponse(res: CoachAskResponse): CoachReply {
   const card = res.action_card;
   return {
-    id: res.id,
+    id: typeof res.id === 'string' && res.id ? res.id : 'coach-reply',
     ...(res.thread_id ? { threadId: res.thread_id } : {}),
-    question: res.question,
-    thoughtSummary: res.thought_summary,
-    answer: res.answer,
+    question: typeof res.question === 'string' ? res.question : '',
+    thoughtSummary: typeof res.thought_summary === 'string' ? res.thought_summary : '',
+    answer: typeof res.answer === 'string' ? res.answer : '',
     ...(res.provider_name ? { providerName: res.provider_name } : {}),
     ...(res.model_name ? { modelName: res.model_name } : {}),
     ...(card
@@ -389,6 +389,7 @@ export function parseCoachInlineTokens(raw: string): CoachInlineToken[] {
 }
 
 export function parseCoachMarkdownBlocks(raw: string): CoachMarkdownBlock[] {
+  if (typeof raw !== 'string' || !raw) return [];
   const normalized = raw.replace(/\r\n?/g, '\n');
   const lines = normalized.split('\n');
   const blocks: CoachMarkdownBlock[] = [];

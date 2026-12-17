@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   IconAlertTriangle,
   IconArrowRight,
@@ -29,6 +29,7 @@ import {
 import { cn } from '@/lib/utils';
 import { allPendingAssignments } from '@/today-tasks';
 import { buildCommandAttentionItems, type CommandAttentionItem } from './learner-command-utils';
+import { isLearnerFocusPath, resolveSafeDashboardReturnTo } from './learner-shell-nav';
 
 export interface CommandDestination {
   label: string;
@@ -110,6 +111,10 @@ export function LearnerCommandPalette({
   onQueryChange: (next: string) => void;
   returnFocusTo?: HTMLElement | null;
 }) {
+  const location = useLocation();
+  const commandReturnTo = isLearnerFocusPath(location.pathname)
+    ? resolveSafeDashboardReturnTo(location.state)
+    : `${location.pathname}${location.search}`;
   const inputRef = useRef<HTMLInputElement>(null);
   const [attentionItems, setAttentionItems] = useState<CommandAttentionItem[]>([]);
   const [attentionLoaded, setAttentionLoaded] = useState(false);
@@ -422,6 +427,7 @@ export function LearnerCommandPalette({
                     <Link
                       key={item.id}
                       to={item.to}
+                      state={commandReturnTo ? { returnTo: commandReturnTo } : undefined}
                       onClick={() => onOpenChange(false)}
                       className={cn(
                         'flex min-h-11 items-center justify-between gap-3 rounded-[10px] border p-4 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring',
@@ -477,6 +483,7 @@ export function LearnerCommandPalette({
                       <Link
                         key={dest.to}
                         to={appendEnrollmentQuery(dest.to, enrollmentId)}
+                        state={commandReturnTo ? { returnTo: commandReturnTo } : undefined}
                         onClick={() => onOpenChange(false)}
                         className="flex min-h-11 items-center justify-between gap-2 rounded-[10px] p-4 text-[14px] leading-[16px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                       >

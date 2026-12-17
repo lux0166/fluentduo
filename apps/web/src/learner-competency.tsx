@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   IconArrowDownRight,
   IconArrowUpRight,
@@ -59,6 +59,8 @@ export function LearnerCompetencyView({
   rubrics?: readonly RubricMetadata[];
   onSelectAssessment: (id: string) => void;
 }) {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const [activeSkill, setActiveSkill] = useState<Skill | undefined>(undefined);
 
   const rubric = resolveRubricMetadata(current.rubric_version, rubrics, current.rubric);
@@ -416,6 +418,7 @@ export function LearnerCompetencyView({
                         '&ky-nang=' +
                         encodeURIComponent(skill)
                       }
+                      state={{ returnTo }}
                       className="fleet-pill-btn"
                     >
                       Luyện {skillNames[skill]}

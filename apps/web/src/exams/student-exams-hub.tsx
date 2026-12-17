@@ -97,12 +97,16 @@ function isExamLimitReached(paper: ExamPaperSummary): boolean {
 
 function PaperCard({
   paper,
+  enrollmentId,
+  returnTo,
   recentAttempts,
   busy,
   onOpenModePicker,
   onRetryWrong,
 }: {
   paper: ExamPaperSummary;
+  enrollmentId: string;
+  returnTo: string;
   recentAttempts: readonly ExamAttempt[];
   busy: boolean;
   onOpenModePicker: (
@@ -174,7 +178,8 @@ function PaperCard({
                 return (
                   <Link
                     key={shortcut.skill}
-                    to={buildExamAttemptLaunchUrl(latestResume, shortcut.skill)}
+                    to={buildExamAttemptLaunchUrl(latestResume, shortcut.skill, enrollmentId)}
+                    state={{ returnTo }}
                     data-testid={`exam-skill-shortcut-${shortcut.code.toLowerCase()}`}
                     className="inline-flex min-h-11 min-w-11 items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-muted focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
@@ -231,7 +236,10 @@ function PaperCard({
       <CardFooter className="flex flex-wrap gap-2 border-t border-border/60 pt-4">
         {latestResume ? (
           <Button asChild size="sm">
-            <Link to={buildExamAttemptLaunchUrl(latestResume)}>
+            <Link
+              to={buildExamAttemptLaunchUrl(latestResume, null, enrollmentId)}
+              state={{ returnTo }}
+            >
               <IconPlayerPlay data-icon="inline-start" aria-hidden="true" />
               Tiếp tục
             </Link>
@@ -368,7 +376,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         },
       );
       setModePicker(null);
-      void navigate(buildExamAttemptLaunchUrl(started.attempt.id, focusSkill), {
+      void navigate(buildExamAttemptLaunchUrl(started.attempt.id, focusSkill, enrollment.id), {
         state: { returnTo },
       });
     });
@@ -401,7 +409,7 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
         },
       });
       setCatDialogOpen(false);
-      void navigate(buildExamAttemptLaunchUrl(started.attempt.id), {
+      void navigate(buildExamAttemptLaunchUrl(started.attempt.id, null, enrollment.id), {
         state: { returnTo },
       });
     });
@@ -547,7 +555,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                     </span>
                   </div>
                   <Button asChild size="sm" className="min-h-11 w-full shrink-0 sm:w-auto">
-                    <Link to={buildExamAttemptLaunchUrl(attempt.id)} state={{ returnTo }}>
+                    <Link
+                      to={buildExamAttemptLaunchUrl(attempt.id, null, enrollment.id)}
+                      state={{ returnTo }}
+                    >
                       <span>Tiếp tục</span>
                       <IconArrowRight data-icon="inline-end" aria-hidden="true" />
                     </Link>
@@ -665,6 +676,8 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <PaperCard
                   key={paper.id}
                   paper={paper}
+                  enrollmentId={enrollment.id}
+                  returnTo={returnTo}
                   recentAttempts={data.recent_attempts}
                   busy={action.busy}
                   onOpenModePicker={handleOpenModePicker}
@@ -692,7 +705,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
             <Empty
               action={
                 <Button asChild>
-                  <Link to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}>
+                  <Link
+                    to={`/student/de-thi/tao-de?ho-so=${encodeURIComponent(enrollment.id)}`}
+                    state={{ returnTo }}
+                  >
                     <IconSparkles data-icon="inline-start" aria-hidden="true" />
                     Tạo đề thi đầu tiên
                   </Link>
@@ -709,6 +725,8 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <PaperCard
                   key={paper.id}
                   paper={paper}
+                  enrollmentId={enrollment.id}
+                  returnTo={returnTo}
                   recentAttempts={data.recent_attempts}
                   busy={action.busy}
                   onOpenModePicker={handleOpenModePicker}
@@ -854,6 +872,8 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                 <PaperCard
                   key={paper.id}
                   paper={paper}
+                  enrollmentId={enrollment.id}
+                  returnTo={returnTo}
                   recentAttempts={data.recent_attempts}
                   busy={action.busy}
                   onOpenModePicker={handleOpenModePicker}
@@ -994,7 +1014,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                             </TableCell>
                             <TableCell className="text-right">
                               <Button asChild variant={isResume ? 'default' : 'outline'} size="sm">
-                                <Link to={buildExamAttemptLaunchUrl(attempt.id)}>
+                                <Link
+                                  to={buildExamAttemptLaunchUrl(attempt.id, null, enrollment.id)}
+                                  state={{ returnTo }}
+                                >
                                   {isResume ? 'Tiếp tục' : 'Xem lại'}
                                 </Link>
                               </Button>
@@ -1065,7 +1088,10 @@ export function StudentExamsHub({ enrollment }: { enrollment: Enrollment }) {
                           size="sm"
                           className="w-full"
                         >
-                          <Link to={buildExamAttemptLaunchUrl(attempt.id)}>
+                          <Link
+                            to={buildExamAttemptLaunchUrl(attempt.id, null, enrollment.id)}
+                            state={{ returnTo }}
+                          >
                             {isResume ? 'Tiếp tục' : 'Xem lại'}
                           </Link>
                         </Button>

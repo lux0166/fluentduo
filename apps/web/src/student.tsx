@@ -1037,6 +1037,7 @@ function StudentLessonDetail({ id, user }: { id: string; user: User }) {
                       '?ho-so=' +
                       encodeURIComponent(task.enrollment_id)
                     }
+                    state={{ returnTo: `${location.pathname}${location.search}` }}
                     className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">

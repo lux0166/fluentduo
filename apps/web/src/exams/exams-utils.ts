@@ -1028,9 +1028,14 @@ export function canPracticeExamPaper(
 export function buildExamAttemptLaunchUrl(
   attemptId: string,
   focusSkill?: ExamSkill | null,
+  enrollmentId?: string | null,
 ): string {
   const base = `/student/de-thi/lam-bai/${encodeURIComponent(attemptId)}`;
-  return focusSkill ? `${base}?ky-nang=${encodeURIComponent(focusSkill)}` : base;
+  const params = new URLSearchParams();
+  if (focusSkill) params.set('ky-nang', focusSkill);
+  if (enrollmentId) params.set('ho-so', enrollmentId);
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
 }
 
 export function parseFocusSkillParam(raw: string | null | undefined): ExamSkill | null {

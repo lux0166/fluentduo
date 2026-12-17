@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { IconEdit, IconExternalLink, IconMessageChatbot, IconTrash } from '@tabler/icons-react';
 import {
   getSubmission,
@@ -15,6 +15,7 @@ import { useRealtimeStream } from './realtime';
 import { LearnerDetailHeader } from './components/shell/learner-detail-header';
 import {
   buildPracticeSkillPath,
+  resolveSafeDashboardReturnTo,
   type LearnerPracticeSkill,
 } from './components/shell/learner-shell-nav';
 import { assessmentSkills, skillNames } from './assessment-data';
@@ -885,6 +886,7 @@ export function AssignmentDetail({
   back?: string | undefined;
 }) {
   const id = useParams().id ?? '';
+  const location = useLocation();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'all' | 'task' | 'history' | 'goals'>('all');
   const [editingAssignment, setEditingAssignment] = useState(false);
@@ -1028,6 +1030,12 @@ export function AssignmentDetail({
                           result.data.assignment.focus_skill as LearnerPracticeSkill,
                           result.data.assignment.enrollment_id,
                         )}
+                        state={{
+                          returnTo:
+                            resolveSafeDashboardReturnTo(location.state) ??
+                            '/student/bai-tap?ho-so=' +
+                              encodeURIComponent(result.data.assignment.enrollment_id),
+                        }}
                       >
                         <IconMessageChatbot data-icon="inline-start" aria-hidden="true" />
                         <span>Luyện {skillNames[result.data.assignment.focus_skill]} với AI</span>

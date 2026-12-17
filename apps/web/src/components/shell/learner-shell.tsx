@@ -87,10 +87,10 @@ const LEARNER_FOCUS_ICONS: Record<LearnerFocusIconKey, typeof IconSparkles> = {
 };
 
 const LEARNER_FOCUS_ICON_TONE: Record<LearnerFocusIconKey, string> = {
-  headphones: 'bg-learner-skill-listening-bg text-learner-skill-listening-fg',
-  microphone: 'bg-learner-skill-speaking-bg text-learner-skill-speaking-fg',
-  reading: 'bg-learner-skill-reading-bg text-learner-skill-reading-fg',
-  writing: 'bg-learner-skill-writing-bg text-learner-skill-writing-fg',
+  headphones: 'bg-status-warning-bg text-learner-highlight-accent',
+  microphone: 'bg-secondary text-foreground',
+  reading: 'bg-learner-coral-soft text-status-danger-fg',
+  writing: 'bg-learner-teal-soft text-learner-teal',
   sentence: 'bg-learner-skill-listening-bg text-learner-skill-listening-fg',
   phrases: 'bg-learner-skill-reading-bg text-learner-skill-reading-fg',
   video: 'bg-learner-skill-listening-bg text-learner-skill-listening-fg',
@@ -624,7 +624,7 @@ function LearnerShellInner({
                 onClick={toggleTheme}
                 className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground"
               >
-                <ThemeIcon size={18} stroke={1.75} aria-hidden="true" />
+                <ThemeIcon stroke={1.75} aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -1063,7 +1063,7 @@ function LearnerShellInner({
                     onClick={toggleTheme}
                     className="inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
-                    <ThemeIcon size={18} stroke={1.75} aria-hidden="true" />
+                    <ThemeIcon stroke={1.75} aria-hidden="true" />
                   </button>
                   <button
                     ref={!isDesktop ? aiHeaderToggleRef : undefined}
@@ -1256,24 +1256,46 @@ export function LearnerShell(props: {
   brandCompact: ReactNode;
   children: ReactNode;
 }) {
-  const [aiOpen, setAiOpen] = useState(readStoredAiOpen);
+  const { pathname } = useLocation();
+  const isFocusMode = isLearnerFocusPath(pathname);
+  const [dashboardAiOpen, setDashboardAiOpen] = useState(readStoredAiOpen);
+  const [focusAiOpen, setFocusAiOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
 
-  const setAiVisible = useCallback((open: boolean) => {
-    setAiOpen(open);
-    writeStoredAiOpen(open);
-  }, []);
+  // Ephemeral Focus Mode AI popup always resets closed on route transitions
+  // so dashboard AI state never leaks over standalone study pages or timed exams.
+  useEffect(() => {
+    setFocusAiOpen(false);
+  }, [pathname]);
+
+  const effectiveAiOpen = isFocusMode ? focusAiOpen : dashboardAiOpen;
+
+  const setAiVisible = useCallback(
+    (open: boolean) => {
+      if (isFocusMode) {
+        setFocusAiOpen(open);
+        return;
+      }
+      setDashboardAiOpen(open);
+      writeStoredAiOpen(open);
+    },
+    [isFocusMode],
+  );
 
   const toggleAi = useCallback(() => {
-    setAiOpen((prev) => {
+    if (isFocusMode) {
+      setFocusAiOpen((prev) => !prev);
+      return;
+    }
+    setDashboardAiOpen((prev) => {
       const next = !prev;
       writeStoredAiOpen(next);
       return next;
     });
-  }, []);
+  }, [isFocusMode]);
 
   const openTour = useCallback(() => {
-    setAiOpen(true);
+    setDashboardAiOpen(true);
     writeStoredAiOpen(true);
     setTourOpen(true);
   }, []);
@@ -1281,7 +1303,7 @@ export function LearnerShell(props: {
 
   return (
     <LearnerAsideProvider
-      aiOpen={aiOpen}
+      aiOpen={effectiveAiOpen}
       setAiOpen={setAiVisible}
       toggleAiOpen={toggleAi}
       onOpenTour={openTour}
@@ -1291,7 +1313,7 @@ export function LearnerShell(props: {
         tourOpen={tourOpen}
         onOpenTour={openTour}
         onCloseTour={closeTour}
-        isAiVisible={aiOpen}
+        isAiVisible={effectiveAiOpen}
         onSetAiVisible={setAiVisible}
         onToggleAi={toggleAi}
       />

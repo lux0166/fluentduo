@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { IconArrowLeft } from '@tabler/icons-react';
 import { cn } from '@/lib/utils';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -46,6 +46,7 @@ export function LearnerDetailHeader({
   trailingAction?: ReactNode | undefined;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const hasMultipleOptions = Boolean(switchOptions && switchOptions.length > 1);
   const headingTitle = title ?? currentTitle;
   const showTopActionRow = !hideBackButton || hasMultipleOptions || Boolean(trailingAction);
@@ -78,7 +79,7 @@ export function LearnerDetailHeader({
                   onChange={(event) => {
                     const chosen = switchOptions.find((opt) => opt.id === event.target.value);
                     if (chosen && chosen.to) {
-                      void navigate(chosen.to);
+                      void navigate(chosen.to, { state: location.state });
                     }
                   }}
                   className="min-h-11 w-full rounded-lg bg-card text-xs font-medium"

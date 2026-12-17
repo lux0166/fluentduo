@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { IconBookmarkPlus, IconMessagePlus } from '@tabler/icons-react';
 import { request, timeoutSignal, useAction, useLoad } from './api';
 import type { Input, Output } from './api';
@@ -189,6 +189,8 @@ export function StructuredNoteDetails({
   note: Pick<LessonNote, 'error_items' | 'takeaways'>;
   studentEnrollmentId?: string | undefined;
 }) {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const [saveCardInitial, setSaveCardInitial] = useState<CardEditorInitial | null>(null);
   const [savedNotice, setSavedNotice] = useState('');
   const firstError = note.error_items[0];
@@ -210,7 +212,9 @@ export function StructuredNoteDetails({
       {practiceHref && (
         <div className="form-actions" data-testid="lesson-detail-ai-practice-cta">
           <Button asChild variant="outline">
-            <Link to={practiceHref}>Tự luyện lỗi buổi học với AI</Link>
+            <Link to={practiceHref} state={{ returnTo }}>
+              Tự luyện lỗi buổi học với AI
+            </Link>
           </Button>
         </div>
       )}
@@ -232,6 +236,7 @@ export function StructuredNoteDetails({
                         <Link
                           className="text-link"
                           to={`/student/tu-luyen?ho-so=${encodeURIComponent(studentEnrollmentId)}&loi-buoi-hoc=${encodeURIComponent(item.id)}&ky-nang=${skill}`}
+                          state={{ returnTo }}
                         >
                           Luyện sửa lỗi này với AI
                         </Link>

@@ -2433,3 +2433,387 @@ test('NEW-03 & NEW-04 edge cases: deep-link ?den-han=1 / ?bo-the=, multi-page >2
   await expect(inlineCard.getByTestId('word-lookup-scroll-body')).toHaveCount(0);
   await expect(inlineCard.getByTestId('word-lookup-footer')).toBeVisible();
 });
+
+test('Focus Mode hardening: session route Bài mới escape, isolated Exam AI coach popup, dark-mode Listening WCAG contrast, and Today/Assignment/StudyHub Return flows', async ({
+  page,
+}) => {
+  await setupSprint45Routes(page);
+
+  const assignmentId = '00000000-0000-4000-8000-000000000971';
+  const listeningSessionTwoId = '00000000-0000-4000-8000-000000000972';
+  const examAttemptInProgressId = '00000000-0000-4000-8000-000000000973';
+  const examAttemptSubmittedId = '00000000-0000-4000-8000-000000000974';
+
+  const listeningSession = {
+    id: listeningSessionTwoId,
+    enrollment_id: enrollment.id,
+    student_id: studentUser.id,
+    skill: 'listening',
+    mode: 'skill_practice',
+    difficulty_band: 'core',
+    status: 'ready',
+    topic_title: 'Weekly Product Sync Audio',
+    resolved_rubric: rubric,
+    prompt_payload: {
+      skill: 'listening',
+      scenario_title: 'Weekly Product Sync Audio',
+      segments: [{ speaker_label: 'Lead', text: 'Let us align on Q4 milestones today.' }],
+      questions: [
+        {
+          id: 'lq1',
+          type: 'mcq',
+          prompt: 'What is the main topic?',
+          options: ['Q4 milestones', 'Office relocation'],
+        },
+      ],
+    },
+    attempts: [],
+    version: 1,
+    created_at: NOW,
+    updated_at: NOW,
+  };
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const pathname = url.pathname;
+    if (pathname === `/api/v1/enrollments/${enrollment.id}/credit-ledger`) {
+      return route.fulfill({
+        json: {
+          items: [],
+          next_cursor: null,
+          totals: { available: 8, reserved: 0, consumed: 2 },
+          detailed_totals: {
+            paid_available: 8,
+            paid_reserved: 0,
+            paid_consumed: 2,
+            trial_available: 0,
+            trial_reserved: 0,
+            trial_consumed: 0,
+          },
+        },
+      });
+    }
+    if (pathname === `/api/v1/ai-practice/sessions/${listeningSessionTwoId}`) {
+      return route.fulfill({ json: listeningSession });
+    }
+    if (pathname === '/api/v1/ai-practice/sessions') {
+      const skillFilter = url.searchParams.get('skill');
+      const items = !skillFilter || skillFilter === 'listening' ? [listeningSession] : [];
+      return route.fulfill({ json: { items, next_cursor: null } });
+    }
+    if (pathname === '/api/v1/ai-practice/study-summary') {
+      return route.fulfill({
+        json: {
+          as_of_date: '2026-12-17',
+          streak: { current_streak_days: 3, longest_streak_days: 6, studied_today: false },
+          weekly_goal: {
+            active_days: 2,
+            target_days: 4,
+            days: [
+              {
+                date: '2026-12-14',
+                active: true,
+                is_today: false,
+                is_future: false,
+                activity_count: 1,
+              },
+              {
+                date: '2026-12-15',
+                active: true,
+                is_today: false,
+                is_future: false,
+                activity_count: 1,
+              },
+              {
+                date: '2026-12-16',
+                active: false,
+                is_today: false,
+                is_future: false,
+                activity_count: 0,
+              },
+              {
+                date: '2026-12-17',
+                active: false,
+                is_today: true,
+                is_future: false,
+                activity_count: 0,
+              },
+              {
+                date: '2026-12-18',
+                active: false,
+                is_today: false,
+                is_future: true,
+                activity_count: 0,
+              },
+              {
+                date: '2026-12-19',
+                active: false,
+                is_today: false,
+                is_future: true,
+                activity_count: 0,
+              },
+              {
+                date: '2026-12-20',
+                active: false,
+                is_today: false,
+                is_future: true,
+                activity_count: 0,
+              },
+            ],
+          },
+          vocab_deck: { due_count: 2, total_count: 5 },
+          daily_plan: {
+            completed_steps: 0,
+            total_steps: 1,
+            estimated_total_minutes: 5,
+            steps: [
+              {
+                step_id: 'step-vocab-1',
+                kind: 'vocab',
+                title: 'Ôn 2 thẻ từ đến hạn',
+                detail: 'Giữ nhịp ghi nhớ mỗi ngày',
+                estimated_minutes: 5,
+                status: 'pending',
+                action_href: `/student/on-tap?ho-so=${enrollment.id}&den-han=1`,
+              },
+            ],
+          },
+          roadmap: {
+            total_goals: 0,
+            completed_goals: 0,
+            completion_percent: 0,
+            phase: 'active_plan',
+          },
+          daily_activity_14d: [],
+          skill_progress: [],
+        },
+      });
+    }
+    if (pathname === `/api/v1/assignments/${assignmentId}`) {
+      return route.fulfill({
+        json: {
+          id: assignmentId,
+          enrollment_id: enrollment.id,
+          teacher_id: '00000000-0000-4000-8000-000000000099',
+          focus_skill: 'listening',
+          title: 'Nghe tóm tắt cuộc họp Sprint',
+          instructions: 'Nghe và ghi lại 3 đầu việc.',
+          due_at: '2026-12-20T10:00:00Z',
+          action_due_at: '2026-12-20T10:00:00Z',
+          submission_state: 'not_submitted',
+          created_at: NOW,
+          version: 1,
+        },
+      });
+    }
+    if (pathname === `/api/v1/exams/attempts/${examAttemptInProgressId}`) {
+      return route.fulfill({
+        json: {
+          attempt: {
+            id: examAttemptInProgressId,
+            paper_id: 'paper-focus-1',
+            enrollment_id: enrollment.id,
+            attempt_mode: 'exam',
+            status: 'in_progress',
+            answers: {},
+            started_at: NOW,
+            expires_at: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
+            percent_score: 0,
+            total_score: 0,
+            max_score: 10,
+            passed: false,
+            needs_teacher_review: false,
+          },
+          paper: {
+            id: 'paper-focus-1',
+            title: 'B1 Timed Focus Check',
+            summary: '',
+            exam_track: 'general',
+            cefr_level: 'B1',
+            duration_minutes: 20,
+            pass_percent: 70,
+            source_type: 'bank',
+            focus_skills: ['reading'],
+          },
+          questions: [
+            {
+              id: 'fq1',
+              skill: 'reading',
+              question_type: 'mcq',
+              prompt: 'Choose the best summary.',
+              options: ['Option A', 'Option B'],
+              points: 10,
+            },
+          ],
+          attachments: [],
+        },
+      });
+    }
+    if (pathname === `/api/v1/exams/attempts/${examAttemptSubmittedId}`) {
+      return route.fulfill({
+        json: {
+          attempt: {
+            id: examAttemptSubmittedId,
+            paper_id: 'paper-focus-1',
+            enrollment_id: enrollment.id,
+            attempt_mode: 'exam',
+            status: 'graded',
+            answers: { fq1: 'Option B' },
+            grading_details: {
+              fq1: { is_correct: false, needs_manual: false, score: 0, max_points: 10 },
+            },
+            started_at: NOW,
+            submitted_at: NOW,
+            percent_score: 0,
+            total_score: 0,
+            max_score: 10,
+            passed: false,
+            needs_teacher_review: false,
+          },
+          paper: {
+            id: 'paper-focus-1',
+            title: 'B1 Timed Focus Check',
+            summary: '',
+            exam_track: 'general',
+            cefr_level: 'B1',
+            duration_minutes: 20,
+            pass_percent: 70,
+            source_type: 'bank',
+            focus_skills: ['reading'],
+          },
+          questions: [
+            {
+              id: 'fq1',
+              skill: 'reading',
+              question_type: 'mcq',
+              prompt: 'Choose the best summary.',
+              options: ['Option A', 'Option B'],
+              points: 10,
+            },
+          ],
+          attachments: [],
+        },
+      });
+    }
+    if (pathname.includes('/coach/threads')) {
+      return route.fulfill({ json: { items: [] } });
+    }
+    if (pathname === '/api/v1/ai-practice/coach-ask/stream') {
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    }
+    if (pathname === '/api/v1/ai-practice/coach-ask') {
+      return route.fulfill({
+        json: {
+          id: 'coach-debrief-1',
+          question:
+            'Hãy chữa chi tiết các câu sai và nhận xét bài tự luận trong bài thi này giúp mình nhé.',
+          thought_summary: 'Đã đối chiếu câu sai',
+          answer: 'Câu 1 chọn Option A vì đoạn văn nhấn mạnh ý tổng hợp chính.',
+          provider_name: 'openai',
+          model_name: 'gpt-4o-mini',
+        },
+      });
+    }
+    return route.fallback();
+  });
+
+  // 1. Direct session route (/student/tu-luyen/phien/:id): clicking "Bài mới" escapes cleanly to /student/tu-luyen/nghe (no trap!)
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/student/tu-luyen/phien/${listeningSessionTwoId}?ho-so=${enrollment.id}`);
+  await expect(page.getByTestId('practice-new-session-btn')).toBeVisible();
+  await page.getByTestId('practice-new-session-btn').click();
+  await expect(page).toHaveURL(new RegExp(`/student/tu-luyen/nghe\\?ho-so=${enrollment.id}$`));
+  await expect(page.getByTestId('practice-new-session-btn')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Tạo bài Nghe mới', exact: true })).toBeVisible();
+
+  // 2. Dark Mode Listening chip & header icon contrast must be >= 4.5:1 (was 1.69:1 before fix)
+  await page.getByTestId('learner-theme-toggle').click();
+  await expect(
+    page.locator('[data-workspace-shell="learner"][data-learner-theme="dark"]'),
+  ).toBeVisible();
+  const darkContrast = await page.evaluate(() => {
+    const parseRgb = (s: string): [number, number, number] => {
+      const m = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+    };
+    const lum = ([r, g, b]: [number, number, number]) => {
+      const [lr, lg, lb] = [r, g, b].map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * (lr ?? 0) + 0.7152 * (lg ?? 0) + 0.0722 * (lb ?? 0);
+    };
+    const chip = document.querySelector(
+      '[data-testid="skill-practice-page-listening"] span[aria-hidden="true"]',
+    );
+    if (!chip) return 0;
+    const cs = getComputedStyle(chip);
+    const l1 = lum(parseRgb(cs.color));
+    const l2 = lum(parseRgb(cs.backgroundColor));
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  });
+  expect(darkContrast).toBeGreaterThanOrEqual(4.5);
+  await page.getByTestId('learner-theme-toggle').click();
+
+  // 3. Dashboard AI Coach popup must NEVER leak into Focus Mode or active Timed Exams,
+  //    while post-submission Exam debrief still opens AI Coach on-demand (desktop + 390px mobile)
+  await page.goto(`/student?ho-so=${enrollment.id}`);
+  await page.getByTestId('learner-ai-fab').click();
+  await expect(page.getByTestId('learner-ai-popup')).toBeVisible();
+
+  await page.goto(`/student/de-thi/lam-bai/${examAttemptInProgressId}?ho-so=${enrollment.id}`);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+  await expect(page.getByTestId('learner-ai-popup')).toHaveCount(0);
+
+  await page.goto(`/student/de-thi/lam-bai/${examAttemptSubmittedId}?ho-so=${enrollment.id}`);
+  await expect(page.getByTestId('learner-ai-popup')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Xem giải thích chi tiết' }).click();
+  await expect(page.getByTestId('learner-ai-popup')).toBeVisible();
+  await expect(page.getByTestId('learner-ai-popup')).toContainText(
+    'Câu 1 chọn Option A vì đoạn văn nhấn mạnh ý tổng hợp chính.',
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('learner-ai-popup')).toBeVisible();
+  const mobileDebriefOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(mobileDebriefOverflow).toBe(false);
+  await page.getByTestId('learner-ai-close').click();
+  await expect(page.getByTestId('learner-ai-popup')).toHaveCount(0);
+
+  // 4. Today Daily Plan -> Focus Mode returns to "Về Hôm nay" (/student?ho-so=...)
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.removeItem('fluentduo:learner-ai-open'));
+  await page.goto(`/student?ho-so=${enrollment.id}`);
+  await page.locator('[data-testid="student-daily-plan"] a.daily-step-row').first().click();
+  await expect(page).toHaveURL(/\/student\/on-tap/);
+  await expect(page.getByTestId('learner-focus-return')).toContainText('Về Hôm nay');
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(new RegExp(`/student\\?ho-so=${enrollment.id}$`));
+
+  // 5. Assignment Detail -> "Luyện Nghe với AI" -> Return goes to "Về bài tập" (/student/bai-tap), never traps in a loop
+  await page.goto(`/student/bai-tap/${assignmentId}?ho-so=${enrollment.id}`);
+  await expect(page.locator('[data-learner-surface="focus"]')).toBeVisible();
+  await page.getByRole('link', { name: 'Luyện Nghe với AI', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/student/tu-luyen/nghe\\?ho-so=${enrollment.id}`));
+  await expect(page.getByTestId('learner-focus-return')).toContainText('Về bài tập');
+  await page.getByTestId('learner-focus-return').click();
+  await expect(page).toHaveURL(new RegExp(`/student/bai-tap\\?ho-so=${enrollment.id}`));
+
+  // 6. Study Hub ?muc=tien-bo resets cleanly when clicking sidebar "Chọn ôn tập" (/student/tu-luyen)
+  await page.goto(`/student/tu-luyen?ho-so=${enrollment.id}&muc=tien-bo`);
+  await expect(page.getByRole('tab', { name: 'Tiến bộ 4 kỹ năng', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page
+    .locator('.learner-fleet-rail nav.nav-dock')
+    .getByRole('link', { name: 'Chọn ôn tập', exact: true })
+    .click();
+  await expect(page.getByRole('tab', { name: 'Gợi ý cho bạn', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});

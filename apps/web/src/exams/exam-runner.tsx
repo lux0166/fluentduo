@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -36,6 +36,7 @@ import { AI_REQUEST_TIMEOUT_MS, request, requestFormData, useAction, useLoad } f
 import { formatFileSize } from '../assignment-attachments';
 import { convertAudioBlobToWav } from '../audio-wav-encoder';
 import { useLearnerAside } from '@/components/shell/learner-fleet-aside';
+import { resolveSafeDashboardReturnTo } from '@/components/shell/learner-shell-nav';
 import {
   ClickableTextWithLookup,
   SelectionTranslateWrapper,
@@ -61,6 +62,7 @@ import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
+  buildExamAttemptLaunchUrl,
   buildHighlightedErrorSegments,
   classifyExamAttachmentKind,
   computeAttemptProgress,
@@ -759,6 +761,7 @@ function QuestionAttachmentsBlock({ attachments }: { attachments: readonly ExamA
 export function ExamRunner() {
   const { attemptId } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const aside = useLearnerAside();
   const action = useAction();
@@ -942,7 +945,9 @@ export function ExamRunner() {
           },
         },
       );
-      void navigate(`/student/de-thi/lam-bai/${started.attempt.id}`);
+      void navigate(buildExamAttemptLaunchUrl(started.attempt.id, null, attempt.enrollment_id), {
+        state: location.state,
+      });
     });
   }
 
@@ -1083,6 +1088,11 @@ export function ExamRunner() {
                 <Button asChild variant="outline" size="sm">
                   <Link
                     to={`/student/on-tap?ho-so=${encodeURIComponent(attempt.enrollment_id)}&nguon=exam_error`}
+                    state={{
+                      returnTo:
+                        resolveSafeDashboardReturnTo(location.state) ??
+                        `/student/de-thi?ho-so=${encodeURIComponent(attempt.enrollment_id)}`,
+                    }}
                   >
                     <IconCards data-icon="inline-start" aria-hidden="true" />
                     {formatLearnerSyncCardsLabel(

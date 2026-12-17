@@ -168,10 +168,52 @@ function labelForReturnPath(target: string): string {
   if (clean.startsWith('/student/tu-luyen')) return 'Về chọn ôn';
   if (clean.startsWith('/student/lo-trinh')) return 'Về lộ trình';
   if (clean.startsWith('/student/nang-luc')) return 'Về năng lực';
+  if (/^\/student\/lich-hoc\/[^/]+/.test(clean)) return 'Về buổi học';
   if (clean.startsWith('/student/lich-hoc')) return 'Về lịch học';
   if (clean.startsWith('/student/bang-hoc')) return 'Về bảng học';
   if (clean.startsWith('/student/khoa-hoc')) return 'Về khóa học';
   return 'Quay về';
+}
+
+const NON_ENROLLMENT_STUDENT_ROUTES = [
+  '/student/ho-so',
+  '/student/khoa-hoc',
+  '/student/tin-nhan',
+  '/student/ho-tro',
+  '/student/thong-bao',
+] as const;
+
+function hasTraversalSegment(rawPath: string): boolean {
+  const pathPart = rawPath.split(/[?#]/)[0] ?? '';
+  let decoded = pathPart;
+  try {
+    decoded = decodeURIComponent(pathPart);
+  } catch {
+    return true;
+  }
+  return decoded.split('/').some((seg) => seg === '..' || seg === '.');
+}
+
+function syncEnrollmentQuery(target: string, enrollmentId: string | null): string {
+  if (!enrollmentId) return target;
+  const hashIdx = target.indexOf('#');
+  const hash = hashIdx >= 0 ? target.slice(hashIdx) : '';
+  const withoutHash = hashIdx >= 0 ? target.slice(0, hashIdx) : target;
+  const queryIdx = withoutHash.indexOf('?');
+  const pathPart = queryIdx >= 0 ? withoutHash.slice(0, queryIdx) : withoutHash;
+  const searchPart = queryIdx >= 0 ? withoutHash.slice(queryIdx + 1) : '';
+  const clean = normalizePath(pathPart);
+  if (
+    NON_ENROLLMENT_STUDENT_ROUTES.some(
+      (prefix) => clean === prefix || clean.startsWith(`${prefix}/`),
+    )
+  ) {
+    return target;
+  }
+  const params = new URLSearchParams(searchPart);
+  params.set('ho-so', enrollmentId);
+  const query = params.toString();
+  return `${pathPart}${query ? `?${query}` : ''}${hash}`;
 }
 
 function extractSafeReturnTo(locationState: unknown): string | null {
@@ -179,11 +221,25 @@ function extractSafeReturnTo(locationState: unknown): string | null {
   const candidate = (locationState as { returnTo?: unknown }).returnTo;
   if (typeof candidate !== 'string') return null;
   const trimmed = candidate.trim();
-  if (!trimmed.startsWith('/student') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('\\') ||
+    /[\u0000-\u001f\u007f]/.test(trimmed)
+  ) {
     return null;
   }
-  if (isLearnerFocusPath(trimmed)) return null;
+  if (hasTraversalSegment(trimmed)) return null;
+  const clean = normalizePath(trimmed);
+  if (clean !== '/student' && !clean.startsWith('/student/')) {
+    return null;
+  }
+  if (isLearnerFocusPath(clean)) return null;
   return trimmed;
+}
+
+export function resolveSafeDashboardReturnTo(locationState: unknown): string | null {
+  return extractSafeReturnTo(locationState);
 }
 
 export function resolveLearnerFocusMeta(
@@ -259,7 +315,9 @@ export function resolveLearnerFocusMeta(
     title,
     iconKey,
     ...(skill ? { skill } : {}),
-    returnTo: safeReturnTo ?? appendEnrollmentQuery(defaultReturnPath, enrollmentId),
+    returnTo: safeReturnTo
+      ? syncEnrollmentQuery(safeReturnTo, enrollmentId)
+      : appendEnrollmentQuery(defaultReturnPath, enrollmentId),
     returnLabel: safeReturnTo ? labelForReturnPath(safeReturnTo) : defaultReturnLabel,
   };
 }

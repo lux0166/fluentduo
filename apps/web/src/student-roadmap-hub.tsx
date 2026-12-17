@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   IconArrowRight,
   IconCalendar,
@@ -502,6 +502,8 @@ export function StudentRoadmapHub({
   testId,
   children,
 }: StudentRoadmapHubProps) {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const newTabHintId = useId();
   const [editGoalOpen, setEditGoalOpen] = useState(false);
   const [radarOpen, setRadarOpen] = useState(false);
@@ -1101,7 +1103,7 @@ export function StudentRoadmapHub({
                                               className="min-h-11 shrink-0"
                                               asChild
                                             >
-                                              <Link to={stepHref}>
+                                              <Link to={stepHref} state={{ returnTo }}>
                                                 <span>
                                                   {isNextStep ? 'Luyện bước này' : 'Luyện'}
                                                 </span>
@@ -1232,7 +1234,7 @@ export function StudentRoadmapHub({
                                   className="min-h-11 shrink-0"
                                   asChild
                                 >
-                                  <Link to={stagePracticeHref}>
+                                  <Link to={stagePracticeHref} state={{ returnTo }}>
                                     <span>Luyện chặng {stage.index}</span>
                                     <IconArrowRight
                                       data-icon="inline-end"
@@ -1286,7 +1288,9 @@ export function StudentRoadmapHub({
                         </span>
                       </div>
                       <Button variant="outline" size="sm" className="min-h-11 shrink-0" asChild>
-                        <Link to={item.practiceHref}>Luyện ngay</Link>
+                        <Link to={item.practiceHref} state={{ returnTo }}>
+                          Luyện ngay
+                        </Link>
                       </Button>
                     </li>
                   ))}
@@ -1426,7 +1430,9 @@ export function StudentRoadmapHub({
                           className="min-h-11 shrink-0"
                           asChild
                         >
-                          <Link to={step.action_href}>{dailyStepActionLabel(step.kind)}</Link>
+                          <Link to={step.action_href} state={{ returnTo }}>
+                            {dailyStepActionLabel(step.kind)}
+                          </Link>
                         </Button>
                       )}
                     </li>
@@ -1574,7 +1580,9 @@ export function StudentRoadmapHub({
               className="min-h-11 shrink-0"
               asChild
             >
-              <Link to={vocabHref}>{vocabDueCount > 0 ? 'Ôn từ' : 'Học từ'}</Link>
+              <Link to={vocabHref} state={{ returnTo }}>
+                {vocabDueCount > 0 ? 'Ôn từ' : 'Học từ'}
+              </Link>
             </Button>
           </section>
 
