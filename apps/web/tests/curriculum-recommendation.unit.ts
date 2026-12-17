@@ -80,6 +80,13 @@ test('recommendCoursesForPlacement prioritizes CEFR match, track keyword, and tr
   assert.equal(ranked[0]?.startingLessonNumber, 5);
   assert.ok(ranked[0]?.matchReason.includes('B1'));
   assert.ok(ranked[0]?.matchReason.includes('học thử 1-1 miễn phí'));
+
+  const rankedAfterTrial = recommendCoursesForPlacement(courses, 'B1', 'career', {
+    includeTrialBonus: false,
+  });
+  assert.equal(rankedAfterTrial[0]?.courseId, 'career');
+  assert.equal(rankedAfterTrial[0]?.matchReason.includes('học thử 1-1 miễn phí'), false);
+  assert.equal(rankedAfterTrial[0]?.score, (ranked[0]?.score ?? 0) - 15);
 });
 
 test('filterAndRankTrialCourses filters strictly by goal without inventing an A2 placement level', () => {

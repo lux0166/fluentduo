@@ -634,7 +634,9 @@ export function StudentCatalogPage({
   const selectedLevel = levelOverride ?? serverLevel ?? 'A2';
   const selectedGoal = goalOverride ?? serverGoal ?? 'career';
   const hasExistingEnrollment = items.some((course) => course.already_enrolled);
-  const recommendations = recommendCoursesForPlacement(items, selectedLevel, selectedGoal);
+  const recommendations = recommendCoursesForPlacement(items, selectedLevel, selectedGoal, {
+    includeTrialBonus: !trialUsed,
+  });
   const recommendationMap = new Map(recommendations.map((rec) => [rec.courseId, rec]));
   const topRecommendationId = recommendations[0]?.courseId;
 

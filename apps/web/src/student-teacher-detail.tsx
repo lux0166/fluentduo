@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -16,7 +16,7 @@ import {
   IconVideo,
   IconWorld,
 } from '@tabler/icons-react';
-import { ApiError, request, safeHttpsUrl, useAction, useLoad } from './api';
+import { request, safeHttpsUrl, useLoad } from './api';
 import type { Output, Slot } from './api';
 import { loadScheduleLimits, resolveSlotQueryRangeMs } from './availability-data';
 import { getPublicTeacherReviews, type PublicTeacherReviewItem } from './classroom-booking-api';
@@ -38,21 +38,17 @@ import {
   timeRangeInTimezone,
   timezoneDisplayLabel,
 } from './dates';
-import { invalidateFirstConversationCache } from './first-conversation-data';
 import { cn } from './lib/utils';
-import { invalidateStudentPceRoadmapCache } from './pce/pce-data';
 import {
-  markStudentEnrolled,
   studentPreEnrollmentCatalogPath,
   studentPreEnrollmentPath,
 } from './student-enrollment-gate';
 import { normalizeTeacherCertifications } from './teacher-certifications';
-import { formatCompactTrialDay, groupSlotsByDay, resolveTrialOffer } from './trial-offer';
-import { LoadState, Notice } from './ui';
+import { groupSlotsByDay, resolveTrialOffer } from './trial-offer';
+import { LoadState } from './ui';
 
 type PublicTeacherDetail = Output<'/api/v1/public/teachers/{id}'>;
 type StudentCatalog = Output<'/api/v1/student/catalog'>;
-type EnrollmentRequest = Output<'/api/v1/student/enrollment-request', 'post', 201>;
 
 const LANGUAGE_LABELS: Readonly<Record<string, string>> = {
   vi: 'Tiếng Việt',
@@ -95,9 +91,7 @@ function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
 
 export function StudentTeacherDetailPage({ userId }: { userId: string }) {
   const { teacherId } = useParams();
-  const navigate = useNavigate();
   const viewerTimezone = getUserTimezone();
-  const action = useAction();
   const videoNewTabHintId = useId();
 
   const [selectedDay, setSelectedDay] = useState('');
@@ -187,21 +181,6 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
   const sevenDayColumns = useMemo(() => buildSevenDayScheduleColumns(groupedDays), [groupedDays]);
   const hasCollapsedSlots = sevenDayColumns.some((col) => col.slots.length > 6);
 
-  const activeDayGroup = useMemo(() => {
-    if (!groupedDays.length) return null;
-    return groupedDays.find((day) => day.dayKey === selectedDay) ?? groupedDays[0] ?? null;
-  }, [groupedDays, selectedDay]);
-
-  const selectedSlot = useMemo(() => {
-    const daySlots = activeDayGroup?.slots ?? [];
-    if (!daySlots.length) return null;
-    return (
-      daySlots.find((s) => `${s.availability_id}:${s.starts_at}` === selectedSlotKey) ??
-      daySlots[0] ??
-      null
-    );
-  }, [activeDayGroup, selectedSlotKey]);
-
   const teacher = teacherLoad.result.state === 'ready' ? teacherLoad.result.data : undefined;
   const safeVideo = safeHttpsUrl(teacher?.intro_video_url);
   const introEmbedUrl = resolveTeacherYoutubeEmbedUrl(teacher?.intro_video_url);
@@ -245,54 +224,9 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
   function handleSelectSlot(dayKey: string, slot: Slot) {
     setSelectedDay(dayKey);
     setSelectedSlotKey(`${slot.availability_id}:${slot.starts_at}`);
-  }
-
-  function handleBookTrial() {
-    if (!teacher || !trialOffer || !selectedSlot || action.busy) return;
-    void action.run(async () => {
-      try {
-        const saved = await action.send<EnrollmentRequest>('/student/enrollment-request', {
-          method: 'POST',
-          body: {
-            course_id: trialOffer.course.id,
-            mentor_id: teacher.id,
-            request_kind: 'trial',
-            initial_slot: {
-              availability_id: selectedSlot.availability_id,
-              starts_at: selectedSlot.starts_at,
-            },
-          },
-        });
-        invalidateFirstConversationCache();
-        invalidateStudentPceRoadmapCache();
-        if (saved.enrollment_id) {
-          markStudentEnrolled(userId, { silent: true });
-          if (saved.booked_lesson_id) {
-            void navigate('/student', {
-              replace: true,
-              state: {
-                trialBooked: {
-                  lessonId: saved.booked_lesson_id,
-                  startsAt: selectedSlot.starts_at,
-                  teacherName: teacher.display_name,
-                },
-              },
-            });
-          } else {
-            void navigate(
-              '/student/lich-hoc?ho-so=' + encodeURIComponent(saved.enrollment_id) + '&dat=1',
-              { replace: true },
-            );
-          }
-        }
-      } catch (caught) {
-        if (caught instanceof ApiError && caught.code === 'SLOT_CONFLICT') {
-          setSelectedSlotKey('');
-          slotsLoad.reload();
-        }
-        throw caught;
-      }
-    });
+    if (!trialUsed && trialOffer) {
+      setBookingPopupOpen(true);
+    }
   }
 
   return (
@@ -597,10 +531,7 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
                             >
                               {visibleSlots.map((slot) => {
                                 const key = `${slot.availability_id}:${slot.starts_at}`;
-                                const isChosen =
-                                  selectedSlot &&
-                                  `${selectedSlot.availability_id}:${selectedSlot.starts_at}` ===
-                                    key;
+                                const isChosen = selectedSlotKey === key;
                                 return (
                                   <button
                                     key={key}
@@ -832,53 +763,16 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
                 </Link>
               </div>
             ) : (
-              <div className="flex flex-col gap-3">
-                {activeDayGroup && selectedSlot && (
-                  <div className="flex flex-col gap-1 rounded-xl border border-primary/25 bg-learner-accent-soft p-3">
-                    <span className="text-[11px] font-bold tracking-wide text-[color:var(--learner-accent-ink)] uppercase">
-                      Khung giờ đã chọn
-                    </span>
-                    <span className="text-sm font-bold text-foreground tabular-nums">
-                      {formatCompactTrialDay(activeDayGroup.dayKey, viewerTimezone)} ·{' '}
-                      {timeRangeInTimezone(
-                        selectedSlot.starts_at,
-                        selectedSlot.ends_at,
-                        viewerTimezone,
-                      )}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Bấm vào bất kỳ giờ trống nào ở bảng 7 ngày bên trái để đổi giờ.
-                    </span>
-                  </div>
-                )}
-
-                {action.error && <Notice error>{action.error}</Notice>}
-
-                <button
-                  type="button"
-                  data-testid="student-detail-book-trial"
-                  disabled={action.busy || !trialOffer || !selectedSlot}
-                  onClick={handleBookTrial}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span>
-                    {action.busy
-                      ? 'Đang đặt lịch học thử…'
-                      : selectedSlot && activeDayGroup
-                        ? `Đặt buổi học thử · ${formatCompactTrialDay(activeDayGroup.dayKey, viewerTimezone)} ${timeLabelInTimezone(selectedSlot.starts_at, viewerTimezone)}`
-                        : 'Chọn khung giờ để đặt lịch'}
-                  </span>
-                  <IconArrowRight size={16} aria-hidden="true" />
-                </button>
-
+              <div className="flex flex-col gap-2.5">
                 <button
                   type="button"
                   data-testid="student-detail-open-popup"
-                  disabled={action.busy || !trialOffer || slots.length === 0}
+                  disabled={!trialOffer || slots.length === 0}
                   onClick={() => setBookingPopupOpen(true)}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-primary/35 bg-learner-accent-soft px-4 py-2 text-xs font-semibold text-[color:var(--learner-accent-ink)] transition-colors hover:border-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Chọn lịch theo tuần (Sáng / Chiều / Tối)
+                  <span>{slots.length > 0 ? 'Đặt lịch học thử' : 'Tạm hết lịch trống'}</span>
+                  <IconArrowRight size={16} aria-hidden="true" />
                 </button>
 
                 <Link
@@ -915,10 +809,12 @@ export function StudentTeacherDetailPage({ userId }: { userId: string }) {
           courseId={trialOffer.course.id}
           durationMinutes={durationMinutes}
           userId={userId}
-          initialDay={activeDayGroup?.dayKey}
-          initialSlotKey={
-            selectedSlot ? `${selectedSlot.availability_id}:${selectedSlot.starts_at}` : undefined
-          }
+          initialDay={selectedDay || undefined}
+          initialSlotKey={selectedSlotKey || undefined}
+          onConflict={() => {
+            setSelectedSlotKey('');
+            slotsLoad.reload();
+          }}
           onClose={() => setBookingPopupOpen(false)}
         />
       )}

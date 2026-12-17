@@ -930,6 +930,7 @@ test('unenrolled visits to /student/* redirect into standalone /student/de-xuat 
   await expect(
     page.getByText('Bạn đã sử dụng quyền lợi 1 buổi học thử 1–1 miễn phí.', { exact: false }),
   ).toBeVisible();
+  await expect(page.getByText('có 1 buổi học thử 1-1 miễn phí', { exact: false })).toHaveCount(0);
   const paidEnrollBtn = page.getByRole('button', { name: 'Đăng ký học' });
   await expect(paidEnrollBtn).toBeVisible();
   await expect(paidEnrollBtn).toBeEnabled();
@@ -2273,12 +2274,19 @@ test('in-shell /student/de-xuat/giao-vien/:id renders Brand Orange 2-column stic
     'Tiếng Anh công việc',
   );
 
-  // Pick second slot directly inside 7-col grid and book trial from sticky card
+  // Sticky card has ONE Brand Orange CTA (no stale inline slot box / duplicate submit button)
+  await expect(page.getByTestId('student-detail-book-trial')).toHaveCount(0);
+  const detailPopupBtnBg = await page
+    .getByTestId('student-detail-open-popup')
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(detailPopupBtnBg).toBe('rgb(194, 65, 12)');
+
+  // Clicking a slot in the 7-col grid opens BookTrialSlotModal pre-selected to that slot, then confirms
   const slotButtons = page.getByTestId('student-detail-schedule-slot');
   await expect(slotButtons).toHaveCount(2);
   await slotButtons.nth(1).click();
-  await expect(slotButtons.nth(1)).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('student-detail-book-trial').click();
+  await expect(popup).toBeVisible();
+  await popup.getByTestId('trial-popup-confirm').click();
 
   await expect(page).toHaveURL(/\/student$/);
   expect(bookedPayloads).toEqual([

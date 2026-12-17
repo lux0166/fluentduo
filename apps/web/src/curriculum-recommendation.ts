@@ -160,8 +160,10 @@ export function recommendCoursesForPlacement(
   courses: readonly RecommendableCourse[],
   level: PlacementCefrLevel,
   trackId?: TrialTrackId | null,
+  options?: { includeTrialBonus?: boolean },
 ): CurriculumRecommendation[] {
   const learnerRank = CEFR_ORDER[level] ?? 1;
+  const includeTrialBonus = options?.includeTrialBonus ?? true;
 
   return courses
     .map((course) => {
@@ -193,7 +195,7 @@ export function recommendCoursesForPlacement(
         reasons.push('đúng mục tiêu đã chọn');
       }
 
-      if (course.is_trial_eligible) {
+      if (includeTrialBonus && course.is_trial_eligible) {
         score += 15;
         reasons.push('có 1 buổi học thử 1-1 miễn phí');
       }
