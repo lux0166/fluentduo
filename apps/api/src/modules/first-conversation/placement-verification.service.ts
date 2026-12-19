@@ -77,15 +77,15 @@ export class PlacementVerificationService {
       (
         await tx.query<Lesson>(
           `SELECT e.student_id,COALESCE(l.substitute_teacher_id,a.teacher_id) teacher_id,
- l.starts_at,e.status='active' AS active,
- COALESCE((SELECT r.request_kind FROM enrollment_requests r WHERE r.enrollment_id=e.id
- AND r.status='approved' AND r.student_id=e.student_id LIMIT 1),'standard') kind
- FROM lessons l JOIN enrollments e ON e.id=l.enrollment_id
- JOIN teacher_availabilities a ON a.id=l.availability_id
- WHERE l.id=$1 AND l.status IN ('scheduled','completed')
- AND NOT EXISTS(SELECT 1 FROM lessons earlier WHERE earlier.enrollment_id=l.enrollment_id
- AND earlier.status IN ('scheduled','completed') AND (earlier.starts_at,earlier.id)<(l.starts_at,l.id))
- FOR SHARE OF l,e,a`,
+           l.starts_at,e.status='active' AS active,
+           COALESCE((SELECT r.request_kind FROM enrollment_requests r WHERE r.enrollment_id=e.id
+           AND r.status='approved' AND r.student_id=e.student_id LIMIT 1),'standard') kind
+           FROM lessons l JOIN enrollments e ON e.id=l.enrollment_id
+           JOIN teacher_availabilities a ON a.id=l.availability_id
+           WHERE l.id=$1 AND l.status IN ('scheduled','completed')
+           AND NOT EXISTS(SELECT 1 FROM lessons earlier WHERE earlier.enrollment_id=l.enrollment_id
+           AND earlier.status IN ('scheduled','completed') AND (earlier.starts_at,earlier.id)<(l.starts_at,l.id))
+           FOR SHARE OF l,e,a`,
           [id],
         )
       ).rows[0],
@@ -112,61 +112,66 @@ export class PlacementVerificationService {
     const history = (
       await tx.query<{ attempt_id: string; lesson_id: string }>(
         `SELECT o.attempt_id,o.lesson_id FROM placement_observations o
- JOIN lessons l ON l.id=o.lesson_id JOIN enrollments e ON e.id=l.enrollment_id
- WHERE e.student_id=$1 AND (l.id=$2 OR ($3 AND l.status='completed' AND l.starts_at<$4
- AND EXISTS(SELECT 1 FROM enrollment_requests r WHERE r.enrollment_id=e.id
- AND r.student_id=e.student_id AND r.status='approved' AND r.request_kind='trial')))
- ORDER BY (l.id=$2) DESC,l.starts_at DESC FOR SHARE OF l,e`,
+         JOIN lessons l ON l.id=o.lesson_id JOIN enrollments e ON e.id=l.enrollment_id
+         WHERE e.student_id=$1 AND (l.id=$2 OR ($3 AND l.status='completed' AND l.starts_at<$4
+         AND EXISTS(SELECT 1 FROM enrollment_requests r WHERE r.enrollment_id=e.id
+         AND r.student_id=e.student_id AND r.status='approved' AND r.request_kind='trial')))
+         ORDER BY (l.id=$2) DESC,l.starts_at DESC FOR SHARE OF l,e`,
         [lesson.student_id, lessonId, lesson.kind === 'upgrade', lesson.starts_at],
       )
     ).rows;
-    const target = history[0]?.attempt_id ?? active;
+    const own = history.find((row) => row.lesson_id === lessonId);
+    const target = own?.attempt_id ?? active ?? history[0]?.attempt_id;
     const attempt = (
       await tx.query<Attempt>(
         `SELECT id,source,state,revision FROM placement_attempts
- WHERE student_id=$1 AND (id=$2 OR ($2 IS NULL AND state='open' AND source='direct'))
- ${write ? 'FOR UPDATE' : 'FOR SHARE'}`,
+         WHERE student_id=$1 AND (id=$2 OR ($2 IS NULL AND state='open' AND source='direct'))
+         ${write ? 'FOR UPDATE' : 'FOR SHARE'}`,
         [lesson.student_id, target ?? null],
       )
     ).rows[0];
     if (target && !attempt) conflict();
-    const revision = attempt?.revision ?? 0;
-    const observations = attempt
+    const allowed = new Set([
+      lessonId,
+      ...history.filter((row) => row.attempt_id === attempt?.id).map((row) => row.lesson_id),
+    ]);
+    const allObservations = attempt
       ? (
           await tx.query<Evidence>(
             `SELECT o.id,o.lesson_id,o.teacher_id,o.attempt_id,o.revision,o.skill,o.phase,o.task_version,
- o.result-'fields' AS result,COALESCE(o.result->'fields','{}') AS fields,o.support,o.replaces_id
- FROM placement_observations o JOIN lessons l ON l.id=o.lesson_id
- WHERE o.attempt_id=$1 AND l.status IN ('scheduled','completed')
- AND NOT EXISTS(SELECT 1 FROM placement_observations c WHERE c.replaces_id=o.id)
- ORDER BY o.revision FOR SHARE OF l`,
+             o.result-'fields' AS result,COALESCE(o.result->'fields','{}') AS fields,o.support,o.replaces_id
+             FROM placement_observations o JOIN lessons l ON l.id=o.lesson_id
+             WHERE o.attempt_id=$1 AND l.status IN ('scheduled','completed')
+             AND NOT EXISTS(SELECT 1 FROM placement_observations c WHERE c.replaces_id=o.id)
+             ORDER BY o.revision FOR SHARE OF l`,
             [attempt.id],
           )
         ).rows
       : [];
+    // Keep the original trial readable after the paid lesson adds evidence.
+    // A partial historical view cannot be used for writes on the shared attempt.
+    const observations = allObservations.filter((o) => allowed.has(o.lesson_id));
+    const historical = observations.length !== allObservations.length;
+    if (historical && (write || !own)) conflict();
+    const revision = historical ? (observations.at(-1)?.revision ?? 0) : (attempt?.revision ?? 0);
+    const latestUsable =
+      observations.filter((o) => o.result.completed !== null).at(-1)?.revision ?? 0;
     const decision = attempt
       ? (
           await tx.query<{
             status: DecisionView['status'];
             skill_profile: unknown;
-            lesson_id: string | null;
           }>(
-            `SELECT status,skill_profile,recommendation->>'lesson_id' AS lesson_id FROM placement_decisions
- WHERE attempt_id=$1 AND (evidence_version=$2 OR status='confirmed')
- ORDER BY (status='confirmed') DESC LIMIT 1`,
-            [attempt.id, revision],
+            `SELECT status,skill_profile FROM placement_decisions
+              WHERE attempt_id=$1 AND evidence_version<=$2
+                AND (recommendation->>'lesson_id' IS NULL OR recommendation->>'lesson_id'=ANY($3::text[]))
+                AND (status='confirmed' OR evidence_version=$2
+                  OR (recommendation->>'action'='request_more' AND evidence_version>=$4))
+              ORDER BY (status='confirmed') DESC,evidence_version DESC LIMIT 1`,
+            [attempt.id, revision, [...allowed], latestUsable],
           )
         ).rows[0]
       : undefined;
-    const allowed = new Set([
-      lessonId,
-      ...history.filter((row) => row.attempt_id === attempt?.id).map((row) => row.lesson_id),
-    ]);
-    if (
-      observations.some((o) => !allowed.has(o.lesson_id)) ||
-      (decision?.lesson_id && !allowed.has(decision.lesson_id))
-    )
-      conflict();
     if (
       write &&
       (decision?.status === 'confirmed' ||
@@ -183,18 +188,14 @@ export class PlacementVerificationService {
     const status = decision?.status ?? 'provisional';
     const shared =
       status === 'confirmed' ? profileSchema.parse(decision?.skill_profile) : undefined;
-    return { attempt, revision, observations, decision, status, profile, shared };
+    return { attempt, revision, observations, decision, status, profile, shared, historical };
   }
 
   async get(actor: Actor, lessonId: string) {
     return this.db.transaction(async (tx) => {
       const lesson = await this.access(tx, actor, lessonId, false);
-      const { attempt, revision, observations, status, profile, shared } = await this.load(
-        tx,
-        lessonId,
-        lesson,
-        false,
-      );
+      const { attempt, revision, observations, status, profile, shared, historical } =
+        await this.load(tx, lessonId, lesson, false);
       if (!lesson.teacher)
         return verificationOutput.parse({ status, ...(shared ? { skill_profile: shared } : {}) });
       const source = attempt?.source ?? 'direct';
@@ -208,11 +209,11 @@ export class PlacementVerificationService {
         online = (
           await tx.query(
             `SELECT TRUE AS simulation,(s.objective_result->>'total_correct')::int correct,
- (s.objective_result->>'total_questions')::int total,
- COALESCE((SELECT jsonb_agg(jsonb_build_object('rater_slot',r.rater_slot,'model_version',r.model_version,'prediction',r.prediction,'reason_vi',r.reason_vi) ORDER BY r.rater_slot)
- FROM placement_ratings r WHERE r.attempt_id=s.attempt_id AND r.input_revision=s.input_revision
- AND r.phase='before' AND r.condition_id=$2 AND r.rubric_version=$3),'[]') reading_ratings
- FROM placement_submissions s WHERE s.attempt_id=$1`,
+             (s.objective_result->>'total_questions')::int total,
+             COALESCE((SELECT jsonb_agg(jsonb_build_object('rater_slot',r.rater_slot,'model_version',r.model_version,'prediction',r.prediction,'reason_vi',r.reason_vi) ORDER BY r.rater_slot)
+             FROM placement_ratings r WHERE r.attempt_id=s.attempt_id AND r.input_revision=s.input_revision
+             AND r.phase='before' AND r.condition_id=$2 AND r.rubric_version=$3),'[]') reading_ratings
+             FROM placement_submissions s WHERE s.attempt_id=$1`,
             [attempt.id, readingCondition, rubricVersion],
           )
         ).rows[0];
@@ -225,7 +226,10 @@ export class PlacementVerificationService {
         source,
         skill_profile: shared ?? profile,
         required: shared ? [] : requirements(profile, source === 'direct'),
-        tasks: shared ? [] : tasksFor(profile),
+        tasks:
+          shared || historical || (source !== 'direct' && attempt?.state !== 'submitted')
+            ? []
+            : tasksFor(profile),
         online,
         observations: observations
           .filter((o) => o.lesson_id === lessonId && o.teacher_id === actor.id)
@@ -311,7 +315,7 @@ export class PlacementVerificationService {
         if (!attemptId) {
           const created = await tx.query<{ id: string }>(
             `INSERT INTO placement_attempts(student_id,source) VALUES ($1,'direct')
- ON CONFLICT (student_id) WHERE state='open' DO NOTHING RETURNING id`,
+             ON CONFLICT (student_id) WHERE state='open' DO NOTHING RETURNING id`,
             [lesson.student_id],
           );
           attemptId = created.rows[0]?.id;
@@ -362,7 +366,12 @@ export class PlacementVerificationService {
           lesson,
           true,
         );
-        if (!attempt || attempt.id !== input.attempt_id || decision || !observations.length)
+        if (
+          !attempt ||
+          attempt.id !== input.attempt_id ||
+          decision ||
+          !observations.some((o) => o.lesson_id === lessonId)
+        )
           conflict();
         checkVersion(revision, input.evidence_version);
         const confirm = input.action === 'confirm';
@@ -370,7 +379,7 @@ export class PlacementVerificationService {
         const status = confirm ? 'confirmed' : 'review_required';
         await tx.query(
           `INSERT INTO placement_decisions(attempt_id,evidence_version,status,skill_profile,recommendation,reviewer_id,reviewed_at)
- VALUES($1,$2,$3,$4,$5,$6,now())`,
+           VALUES($1,$2,$3,$4,$5,$6,now())`,
           [
             attempt.id,
             revision,

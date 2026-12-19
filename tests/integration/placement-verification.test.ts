@@ -261,6 +261,30 @@ test('twoSkillsOnly and supportDoesNotReplaceBaseline distinguish two perfect on
     assert.equal(objectBody(oral.independent).completed, strong);
     assert.equal(objectBody(oral.assisted).completed, true);
     profiles.push(profile);
+    if (strong) {
+      await ctx.fixtures.query(
+        "UPDATE lessons SET status='teacher_no_show',ended_at=now() WHERE id=$1",
+        [f.id],
+      );
+      const next = await f.book(14);
+      const fresh = ok(await f.get(f.tutor, next));
+      assert.deepEqual(fresh.skill_profile, {});
+      assert.equal(fresh.status, 'provisional');
+      ok(
+        await f.tutor.request('POST', path(next) + 'observations', observation(id, 4), {
+          'Idempotency-Key': randomUUID(),
+        }),
+      );
+      assert.equal(
+        (
+          await ctx.db.query(
+            "SELECT 1 FROM placement_decisions WHERE attempt_id=$1 AND status='confirmed' AND evidence_version=4",
+            [id],
+          )
+        ).rowCount,
+        1,
+      );
+    }
   }
   assert.notDeepEqual(profiles[0], profiles[1]);
 });
@@ -357,6 +381,7 @@ test('a valid attempt cannot be confirmed using another student or an invalidate
   const id = String(ok(await f.post(observation(null, 0))).attempt_id);
   assert.equal((await other.post(observation(id, 1, 'speaking'))).status, 409);
   assert.equal((await other.decide(id, 1, 'request_more')).status, 409);
+  ok(await f.decide(id, 1, 'request_more'));
   await ctx.fixtures.query("UPDATE lessons SET status='no_show',ended_at=now() WHERE id=$1", [
     f.id,
   ]);
@@ -364,6 +389,99 @@ test('a valid attempt cannot be confirmed using another student or an invalidate
   const fresh = ok(await f.get(f.tutor, replacement));
   assert.deepEqual(fresh.skill_profile, {});
   assert.deepEqual(fresh.observations, []);
+  assert.equal(fresh.status, 'provisional');
+  ok(
+    await f.tutor.request('POST', path(replacement) + 'observations', observation(id, 1), {
+      'Idempotency-Key': randomUUID(),
+    }),
+  );
+});
+
+test('an incomplete trial stays readable without leaking later paid evidence to its teacher', async () => {
+  const f = await fixture(true);
+  const id = String(ok(await f.post(observation(null, 0))).attempt_id);
+  await ctx.fixtures.query("UPDATE lessons SET status='completed',ended_at=now() WHERE id=$1", [
+    f.id,
+  ]);
+  const next = await ctx.actor('teacher');
+  const paid = await (await f.enroll('upgrade', next))(17);
+  const client = await ctx.client(next);
+  const paidPost = (action: string, body: unknown) =>
+    client.request('POST', path(paid) + action, body, { 'Idempotency-Key': randomUUID() });
+  assert.equal(ok(await f.get(client, paid)).attempt_id, id);
+  assert.equal(
+    (
+      await paidPost('decision', {
+        attempt_id: id,
+        evidence_version: 1,
+        action: 'request_more',
+        rationale: 'no paid evidence yet',
+      })
+    ).status,
+    409,
+  );
+  ok(await paidPost('observations', observation(id, 1, 'speaking')));
+  assert.deepEqual(Object.keys(objectBody(ok(await f.get()).skill_profile)), ['reading']);
+  assert.equal((await f.post(observation(id, 2, 'reading', 'transfer'))).status, 409);
+  ok(await paidPost('observations', observation(id, 2, 'reading', 'transfer')));
+  ok(await paidPost('observations', observation(id, 3, 'speaking', 'transfer')));
+  ok(
+    await paidPost('decision', {
+      attempt_id: id,
+      evidence_version: 4,
+      action: 'confirm',
+      rationale: 'verified after upgrade',
+    }),
+  );
+  const history = ok(await f.get());
+  assert.equal(history.status, 'provisional');
+  assert.deepEqual(Object.keys(objectBody(history.skill_profile)), ['reading']);
+  assert.deepEqual(ok(await f.get(f.learner)), { status: 'provisional' });
+  assert.equal(ok(await f.get(f.learner, paid)).status, 'confirmed');
+});
+
+test('a newer online attempt takes precedence on an upgrade and preserves the old trial', async () => {
+  const f = await fixture(true);
+  const id = String(ok(await f.post(observation(null, 0))).attempt_id);
+  ok(await f.post(observation(id, 1, 'speaking')));
+  ok(await f.post(observation(id, 2, 'reading', 'transfer')));
+  ok(await f.post(observation(id, 3, 'speaking', 'transfer')));
+  ok(await f.decide(id, 4));
+  await ctx.fixtures.query("UPDATE lessons SET status='completed',ended_at=now() WHERE id=$1", [
+    f.id,
+  ]);
+  await ctx.fixtures.query(
+    "INSERT INTO first_conversation_sessions(student_id,step,assessment_mode) VALUES($1,'portrait','ai_unique')",
+    [f.student.id],
+  );
+  const service = ctx.app.get(FirstConversationAssessmentService);
+  await service.update(f.student, { action: 'start', mode: 'ai_unique' }, randomUUID());
+  const initial = await service.get(f.student);
+  assert.ok(initial.attempt_id);
+  const paid = await (await f.enroll('upgrade'))(17);
+  const current = ok(await f.get(f.tutor, paid));
+  assert.equal(current.attempt_id, initial.attempt_id);
+  assert.equal(current.status, 'provisional');
+  assert.equal(ok(await f.get()).status, 'confirmed');
+});
+test('request_more needs new usable evidence even when both baselines already exist', async () => {
+  const f = await fixture();
+  const id = String(ok(await f.post(observation(null, 0))).attempt_id);
+  ok(await f.post(observation(id, 1, 'speaking')));
+  ok(await f.post(observation(id, 2, 'reading', 'transfer')));
+  ok(await f.post(observation(id, 3, 'speaking', 'transfer')));
+  ok(await f.decide(id, 4, 'request_more'));
+  ok(
+    await f.post({
+      ...observation(id, 4, 'speaking', 'assisted'),
+      technical_issue: true,
+      fields: {},
+    }),
+  );
+  assert.equal((await f.decide(id, 5)).status, 409);
+  ok(await f.post(observation(id, 5, 'speaking', 'assisted')));
+  const competing = await Promise.all([f.decide(id, 6), f.decide(id, 6)]);
+  assert.deepEqual(competing.map((r) => r.status).sort(), [200, 409]);
 });
 
 test('pilot disabled leaves verification inaccessible', async () => {
