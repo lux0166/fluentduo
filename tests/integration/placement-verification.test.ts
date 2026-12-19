@@ -24,6 +24,7 @@ after(async () => ctx?.close());
 
 async function fixture(trial = false) {
   const student = await ctx.actor('student');
+  ctx.config.env.PLACEMENT_STUDENT_IDS.push(student.id);
   const teacher = await ctx.actor('teacher');
   const tutor = await ctx.client(teacher);
   const learner = await ctx.client(student);

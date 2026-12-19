@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { AppConfig } from '../../shared/config/app-config';
 import { R2StorageService } from '../../shared/storage/r2-storage.service';
-import { readBank } from './placement-start.policy';
+import { admitsPlacement, readBank } from './placement-start.policy';
 import { AppError } from '../../shared/errors/app-error';
 import { AiProviderException, AiProviderRegistry } from '../ai/infrastructure/ai-provider';
 import {
@@ -907,15 +907,17 @@ export class AiPlacementGeneratorService {
     @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
   ) {}
 
-  bankExam() {
-    return readBank(this.config.env, this.storage);
+  async bankExam(studentId: string) {
+    return admitsPlacement(this.config.env, studentId)
+      ? readBank(this.config.env, this.storage)
+      : null;
   }
 
-  async canStartPlacement(liveOnly = false): Promise<boolean> {
+  async canStartPlacement(studentId: string, liveOnly = false): Promise<boolean> {
     const available = liveOnly
       ? await this.isLiveAiAvailable()
       : (await this.isAiPlacementAvailable()).available;
-    return available || Boolean(await this.bankExam());
+    return available || Boolean(await this.bankExam(studentId));
   }
 
   async isLiveAiAvailable(): Promise<boolean> {

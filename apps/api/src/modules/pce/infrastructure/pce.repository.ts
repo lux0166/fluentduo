@@ -52,6 +52,11 @@ import {
   type Stage6CompetencyReportContent,
 } from '../domain/pce.types';
 
+// A flag rollback must not let a legacy generator replace an approved pilot module.
+// Check the current row inside each write, including a concurrent ON CONFLICT.
+const replaceableModule = `(curriculum_modules.placement_decision_id IS NULL OR
+ (curriculum_modules.synced_plan_id IS NULL AND curriculum_modules.status IN ('outlined','generating','pending_review')))`;
+
 const TS = (column: string, alias: string) =>
   `CASE WHEN ${column} IS NULL THEN NULL ELSE to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END AS ${alias}`;
 
@@ -1137,7 +1142,7 @@ export class PceRepository {
              version = version + 1,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $1
-           AND framework_id = $2
+           AND framework_id = $2 AND ${replaceableModule}
          RETURNING id`,
         [
           input.moduleId,
@@ -1151,6 +1156,7 @@ export class PceRepository {
         ],
       );
       moduleId = updateRes.rows[0]?.id;
+      if (!moduleId) throw new AppError(409, 'IMMUTABLE_PUBLISHED');
     }
 
     if (!moduleId) {
@@ -1174,6 +1180,7 @@ export class PceRepository {
              status = 'pending_review',
              version = curriculum_modules.version + 1,
              updated_at = CURRENT_TIMESTAMP
+         WHERE ${replaceableModule}
          RETURNING id`,
         [
           input.moduleId ?? randomUUID(),
@@ -1191,7 +1198,7 @@ export class PceRepository {
     }
 
     if (!moduleId) {
-      throw new Error('Failed to persist curriculum_modules row');
+      throw new AppError(409, 'IMMUTABLE_PUBLISHED');
     }
 
     // Replace draft lessons cleanly on Stage 2 generation / regeneration
@@ -3073,6 +3080,7 @@ export class PceRepository {
            adaptation_notes = EXCLUDED.adaptation_notes,
            version = curriculum_modules.version + 1,
            updated_at = CURRENT_TIMESTAMP
+       WHERE ${replaceableModule}
        RETURNING id, framework_id, module_index, title, target_cefr,
                  learning_objectives_json, topics_json, status, synced_plan_id,
                  approved_by, ${TS('approved_at', 'approved_at')}, version,
@@ -3093,7 +3101,7 @@ export class PceRepository {
     );
     const modRow = moduleRes.rows[0];
     if (!modRow) {
-      throw new Error('Failed to persist adapted curriculum_modules row');
+      throw new AppError(409, 'IMMUTABLE_PUBLISHED');
     }
 
     await sql.query(`DELETE FROM curriculum_lessons WHERE module_id = $1`, [modRow.id]);

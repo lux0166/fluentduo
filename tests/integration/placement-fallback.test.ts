@@ -28,6 +28,7 @@ async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   });
   t.after(() => ctx.close());
   const student = await ctx.actor('student');
+  ctx.config.env.PLACEMENT_STUDENT_IDS.push(student.id);
   await ctx.fixtures.query(
     "INSERT INTO first_conversation_sessions(student_id,step,assessment_mode) VALUES($1,'portrait','ai_unique')",
     [student.id],

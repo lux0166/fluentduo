@@ -29,6 +29,7 @@ after(async () => ctx?.close());
 
 async function setup(t: TestContext, writing = true) {
   const student = await ctx.actor('student');
+  ctx.config.env.PLACEMENT_STUDENT_IDS.push(student.id);
   const service = ctx.app.get(FirstConversationAssessmentService);
   const read = () => service.get(student);
   await ctx.fixtures.query(

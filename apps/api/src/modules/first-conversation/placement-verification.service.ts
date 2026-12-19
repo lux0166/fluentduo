@@ -1,3 +1,4 @@
+import { admitsPlacement } from './placement-start.policy';
 import { PlacementRatersService, liveRubric } from './placement-raters.service';
 import { PlacementRecommendationService } from './placement-recommendation.service';
 import { Inject, Injectable } from '@nestjs/common';
@@ -137,6 +138,8 @@ export class PlacementVerificationService {
       )
     ).rows[0];
     if (target && !attempt) conflict();
+    if (!attempt && !admitsPlacement(this.config.env, lesson.student_id))
+      throw new AppError(404, 'NOT_FOUND');
     const allowed = new Set([
       lessonId,
       ...history.filter((row) => row.attempt_id === attempt?.id).map((row) => row.lesson_id),

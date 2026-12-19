@@ -48,6 +48,7 @@ type SessionRow = {
   goal_hint: string | null;
   assessment_consent: boolean;
   active_attempt_id?: string | null;
+  has_placement_attempt: boolean;
   assessment_mode?: OnboardingAssessmentMode;
   policy_skip_reason?: string | null;
   ai_profile_summary?: AiProfileSummary | null;
@@ -267,6 +268,7 @@ export class FirstConversationService {
       `SELECT s.step,s.offer_pending,s.answers,s.proposal,s.version,
          s.assessment_mode,s.policy_skip_reason,s.ai_profile_summary,
          q.consent_at IS NOT NULL AS assessment_consent,
+         q.active_attempt_id IS NOT NULL AS has_placement_attempt,
          CASE WHEN q.submitted_at IS NOT NULL THEN q.active_attempt_id END AS active_attempt_id,
          CASE
            WHEN s.answers ? 'scenario'
@@ -317,7 +319,9 @@ export class FirstConversationService {
     );
     if (!eligible.rows[0]) return undefined;
     const defaultMode: OnboardingAssessmentMode =
-      this.aiGenerator && (await this.aiGenerator.canStartPlacement(true)) ? 'ai_unique' : 'full';
+      this.aiGenerator && (await this.aiGenerator.canStartPlacement(studentId, true))
+        ? 'ai_unique'
+        : 'full';
     await this.db.query(
       `INSERT INTO first_conversation_sessions(student_id, admission_id, assessment_mode)
        VALUES ($1, NULL, $2)
@@ -342,7 +346,7 @@ export class FirstConversationService {
       session.step === 'portrait' || session.step === 'proposal' || session.step === 'completed';
     const aiPlacementAvailable =
       assessmentEnabled && inAssessmentStage && this.aiGenerator
-        ? await this.aiGenerator.canStartPlacement()
+        ? session.has_placement_attempt || (await this.aiGenerator.canStartPlacement(actor.id))
         : false;
     const assessment =
       assessmentEnabled && inAssessmentStage
@@ -380,7 +384,7 @@ export class FirstConversationService {
     const liveAiDefault =
       this.aiGenerator &&
       (input.action === 'answer' || input.action === 'skip_context') &&
-      (await this.aiGenerator.canStartPlacement(true));
+      (await this.aiGenerator.canStartPlacement(actor.id, true));
     await this.idempotency.execute(
       actor,
       'student:first-conversation',

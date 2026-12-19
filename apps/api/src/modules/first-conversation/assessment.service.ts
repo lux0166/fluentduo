@@ -1,4 +1,9 @@
-import { resolveExam, snapshotHash, type ResolvedExam } from './placement-start.policy';
+import {
+  admitsPlacement,
+  resolveExam,
+  snapshotHash,
+  type ResolvedExam,
+} from './placement-start.policy';
 import { enqueuePlacement, retryWriting, workerEnabled } from './placement-queue';
 import { saveSubmission } from './placement.repository';
 import { randomUUID } from 'node:crypto';
@@ -475,7 +480,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       ai_assessment_available:
         capability.aiAssessmentAvailable ||
         Boolean(row?.active_attempt_id) ||
-        (!row && Boolean(await this.aiGenerator?.bankExam())),
+        (!row && Boolean(await this.aiGenerator?.bankExam(targetStudentId))),
       ...(row?.active_attempt_id
         ? {
             attempt_id: row.active_attempt_id,
@@ -604,8 +609,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
               recentThemeKeys: uniquenessCtx.recentThemeKeys,
               recentStems: uniquenessCtx.recentStems,
             });
-          if (this.config.env.PLACEMENT_PILOT_ENABLED) {
-            placement = await resolveExam({ generate, bank: () => generator.bankExam() });
+          if (admitsPlacement(this.config.env, actor.id)) {
+            placement = await resolveExam({ generate, bank: () => generator.bankExam(actor.id) });
             preGeneratedAiSnapshot = placement.snapshot;
           } else {
             preGeneratedAiSnapshot = await generate();

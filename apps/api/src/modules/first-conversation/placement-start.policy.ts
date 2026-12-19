@@ -7,6 +7,15 @@ import { validateGeneratedAiExamV2 } from './ai-assessment.policy';
 import { aiExamSnapshotV2Schema, type AiExamSnapshotV2 } from './ai-assessment.types';
 import { workplacePilotForm } from './bank/approved-placement-v2';
 
+// Apply only to new attempts. Resumes and submissions use the persisted attempt ID.
+export function admitsPlacement(env: AppConfig['env'], studentId: string) {
+  return (
+    env.NODE_ENV !== 'production' &&
+    env.PLACEMENT_PILOT_ENABLED &&
+    env.PLACEMENT_STUDENT_IDS.includes(studentId)
+  );
+}
+
 export interface ResolvedExam {
   snapshot: AiExamSnapshotV2;
   source: 'ai' | 'bank';
