@@ -1,3 +1,5 @@
+import { CurriculumPlannerService } from '../../apps/api/src/modules/pce/application/curriculum-planner.service';
+import { FirstConversationService } from '../../apps/api/src/modules/first-conversation/first-conversation.service';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test, before, after, type TestContext } from 'node:test';
@@ -100,7 +102,7 @@ test('leaseRecovery: concurrent claims, expiry, restart and late results are fen
   assert.equal((await read()).grading_state, 'running');
   const result = await models.grade(first);
   await ctx.fixtures.query(
-    "UPDATE placement_jobs SET lease_until=now()-interval '1 second' WHERE attempt_id=$1 AND state='running'",
+    "UPDATE placement_jobs SET lease_until=now()-interval '61 seconds' WHERE attempt_id=$1 AND state='running'",
     [id],
   );
   assert.equal(await jobs.finishJob(first, result), 'stale');
@@ -410,4 +412,50 @@ test('a recovered rater retries only failed work, not its completed peer', async
     { rater_slot: 'A', tries: 1 },
     { rater_slot: 'B', tries: 1 },
   ]);
+});
+test('expired leases observe backoff and exhaust after four claims without another provider call', async (t) => {
+  const { id, state, retry } = await setup(t);
+  const claim = () => jobs.claimJob('grade_writing', id);
+  for (const delay of [60, 300, 900, 0]) {
+    const job = await claim();
+    assert.ok(job);
+    const expire = async (seconds: number) =>
+      ctx.fixtures.query(
+        "UPDATE placement_jobs SET lease_until=now()-$2::int*interval '1 second' WHERE attempt_id=$1 AND kind='grade_writing' AND state='running'",
+        [id, seconds],
+      );
+    await expire(1);
+    assert.equal(Boolean(await claim()), false);
+    if (delay) {
+      await expire(delay + 1);
+    }
+  }
+  assert.equal((await state())?.state, 'failed');
+  assert.equal((await state())?.tries, 4);
+  assert.equal((await state())?.last_error_code, 'TIMEOUT');
+  await retry();
+  assert.equal((await claim())?.tries, 1);
+});
+
+test('an unsubmitted pilot attempt does not suppress an independent onboarding proposal', async (t) => {
+  const student = await ctx.actor('student');
+  ctx.config.env.PLACEMENT_WORKER_ENABLED = true;
+  ctx.config.env.AI_ENABLED = false;
+  await ctx.fixtures.query(
+    `INSERT INTO first_conversation_sessions(student_id,step,assessment_mode,answers) VALUES($1,'portrait','ai_unique','{"goal":"work","capacity":{"mode":"unknown"}}')`,
+    [student.id],
+  );
+  await ctx.app
+    .get(FirstConversationAssessmentService)
+    .update(student, { action: 'start', mode: 'ai_unique' }, randomUUID());
+  const trigger = t.mock.method(
+    ctx.app.get(CurriculumPlannerService),
+    'generateStage1Framework',
+    async () => ({}),
+  );
+  const conversation = ctx.app.get(FirstConversationService);
+  const session = await conversation.get(student);
+  assert.ok(session.available);
+  await conversation.update(student, { action: 'confirm', version: session.version }, randomUUID());
+  assert.equal(trigger.mock.callCount(), 1);
 });

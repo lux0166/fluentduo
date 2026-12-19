@@ -53,11 +53,12 @@ export async function retryWriting(sql: SqlClient, id: string) {
     )
   ).rows[0];
   if (!row || row.state === 'done') throw new AppError(409, 'INVALID_STATE');
-  if (row.state === 'pending' || row.state === 'running') return;
+  if (row.state === 'pending') return;
   await sql.query(
     `UPDATE placement_jobs SET state='pending',run_after=now(),
- tries=CASE WHEN state='failed' THEN 0 ELSE tries END,last_error_code=NULL
- WHERE attempt_id=$1 AND kind='grade_writing' AND rater_slot='system' AND state IN ('retryable','failed')`,
+ tries=CASE WHEN state='failed' OR tries>=4 THEN 0 ELSE tries END,last_error_code=NULL,
+ lease_until=NULL,lease_token=NULL
+ WHERE attempt_id=$1 AND kind='grade_writing' AND rater_slot='system' AND (state IN ('retryable','failed') OR (state='running' AND lease_until<=now()))`,
     [id],
   );
 }

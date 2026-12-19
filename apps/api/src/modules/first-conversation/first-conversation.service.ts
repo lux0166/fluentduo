@@ -266,7 +266,8 @@ export class FirstConversationService {
     const result = await sql.query<SessionRow>(
       `SELECT s.step,s.offer_pending,s.answers,s.proposal,s.version,
          s.assessment_mode,s.policy_skip_reason,s.ai_profile_summary,
-         q.consent_at IS NOT NULL AS assessment_consent,q.active_attempt_id,
+         q.consent_at IS NOT NULL AS assessment_consent,
+         CASE WHEN q.submitted_at IS NOT NULL THEN q.active_attempt_id END AS active_attempt_id,
          CASE
            WHEN s.answers ? 'scenario'
              OR a.motivation IS NULL

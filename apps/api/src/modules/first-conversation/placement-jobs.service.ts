@@ -44,6 +44,7 @@ type JobError =
   'INVALID_RESULT' | 'PROVIDER_UNAVAILABLE' | 'TIMEOUT' | 'PROCESSING_FAILED' | 'STALE';
 class StalePreview extends Error {}
 class DeadlineExceeded extends Error {}
+const retryDelay = `CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END`;
 const leaseIdentity = `attempt_id=$1 AND kind=$2 AND input_revision=$3 AND rater_slot=$4
  AND state='running' AND lease_token=$5 AND lease_until>clock_timestamp()`;
 function key(job: LeasedJob) {
@@ -150,7 +151,16 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     const row = (
       await this.db.query<Claimed>(
         `
- WITH candidate AS (
+ -- Exhaust abandoned final attempts without issuing a fifth token.
+ WITH exhausted AS (
+   SELECT attempt_id, kind, input_revision, rater_slot FROM placement_jobs
+   WHERE kind=$1 AND ($2::uuid IS NULL OR attempt_id=$2)
+     AND state='running' AND lease_until<=now() AND tries>=4
+   LIMIT 50 FOR UPDATE SKIP LOCKED
+ ), retired AS (
+   UPDATE placement_jobs j SET state='failed',last_error_code='TIMEOUT',lease_until=NULL,lease_token=NULL
+   FROM exhausted e WHERE (j.attempt_id,j.kind,j.input_revision,j.rater_slot)=(e.attempt_id,e.kind,e.input_revision,e.rater_slot)
+ ), candidate AS (
  SELECT j.attempt_id,j.kind,j.input_revision,j.rater_slot FROM placement_jobs j
  JOIN placement_attempts p ON p.id=j.attempt_id
  JOIN placement_submissions s ON s.attempt_id=p.id
@@ -162,7 +172,8 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  AND ((j.kind='rate_reading_before' AND j.rater_slot IN ('A','B')) OR (j.kind<>'rate_reading_before' AND j.rater_slot='system'))
  AND (j.kind<>'grade_writing' OR a.ai_evaluation#>>'{writing,status}'='pending_ai_retry')
  AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
- AND ((j.state IN ('pending','retryable') AND j.run_after<=now()) OR (j.state='running' AND j.lease_until<=now()))
+ AND j.tries<4 AND ((j.state IN ('pending','retryable') AND j.run_after<=now())
+      OR (j.state='running' AND j.lease_until+${retryDelay}<=now()))
  ORDER BY j.run_after,j.attempt_id,j.rater_slot LIMIT 1 FOR UPDATE OF j SKIP LOCKED
  ), claimed AS (
  UPDATE placement_jobs j SET state='running',lease_token=gen_random_uuid(),
@@ -180,8 +191,8 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     ).rows[0];
     if (!row) return null;
     const job = { ...row, started: Date.now(), evidence: readingEvidence(row.objective_result) };
-    if (row.tries > 4 || snapshotHash(row.form_snapshot) !== row.snapshot_hash) {
-      await this.fail(this.db, job, row.tries > 4 ? 'TIMEOUT' : 'STALE');
+    if (snapshotHash(row.form_snapshot) !== row.snapshot_hash) {
+      await this.fail(this.db, job, 'STALE');
       return null;
     }
     return job;
@@ -191,7 +202,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     const result = await sql.query(
       `UPDATE placement_jobs SET
  state=CASE WHEN tries>=4 OR $6='STALE' THEN 'failed' ELSE 'retryable' END,
- run_after=clock_timestamp()+CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END,
+ run_after=clock_timestamp()+${retryDelay},
  lease_until=NULL,lease_token=NULL,last_error_code=$6 WHERE ${leaseIdentity}`,
       [...key(job), code],
     );
