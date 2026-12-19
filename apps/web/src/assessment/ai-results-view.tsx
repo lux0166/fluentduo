@@ -1139,7 +1139,7 @@ export function AiResultsView({
                             data-review={reviewTone}
                             data-correct={isRightOpt ? 'true' : undefined}
                             data-selected={isPickedOpt ? 'true' : undefined}
-                            data-wrong={isPickedOpt && !isRightOpt ? 'true' : undefined}
+                            data-wrong={reviewTone === 'wrong' ? 'true' : undefined}
                           >
                             <span className="flex min-w-0 flex-1 items-center gap-2.5" lang="en">
                               <span className="aw-opt-key" aria-hidden="true">

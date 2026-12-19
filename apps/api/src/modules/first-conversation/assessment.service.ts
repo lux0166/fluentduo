@@ -341,6 +341,8 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
        FROM first_conversation_assessments
        WHERE blueprint IN ($1, $2)
          AND ai_exam_snapshot IS NOT NULL
+         -- Only prior generated forms may supply examples to an external provider.
+         AND ai_exam_snapshot->>'provenance' IN ('ai_live','fixture')
          AND student_id <> $3
        ORDER BY started_at DESC NULLS LAST
        LIMIT 25`,

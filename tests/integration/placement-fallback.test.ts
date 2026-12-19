@@ -273,3 +273,22 @@ test('a changed snapshot cannot commit a submission, grading job or partial resu
     0,
   );
 });
+
+test('private bank material stays out of subsequent AI prompts even after rollout stops', async (t) => {
+  const owner = await setup(t);
+  assert.equal(await owner.patch(start), 204);
+  const issued = await owner.read();
+  assert.equal(issued.exam_source, 'bank');
+  const next = await setup(t, { PLACEMENT_PILOT_ENABLED: 'false' });
+  const generation = t.mock.method(next.generator, 'generateUniqueExam', async () => {
+    throw new AppError(503, 'AI_ASSESSMENT_UNAVAILABLE');
+  });
+  assert.equal(await next.patch(start), 503);
+  const input = generation.mock.calls[0]?.arguments[0];
+  assert.ok(input && issued.form_version);
+  assert.equal(input.recentThemeKeys.includes(issued.form_version), false);
+  assert.equal(
+    input.recentStems.some((stem) => stem.includes('Visitor badges')),
+    false,
+  );
+});
