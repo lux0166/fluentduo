@@ -57,7 +57,7 @@ const rating = z
   .strictObject({
     status: z.enum(['ok', 'error', 'not_run']),
     prediction: z.enum(['pass', 'fail', 'insufficient']).nullable(),
-    priority: z.enum(['reading', 'speaking']).nullable(),
+    priority: z.literal('reading').nullable(),
     latencyMs: z.number().int().nonnegative().nullable(),
     costMicros: z.number().int().nonnegative().nullable(),
   })
@@ -71,7 +71,7 @@ const rating = z
 export type Rating = z.infer<typeof rating>;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const ratings = z.strictObject({ key: digest, A: rating, B: rating });
-const block = ratings.extend({ seal: digest });
+const block = ratings.extend({ seal: digest, sealedAt: z.iso.datetime() });
 export const online = z.strictObject({
   form: z.enum(['A', 'B']),
   usedAI: z.boolean(),
@@ -84,7 +84,20 @@ export const recommendation = z.strictObject({
   material: lesson,
   teacher: z.enum(['R', 'S', 'busy', 'none']),
 });
+export const audit = z.strictObject({
+  withdrawals: z.number().int().nonnegative(),
+  deviations: z.number().int().nonnegative(),
+});
+export const roster = [
+  { id: 'busy', skill: 'reading', hours: [] },
+  { id: 'R', skill: 'reading', hours: [18, 19] },
+  { id: 'S', skill: 'speaking', hours: [18] },
+] as const;
+export function requestedHour(index: number) {
+  return 18 + (index % 3);
+}
 const row = z.strictObject({
+  audit,
   protocol,
   person,
   C0: condition,
@@ -118,12 +131,15 @@ export function evidenceKey(
 }
 export function seal(
   input: z.infer<typeof ratings>,
+  sealedAt: string,
   verified?: { verify: PilotRow['verify']; recommendation: PilotRow['recommendation'] },
 ) {
   const clean = ratings.parse(input);
   return {
     ...clean,
+    sealedAt,
     seal: hash([
+      sealedAt,
       clean,
       verified ? trial.parse(verified.verify) : null,
       verified ? recommendation.parse(verified.recommendation) : null,
@@ -159,15 +175,22 @@ function validate(input: PilotRow[]) {
     if (
       hash(plan[i]) !== hash(r.person) ||
       hash(r.protocol) !== hash(rows[0]?.protocol) ||
+      hash(r.audit) !== hash(rows[0]?.audit) ||
       r.C0.usedAI
     )
       throw Error('Invalid assignment or protocol');
     for (const c of ['C0', 'C1'] as const) {
       const { before, after, ...data } = r[c];
+      if (
+        Date.parse(before.sealedAt) > Date.parse(after.sealedAt) ||
+        before.sealedAt !== rows[0]?.C0.before.sealedAt ||
+        after.sealedAt !== rows[0]?.C0.after.sealedAt
+      )
+        throw Error('Invalid snapshot time');
       if (data.form !== formFor(r.person.order, c)) throw Error('Wrong form');
       for (const b of [before, after]) {
         const later = b === after;
-        const { seal: stored, ...v } = b;
+        const { seal: stored, sealedAt, ...v } = b;
         const key = evidenceKey(
           r.protocol,
           r.person,
@@ -175,7 +198,7 @@ function validate(input: PilotRow[]) {
           data,
           later ? r.verify.reading : undefined,
         );
-        if (v.key !== key || seal(v, later ? r : undefined).seal !== stored)
+        if (v.key !== key || seal(v, sealedAt, later ? r : undefined).seal !== stored)
           throw Error('Prediction or input changed');
         validateVotes(r.protocol, v, data.score, later ? r.verify.reading : null);
       }
@@ -323,7 +346,9 @@ function slice(all: Case[]) {
 }
 function changes(rows: PilotRow[], c: Condition) {
   return perMethod((m) => {
-    const matched = rows
+    const verified = rows.filter((r) => score(r.verify.reading).completed !== null);
+    const matched = verified
+      .filter((r) => score(r[c].score).completed !== null)
       .map((r) => ({ before: prediction(r, c, 'before'), after: prediction(r, c, 'after') }))
       .filter((x) => x.before.actual !== null && x.before[m] && x.after[m]);
     const better = matched.filter((x) => !correct(x.before, m) && correct(x.after, m)).length;
@@ -333,6 +358,7 @@ function changes(rows: PilotRow[], c: Condition) {
       worse,
       same: matched.length - better - worse,
       excluded: rows.length - matched.length,
+      unverified: rows.length - verified.length,
       before: losses(
         matched.map((x) => x.before),
         m,
@@ -354,16 +380,24 @@ function personalization(rows: PilotRow[]) {
     const expected = !read ? 'read-changes' : !speak ? 'recheck-speaking' : 'conditional-schedule';
     return [{ ...r.recommendation, expected }];
   });
-  const chosen = rows.filter((r) => r.recommendation.lesson !== 'warm-up');
+  const chosen = rows.flatMap((r, i) =>
+    r.recommendation.lesson === 'warm-up' ? [] : [{ ...r.recommendation, hour: requestedHour(i) }],
+  );
   return {
     lesson: ratio(evaluated.filter((r) => r.lesson === r.expected).length, evaluated.length),
     material: ratio(evaluated.filter((r) => r.material === r.expected).length, evaluated.length),
     teacher: ratio(
-      chosen.filter(
-        ({ recommendation: r }) => r.teacher === (r.lesson === 'read-changes' ? 'R' : 'S'),
+      chosen.filter((r) =>
+        roster.some(
+          (t) =>
+            t.id === r.teacher &&
+            t.skill === (r.lesson === 'read-changes' ? 'reading' : 'speaking') &&
+            t.hours.some((h) => h === r.hour),
+        ),
       ).length,
       chosen.length,
     ),
+    unmatched: chosen.filter((r) => r.teacher === 'none').length,
     pending: rows.length - chosen.length,
     invalid: rows.length - evaluated.length,
   };
@@ -386,6 +420,7 @@ export function summarizePilot(input: PilotRow[]) {
   return {
     protocol: rows[0]?.protocol ?? null,
     people: rows.length,
+    audit: rows[0]?.audit ?? { withdrawals: 0, deviations: 0 },
     groups,
     pairs: groups - (rows.length % 2),
     triads: rows.length % 2,
@@ -462,6 +497,11 @@ export function renderReport(s: PilotSummary) {
       ' nhóm ba · ' +
       s.usedAI +
       ' người khai đã dùng AI ở C1.',
+    'Bỏ cuộc ' +
+      s.audit.withdrawals +
+      ' người ngoài tập phân tích. Sai lệch giao thức ' +
+      s.audit.deviations +
+      ' lượt.',
     'C0 tự làm. C1 được phép dùng AI. Hai điều kiện dùng chung một bài đối chiếu độc lập mỗi người.',
   );
   if (s.protocol)
@@ -566,7 +606,14 @@ export function renderReport(s: PilotSummary) {
         );
       }
     }
-    line('', '### ' + c + ' · Thay đổi trên cùng người');
+    line(
+      '',
+      '### ' + c + ' · Thay đổi trên cùng người',
+      '',
+      'Trong tổng số bị loại có ' +
+        s.changes[c].rule.unverified +
+        ' lượt thiếu bằng chứng xác minh Đọc. Mỗi so sánh cần đủ bài Đọc của điều kiện đó, xác minh, đối chiếu và dự đoán trước–sau.',
+    );
     table('Phương pháp', 'Tốt hơn', 'Giữ nguyên', 'Kém đi', 'Loại', 'Mất mát trước', 'Mất mát sau');
     for (const m of methods) {
       const v = s.changes[c][m];
@@ -587,7 +634,9 @@ export function renderReport(s: PilotSummary) {
       ' lượt thiếu đối chiếu. Sai ngày hoặc giờ khi Đọc ưu tiên đọc lịch mới. Một lượt truyền sai cần kiểm tra lại. Đạt cả hai thì tập xử lý điều kiện.',
     'Hồ sơ giáo viên mẫu đúng chuyên môn bài đề xuất và còn lịch ' +
       pct(u.teacher) +
-      '. Chờ thêm bằng chứng ' +
+      '. Không ghép được ' +
+      u.unmatched +
+      ' lượt. Chờ thêm bằng chứng ' +
       u.pending +
       ' lượt. Đây là kiểm tra quy tắc ghép trên hồ sơ giả định. Chất lượng sư phạm cần chuyên gia đánh giá.',
     '',

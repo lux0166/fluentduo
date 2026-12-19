@@ -195,3 +195,81 @@ test('no prediction from entirely missing evidence and no disclosure in the indi
   await assert.rejects(advance(dir, 'seal-before'));
   assert.ok(!existsSync(join(dir, 'verify')));
 });
+
+test('partners never see the same answer for either required field when changing roles', () => {
+  for (let n = 6; n <= 10; n++) {
+    const plan = allocate(Array.from({ length: n }, (_, i) => i.toString().padStart(8, '0')));
+    for (const person of plan) {
+      const listener = plan.find((other) => other.id === person.listener);
+      assert.ok(listener);
+      for (const phase of ['verify', 'reference', 'transfer'] as const) {
+        const a = notice(person[phase]),
+          b = notice(listener[phase]);
+        assert.notEqual(a.day, b.day);
+        assert.notEqual(a.time, b.time);
+      }
+    }
+  }
+});
+
+test('only paired verified evidence can support a change even when AI supplied both verdicts', async (t) => {
+  const dir = sandbox(t);
+  prepare(dir, 6, 'A-1', 'B-2');
+  function editRows(file: string, fn: (r: Record<string, unknown>, i: number) => void) {
+    const path = join(dir, file + '.json');
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    data.forEach(fn);
+    writeFileSync(path, JSON.stringify(data));
+  }
+  editRows('online', (r) => Object.assign(r.C0 as object, { score: '1101' }));
+  for (const phase of ['before', 'after'] as const) {
+    await advance(dir, phase === 'before' ? 'blind-before' : 'blind-after');
+    editRows('votes-' + phase, (r, i) => {
+      if (i % 2 === 0)
+        Object.assign(r.A as object, {
+          status: 'ok',
+          prediction: phase === 'before' ? 'fail' : 'pass',
+        });
+    });
+    await advance(dir, phase === 'before' ? 'seal-before' : 'seal-after');
+    if (phase === 'before')
+      editRows('verify', (r, i) => {
+        r.reading = i === 0 ? 'tech' : i === 1 ? 'missing' : '1111';
+      });
+  }
+  editRows('reference', (r) => {
+    r.reading = '1111';
+  });
+  await advance(dir, 'transfer');
+  writeFileSync(join(dir, 'audit.json'), JSON.stringify({ withdrawals: 1, deviations: 2 }));
+  await advance(dir, 'finish');
+  const rows = await advance(dir, 'report');
+  assert.ok(rows);
+  const s = summarizePilot(rows);
+  assert.equal(s.changes.C0.A.better, 4);
+  assert.equal(s.changes.C0.A.excluded, 2);
+  assert.equal(s.changes.C0.A.unverified, 2);
+  assert.deepEqual(s.audit, { withdrawals: 1, deviations: 2 });
+  assert.match(renderReport(s), /Bỏ cuộc 1/);
+});
+test('tampering with seal time is rejected and unavailable sample teachers stay unmatched', async (t) => {
+  const rows = await rehearse(sandbox(t), 8);
+  const s = summarizePilot(rows);
+  assert.ok(s.personalization.unmatched > 0);
+  assert.ok(s.personalization.teacher.n < s.personalization.teacher.total);
+  const r = rows[0];
+  assert.ok(r);
+  assert.ok(Date.parse(r.C0.before.sealedAt) <= Date.parse(r.C0.after.sealedAt));
+  r.C0.before.sealedAt = '2000-01-01T00:00:00.000Z';
+  assert.throws(() => summarizePilot(rows));
+});
+test('reject a speaking recommendation from a reading-only rater', async (t) => {
+  const dir = sandbox(t);
+  prepare(dir, 6, 'model-A', 'model-B');
+  await advance(dir, 'blind-before');
+  const file = join(dir, 'votes-before.json');
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  Object.assign(data[0].A, { status: 'ok', prediction: 'insufficient', priority: 'speaking' });
+  writeFileSync(file, JSON.stringify(data));
+  await assert.rejects(advance(dir, 'seal-before'));
+});

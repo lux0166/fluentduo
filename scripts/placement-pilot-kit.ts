@@ -18,6 +18,9 @@ import {
 } from '../apps/api/src/modules/pce/domain/placement-evidence.policy';
 import {
   allocate,
+  audit,
+  roster,
+  requestedHour,
   formFor,
   protocol,
   validateVotes,
@@ -110,7 +113,7 @@ export function notice(code: string) {
   const index =
     code === 'A' ? 0 : code === 'B' ? 1 : 2 + 'VRT'.indexOf(code.charAt(0)) + 3 * Number(code[1]);
   // Coprime step spreads successive messages across the 35 distinct schedules.
-  const k = (index * 11) % 35;
+  const k = (index * 8) % 35;
   const day = at(days, k % 5),
     time = at(hours, Math.floor(k / 5));
   const room = String(201 + ((index * 7) % 19)),
@@ -207,7 +210,7 @@ export const guide =
     '## Trước buổi',
     'Tập bấm giờ với người hỗ trợ. Ghi số phút thực tế và sự cố ngoài phiếu chấm, điều chỉnh rồi cố định cùng thời lượng cho các nhóm. Kịch bản 50 phút chia 4/12/10/10/8/6. Nếu 45 phút dùng 4/10/9/9/8/5. Nhóm ba ưu tiên 60 phút với 4/12/14/14/10/6.',
     'Đăng ký trước rubric schedule-v1, ngân hàng office-v1, prompt reading-v1 và mã mô hình thực. Đổi cấu hình cần đợt mới. Dự đoán theo quy tắc dùng ngày và giờ của bài gần nhất ở giai đoạn đó. Khóa bằng bản sao và mã kiểm tra để phát hiện sửa nhầm. Đây không phải chữ ký chống giả mạo.',
-    'Hồ sơ mẫu R dạy Đọc và S dạy Nói đều trống 18h, busy bận. Chọn R cho read-changes và S cho recheck-speaking hoặc conditional-schedule. Thiếu bằng chứng chọn warm-up chờ xác minh. So khớp học liệu theo mã nhiệm vụ của hoạt động đầu. Thử nghiệm không đặt lịch thật.',
+    'Mỗi dòng lần lượt yêu cầu 18h, 19h, 20h rồi lặp lại. Hồ sơ R dạy Đọc trống 18h và 19h, S dạy Nói trống 18h, busy bận. Không có người phù hợp ghi none. Các hồ sơ chỉ dùng để kiểm tra từng lựa chọn độc lập. Thiếu bằng chứng chọn warm-up chờ xác minh. So khớp học liệu theo mã nhiệm vụ của hoạt động đầu. Thử nghiệm không đặt lịch thật.',
     '## 0–4 phút',
     'Nêu mục tiêu, quyền từ chối và rút lui, việc dùng AI, người được xem dữ liệu và ngày xóa đã thống nhất trước khi nhận đồng ý. Không ghi âm, tên hoặc email. Rút thăm mã ngẫu nhiên, kiểm tra âm thanh. Chỉ điều phối viên xem assignment.json và coordinator.md. Không giữ bảng nối mã với tên. Hủy phiếu theo thỏa thuận. Nếu rút lui, xóa dữ liệu theo yêu cầu và không dùng phiên chưa đủ đồng ý.',
     '## 4–16 phút',
@@ -221,7 +224,7 @@ export const guide =
     '## 36–44 phút',
     'Gợi ý khoanh cụm has moved to khi sai Đọc, nhắc nói rõ từng mốc và yêu cầu nhắc lại khi truyền sai. Trong transfer dùng đề mới. Ghi help là none, reading, speaking hoặc both trong transfer.json. Nếu cần làm rõ, kiểm tra riêng với người nghe khác và đề mới, không gộp vào đối chiếu.',
     '## 44–50 phút',
-    'Hỏi phần nào khó, có nghe lén hoặc mất tiếng không, đã dùng trợ giúp gì. Kiểm tra phiếu, ghi sự cố không định danh. Chạy finish rồi report để đối chiếu báo cáo từ rows.json và các bản đã khóa. Giữ riêng bản gốc. Chỉ chia sẻ kết quả tổng hợp nếu nhóm nhỏ có nguy cơ bị nhận ra.',
+    'Hỏi phần nào khó, có nghe lén hoặc mất tiếng không, đã dùng trợ giúp gì. Kiểm tra phiếu, ghi sự cố không định danh. Trong audit.json ghi tổng người bỏ cuộc ngoài tập phân tích vào withdrawals, tổng lượt sai quy trình vào deviations. Loại lượt bị lộ đáp án hoặc vi phạm điều kiện bằng missing, ghi lý do ở nhật ký. Chạy finish rồi report để đối chiếu báo cáo từ rows.json và các bản đã khóa. Giữ riêng bản gốc. Chỉ chia sẻ kết quả tổng hợp nếu nhóm nhỏ có nguy cơ bị nhận ra.',
   ].join('\n\n') + '\n';
 
 function create(dir: string, config: Assignment) {
@@ -232,6 +235,7 @@ function create(dir: string, config: Assignment) {
   if (!lstatSync(dir).isDirectory() || readdirSync(dir).length)
     throw Error('Use an empty local folder');
   write(dir, 'assignment.json', a);
+  write(dir, 'audit.json', { withdrawals: 0, deviations: 0 });
   write(dir, 'registered.json', { digest: hash(a) });
   write(dir, 'HUONG-DAN.md', guide);
   cards(dir, plan, 'online');
@@ -265,7 +269,7 @@ function collect<T extends { id: string }>(ids: string[], rows: T[]) {
     throw Error('Invalid participant order');
   return rows;
 }
-async function propose(v: PilotRow['verify']) {
+async function propose(v: PilotRow['verify'], index: number) {
   const profile = buildSkillProfile(
     (['reading', 'speaking'] as const).map((skill) => ({
       id: randomUUID(),
@@ -279,10 +283,19 @@ async function propose(v: PilotRow['verify']) {
   return recommendation.parse({
     lesson: rec.task_id,
     material: material?.task_id,
-    teacher: rec.task_id === 'warm-up' ? 'none' : rec.skill === 'reading' ? 'R' : 'S',
+    teacher:
+      rec.task_id === 'warm-up'
+        ? 'none'
+        : (roster.find(
+            (t) => t.skill === rec.skill && t.hours.some((h) => h === requestedHour(index)),
+          )?.id ?? 'none'),
   });
 }
 
+function snapshotTime(dir: string, file: string, creating: boolean) {
+  if (creating && !existsSync(join(dir, file))) return new Date().toISOString();
+  return z.object({ sealedAt: z.iso.datetime() }).parse(read(dir, file)).sealedAt;
+}
 function freeze(dir: string, file: string, data: unknown, now: boolean) {
   if (now) write(dir, file, data);
   else check(dir, file, data);
@@ -357,27 +370,36 @@ export async function advance(dir: string, step: Stage) {
   });
   const first = blind(a, entries);
   if (step === 'blind-before') return openVoting(dir, 'before', first);
-  const before = readVotes(dir, 'before', a, first).map((v) => seal(v));
-  freeze(dir, 'sealed-before.json', before, step === 'seal-before');
+  const firstTime = snapshotTime(dir, 'sealed-before.json', step === 'seal-before');
+  const before = readVotes(dir, 'before', a, first).map((v) => seal(v, firstTime));
+  freeze(dir, 'sealed-before.json', { sealedAt: firstTime, before }, step === 'seal-before');
   if (step === 'seal-before') return openRound(dir, plan, 'verify');
 
   const verify = round(dir, a.ids, 'verify');
   const second = blind(a, entries, verify);
   if (step === 'blind-after') return openVoting(dir, 'after', second);
   const recommendations = await Promise.all(verify.map(propose));
+  const secondTime = snapshotTime(dir, 'sealed-after.json', step === 'seal-after');
+  if (Date.parse(secondTime) < Date.parse(firstTime)) throw Error('Inconsistent clock');
   const after = readVotes(dir, 'after', a, second).map((v, i) =>
-    seal(v, {
+    seal(v, secondTime, {
       verify: at(verify, Math.floor(i / 2)),
       recommendation: at(recommendations, Math.floor(i / 2)),
     }),
   );
-  freeze(dir, 'sealed-after.json', { after, recommendations }, step === 'seal-after');
+  freeze(
+    dir,
+    'sealed-after.json',
+    { sealedAt: secondTime, after, recommendations },
+    step === 'seal-after',
+  );
   if (step === 'seal-after') return openRound(dir, plan, 'reference');
 
   const reference = round(dir, a.ids, 'reference');
   freeze(dir, 'sealed-reference.json', reference, step === 'transfer');
   if (step === 'transfer') return openRound(dir, plan, 'transfer');
   const last = collect(a.ids, z.array(assisted).parse(read(dir, 'transfer.json')));
+  const counts = audit.parse(read(dir, 'audit.json'));
   const rows = plan.map((person, i) => {
     const condition = (c: Condition) => {
       const index = i * 2 + (c === 'C0' ? 0 : 1);
@@ -386,6 +408,7 @@ export async function advance(dir: string, step: Stage) {
     const { reading, speaking, help } = at(last, i);
     return {
       protocol: a.protocol,
+      audit: counts,
       person,
       C0: condition('C0'),
       C1: condition('C1'),
