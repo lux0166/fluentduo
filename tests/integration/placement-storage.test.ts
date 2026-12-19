@@ -39,7 +39,7 @@ function submission(studentId: string) {
   };
 }
 
-async function lessonFixture() {
+async function lessonFixture(source: 'bank' | 'direct' = 'direct') {
   const student = await ctx.actor('student');
   const teacher = await ctx.actor('teacher');
   const course = randomUUID(),
@@ -65,11 +65,13 @@ async function lessonFixture() {
      VALUES($1,$2,$3,'2026-12-07T09:00:00Z')`,
     [lesson, enrollment, availability],
   );
-  const attemptId = randomUUID();
-  await ctx.db.query(
-    "INSERT INTO placement_attempts(id,student_id,source) VALUES($1,$2,'direct')",
-    [attemptId, student.id],
-  );
+  const attemptId = source === 'bank' ? await openAttempt(student.id) : randomUUID();
+  if (source === 'direct') {
+    await ctx.db.query(
+      "INSERT INTO placement_attempts(id,student_id,source) VALUES($1,$2,'direct')",
+      [attemptId, student.id],
+    );
+  }
   const observation: PlacementObservation = {
     attemptId,
     teacherId: teacher.id,
@@ -303,6 +305,100 @@ test('separateRatingSlots: retain A and B per condition, phase and revision, rej
     );
   await decide();
   await assert.rejects(decide(), { code: '23505' });
+});
+
+test('one lesson cannot mix evidence across two attempts for the same student', async () => {
+  const { student, observation, lesson } = await lessonFixture('bank');
+  await ctx.db.transaction((tx) =>
+    saveSubmission(tx, observation.attemptId, 0, submission(student.id)),
+  );
+  await ctx.db.transaction((tx) =>
+    appendObservation(tx, lesson, { ...observation, expectedRevision: 1 }),
+  );
+  const next = await openAttempt(student.id);
+  await assert.rejects(
+    ctx.db.transaction((tx) => appendObservation(tx, lesson, { ...observation, attemptId: next })),
+    { status: 409 },
+  );
+  await assert.rejects(
+    ctx.db.query(
+      `INSERT INTO placement_observations(attempt_id,lesson_id,teacher_id,skill,task_version,phase,result,support,revision)
+     VALUES ($1,$2,$3,'reading','v1','independent','{}','[]',1)`,
+      [next, lesson, observation.teacherId],
+    ),
+    { code: '23P01' },
+  );
+});
+
+test('a new lesson cannot attach to a superseded online attempt', async () => {
+  const { student, observation, lesson } = await lessonFixture('bank');
+  await ctx.db.transaction((tx) =>
+    saveSubmission(tx, observation.attemptId, 0, submission(student.id)),
+  );
+  const next = await openAttempt(student.id);
+  await ctx.fixtures.query('INSERT INTO first_conversation_sessions(student_id) VALUES($1)', [
+    student.id,
+  ]);
+  await ctx.fixtures.query(
+    'INSERT INTO first_conversation_assessments(student_id,active_attempt_id) VALUES($1,$2)',
+    [student.id, next],
+  );
+  await assert.rejects(
+    ctx.db.transaction((tx) =>
+      appendObservation(tx, lesson, { ...observation, expectedRevision: 1 }),
+    ),
+    { status: 409 },
+  );
+  assert.equal(
+    await ctx.db.transaction((tx) =>
+      appendObservation(tx, lesson, { ...observation, attemptId: next }),
+    ),
+    1,
+  );
+});
+
+test('corrections must keep the lesson, skill, phase and task, with one successor per observation', async () => {
+  const { observation, lesson } = await lessonFixture();
+  await ctx.db.transaction((tx) => appendObservation(tx, lesson, observation));
+  const {
+    rows: [first],
+  } = await ctx.db.query<{ id: string }>(
+    'SELECT id FROM placement_observations WHERE attempt_id=$1',
+    [observation.attemptId],
+  );
+  assert.ok(first);
+  const correction = { ...observation, replacesId: first.id, expectedRevision: 1 };
+  for (const changes of [
+    { skill: 'speaking' },
+    { phase: 'transfer' },
+    { taskVersion: 'different' },
+  ] as const) {
+    await assert.rejects(
+      ctx.db.transaction((tx) => appendObservation(tx, lesson, { ...correction, ...changes })),
+      { status: 409 },
+    );
+  }
+  const otherLesson = randomUUID(),
+    slot = randomUUID();
+  await ctx.fixtures.query(
+    "INSERT INTO teacher_availabilities(id,teacher_id,starts_at,ends_at) VALUES($1,$2,'2026-12-09T09:00:00Z','2026-12-09T10:00:00Z')",
+    [slot, observation.teacherId],
+  );
+  await ctx.fixtures.query(
+    "INSERT INTO lessons(id,enrollment_id,availability_id,starts_at) SELECT $1,enrollment_id,$2,'2026-12-09T09:00:00Z' FROM lessons WHERE id=$3",
+    [otherLesson, slot, lesson],
+  );
+  await assert.rejects(
+    ctx.db.transaction((tx) => appendObservation(tx, otherLesson, correction)),
+    { status: 409 },
+  );
+  assert.equal(await ctx.db.transaction((tx) => appendObservation(tx, lesson, correction)), 2);
+  await assert.rejects(
+    ctx.db.transaction((tx) =>
+      appendObservation(tx, lesson, { ...correction, expectedRevision: 2 }),
+    ),
+    { status: 409 },
+  );
 });
 
 test('review can confirm the current evidence once and late changes cannot overwrite it', async () => {

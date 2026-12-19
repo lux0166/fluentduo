@@ -1,3 +1,4 @@
+import { DatabaseError } from 'pg';
 import type { Transaction } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import type { TaskScore } from './placement-task.policy';
@@ -99,6 +100,13 @@ export interface PlacementObservation {
   replacesId?: string;
 }
 
+const observationConflicts = new Set([
+  'placement_lesson_attempt',
+  'placement_current_attempt',
+  'placement_correction_scope',
+  'placement_one_correction',
+]);
+
 export async function appendObservation(
   tx: Transaction,
   lessonId: string,
@@ -123,23 +131,30 @@ export async function appendObservation(
   );
   checkVersion(attempt.revision, expectedRevision);
   const revision = attempt.revision + 1;
-  await tx.query(
-    `INSERT INTO placement_observations
+  try {
+    await tx.query(
+      `INSERT INTO placement_observations
        (attempt_id,lesson_id,teacher_id,skill,task_version,phase,result,support,revision,replaces_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [
-      attemptId,
-      lessonId,
-      teacherId,
-      observation.skill,
-      observation.taskVersion,
-      observation.phase,
-      JSON.stringify(observation.result),
-      JSON.stringify(observation.support),
-      revision,
-      observation.replacesId ?? null,
-    ],
-  );
+      [
+        attemptId,
+        lessonId,
+        teacherId,
+        observation.skill,
+        observation.taskVersion,
+        observation.phase,
+        JSON.stringify(observation.result),
+        JSON.stringify(observation.support),
+        revision,
+        observation.replacesId ?? null,
+      ],
+    );
+  } catch (error) {
+    if (error instanceof DatabaseError && observationConflicts.has(error.constraint ?? '')) {
+      throw new AppError(409, 'VERSION_CONFLICT');
+    }
+    throw error;
+  }
   await tx.query('UPDATE placement_attempts SET revision=$2 WHERE id=$1', [attemptId, revision]);
   return revision;
 }
