@@ -1411,6 +1411,13 @@ test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot a
   await expect(retry).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoOverflowAtViewports(page, [390, 320]);
+  if (process.env.PLACEMENT_SCREENSHOTS) {
+    await page.getByText('Đã nhận bài viết, đang chờ chấm').scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: process.env.PLACEMENT_SCREENSHOTS + '/writing-pending.png',
+      animations: 'disabled',
+    });
+  }
   grading = 'retryable';
   await expect(retry).toBeVisible({ timeout: 9000 });
   await retry.click();

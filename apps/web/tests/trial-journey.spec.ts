@@ -2332,8 +2332,10 @@ test('studentCanBookDirect with provisional roadmap keeps trial and paid routes 
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
   await page.goto('/student/de-xuat');
-  await expect(page.getByText(/buổi chính thức đầu tiên/)).toBeVisible();
   await expect(page.getByTestId('trial-sticky-open-popup')).toBeEnabled();
+  const guidance = page.getByText(/buổi chính thức đầu tiên/);
+  if (process.env.PLACEMENT_TEST_BUILD === 'true') await expect(guidance).toBeVisible();
+  else await expect(guidance).toHaveCount(0);
   const link = page.getByRole('link', { name: 'Xem gói & học phí' });
   await expect(link).toHaveAttribute('href', /khoa-hoc\?goi=/);
   await link.click();

@@ -35,13 +35,19 @@ const predictions = { pass: 'Đạt', fail: 'Chưa đạt', insufficient: 'Chưa
 type Task = TeacherPlacement['tasks'][number];
 type Save = (body: PlacementObservation | PlacementDecision) => void;
 
-function ProgressTable({ profile }: { profile: TeacherPlacement['skill_profile'] }) {
+function ProgressTable({
+  profile,
+  showMissing,
+}: {
+  profile: TeacherPlacement['skill_profile'];
+  showMissing: boolean;
+}) {
   return (
     <table className="w-full table-fixed text-left text-sm tabular-nums">
       <caption className="sr-only">Số chi tiết đúng trong từng nhiệm vụ</caption>
       <thead className="text-xs text-muted-foreground">
         <tr>
-          <th className="w-1/2 py-2 font-medium" scope="col">
+          <th className="w-2/5 py-2 font-medium" scope="col">
             Nhiệm vụ
           </th>
           {skills.map((skill) => (
@@ -59,20 +65,36 @@ function ProgressTable({ profile }: { profile: TeacherPlacement['skill_profile']
             </th>
             {skills.map((skill) => {
               const result = profile[skill]?.[phase];
+              const missing =
+                showMissing && result?.completed === false
+                  ? (['day', 'time'] as const)
+                      .filter((field) => result.missedRequired.includes(field))
+                      .map((field) => fields[field].toLowerCase())
+                  : [];
               return (
-                <td key={skill} className="text-center">
+                <td key={skill} className="py-2 text-center">
                   {!result ? (
                     <span aria-label="Chưa ghi nhận">—</span>
                   ) : result.completed == null ? (
                     'Sự cố'
                   ) : (
-                    <span className="inline-flex flex-wrap items-center justify-center gap-1">
-                      {result.completed ? (
-                        <IconCircleCheck size={16} className="text-primary" aria-label="Đạt" />
-                      ) : (
-                        <IconAlertCircle size={16} aria-label="Chưa đạt" />
+                    <span className="inline-flex flex-col items-center gap-1">
+                      <span className="inline-flex items-center gap-1">
+                        {result.completed ? (
+                          <IconCircleCheck size={16} className="text-primary" aria-hidden="true" />
+                        ) : (
+                          <IconAlertCircle size={16} aria-hidden="true" />
+                        )}
+                        {result.correct}/{result.total}
+                      </span>
+                      <span className="text-xs font-medium">
+                        {result.completed ? 'Đạt' : 'Chưa đạt'}
+                      </span>
+                      {missing.length > 0 && (
+                        <span className="text-xs text-muted-foreground">
+                          Thiếu {missing.join(', ')}
+                        </span>
                       )}
-                      {result.correct}/{result.total}
                     </span>
                   )}
                 </td>
@@ -88,7 +110,7 @@ function ProgressTable({ profile }: { profile: TeacherPlacement['skill_profile']
 function Advice({ data }: { data: TeacherPlacement }) {
   const rec = data.recommendation;
   const reviews = data.reviews ?? [];
-  const online = data.online;
+  const online = data.source === 'direct' ? undefined : data.online;
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-4">
       {online && (
@@ -429,6 +451,10 @@ export function PlacementVerificationPanel({
         reload();
       },
       (error) => {
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          reload();
+          return '';
+        }
         if (error instanceof ApiError && error.status === 409) {
           reload();
           return 'Phiếu đã thay đổi. Kiểm tra bản mới trước khi nhập lại.';
@@ -500,7 +526,7 @@ export function PlacementVerificationPanel({
         </p>
       )}
       {(teacher || confirmed) && data.skill_profile && (
-        <ProgressTable profile={data.skill_profile} />
+        <ProgressTable profile={data.skill_profile} showMissing={!!teacher} />
       )}
       {teacher &&
         (verificationOpen || confirmed ? (

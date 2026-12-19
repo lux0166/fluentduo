@@ -13,8 +13,20 @@ async function capture(page: Page, name: string) {
   const dir = process.env.PLACEMENT_SCREENSHOTS;
   if (dir) {
     await page.evaluate(() => document.fonts.ready);
+    const original = page.viewportSize();
     const target = name === 'pilot-off' ? page : panel(page);
+    if (original && name === 'teacher-mobile') {
+      // Keep the phone width and fit the full form between the fixed header and dock.
+      await page.setViewportSize({
+        width: original.width,
+        height: Math.ceil(await panel(page).evaluate((el) => el.scrollHeight)) + 260,
+      });
+      await panel(page).evaluate((el) =>
+        el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+      );
+    }
     await target.screenshot({ path: join(dir, name + '.png'), animations: 'disabled' });
+    if (original && name === 'teacher-mobile') await page.setViewportSize(original);
   }
 }
 async function classroom(
@@ -101,7 +113,14 @@ async function classroom(
         skills.map((skill) => [
           skill,
           Object.fromEntries(
-            state.saved.filter((x) => x.skill === skill).map((x) => [x.phase, score]),
+            state.saved
+              .filter((x) => x.skill === skill)
+              .map((x) => [
+                x.phase,
+                skill === 'reading' && source === 'direct'
+                  ? { ...score, completed: false, missedRequired: ['time'] }
+                  : score,
+              ]),
           ),
         ]),
       );
@@ -165,6 +184,7 @@ async function classroom(
       const body = req.postDataJSON();
       expect(req.headers()['idempotency-key']).toBeTruthy();
       state.posts.push(body);
+      if (state.code !== 200) return reply({ code: 'NOT_FOUND' }, state.code);
       if (state.conflict) {
         state.conflict = false;
         state.revision++;
@@ -255,6 +275,9 @@ test('direct entry requires transfer and advisory states never prevent requestin
     await open();
     const box = panel(page);
     await expect(box).toContainText(label);
+    await expect(box.getByRole('table')).toContainText('Chưa đạt');
+    await expect(box.getByRole('table')).toContainText('Thiếu giờ họp');
+    await expect(box).not.toContainText('30/30');
     await expect(box.getByRole('button', { name: 'Xác nhận kết quả' })).toBeDisabled();
     await expect(box).toContainText('Tình huống mới');
     expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -338,4 +361,16 @@ test('a missing revision blocks writes and a direct learner can start without an
     phase: 'assisted',
     support: ['Đọc dòng cuối.'],
   });
+});
+
+test('lost access hides teacher data after a rejected save', async ({ page }) => {
+  const { open, state } = await classroom(page, 'teacher');
+  await open();
+  const box = panel(page);
+  await box.getByLabel('Ngày họp').fill('Monday');
+  state.code = 403;
+  await box.getByRole('button', { name: 'Lưu quan sát' }).click();
+  await expect.poll(() => state.posts.length).toBe(1);
+  await expect(box).toHaveCount(0);
+  await expect(page.getByText('The meeting has moved', { exact: false })).toHaveCount(0);
 });

@@ -2240,12 +2240,12 @@ export function placementTopic(topics?: readonly string[]) {
 }
 export function placementRoadmapStep(roadmap?: PceRoadmapResponse | null) {
   const framework = roadmap?.framework;
-  if (!framework) return null;
+  if (!framework || !placementUiEnabled) return null;
   const outline = extractFrameworkRoadmap(framework)?.module_outlines?.find(
     (item) => item.module_index === 1,
   );
   // Existing roadmaps can have a generic warm-up. Require the matching profile evidence too.
-  const topic = outline?.topics?.find((item) => placementReasons.has(item));
+  const topic = placementTopic(outline?.topics);
   if (!topic || !extractFrameworkProfile(framework)?.weak_topics?.includes(topic)) return null;
   const provisional = topic === 'warm-up';
   if (!provisional && framework.status !== 'active') return null;
