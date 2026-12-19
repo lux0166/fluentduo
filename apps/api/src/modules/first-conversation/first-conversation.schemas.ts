@@ -1,3 +1,4 @@
+import type { Transaction } from '../../shared/database/database';
 import { z } from 'zod';
 import { version } from '../../bootstrap/input';
 import { assessmentMode } from './assessment.schemas';
@@ -198,7 +199,12 @@ export const PCE_STAGE1_TRIGGER = Symbol('PCE_STAGE1_TRIGGER');
 export interface Stage1FrameworkTrigger {
   generateStage1Framework(
     studentId: string,
-    options?: { trigger?: string; forceRefresh?: boolean; upgradeFallbackOnly?: boolean },
+    options?: {
+      trigger?: string;
+      forceRefresh?: boolean;
+      upgradeFallbackOnly?: boolean;
+      placementCommit?: (tx: Transaction) => Promise<void>;
+    },
   ): Promise<{
     framework_id: string;
     status: string;

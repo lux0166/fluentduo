@@ -138849,6 +138849,16 @@
                     "form_version": {
                       "type": "string"
                     },
+                    "grading_state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "running",
+                        "retryable",
+                        "scored",
+                        "not_applicable"
+                      ]
+                    },
                     "writing_state": {
                       "type": "string",
                       "enum": [
@@ -141462,6 +141472,16 @@
                     },
                     "form_version": {
                       "type": "string"
+                    },
+                    "grading_state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "running",
+                        "retryable",
+                        "scored",
+                        "not_applicable"
+                      ]
                     },
                     "writing_state": {
                       "type": "string",

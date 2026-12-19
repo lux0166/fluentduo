@@ -225,7 +225,7 @@ export class CurriculumPlannerService
 
   async generateStage1Framework(
     studentId: string,
-    options: { trigger?: string; forceRefresh?: boolean; upgradeFallbackOnly?: boolean } = {},
+    options: NonNullable<Parameters<Stage1FrameworkTrigger['generateStage1Framework']>[1]> = {},
   ): Promise<Stage1GenerationResult> {
     let existingForUpgrade: Awaited<
       ReturnType<PceRepository['findLatestFrameworkForStudent']>
@@ -275,7 +275,7 @@ export class CurriculumPlannerService
 
     let verifiedMaterials: RankedContentCandidate[] = [];
     try {
-      if (typeof this.retriever?.retrieveForObjective === 'function') {
+      if (!options.placementCommit && typeof this.retriever?.retrieveForObjective === 'function') {
         const previewRetrieval = await this.retriever.retrieveForObjective({
           target_cefr: profile.target_cefr,
           skills: profile.goal_synthesis.focus_skills,
@@ -289,7 +289,8 @@ export class CurriculumPlannerService
       verifiedMaterials = [];
     }
 
-    const allowLiveAi = await this.isAiConsentAllowed(studentId, null);
+    const allowLiveAi =
+      !options.placementCommit && (await this.isAiConsentAllowed(studentId, null));
     const generated = await this.generator.generateStage1Roadmap({
       profile,
       envelopes,
@@ -314,6 +315,8 @@ export class CurriculumPlannerService
     }
 
     const saved = await this.db.transaction(async (tx) => {
+      // Fence and consume the lease in the same transaction as the preview.
+      await options.placementCommit?.(tx);
       const persisted = await this.repo.upsertStage1Framework(tx, {
         studentId,
         sourceAssessmentId: bundle.sourceAssessmentId,

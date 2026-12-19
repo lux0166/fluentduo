@@ -7,6 +7,7 @@ import type { SqlClient, Transaction } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { PLACEHOLDER_STUDENT_MOTIVATIONS } from '../admissions/admissions.schemas';
+import { enqueuePlacement, workerEnabled } from './placement-queue';
 import { AiPlacementGeneratorService } from './ai-assessment.generator';
 import { applyQuickEvidence, type QuickEvidence } from './assessment.policy';
 import { FirstConversationAssessmentService } from './assessment.service';
@@ -46,6 +47,7 @@ type SessionRow = {
   version: number;
   goal_hint: string | null;
   assessment_consent: boolean;
+  active_attempt_id?: string | null;
   assessment_mode?: OnboardingAssessmentMode;
   policy_skip_reason?: string | null;
   ai_profile_summary?: AiProfileSummary | null;
@@ -264,7 +266,7 @@ export class FirstConversationService {
     const result = await sql.query<SessionRow>(
       `SELECT s.step,s.offer_pending,s.answers,s.proposal,s.version,
          s.assessment_mode,s.policy_skip_reason,s.ai_profile_summary,
-         q.consent_at IS NOT NULL AS assessment_consent,
+         q.consent_at IS NOT NULL AS assessment_consent,q.active_attempt_id,
          CASE
            WHEN s.answers ? 'scenario'
              OR a.motivation IS NULL
@@ -448,6 +450,10 @@ export class FirstConversationService {
             trigger: 'first_conversation:complete_retry',
             upgradeFallbackOnly: true,
           };
+        }
+        if (stage1TriggerOptions && current.active_attempt_id && workerEnabled(this.config)) {
+          await enqueuePlacement(tx, current.active_attempt_id);
+          stage1TriggerOptions = null;
         }
         return { status: 204, body: null };
       },

@@ -289,6 +289,7 @@ export const assessmentOutput = z.strictObject({
   attempt_id: z.uuid().optional(),
   exam_source: z.enum(['ai', 'bank']).optional(),
   form_version: z.string().optional(),
+  grading_state: z.enum(['pending', 'running', 'retryable', 'scored', 'not_applicable']).optional(),
   writing_state: z.enum(['not_attempted', 'insufficient', 'pending_ai_retry', 'scored']).optional(),
   speaking_mode: z.enum(['live', 'fixture', 'unavailable']),
   listening: legacyListeningSchema.nullable(),

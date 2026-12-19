@@ -42698,6 +42698,8 @@ export interface operations {
                         exam_source?: "ai" | "bank";
                         form_version?: string;
                         /** @enum {string} */
+                        grading_state?: "pending" | "running" | "retryable" | "scored" | "not_applicable";
+                        /** @enum {string} */
                         writing_state?: "not_attempted" | "insufficient" | "pending_ai_retry" | "scored";
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
@@ -43211,6 +43213,8 @@ export interface operations {
                         /** @enum {string} */
                         exam_source?: "ai" | "bank";
                         form_version?: string;
+                        /** @enum {string} */
+                        grading_state?: "pending" | "running" | "retryable" | "scored" | "not_applicable";
                         /** @enum {string} */
                         writing_state?: "not_attempted" | "insufficient" | "pending_ai_retry" | "scored";
                         /** @enum {string} */

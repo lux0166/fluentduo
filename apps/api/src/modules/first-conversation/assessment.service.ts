@@ -1,4 +1,5 @@
 import { resolveExam, snapshotHash, type ResolvedExam } from './placement-start.policy';
+import { enqueuePlacement, retryWriting, workerEnabled } from './placement-queue';
 import { saveSubmission } from './placement.repository';
 import { randomUUID } from 'node:crypto';
 import {
@@ -95,6 +96,7 @@ type Onboarding = {
 type Mode = AssessmentOutput['speaking_mode'];
 type AssessmentRow = {
   active_attempt_id: string | null;
+  grading_state: NonNullable<AssessmentOutput['grading_state']>;
   attempt_revision: number;
   exam_source: 'ai' | 'bank';
   form_version: string;
@@ -319,13 +321,21 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
     return (
       await sql.query<AssessmentRow>(
         `SELECT blueprint,version,evidence_revision,listening_answers,listening_result,
-              exam_snapshot,ai_exam_snapshot,ai_evaluation,writing_draft,writing_drafts,
-              responses,flagged_questions,diagnostic_result,started_at,a.submitted_at,
+              exam_snapshot,ai_exam_snapshot,ai_evaluation,writing_draft,a.writing_drafts,
+              a.responses,flagged_questions,diagnostic_result,started_at,a.submitted_at,
               consent_at IS NOT NULL AS consent,consent_mode,
               speaking_status,speaking_result,uploads,
-              a.active_attempt_id,p.revision AS attempt_revision,p.source AS exam_source,p.form_version
+              a.active_attempt_id,p.revision AS attempt_revision,p.source AS exam_source,p.form_version,
+              CASE WHEN a.writing_status='scored' THEN 'scored'
+                   WHEN j.state='running' AND j.lease_until>now() THEN 'running'
+                   WHEN j.state='pending' THEN 'pending'
+                   WHEN j.state IN ('running','retryable','failed') THEN 'retryable'
+                   ELSE 'not_applicable' END AS grading_state
        FROM first_conversation_assessments a
        LEFT JOIN placement_attempts p ON p.id=a.active_attempt_id AND p.student_id=a.student_id
+       LEFT JOIN placement_submissions ps ON ps.attempt_id=p.id
+       LEFT JOIN placement_jobs j ON j.attempt_id=ps.attempt_id AND j.input_revision=ps.input_revision
+           AND j.kind='grade_writing' AND j.rater_slot='system'
        WHERE a.student_id=$1${lock ? ' FOR UPDATE OF a' : ''}`,
         [studentId],
       )
@@ -469,6 +479,7 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       ...(row?.active_attempt_id
         ? {
             attempt_id: row.active_attempt_id,
+            grading_state: row.grading_state,
             exam_source: row.exam_source,
             form_version: row.form_version,
             ...(row.ai_evaluation ? { writing_state: row.ai_evaluation.writing.status } : {}),
@@ -653,7 +664,6 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       checkVersion(existingPre.version, input.version);
       if (
         !isAiPlacementBlueprint(existingPre.blueprint) ||
-        existingPre.active_attempt_id ||
         !existingPre.submitted_at ||
         !existingPre.ai_exam_snapshot ||
         !existingPre.ai_evaluation ||
@@ -661,30 +671,32 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
       ) {
         throw new AppError(409, 'INVALID_STATE');
       }
-      if (!this.aiGenerator) {
-        throw new AppError(503, 'AI_ASSESSMENT_UNAVAILABLE');
-      }
-      const isV2 = existingPre.ai_exam_snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID;
-      const resolvedDrafts = normalizeWritingDrafts({
-        existingDraft: existingPre.writing_draft,
-        existingDrafts: existingPre.writing_drafts,
-        isV2,
-      });
-      const objective = scoreAiObjectiveAnswers(
-        existingPre.ai_exam_snapshot,
-        actor.id,
-        existingPre.responses ?? {},
-      );
-      preRetryAiEvaluation = await this.aiGenerator.gradeSubmission({
-        snapshot: existingPre.ai_exam_snapshot,
-        answers: parseOnboardingAnswers(preOnboarding.answers),
-        objective,
-        writingDraft: resolvedDrafts.combined,
-        writingDrafts: { task1: resolvedDrafts.task1, task2: resolvedDrafts.task2 },
-        elapsedSeconds: existingPre.ai_evaluation.elapsed_seconds,
-      });
-      if (preRetryAiEvaluation.provenance === 'objective_only_fallback') {
-        throw new AppError(503, 'AI_ASSESSMENT_UNAVAILABLE');
+      if (!existingPre.active_attempt_id) {
+        if (!this.aiGenerator) {
+          throw new AppError(503, 'AI_ASSESSMENT_UNAVAILABLE');
+        }
+        const isV2 = existingPre.ai_exam_snapshot.version === AI_PLACEMENT_V2_BLUEPRINT_ID;
+        const resolvedDrafts = normalizeWritingDrafts({
+          existingDraft: existingPre.writing_draft,
+          existingDrafts: existingPre.writing_drafts,
+          isV2,
+        });
+        const objective = scoreAiObjectiveAnswers(
+          existingPre.ai_exam_snapshot,
+          actor.id,
+          existingPre.responses ?? {},
+        );
+        preRetryAiEvaluation = await this.aiGenerator.gradeSubmission({
+          snapshot: existingPre.ai_exam_snapshot,
+          answers: parseOnboardingAnswers(preOnboarding.answers),
+          objective,
+          writingDraft: resolvedDrafts.combined,
+          writingDrafts: { task1: resolvedDrafts.task1, task2: resolvedDrafts.task2 },
+          elapsedSeconds: existingPre.ai_evaluation.elapsed_seconds,
+        });
+        if (preRetryAiEvaluation.provenance === 'objective_only_fallback') {
+          throw new AppError(503, 'AI_ASSESSMENT_UNAVAILABLE');
+        }
       }
     }
 
@@ -1052,7 +1064,17 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
             ],
           );
           if (!row.active_attempt_id) submittedTrigger = 'submit_ai_assessment';
+          else if (workerEnabled(this.config)) await enqueuePlacement(tx, row.active_attempt_id);
         } else if (input.action === 'retry_ai_grading') {
+          if (row.active_attempt_id) {
+            if (
+              !workerEnabled(this.config) ||
+              row.ai_evaluation?.writing.status !== 'pending_ai_retry'
+            )
+              throw new AppError(409, 'INVALID_STATE');
+            await retryWriting(tx, row.active_attempt_id);
+            return { status: 204, body: null };
+          }
           if (
             !isAiPlacementBlueprint(row.blueprint) ||
             !row.submitted_at ||
