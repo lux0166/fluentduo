@@ -254,6 +254,9 @@ const envSchema = z
 
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
+    PLACEMENT_PILOT_ENABLED: booleanEnv('false'),
+    PLACEMENT_WORKER_ENABLED: booleanEnv('false'),
+    PLACEMENT_EVIDENCE_ENABLED: booleanEnv('false'),
     FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
     SIGNUP_EMAIL_TRANSPORT: z.enum(['disabled', 'resend', 'local']).default('disabled'),
     SIGNUP_EMAIL_FROM: emptyToUndefined(z.email().max(254).optional()),
