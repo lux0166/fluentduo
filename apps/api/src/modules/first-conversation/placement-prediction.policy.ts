@@ -40,14 +40,15 @@ export function combineRatings(a: PlacementRating | null, b: PlacementRating | n
     a.revision !== b.revision ||
     a.skill !== b.skill ||
     a.evidenceKind !== b.evidenceKind ||
-    (a.skill === 'speaking') !== (a.evidenceKind === 'spoken_transfer') ||
-    !isVerdict(a.prediction) ||
-    !isVerdict(b.prediction)
+    (a.skill === 'speaking') !== (a.evidenceKind === 'spoken_transfer')
   ) {
     return { status: 'insufficient', prediction: null, priorityMismatch: false };
   }
 
   const priorityMismatch = a.priority !== b.priority;
+  if (!isVerdict(a.prediction) || !isVerdict(b.prediction)) {
+    return { status: 'insufficient', prediction: null, priorityMismatch };
+  }
   return a.prediction === b.prediction
     ? { status: 'agreement', prediction: a.prediction, priorityMismatch }
     : { status: 'disagreement', prediction: null, priorityMismatch };

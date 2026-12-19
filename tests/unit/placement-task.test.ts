@@ -121,6 +121,14 @@ test('opposite verdicts and insufficient evidence require review, never a tie-br
   assert.equal(combineRatings(uncertain, { ...b, prediction: 'insufficient' }).prediction, null);
 });
 
+test('a rater can decline a verdict while still recommending a different priority', () => {
+  const uncertain = { ...b, prediction: 'insufficient', priority: 'reading' } as const;
+  const expected = { status: 'insufficient', prediction: null, priorityMismatch: true };
+  assert.deepEqual(combineRatings(a, uncertain), expected);
+  assert.deepEqual(combineRatings(uncertain, a), expected);
+  assert.equal(combineRatings(a, { ...uncertain, revision: 2 }).priorityMismatch, false);
+});
+
 test('a missing rater cannot turn one opinion into consensus', () => {
   for (const result of [
     combineRatings(null, b),
