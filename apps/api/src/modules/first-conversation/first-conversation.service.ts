@@ -314,7 +314,7 @@ export class FirstConversationService {
     );
     if (!eligible.rows[0]) return undefined;
     const defaultMode: OnboardingAssessmentMode =
-      this.aiGenerator && (await this.aiGenerator.isLiveAiAvailable()) ? 'ai_unique' : 'full';
+      this.aiGenerator && (await this.aiGenerator.canStartPlacement(true)) ? 'ai_unique' : 'full';
     await this.db.query(
       `INSERT INTO first_conversation_sessions(student_id, admission_id, assessment_mode)
        VALUES ($1, NULL, $2)
@@ -337,10 +337,10 @@ export class FirstConversationService {
     const assessmentEnabled = this.assessments.enabled();
     const inAssessmentStage =
       session.step === 'portrait' || session.step === 'proposal' || session.step === 'completed';
-    const aiPlacementStatus =
+    const aiPlacementAvailable =
       assessmentEnabled && inAssessmentStage && this.aiGenerator
-        ? await this.aiGenerator.isAiPlacementAvailable()
-        : { available: false, mode: 'unavailable' as const };
+        ? await this.aiGenerator.canStartPlacement()
+        : false;
     const assessment =
       assessmentEnabled && inAssessmentStage
         ? await this.assessments.evidence(this.db, actor.id)
@@ -359,7 +359,7 @@ export class FirstConversationService {
       assessment_consent: session.assessment_consent,
       guidance,
       assessment_enabled: assessmentEnabled,
-      ai_assessment_available: aiPlacementStatus.available,
+      ai_assessment_available: aiPlacementAvailable,
       assessment_revision: assessmentRevision,
       assessment_pending: assessment?.pending ?? false,
       assessment_mode: assessmentMode,
@@ -377,7 +377,7 @@ export class FirstConversationService {
     const liveAiDefault =
       this.aiGenerator &&
       (input.action === 'answer' || input.action === 'skip_context') &&
-      (await this.aiGenerator.isLiveAiAvailable());
+      (await this.aiGenerator.canStartPlacement(true));
     await this.idempotency.execute(
       actor,
       'student:first-conversation',

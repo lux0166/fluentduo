@@ -17,6 +17,8 @@ export interface PlacementSubmission {
   responses: Readonly<Record<string, string>>;
   writingDrafts: { task1: string; task2: string };
   objectiveResult: object;
+  /** Validated per task by the scoring policy, including minimum word count. */
+  writingEligible?: boolean;
 }
 
 /** Caller owns the transaction, including updates to the legacy assessment projection. */
@@ -77,7 +79,10 @@ export async function saveSubmission(
       WHERE id=$1`,
     [attemptId],
   );
-  if (payload.writingDrafts.task1.trim() || payload.writingDrafts.task2.trim()) {
+  if (
+    payload.writingEligible ??
+    (payload.writingDrafts.task1.trim() || payload.writingDrafts.task2.trim())
+  ) {
     await tx.query(
       `INSERT INTO placement_jobs (attempt_id, kind, input_revision, rater_slot)
        VALUES ($1,'grade_writing',$2,'system')`,

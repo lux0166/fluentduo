@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { AppConfig } from '../../shared/config/app-config';
+import { R2StorageService } from '../../shared/storage/r2-storage.service';
+import { readBank } from './placement-start.policy';
 import { AppError } from '../../shared/errors/app-error';
 import { AiProviderException, AiProviderRegistry } from '../ai/infrastructure/ai-provider';
 import {
@@ -902,7 +904,19 @@ export class AiPlacementGeneratorService {
     @Optional()
     @Inject(AI_PLACEMENT_GENERATOR_OPTIONS)
     private readonly options?: AiPlacementGeneratorOptions,
+    @Optional() @Inject(R2StorageService) private readonly storage?: R2StorageService,
   ) {}
+
+  bankExam() {
+    return readBank(this.config.env, this.storage);
+  }
+
+  async canStartPlacement(liveOnly = false): Promise<boolean> {
+    const available = liveOnly
+      ? await this.isLiveAiAvailable()
+      : (await this.isAiPlacementAvailable()).available;
+    return available || Boolean(await this.bankExam());
+  }
 
   async isLiveAiAvailable(): Promise<boolean> {
     try {
@@ -1026,6 +1040,7 @@ export class AiPlacementGeneratorService {
           });
         }
       } catch (error) {
+        if (error instanceof AppError) throw error;
         if (error instanceof AiProviderException) {
           if (error.code === 'AI_PROVIDER_TIMEOUT') {
             throw new AppError(504, 'AI_TIMEOUT');

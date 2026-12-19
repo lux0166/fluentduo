@@ -138834,6 +138834,30 @@
                     "ai_assessment_available": {
                       "type": "boolean"
                     },
+                    "attempt_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exam_source": {
+                      "type": "string",
+                      "enum": [
+                        "ai",
+                        "bank"
+                      ]
+                    },
+                    "form_version": {
+                      "type": "string"
+                    },
+                    "writing_state": {
+                      "type": "string",
+                      "enum": [
+                        "not_attempted",
+                        "insufficient",
+                        "pending_ai_retry",
+                        "scored"
+                      ]
+                    },
                     "speaking_mode": {
                       "type": "string",
                       "enum": [
@@ -139311,7 +139335,8 @@
                           "type": "string",
                           "enum": [
                             "ai_live",
-                            "fixture"
+                            "fixture",
+                            "bank"
                           ]
                         },
                         "model": {
@@ -141423,6 +141448,30 @@
                     "ai_assessment_available": {
                       "type": "boolean"
                     },
+                    "attempt_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exam_source": {
+                      "type": "string",
+                      "enum": [
+                        "ai",
+                        "bank"
+                      ]
+                    },
+                    "form_version": {
+                      "type": "string"
+                    },
+                    "writing_state": {
+                      "type": "string",
+                      "enum": [
+                        "not_attempted",
+                        "insufficient",
+                        "pending_ai_retry",
+                        "scored"
+                      ]
+                    },
                     "speaking_mode": {
                       "type": "string",
                       "enum": [
@@ -141900,7 +141949,8 @@
                           "type": "string",
                           "enum": [
                             "ai_live",
-                            "fixture"
+                            "fixture",
+                            "bank"
                           ]
                         },
                         "model": {

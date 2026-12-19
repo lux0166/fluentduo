@@ -962,7 +962,7 @@ export function validateGeneratedAiExamV2(
   meta: {
     generationId: string;
     generatedAt: string;
-    provenance: 'ai_live' | 'fixture';
+    provenance: AiExamSnapshotV2['provenance'];
     provider: string;
     model: string;
     themeKey: string;

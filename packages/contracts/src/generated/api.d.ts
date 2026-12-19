@@ -42692,6 +42692,13 @@ export interface operations {
                         /** @enum {string} */
                         blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1" | "ai-placement-v1" | "ai-placement-v2";
                         ai_assessment_available: boolean;
+                        /** Format: uuid */
+                        attempt_id?: string;
+                        /** @enum {string} */
+                        exam_source?: "ai" | "bank";
+                        form_version?: string;
+                        /** @enum {string} */
+                        writing_state?: "not_attempted" | "insufficient" | "pending_ai_retry" | "scored";
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
                         listening: {
@@ -42770,7 +42777,7 @@ export interface operations {
                             generation_id: string;
                             generated_at: string;
                             /** @enum {string} */
-                            provenance: "ai_live" | "fixture";
+                            provenance: "ai_live" | "fixture" | "bank";
                             model: string;
                             theme_label: string;
                             recommended_minutes: number;
@@ -43199,6 +43206,13 @@ export interface operations {
                         /** @enum {string} */
                         blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1" | "ai-placement-v1" | "ai-placement-v2";
                         ai_assessment_available: boolean;
+                        /** Format: uuid */
+                        attempt_id?: string;
+                        /** @enum {string} */
+                        exam_source?: "ai" | "bank";
+                        form_version?: string;
+                        /** @enum {string} */
+                        writing_state?: "not_attempted" | "insufficient" | "pending_ai_retry" | "scored";
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
                         listening: {
@@ -43277,7 +43291,7 @@ export interface operations {
                             generation_id: string;
                             generated_at: string;
                             /** @enum {string} */
-                            provenance: "ai_live" | "fixture";
+                            provenance: "ai_live" | "fixture" | "bank";
                             model: string;
                             theme_label: string;
                             recommended_minutes: number;

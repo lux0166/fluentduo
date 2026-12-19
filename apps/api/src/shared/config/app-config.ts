@@ -255,6 +255,12 @@ const envSchema = z
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
     PLACEMENT_PILOT_ENABLED: booleanEnv('false'),
+    PLACEMENT_BANK_SHA256: emptyToUndefined(
+      z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    ),
     PLACEMENT_WORKER_ENABLED: booleanEnv('false'),
     PLACEMENT_EVIDENCE_ENABLED: booleanEnv('false'),
     FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
