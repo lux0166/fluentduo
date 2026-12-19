@@ -10,7 +10,7 @@ import { Database, type SqlClient, type Transaction } from '../../shared/databas
 import { aiEvaluationResultSchema, type AiEvaluationResult } from './ai-assessment.types';
 import { PCE_STAGE1_TRIGGER, type Stage1FrameworkTrigger } from './first-conversation.schemas';
 import { combineRatings, type PlacementRating } from './placement-prediction.policy';
-import { enqueuePlacement, workerEnabled } from './placement-queue';
+import { eligibleEvidence, enqueuePlacement, workerEnabled } from './placement-queue';
 import {
   PlacementSimulators,
   readingEvidence,
@@ -166,12 +166,11 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  JOIN placement_submissions s ON s.attempt_id=p.id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id AND a.student_id=p.student_id
  WHERE j.kind=$1 AND ($2::uuid IS NULL OR p.id=$2)
- AND p.state='submitted' AND p.revision=s.input_revision+1
+ AND p.state='submitted' AND ${eligibleEvidence('j.kind')}
  AND a.submitted_at IS NOT NULL AND a.ai_exam_snapshot=s.form_snapshot
  AND j.input_revision=CASE WHEN j.kind='stage1_preview' THEN a.evidence_revision ELSE s.input_revision END
  AND ((j.kind='rate_reading_before' AND j.rater_slot IN ('A','B')) OR (j.kind<>'rate_reading_before' AND j.rater_slot='system'))
  AND (j.kind<>'grade_writing' OR a.ai_evaluation#>>'{writing,status}'='pending_ai_retry')
- AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
  AND j.tries<4 AND ((j.state IN ('pending','retryable') AND j.run_after<=now())
       OR (j.state='running' AND j.lease_until+${retryDelay}<=now()))
  ORDER BY j.run_after,j.attempt_id,j.rater_slot LIMIT 1 FOR UPDATE OF j SKIP LOCKED
@@ -268,7 +267,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  SELECT a.ai_evaluation FROM first_conversation_assessments a
  JOIN placement_attempts p ON p.id=a.active_attempt_id AND p.student_id=a.student_id
  JOIN placement_submissions s ON s.attempt_id=p.id
- WHERE p.id=$1 AND p.student_id=$2 AND p.state='submitted' AND p.revision=$3 AND p.revision=s.input_revision+1
+ WHERE p.id=$1 AND p.student_id=$2 AND p.state='submitted' AND (p.revision=$3 OR ($5='grade_writing' AND p.revision>$3)) AND ${eligibleEvidence('$5')}
  AND p.snapshot_hash=$4 AND a.ai_exam_snapshot=s.form_snapshot
  AND CASE WHEN $5='stage1_preview' THEN a.evidence_revision ELSE s.input_revision END=$6
  AND ($5<>'grade_writing' OR a.ai_evaluation#>>'{writing,status}'='pending_ai_retry')
@@ -286,7 +285,8 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     if (!row) return null;
     const lease = await tx.query(
       `SELECT 1 FROM placement_jobs WHERE ${leaseIdentity}
- AND NOT EXISTS(SELECT 1 FROM placement_decisions WHERE attempt_id=$1 AND status='confirmed')
+ AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=$1 AND d.status='confirmed'
+   AND (kind<>'grade_writing' OR d.recommendation->>'scope' IS DISTINCT FROM 'reading_speaking'))
  FOR UPDATE`,
       key(job),
     );

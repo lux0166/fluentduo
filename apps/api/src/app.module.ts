@@ -87,6 +87,8 @@ import { PlacementSimulators } from './modules/first-conversation/placement-simu
 import { AiPlacementGeneratorService } from './modules/first-conversation/ai-assessment.generator';
 import { FirstConversationController } from './modules/first-conversation/first-conversation.controller';
 import { FirstConversationService } from './modules/first-conversation/first-conversation.service';
+import { PlacementVerificationController } from './modules/first-conversation/placement-verification.controller';
+import { PlacementVerificationService } from './modules/first-conversation/placement-verification.service';
 import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
 import { FirstConversationAssessmentService } from './modules/first-conversation/assessment.service';
 import { BroadcastsController } from './modules/admin/broadcasts.controller';
@@ -132,6 +134,7 @@ export class AppModule {
         AdmissionsController,
         FirstConversationController,
         FirstConversationAssessmentController,
+        PlacementVerificationController,
         DashboardController,
         FinancialAnalyticsController,
         PlatformSettingsController,
@@ -202,6 +205,7 @@ export class AppModule {
         PlacementJobsService,
         FirstConversationService,
         FirstConversationAssessmentService,
+        PlacementVerificationService,
         DashboardService,
         FinancialAnalyticsService,
         PlatformSettingsService,

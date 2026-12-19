@@ -37,6 +37,18 @@ export async function enqueuePlacement(sql: SqlClient, attemptId?: string) {
   );
 }
 
+// A classroom observation changes the review revision but not the immutable writing
+// submission. Only the writing job can follow these revisions. Existing decisions
+// without the two-skill verification scope still fence every job.
+export function eligibleEvidence(kind: 'j.kind' | '$5') {
+  return `((p.revision=s.input_revision+1 AND NOT EXISTS(
+   SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed'))
+ OR (${kind}='grade_writing' AND p.revision>s.input_revision+1
+   AND EXISTS(SELECT 1 FROM placement_observations o WHERE o.attempt_id=p.id AND o.revision=p.revision)
+   AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed'
+     AND (d.recommendation->>'scope' IS DISTINCT FROM 'reading_speaking' OR d.evidence_version<>p.revision))))`;
+}
+
 // Caller already holds the current student's assessment row. Concurrent retries
 // collapse into the same row, without replacing a live lease or a scored result.
 export async function retryWriting(sql: SqlClient, id: string) {
@@ -46,8 +58,7 @@ export async function retryWriting(sql: SqlClient, id: string) {
  JOIN placement_submissions s ON s.attempt_id=j.attempt_id AND s.input_revision=j.input_revision
  JOIN placement_attempts p ON p.id=s.attempt_id
  WHERE j.attempt_id=$1 AND j.kind='grade_writing' AND j.rater_slot='system'
- AND p.revision=s.input_revision+1 AND p.state='submitted'
- AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
+ AND p.state='submitted' AND ${eligibleEvidence('j.kind')}
  FOR UPDATE OF j`,
       [id],
     )
