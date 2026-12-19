@@ -228,8 +228,8 @@ export function AiResultsView({
   }, [allPassages]);
 
   const hasAnyTranslation = useMemo(
-    () => allPassages.some((p) => Boolean(p.translation_vi)),
-    [allPassages],
+    () => !isPilot && allPassages.some((p) => Boolean(p.translation_vi)),
+    [allPassages, isPilot],
   );
 
   const visibleReviewPassages = useMemo(() => {
@@ -358,7 +358,9 @@ export function AiResultsView({
                       : `${evaluation.writing.cefr ?? evaluation.indicative_band}, ${evaluation.writing.word_count} từ`
                     : evaluation.writing.status === 'pending_ai_retry'
                       ? isPilot
-                        ? 'Đang chờ chấm'
+                        ? view.grading_state === 'retryable'
+                          ? 'Chưa chấm được'
+                          : 'Đang chờ chấm'
                         : 'Chờ chấm lại'
                       : 'Chưa chấm'}
                 </span>
@@ -373,6 +375,34 @@ export function AiResultsView({
             </div>
           </section>
 
+          {isPilot &&
+            (view.grading_state === 'running' ||
+              view.grading_state === 'pending' ||
+              view.grading_state === 'retryable') && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-4 py-3 text-sm"
+                role="status"
+              >
+                <div className="flex flex-col gap-1">
+                  <strong>
+                    {view.grading_state === 'retryable'
+                      ? 'Bài viết đã lưu, chưa chấm được'
+                      : 'Đã nhận bài viết, đang chờ chấm'}
+                  </strong>
+                  <span>Bạn có thể xem lộ trình ngay và quay lại xem điểm sau.</span>
+                </div>
+                {view.grading_state === 'retryable' && onRetryGrading && (
+                  <button
+                    className="journey-button button-outline"
+                    type="button"
+                    disabled={busy || retryingGrading}
+                    onClick={onRetryGrading}
+                  >
+                    Thử chấm lại bài viết
+                  </button>
+                )}
+              </div>
+            )}
           {!isPilot && isFallbackGrading && onRetryGrading && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--aw-amber-border)] bg-[color:var(--aw-amber-soft)] px-4 py-3">
               <span className="text-xs font-medium text-[color:var(--aw-amber)]">
@@ -1015,7 +1045,7 @@ export function AiResultsView({
                       <p className="aw-cbt-passage-body" data-wide="true" lang="en">
                         {renderReviewPassageBody(passage)}
                       </p>
-                      {showTranslation && passage.translation_vi && (
+                      {!isPilot && showTranslation && passage.translation_vi && (
                         <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[color:var(--aw-muted)]">
                           <strong className="mb-1 block font-semibold text-[color:var(--aw-text)]">
                             Bản dịch tiếng Việt:
@@ -1069,7 +1099,7 @@ export function AiResultsView({
               </div>
             ) : (
               filteredQuestions.map((q) => {
-                const review = q.review;
+                const review = isPilot ? undefined : q.review;
                 const isCorrect = Boolean(review?.is_correct);
                 const linkedPassage = q.passage_id ? passageById.get(q.passage_id) : undefined;
                 return (

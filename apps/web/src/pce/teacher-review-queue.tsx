@@ -31,6 +31,7 @@ import {
   isAudioAssetMime,
   isPdfAssetMime,
   loadTeacherPceReviewQueue,
+  placementTopic,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
   parseObjectivesText,
@@ -208,6 +209,14 @@ export function TeacherReviewCard({
         </div>
       </div>
 
+      {mod.module_index === 1 && placementTopic(mod.topics) && (
+        <Alert variant="info">
+          <AlertDescription>
+            Đối chiếu kết quả Đọc và Nói trong buổi đầu trước khi duyệt. Nếu phiếu xác minh thay
+            đổi, hãy tạo lại bản nháp.
+          </AlertDescription>
+        </Alert>
+      )}
       {mod.adaptation_notes && (
         <Alert variant="info" data-testid="pce-adaptation-notes">
           <AlertDescription>{mod.adaptation_notes}</AlertDescription>
@@ -673,6 +682,7 @@ export function TeacherReviewQueue({ user }: { user: User }) {
     } catch (caught) {
       const isConflict =
         caught instanceof ApiError && (caught.status === 409 || caught.code === 'VERSION_CONFLICT');
+      if (isConflict) reload();
       setItemErrors((prev) => ({
         ...prev,
         [moduleId]: { message: errorMessage(caught), conflict: isConflict },

@@ -1,0 +1,341 @@
+import { test, expect, type Page } from '@playwright/test';
+import { join } from 'node:path';
+const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const lesson = id(1),
+  enrollment = id(2),
+  teacher = id(3),
+  student = id(4),
+  attempt = id(5);
+const score = { correct: 3, total: 4, completed: true, missedRequired: [] };
+const skills = ['reading', 'speaking'] as const;
+const panel = (page: Page) => page.getByRole('region', { name: 'Xác minh đầu vào' });
+async function capture(page: Page, name: string) {
+  const dir = process.env.PLACEMENT_SCREENSHOTS;
+  if (dir) {
+    await page.evaluate(() => document.fonts.ready);
+    const target = name === 'pilot-off' ? page : panel(page);
+    await target.screenshot({ path: join(dir, name + '.png'), animations: 'disabled' });
+  }
+}
+async function classroom(
+  page: Page,
+  role: 'teacher' | 'student',
+  source: 'direct' | 'bank' = 'bank',
+  future = false,
+) {
+  const created_at = new Date().toISOString(),
+    starts_at = new Date(Date.now() + (future ? 5 : -5) * 60000).toISOString(),
+    ends_at = new Date(Date.now() + 65 * 60000).toISOString();
+  const user = {
+    id: role === 'teacher' ? teacher : student,
+    display_name: role === 'teacher' ? 'Nguyễn Lan' : 'Minh Anh',
+    email: 'placement@example.invalid',
+    roles: [role],
+    permissions: [],
+    admin_roles: [],
+    must_change_password: false,
+  };
+  const course = {
+    id: enrollment,
+    student_id: student,
+    mentor_id: teacher,
+    course_id: id(6),
+    course_title_snapshot: 'Giao tiếp công sở',
+    package_units_snapshot: 12,
+    onboarding_policy_snapshot: 'flexible',
+    onboarding_status: 'not_applicable',
+    status: 'active',
+    version: 1,
+    created_at,
+  };
+  const row = {
+    id: lesson,
+    enrollment_id: enrollment,
+    student_id: student,
+    teacher_id: teacher,
+    availability_id: id(7),
+    starts_at,
+    ends_at,
+    duration_minutes: 60,
+    status: 'scheduled',
+    lesson_kind: 'regular',
+    meeting_url: null,
+    version: 1,
+    created_at,
+    reschedule_count: 0,
+    teacher_display_name: 'Nguyễn Lan',
+    student_display_name: 'Minh Anh',
+    course_title_snapshot: course.course_title_snapshot,
+    has_notes: false,
+    has_feedback: false,
+  };
+  const state = {
+    code: 200,
+    revision: 0,
+    confirmed: false,
+    missingRevision: false,
+    more: false,
+    conflict: false,
+    requests: 0,
+    posts: [] as Record<string, unknown>[],
+    mode: 'agreement',
+    saved: [] as { skill: string; phase: string }[],
+  };
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname.slice(7);
+    const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
+    if (path === '/auth/me') return reply(user);
+    if (path === '/auth/csrf') return reply({ csrf_token: 'c'.repeat(64) });
+    if (path === '/enrollments') return reply({ items: [course], next_cursor: null });
+    if (path === '/enrollments/' + enrollment) return reply(course);
+    if (path === '/students/' + student) return reply({ id: student, display_name: 'Minh Anh' });
+    if (path === '/lessons/' + lesson) return reply(row);
+    if (path === '/lessons/' + lesson + '/placement-verification') {
+      state.requests++;
+      if (state.code !== 200) return reply({ code: 'NOT_FOUND' }, state.code);
+      const status = state.confirmed ? 'confirmed' : state.more ? 'review_required' : 'provisional';
+      const has = (skill: string, phase: string) =>
+        state.saved.some((x) => x.skill === skill && x.phase === phase);
+      const skill_profile = Object.fromEntries(
+        skills.map((skill) => [
+          skill,
+          Object.fromEntries(
+            state.saved.filter((x) => x.skill === skill).map((x) => [x.phase, score]),
+          ),
+        ]),
+      );
+      const tasks = skills.flatMap((skill) =>
+        (has(skill, 'independent') ? ['assisted', 'transfer'] : ['independent'])
+          .filter((phase) => !has(skill, phase))
+          .map((phase) => ({
+            skill,
+            phase,
+            fields: ['day', 'time', 'room', 'preparation'],
+            task_version: skill + (phase === 'transfer' ? '-transfer' : '') + '-v1',
+            prompt: 'The meeting has moved to Monday at 9 AM in Room A. Bring the report.',
+            instruction: 'Ghi lại chi tiết học viên tự xác định.',
+          })),
+      );
+      const required = skills.flatMap((skill) =>
+        (source === 'bank' ? ['independent'] : ['independent', 'transfer'])
+          .filter((phase) => !has(skill, phase))
+          .map((phase) => ({ skill, phase })),
+      );
+      // Include unexpected teacher data to check the learner and blind views fail closed.
+      return reply({
+        status,
+        skill_profile,
+        context: source === 'bank' ? 'trial' : 'first_paid',
+        source,
+        attempt_id: state.revision || source === 'bank' ? attempt : null,
+        revision: state.missingRevision ? undefined : state.revision,
+        required,
+        tasks: state.confirmed ? [] : tasks,
+        observations: state.saved.map((x, i) => ({
+          ...x,
+          id: id(i + 10),
+          fields: { day: 'Riêng tư' },
+          result: score,
+        })),
+        online: { correct: 30, total: 30, simulation: true, reading_ratings: [] },
+        recommendation: {
+          source: 'rules',
+          title: 'Đối chiếu lịch họp',
+          activity: 'So sánh giờ họp cũ và mới.',
+          success_criterion: 'Xác nhận đúng giờ họp.',
+          teacher_reason: 'Ưu tiên giáo viên Đọc hiểu.',
+        },
+        reviews:
+          state.mode === 'unavailable'
+            ? []
+            : skills.map((skill) => ({
+                skill,
+                status: state.mode,
+                ratings: (state.mode === 'insufficient' ? ['A'] : ['A', 'B']).map((slot) => ({
+                  slot,
+                  prediction: slot === 'B' && state.mode === 'disagreement' ? 'fail' : 'pass',
+                  reason_vi: 'Nhận xét riêng ' + slot,
+                  model: 'private-model',
+                })),
+              })),
+      });
+    }
+    if (path.startsWith('/lessons/' + lesson + '/placement-') && req.method() === 'POST') {
+      const body = req.postDataJSON();
+      expect(req.headers()['idempotency-key']).toBeTruthy();
+      state.posts.push(body);
+      if (state.conflict) {
+        state.conflict = false;
+        state.revision++;
+        return reply({ code: 'VERSION_CONFLICT' }, 409);
+      }
+      if (path.endsWith('observations')) {
+        expect(body.expected_revision).toBe(state.revision);
+        state.revision++;
+        state.saved.push(body);
+        state.more = false;
+        return reply({ id: id(10), attempt_id: attempt, revision: state.revision, result: score });
+      }
+      expect(body.evidence_version).toBe(state.revision);
+      state.confirmed = body.action === 'confirm';
+      state.more = body.action === 'request_more';
+      return reply({ status: state.confirmed ? 'confirmed' : 'review_required' });
+    }
+    if (path === '/student/first-conversation') return reply({ available: false });
+    if (
+      path.includes('assignments') ||
+      path.includes('substitute-requests') ||
+      path.includes('notifications') ||
+      path.includes('attachments')
+    )
+      return reply({ items: [], next_cursor: null });
+    return reply({ code: 'NOT_FOUND' }, 404);
+  });
+  const open = () =>
+    page.goto(
+      role === 'teacher'
+        ? '/teacher/buoi-hoc/' + lesson
+        : '/student/lich-hoc/' + lesson + '?ho-so=' + enrollment,
+    );
+  return { state, open };
+}
+test('teacherBlindFirst and teacherConfirmsTwoSkills with cancellation, version conflict and double click', async ({
+  page,
+}) => {
+  const { state, open } = await classroom(page, 'teacher');
+  await open();
+  const box = panel(page);
+  await expect(box).toBeVisible();
+  await expect(box).not.toContainText(/Nhận xét riêng|30\/30|Đối chiếu lịch họp/);
+  await box.scrollIntoViewIfNeeded();
+  await capture(page, 'teacher-start');
+  const day = box.getByLabel('Ngày họp', { exact: true });
+  await day.fill('Monday');
+  await box.getByRole('button', { name: 'Hủy nhập' }).click();
+  await expect(day).toHaveValue('');
+  expect(state.posts).toHaveLength(0);
+  state.conflict = true;
+  const save = box.getByRole('button', { name: 'Lưu quan sát' });
+  await day.fill('Monday');
+  await save.click();
+  await expect(box).toContainText('đã thay đổi');
+  await expect(day).toHaveValue('');
+  await day.fill('Monday');
+  await box.getByLabel('Giờ họp', { exact: true }).fill('9 AM');
+  await save.press('Enter');
+  await expect(box).toContainText('3/4');
+  await expect(box).not.toContainText('Nhận xét riêng');
+  await day.fill('Monday');
+  await save.dblclick();
+  await expect(box).toContainText('Hai AI đồng thuận');
+  expect(state.saved.map((x) => x.skill)).toEqual(['reading', 'speaking']);
+  await expect(box).not.toContainText('private-model');
+  await box.getByLabel('Lý do quyết định').fill('Học viên tự xác nhận đúng lịch.');
+  await box.getByRole('button', { name: 'Xác nhận kết quả' }).click();
+  await expect(box).toContainText('Đã xác minh');
+  await page.reload();
+  await expect(box).toContainText('Đã xác minh');
+  await expect(save).toHaveCount(0);
+  expect(state.posts).toHaveLength(4);
+});
+test('direct entry requires transfer and advisory states never prevent requesting more evidence', async ({
+  page,
+}) => {
+  const { state, open } = await classroom(page, 'teacher', 'direct');
+  state.revision = 2;
+  state.saved = skills.map((skill) => ({ skill, phase: 'independent' }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [mode, label] of [
+    ['disagreement', 'Hai AI bất đồng'],
+    ['insufficient', 'Chỉ có một đánh giá'],
+    ['unavailable', 'Chưa có đánh giá AI'],
+  ] as const) {
+    state.mode = mode;
+    await open();
+    const box = panel(page);
+    await expect(box).toContainText(label);
+    await expect(box.getByRole('button', { name: 'Xác nhận kết quả' })).toBeDisabled();
+    await expect(box).toContainText('Tình huống mới');
+    expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    if (mode === 'disagreement') {
+      await box.scrollIntoViewIfNeeded();
+      await capture(page, 'teacher-mobile');
+    }
+  }
+  await panel(page).getByLabel('Lý do quyết định').fill('Cần kiểm tra khi đổi lịch.');
+  await panel(page).getByRole('button', { name: 'Yêu cầu bổ sung' }).click();
+  await expect.poll(() => state.posts.length).toBe(1);
+  expect(state.posts[0]?.action).toBe('request_more');
+  await expect(panel(page)).toContainText('Cần bổ sung');
+  await expect(panel(page).getByRole('button', { name: 'Xác nhận kết quả' })).toHaveCount(0);
+});
+test('trialCarryOver shows confirmed learner summary without teacher data and hides unavailable forms', async ({
+  page,
+}) => {
+  const { state, open } = await classroom(page, 'student');
+  state.code = 404;
+  await open();
+  await expect.poll(() => state.requests).toBeGreaterThan(0);
+  await expect(panel(page)).toHaveCount(0);
+  await capture(page, 'pilot-off');
+  state.code = 200;
+  state.confirmed = true;
+  state.saved = skills.map((skill) => ({ skill, phase: 'independent' }));
+  await page.reload();
+  const box = panel(page);
+  await expect(box).toContainText('Đã xác minh');
+  await expect(box).toContainText('3/4');
+  await expect(box).not.toContainText(/Nhận xét riêng|30\/30|Riêng tư|Đối chiếu lịch họp|Monday/);
+  await expect(box.getByRole('button')).toHaveCount(0);
+  await box.scrollIntoViewIfNeeded();
+  await capture(page, 'learner-confirmed');
+  state.code = 403;
+  const before = state.requests;
+  await page.reload();
+  await expect.poll(() => state.requests).toBeGreaterThan(before);
+  await expect(box).toHaveCount(0);
+  expect(state.posts).toHaveLength(0);
+});
+
+test('teacher cannot record an observation before the lesson starts', async ({ page }) => {
+  const { open, state } = await classroom(page, 'teacher', 'bank', true);
+  await open();
+  await expect(page.getByRole('heading', { name: 'Chi tiết buổi học' })).toBeVisible();
+  await expect(page.getByText('Ghi nhận khi buổi học bắt đầu.')).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Lưu quan sát' })).toHaveCount(0);
+  expect(state.posts).toHaveLength(0);
+});
+test('a missing revision blocks writes and a direct learner can start without an online attempt', async ({
+  page,
+}) => {
+  const { open, state } = await classroom(page, 'teacher', 'direct');
+  state.missingRevision = true;
+  await open();
+  const box = panel(page);
+  await expect(box).toContainText('Chưa có phiên bản');
+  await expect(box.getByRole('button', { name: 'Lưu quan sát' })).toHaveCount(0);
+  state.missingRevision = false;
+  await box.getByRole('button', { name: 'Tải lại' }).click();
+  await box.getByLabel('Ngày họp').fill('Monday');
+  const save = box.getByRole('button', { name: 'Lưu quan sát' });
+  await save.click();
+  await expect(box).toContainText('3/4');
+  expect(state.posts[0]).toMatchObject({
+    attempt_id: null,
+    expected_revision: 0,
+    phase: 'independent',
+  });
+  await box.getByRole('combobox').selectOption('reading-assisted');
+  await box.getByLabel('Ngày họp').fill('Monday');
+  await expect(save).toBeDisabled();
+  await box.getByLabel('Gợi ý đã dùng').fill('Đọc dòng cuối.');
+  await save.click();
+  await expect.poll(() => state.posts.length).toBe(2);
+  expect(state.posts[1]).toMatchObject({
+    expected_revision: 1,
+    attempt_id: attempt,
+    phase: 'assisted',
+    support: ['Đọc dòng cuối.'],
+  });
+});

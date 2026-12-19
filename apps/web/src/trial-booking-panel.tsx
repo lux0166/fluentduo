@@ -16,6 +16,7 @@ import {
   rankTeachersForPlacement,
   resolvePreferredTeacherId,
   type PlacementTarget,
+  type RankedTeacher,
   type TrialOfferResult,
 } from './trial-offer';
 import {
@@ -59,7 +60,7 @@ type TeacherFilterId = (typeof TEACHER_FILTER_OPTIONS)[number]['id'];
 
 export function filterRankedTeachersBySpecialty<
   T extends { display_name: string; headline?: string | null; specialties?: string; bio?: string },
->(ranked: readonly { teacher: T; matched: boolean }[], filterId: TeacherFilterId) {
+>(ranked: readonly RankedTeacher<T>[], filterId: TeacherFilterId) {
   const option = TEACHER_FILTER_OPTIONS.find((item) => item.id === filterId);
   if (!option || !option.pattern) return ranked;
   const regex = option.pattern;
@@ -326,11 +327,11 @@ export function InlineTrialBookingPanel({
       byQuery.map((entry) => entry.teacher),
       sortBy,
     );
-    const matchedById = new Map(byQuery.map((entry) => [entry.teacher.id, entry.matched]));
-    return sorted.map((teacher) => ({
-      teacher,
-      matched: matchedById.get(teacher.id) ?? false,
-    }));
+    const byId = new Map(byQuery.map((entry) => [entry.teacher.id, entry]));
+    return sorted.map(
+      (teacher): RankedTeacher<TeacherOption> =>
+        byId.get(teacher.id) ?? { teacher, matched: false },
+    );
   }, [rankedTeachers, specialtyFilter, searchQuery, sortBy]);
 
   const hasKnownCounts = useMemo(
@@ -498,7 +499,7 @@ export function InlineTrialBookingPanel({
                       visibleTeachers.length > 4 && 'max-h-[540px] overflow-y-auto pr-1.5',
                     )}
                   >
-                    {visibleTeachers.map(({ teacher, matched }) => {
+                    {visibleTeachers.map(({ teacher, matched, reason }) => {
                       const isSelected = teacher.id === selectedTeacherId;
                       const slotCount = teacher.upcoming_slots_count;
                       const hasCount = typeof slotCount === 'number';
@@ -565,6 +566,9 @@ export function InlineTrialBookingPanel({
                                 )}
                               </div>
 
+                              {reason && (
+                                <span className="text-xs text-muted-foreground">{reason}</span>
+                              )}
                               {teacher.headline && (
                                 <span className="line-clamp-1 text-xs font-semibold text-primary">
                                   {teacher.headline}
