@@ -1070,6 +1070,44 @@ export class PceRepository {
     }
   }
 
+  // Called before generation and again under the write transaction. The
+  // framework lock also serializes two generators targeting an empty slot.
+  async placementDraftVersion(
+    sql: SqlClient,
+    frameworkId: string,
+    enrollment: string,
+    student: string,
+    index: number,
+    lock = false,
+  ) {
+    const framework = await sql.query(
+      `SELECT id FROM curriculum_frameworks WHERE id=$1 AND enrollment_id=$2 AND student_id=$3 AND status<>'superseded' ${lock ? 'FOR UPDATE' : ''}`,
+      [frameworkId, enrollment, student],
+    );
+    if (!framework.rowCount) throw new AppError(409, 'VERSION_CONFLICT');
+    const row = (
+      await sql.query<{
+        id: string;
+        version: number;
+        status: string;
+        synced_plan_id: string | null;
+      }>(
+        `SELECT id,status,version,synced_plan_id FROM curriculum_modules WHERE framework_id=$1 AND module_index=$2 ${lock ? 'FOR UPDATE' : ''}`,
+        [frameworkId, index],
+      )
+    ).rows[0];
+    if (!row) return null;
+    if (!['outlined', 'pending_review', 'generating'].includes(row.status) || row.synced_plan_id)
+      throw new AppError(409, 'IMMUTABLE_PUBLISHED');
+    const lessons = await sql.query<{ status: string }>(
+      `SELECT status FROM curriculum_lessons WHERE module_id=$1 ${lock ? 'FOR UPDATE' : ''}`,
+      [row.id],
+    );
+    if (lessons.rows.some((l) => l.status === 'delivered' || l.status === 'approved'))
+      throw new AppError(409, 'IMMUTABLE_PUBLISHED');
+    return row.id + ':' + row.version;
+  }
+
   async saveStage2ModuleArtifacts(
     sql: SqlClient,
     input: Stage2PersistInput,

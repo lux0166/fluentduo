@@ -144137,6 +144137,160 @@
                           },
                           "additionalProperties": false
                         },
+                        "recommendation": {
+                          "type": "object",
+                          "properties": {
+                            "task_id": {
+                              "type": "string",
+                              "enum": [
+                                "warm-up",
+                                "read-changes",
+                                "recheck-speaking",
+                                "confirm-aloud",
+                                "conditional-schedule",
+                                "recheck-reading"
+                              ]
+                            },
+                            "skill": {
+                              "type": "string",
+                              "enum": [
+                                "reading",
+                                "speaking"
+                              ]
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "activity": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "hint": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "goal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "success_criterion": {
+                              "type": "string"
+                            },
+                            "teacher_reason": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "rules"
+                              ]
+                            },
+                            "evidence_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "ai_state": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "available",
+                                "partial",
+                                "disagreement"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "task_id",
+                            "skill",
+                            "title",
+                            "activity",
+                            "hint",
+                            "reason",
+                            "goal",
+                            "success_criterion",
+                            "teacher_reason",
+                            "source",
+                            "evidence_ids",
+                            "ai_state"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "reviews": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "skill": {
+                                "type": "string",
+                                "enum": [
+                                  "reading",
+                                  "speaking"
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "agreement",
+                                  "disagreement",
+                                  "insufficient",
+                                  "unavailable"
+                                ]
+                              },
+                              "ratings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "slot": {
+                                      "type": "string",
+                                      "enum": [
+                                        "A",
+                                        "B"
+                                      ]
+                                    },
+                                    "model": {
+                                      "type": "string"
+                                    },
+                                    "prediction": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pass",
+                                        "fail",
+                                        "insufficient"
+                                      ]
+                                    },
+                                    "reason_vi": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "slot",
+                                    "model",
+                                    "prediction",
+                                    "reason_vi"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "skill",
+                              "status",
+                              "ratings"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "required": {
                           "type": "array",
                           "items": {
@@ -144356,10 +144510,7 @@
                           "type": "object",
                           "properties": {
                             "simulation": {
-                              "type": "boolean",
-                              "enum": [
-                                true
-                              ]
+                              "type": "boolean"
                             },
                             "correct": {
                               "type": "integer",

@@ -17,6 +17,7 @@ import type { TrialTrackId } from './trial-lesson-data';
 export interface PlacementTarget {
   level: PlacementCefrLevel;
   goal: TrialTrackId;
+  verifiedFocus?: 'reading' | 'speaking';
 }
 
 export interface TrialOfferCourse extends RecommendableCourse {
@@ -54,6 +55,8 @@ export interface RankableTeacher {
 export interface RankedTeacher<T extends RankableTeacher> {
   teacher: T;
   matched: boolean;
+  reason?: string;
+  booked?: boolean;
 }
 
 export interface DaySlotGroup<T extends { starts_at: string }> {
@@ -87,6 +90,25 @@ export function placementFromRoadmap(
   const goal =
     mapGoalToTrialTrack(extractFrameworkProfile(framework)?.goal_synthesis?.primary_goal) ??
     'career';
+  const first =
+    framework?.status === 'active'
+      ? extractFrameworkRoadmap(framework)?.module_outlines?.find((m) => m.module_index === 1)
+      : undefined;
+  const focus = first?.focus_skills?.[0];
+  if (
+    (focus === 'reading' || focus === 'speaking') &&
+    first?.topics?.some((t) =>
+      [
+        'read-changes',
+        'recheck-reading',
+        'confirm-aloud',
+        'conditional-schedule',
+        'recheck-speaking',
+      ].includes(t),
+    )
+  ) {
+    return { level, goal, verifiedFocus: focus };
+  }
   return { level, goal };
 }
 
@@ -188,7 +210,41 @@ export function resolveNextPaidCourse<T extends TrialOfferCourse>(
 export function rankTeachersForPlacement<T extends RankableTeacher>(
   teachers: readonly T[],
   placement: PlacementTarget,
+  criteria?: { skill: 'reading' | 'speaking'; bookedTeacherId?: string },
 ): RankedTeacher<T>[] {
+  criteria ??= placement.verifiedFocus ? { skill: placement.verifiedFocus } : undefined;
+  if (criteria) {
+    const speaking = criteria.skill === 'speaking';
+    const specialty = speaking
+      ? /\b(speaking|conversation|pronunciation)\b|giao tiếp|kỹ năng nói/iu
+      : /\breading\b|đọc hiểu/iu;
+    return teachers
+      .map((teacher) => {
+        const available = (teacher.upcoming_slots_count ?? 0) > 0;
+        const matched = available && specialty.test(teacher.specialties ?? '');
+        const goal = GOAL_MATCH_KEYWORDS[placement.goal].some((keyword) =>
+          (teacher.specialties ?? '').toLowerCase().includes(keyword),
+        );
+        return {
+          teacher,
+          matched,
+          booked:
+            !!criteria.bookedTeacherId &&
+            'id' in teacher &&
+            teacher.id === criteria.bookedTeacherId,
+          reason: !available
+            ? 'Chưa có lịch trống được xác nhận.'
+            : !matched
+              ? 'Cần tư vấn thêm về chuyên môn.'
+              : 'Có lịch trống và chuyên môn ' +
+                (speaking ? 'Nói' : 'Đọc hiểu') +
+                (goal ? ' phù hợp mục tiêu.' : '.'),
+          rank: available ? (matched ? (goal ? 3 : 2) : 1) : 0,
+        };
+      })
+      .sort((a, b) => b.rank - a.rank)
+      .map(({ teacher, matched, reason, booked }) => ({ teacher, matched, reason, booked }));
+  }
   const cefrPattern = new RegExp(`\\b${placement.level.toLowerCase()}\\b`, 'i');
   const keywords = GOAL_MATCH_KEYWORDS[placement.goal];
 
@@ -238,6 +294,8 @@ export function resolvePreferredTeacherId<T extends RankableTeacher & { id: stri
   ranked: readonly RankedTeacher<T>[],
   currentId: string,
 ): string {
+  const booked = ranked.find((item) => item.booked);
+  if (booked) return booked.teacher.id;
   if (currentId && ranked.some((entry) => entry.teacher.id === currentId)) {
     const current = ranked.find((entry) => entry.teacher.id === currentId);
     if (
@@ -254,6 +312,7 @@ export function resolvePreferredTeacherId<T extends RankableTeacher & { id: stri
       entry.teacher.upcoming_slots_count > 0,
   );
   if (firstBookable) return firstBookable.teacher.id;
+  if (ranked.some((entry) => entry.reason)) return '';
   return ranked[0]?.teacher.id ?? '';
 }
 

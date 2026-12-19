@@ -43775,6 +43775,38 @@ export interface operations {
                                 };
                             };
                         };
+                        recommendation?: {
+                            /** @enum {string} */
+                            task_id: "warm-up" | "read-changes" | "recheck-speaking" | "confirm-aloud" | "conditional-schedule" | "recheck-reading";
+                            /** @enum {string} */
+                            skill: "reading" | "speaking";
+                            title: string;
+                            activity: string;
+                            hint: string;
+                            reason: string;
+                            goal: string;
+                            success_criterion: string;
+                            teacher_reason: string;
+                            /** @enum {string} */
+                            source: "rules";
+                            evidence_ids: string[];
+                            /** @enum {string} */
+                            ai_state: "pending" | "available" | "partial" | "disagreement";
+                        };
+                        reviews?: {
+                            /** @enum {string} */
+                            skill: "reading" | "speaking";
+                            /** @enum {string} */
+                            status: "agreement" | "disagreement" | "insufficient" | "unavailable";
+                            ratings: {
+                                /** @enum {string} */
+                                slot: "A" | "B";
+                                model: string;
+                                /** @enum {string} */
+                                prediction: "pass" | "fail" | "insufficient";
+                                reason_vi: string;
+                            }[];
+                        }[];
                         required: {
                             /** @enum {string} */
                             skill: "reading" | "speaking";
@@ -43821,8 +43853,7 @@ export interface operations {
                             replaces_id: string | null;
                         }[];
                         online?: {
-                            /** @enum {boolean} */
-                            simulation: true;
+                            simulation: boolean;
                             correct: number;
                             total: number;
                             reading_ratings: {

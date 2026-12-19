@@ -1,3 +1,4 @@
+import { PlacementRecommendationService } from '../../first-conversation/placement-recommendation.service';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Clock } from '../../../shared/clock/clock';
 import { Database } from '../../../shared/database/database';
@@ -146,6 +147,9 @@ export class CurriculumPlannerService
     @Optional() @Inject(Clock) private readonly clock?: Clock,
     @Optional() @Inject(KanbanService) private readonly kanban?: KanbanService,
     @Optional() @Inject(AiSettingsService) private readonly aiSettings?: AiSettingsService,
+    @Optional()
+    @Inject(PlacementRecommendationService)
+    private readonly placement?: PlacementRecommendationService,
   ) {}
 
   private async loadContentFitCalibration(
@@ -262,7 +266,8 @@ export class CurriculumPlannerService
     }
 
     const bundle = await this.repo.loadLearnerEvidence(this.db, studentId);
-    const profile = analyzeLearnerGaps(bundle.evidenceInput);
+    const placement = (await this.placement?.load(this.db, studentId)) ?? null;
+    const profile = analyzeLearnerGaps(bundle.evidenceInput, placement?.recommendation);
 
     const moduleCount =
       profile.goal_synthesis.deadline === 'week' || profile.goal_synthesis.weekly_minutes < 90
@@ -290,8 +295,9 @@ export class CurriculumPlannerService
     }
 
     const allowLiveAi =
-      !options.placementCommit && (await this.isAiConsentAllowed(studentId, null));
+      !placement && !options.placementCommit && (await this.isAiConsentAllowed(studentId, null));
     const generated = await this.generator.generateStage1Roadmap({
+      placement: placement?.recommendation,
       profile,
       envelopes,
       answers: bundle.answers,
@@ -317,6 +323,17 @@ export class CurriculumPlannerService
     const saved = await this.db.transaction(async (tx) => {
       // Fence and consume the lease in the same transaction as the preview.
       await options.placementCommit?.(tx);
+      await this.placement?.recheck(tx, studentId, undefined, placement);
+      if (
+        placement &&
+        (
+          await tx.query(
+            "SELECT 1 FROM curriculum_frameworks WHERE student_id=$1 AND status<>'superseded' AND enrollment_id IS NOT NULL LIMIT 1 FOR SHARE",
+            [studentId],
+          )
+        ).rowCount
+      )
+        throw new AppError(409, 'IMMUTABLE_PUBLISHED');
       const persisted = await this.repo.upsertStage1Framework(tx, {
         studentId,
         sourceAssessmentId: bundle.sourceAssessmentId,
@@ -506,7 +523,20 @@ export class CurriculumPlannerService
     const existingTopics = options.existingTopics ?? existingTargetModule?.module.topics_json ?? [];
 
     const bundle = await this.repo.loadLearnerEvidence(this.db, studentId, enrollmentId);
-    const profile = analyzeLearnerGaps(bundle.evidenceInput);
+    const placement = (await this.placement?.load(this.db, studentId, enrollmentId)) ?? null;
+    const rec = targetModuleIndex === 1 ? placement?.recommendation : undefined;
+    const original = placement
+      ? await this.repo.placementDraftVersion(
+          this.db,
+          activeFramework.id,
+          enrollmentId,
+          studentId,
+          targetModuleIndex,
+        )
+      : null;
+    if (placement && options.moduleId && !original?.startsWith(options.moduleId + ':'))
+      throw new AppError(409, 'VERSION_CONFLICT');
+    const profile = analyzeLearnerGaps(bundle.evidenceInput, rec);
     const contentFitCalibration = await this.loadContentFitCalibration(activeFramework.id);
     const baseEnvelope = applyContentFitToEnvelope(
       calibrateTargetDifficulty(profile, targetModuleIndex),
@@ -537,13 +567,15 @@ export class CurriculumPlannerService
       roadmapOutlines.find((m) => m.module_index === targetModuleIndex) ??
       (targetModuleIndex === 1 ? (roadmapOutlines[0] ?? null) : null);
 
-    const retrievalSkills: Skill[] =
-      targetOutline?.focus_skills && targetOutline.focus_skills.length > 0
+    const retrievalSkills: Skill[] = rec
+      ? [rec.skill]
+      : targetOutline?.focus_skills && targetOutline.focus_skills.length > 0
         ? [...targetOutline.focus_skills]
         : profile.goal_synthesis.focus_skills.slice(0, 2);
 
     const retrievalTopics = Array.from(
       new Set([
+        ...(rec ? [rec.task_id] : []),
         ...existingTopics,
         ...(targetOutline?.topics ?? []),
         ...profile.weak_topics.slice(0, 5),
@@ -565,14 +597,16 @@ export class CurriculumPlannerService
     });
 
     const combinedGuidance = [
+      rec?.hint ?? '',
       effectiveAdaptationNotes?.trim() || '',
       options.teacherGuidance?.trim() || '',
     ]
       .filter(Boolean)
       .join(' · ');
 
-    const allowLiveAi = await this.isAiConsentAllowed(studentId, enrollmentId);
+    const allowLiveAi = !placement && (await this.isAiConsentAllowed(studentId, enrollmentId));
     const stage2 = await this.generator.generateStage2Module1({
+      placement: rec,
       profile,
       envelope,
       retrieval,
@@ -582,8 +616,22 @@ export class CurriculumPlannerService
       allowLiveAi,
     });
 
-    const persisted = await this.db.transaction(async (tx) =>
-      this.repo.saveStage2ModuleArtifacts(tx, {
+    const persisted = await this.db.transaction(async (tx) => {
+      await this.placement?.recheck(tx, studentId, enrollmentId, placement);
+      if (
+        placement &&
+        original !==
+          (await this.repo.placementDraftVersion(
+            tx,
+            activeFramework.id,
+            enrollmentId,
+            studentId,
+            targetModuleIndex,
+            true,
+          ))
+      )
+        throw new AppError(409, 'VERSION_CONFLICT');
+      const saved = await this.repo.saveStage2ModuleArtifacts(tx, {
         frameworkId: activeFramework.id,
         enrollmentId,
         studentId,
@@ -602,8 +650,14 @@ export class CurriculumPlannerService
         moduleId: options.moduleId ?? null,
         adaptedFromEvaluationId: effectiveAdaptedFromEvaluationId,
         adaptationNotes: effectiveAdaptationNotes,
-      }),
-    );
+      });
+      if (placement)
+        await tx.query('UPDATE curriculum_modules SET placement_decision_id=$2 WHERE id=$1', [
+          saved.moduleId,
+          placement.decisionId,
+        ]);
+      return saved;
+    });
 
     return {
       framework_id: activeFramework.id,
@@ -1020,6 +1074,17 @@ export class CurriculumPlannerService
     recentlyUsedContentIds?: readonly string[] | undefined;
   }): Promise<AdaptedModuleDraftResult> {
     const nextEnv = params.adaptation.nextEnvelope;
+    const placement =
+      (await this.placement?.load(this.db, params.studentId, params.enrollmentId)) ?? null;
+    const original = placement
+      ? await this.repo.placementDraftVersion(
+          this.db,
+          params.frameworkId,
+          params.enrollmentId,
+          params.studentId,
+          nextEnv.module_index,
+        )
+      : null;
     const retrievalSkills: Skill[] =
       params.roadmapOutline?.focus_skills && params.roadmapOutline.focus_skills.length > 0
         ? [...params.roadmapOutline.focus_skills]
@@ -1068,8 +1133,22 @@ export class CurriculumPlannerService
       allowLiveAi,
     });
 
-    const persisted = await this.db.transaction(async (tx) =>
-      this.repo.upsertAdaptedNextModule(tx, {
+    const persisted = await this.db.transaction(async (tx) => {
+      await this.placement?.recheck(tx, params.studentId, params.enrollmentId, placement);
+      if (
+        placement &&
+        original !==
+          (await this.repo.placementDraftVersion(
+            tx,
+            params.frameworkId,
+            params.enrollmentId,
+            params.studentId,
+            nextEnv.module_index,
+            true,
+          ))
+      )
+        throw new AppError(409, 'VERSION_CONFLICT');
+      const saved = await this.repo.upsertAdaptedNextModule(tx, {
         evaluationId: params.evaluationId,
         frameworkId: params.frameworkId,
         enrollmentId: params.enrollmentId,
@@ -1088,8 +1167,14 @@ export class CurriculumPlannerService
         syllabusValidation: adaptedDraft.syllabusValidation,
         practiceValidation: adaptedDraft.practiceValidation,
         rubric: adaptedDraft.rubric,
-      }),
-    );
+      });
+      if (placement)
+        await tx.query('UPDATE curriculum_modules SET placement_decision_id=$2 WHERE id=$1', [
+          saved.module.id,
+          placement.decisionId,
+        ]);
+      return saved;
+    });
 
     return {
       module: persisted.module,

@@ -1,3 +1,4 @@
+import { recommendationSchema } from '../pce/domain/placement-evidence.policy';
 import { z } from 'zod';
 import { id, text } from '../../bootstrap/input';
 
@@ -73,6 +74,23 @@ export const verificationOutput = z.union([
     status,
     source: z.enum(['ai', 'bank', 'direct']),
     skill_profile: profileSchema,
+    recommendation: recommendationSchema.optional(),
+    reviews: z
+      .array(
+        z.strictObject({
+          skill,
+          status: z.enum(['agreement', 'disagreement', 'insufficient', 'unavailable']),
+          ratings: z.array(
+            z.strictObject({
+              slot: z.enum(['A', 'B']),
+              model: z.string(),
+              prediction: z.enum(['pass', 'fail', 'insufficient']),
+              reason_vi: z.string(),
+            }),
+          ),
+        }),
+      )
+      .optional(),
     required: z.array(z.strictObject({ skill, phase })),
     tasks: z.array(
       z.strictObject({
@@ -87,7 +105,7 @@ export const verificationOutput = z.union([
     ),
     online: z
       .strictObject({
-        simulation: z.literal(true),
+        simulation: z.boolean(),
         correct: z.int(),
         total: z.int(),
         reading_ratings: z.array(

@@ -263,6 +263,27 @@ const envSchema = z
     ),
     PLACEMENT_WORKER_ENABLED: booleanEnv('false'),
     PLACEMENT_EVIDENCE_ENABLED: booleanEnv('false'),
+    PLACEMENT_RATERS_LIVE: booleanEnv('false'),
+    PLACEMENT_RATER_A_URL: emptyToUndefined(
+      z.url().refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL required').optional(),
+    ),
+    PLACEMENT_RATER_A_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    PLACEMENT_RATER_A_KEY: emptyToUndefined(z.string().min(8).optional()),
+    PLACEMENT_RATER_B_URL: emptyToUndefined(
+      z.url().refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL required').optional(),
+    ),
+    PLACEMENT_RATER_B_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    PLACEMENT_RATER_B_KEY: emptyToUndefined(z.string().min(8).optional()),
+    PLACEMENT_STUDENT_IDS: z
+      .string()
+      .default('')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.uuid())),
     FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
     SIGNUP_EMAIL_TRANSPORT: z.enum(['disabled', 'resend', 'local']).default('disabled'),
     SIGNUP_EMAIL_FROM: emptyToUndefined(z.email().max(254).optional()),

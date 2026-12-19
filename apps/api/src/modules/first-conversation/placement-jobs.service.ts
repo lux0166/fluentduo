@@ -5,6 +5,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { PlacementRatersService } from './placement-raters.service';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database, type SqlClient, type Transaction } from '../../shared/database/database';
 import { aiEvaluationResultSchema, type AiEvaluationResult } from './ai-assessment.types';
@@ -84,6 +85,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(PlacementSimulators) private readonly models: PlacementSimulators,
     @Inject(PCE_STAGE1_TRIGGER) private readonly planner: Stage1FrameworkTrigger,
+    @Inject(PlacementRatersService) private readonly raters: PlacementRatersService,
   ) {}
 
   private enabled() {
@@ -135,6 +137,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   async drain() {
     if (!this.enabled()) return;
     await this.schedule();
+    await this.raters.drain();
     for (let i = 0; i < 10 && this.enabled(); i++) {
       const processed = await Promise.all([
         this.runNext('grade_writing'),
@@ -209,6 +212,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async runNext(kind: Kind, attemptId?: string): Promise<boolean> {
+    if (kind === 'rate_reading_before' && this.raters.enabled()) return false;
     const job = await this.claimJob(kind, attemptId);
     if (!job) return false;
     try {

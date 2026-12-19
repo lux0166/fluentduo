@@ -1522,3 +1522,26 @@ test('BookTrialSlotModal helpers: time-of-day grouping (Sáng/Chiều/Tối/Đê
   assert.equal(buildTrialWeekRangeLabel('2026-12-17', '2026-12-23'), '17 – 23/12, 2026');
   assert.equal(buildTrialWeekRangeLabel('2026-12-28', '2027-01-03'), '28/12 – 03/01, 2027');
 });
+
+test('noMatchingTeacher uses real availability and preserves existing bookings', () => {
+  const teachers = [
+    { id: 'busy', specialties: 'Speaking', upcoming_slots_count: 0 },
+    { id: 'unknown', specialties: '', upcoming_slots_count: 1 },
+  ];
+  const target = { level: 'B1', goal: 'career' } as const;
+  const list = rankTeachersForPlacement(teachers, target, {
+    skill: 'speaking',
+    bookedTeacherId: 'busy',
+  });
+  assert.equal(list[0]?.teacher.id, 'unknown');
+  assert.equal(list[0]?.matched, false);
+  assert.match(list[0]?.reason ?? '', /tư vấn/);
+  assert.equal(resolvePreferredTeacherId(list, 'busy'), 'busy');
+  const match = rankTeachersForPlacement(
+    [...teachers, { id: 'ready', specialties: 'Business speaking', upcoming_slots_count: 1 }],
+    target,
+    { skill: 'speaking' },
+  );
+  assert.equal(match[0]?.teacher.id, 'ready');
+  assert.match(match[0]?.reason ?? '', /Nói/);
+});

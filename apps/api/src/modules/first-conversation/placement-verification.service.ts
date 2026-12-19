@@ -1,3 +1,5 @@
+import { PlacementRatersService, liveRubric } from './placement-raters.service';
+import { PlacementRecommendationService } from './placement-recommendation.service';
 import { Inject, Injectable } from '@nestjs/common';
 import { requireRole, type Actor } from '../../shared/authorization/actor';
 import { Clock } from '../../shared/clock/clock';
@@ -23,6 +25,7 @@ import { evaluate, requirements, tasksFor } from './placement-verification.tasks
 
 interface Lesson {
   student_id: string;
+  enrollment_id: string;
   teacher_id: string;
   kind: string;
   starts_at: Date;
@@ -61,6 +64,9 @@ export class PlacementVerificationService {
     @Inject(AppConfig) private readonly config: AppConfig,
     @Inject(Idempotency) private readonly idem: Idempotency,
     @Inject(Clock) private readonly clock: Clock,
+    @Inject(PlacementRatersService) private readonly raters: PlacementRatersService,
+    @Inject(PlacementRecommendationService)
+    private readonly placement: PlacementRecommendationService,
   ) {}
 
   private async access(tx: Transaction, actor: Actor, id: string, write: boolean) {
@@ -76,7 +82,7 @@ export class PlacementVerificationService {
     const lesson = required(
       (
         await tx.query<Lesson>(
-          `SELECT e.student_id,COALESCE(l.substitute_teacher_id,a.teacher_id) teacher_id,
+          `SELECT e.student_id,e.id AS enrollment_id,COALESCE(l.substitute_teacher_id,a.teacher_id) teacher_id,
            l.starts_at,e.status='active' AS active,
            COALESCE((SELECT r.request_kind FROM enrollment_requests r WHERE r.enrollment_id=e.id
            AND r.status='approved' AND r.student_id=e.student_id LIMIT 1),'standard') kind
@@ -208,15 +214,32 @@ export class PlacementVerificationService {
       ) {
         online = (
           await tx.query(
-            `SELECT TRUE AS simulation,(s.objective_result->>'total_correct')::int correct,
+            `SELECT NOT EXISTS(SELECT 1 FROM placement_ratings r WHERE r.attempt_id=s.attempt_id AND r.input_revision=s.input_revision AND r.phase='before' AND r.condition_id=$2 AND r.rubric_version=$4) AS simulation,(s.objective_result->>'total_correct')::int correct,
              (s.objective_result->>'total_questions')::int total,
              COALESCE((SELECT jsonb_agg(jsonb_build_object('rater_slot',r.rater_slot,'model_version',r.model_version,'prediction',r.prediction,'reason_vi',r.reason_vi) ORDER BY r.rater_slot)
              FROM placement_ratings r WHERE r.attempt_id=s.attempt_id AND r.input_revision=s.input_revision
-             AND r.phase='before' AND r.condition_id=$2 AND r.rubric_version=$3),'[]') reading_ratings
+             AND r.phase='before' AND r.condition_id=$2 AND r.rubric_version IN ($3,$4)),'[]') reading_ratings
              FROM placement_submissions s WHERE s.attempt_id=$1`,
-            [attempt.id, readingCondition, rubricVersion],
+            [attempt.id, readingCondition, rubricVersion, liveRubric],
           )
         ).rows[0];
+      }
+      const recommendation = historical
+        ? undefined
+        : (await this.placement.load(tx, lesson.student_id, lesson.enrollment_id))?.recommendation;
+      const reviews =
+        recommendation &&
+        attempt &&
+        profile.reading?.independent?.completed != null &&
+        profile.speaking?.independent?.completed != null
+          ? await this.raters.review(tx, attempt.id, revision)
+          : [];
+      if (recommendation && reviews.length) {
+        recommendation.ai_state = reviews.some((r) => r.status === 'disagreement')
+          ? 'disagreement'
+          : reviews.length === 2 && reviews.every((r) => r.status === 'agreement')
+            ? 'available'
+            : 'partial';
       }
       return verificationOutput.parse({
         context: lesson.kind === 'trial' ? 'trial' : 'first_paid',
@@ -225,6 +248,8 @@ export class PlacementVerificationService {
         status,
         source,
         skill_profile: shared ?? profile,
+        recommendation,
+        ...(reviews.length ? { reviews } : {}),
         required: shared ? [] : requirements(profile, source === 'direct'),
         tasks:
           shared || historical || (source !== 'direct' && attempt?.state !== 'submitted')
@@ -341,6 +366,21 @@ export class PlacementVerificationService {
             )
           ).rows[0],
         );
+        if (
+          this.placement.enabled() &&
+          input.phase === 'independent' &&
+          result.completed !== null
+        ) {
+          const other = input.skill === 'reading' ? 'speaking' : 'reading';
+          if (data.profile[other]?.independent?.completed != null) {
+            await tx.query(
+              `INSERT INTO placement_jobs(attempt_id,kind,input_revision,rater_slot)
+             SELECT $1,k,$2,s FROM unnest(ARRAY['rate_reading_after','rate_speaking_after']) k
+             CROSS JOIN unnest(ARRAY['A','B']) s ON CONFLICT DO NOTHING`,
+              [attemptId, revision],
+            );
+          }
+        }
         return observationOutput.parse({ attempt_id: attemptId, id: saved.id, revision, result });
       },
     );

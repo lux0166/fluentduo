@@ -1,0 +1,351 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { AppConfig } from '../../shared/config/app-config';
+import { Database, type SqlClient } from '../../shared/database/database';
+import { LiveOpenAiCompatibleAdapter } from '../ai/infrastructure/ai-provider';
+import type { AiObjectiveScoringSummary } from './ai-assessment.policy';
+import { readingEvidence, readingCondition, type Slot } from './placement-simulators';
+import { workerEnabled } from './placement-queue';
+import { combineRatings, type PlacementRating } from './placement-prediction.policy';
+
+const rubric = 'office-schedule-v1';
+const promptVersion = 'blind-office-v1';
+type Skill = 'reading' | 'speaking';
+type Phase = 'before' | 'after';
+const output = z.strictObject({
+  skill: z.enum(['reading', 'speaking']),
+  prediction: z.enum(['pass', 'fail', 'insufficient']),
+  priority: z.enum(['reading', 'speaking']).nullable(),
+  evidence_ids: z.array(z.string()).min(1).max(16),
+  next_task_id: z.enum(['verify-office-reading', 'verify-office-speaking']),
+  reason_vi: z.string().trim().min(5).max(400),
+});
+const schema = z.toJSONSchema(output, { target: 'draft-7' });
+const task = (skill: Skill) => 'verify-office-' + skill;
+const kind = (phase: Phase, skill: Skill) => 'rate_' + skill + '_' + phase;
+const condition = (phase: Phase, skill: Skill) =>
+  phase === 'before' ? readingCondition : 'independent:' + skill;
+type Snapshot = {
+  revision: number;
+  inputRev: number;
+  hash: string;
+  payload: string;
+  ids: string[];
+  enrollment: string;
+};
+type Verdict = z.infer<typeof output>;
+interface RatingRow {
+  slot: Slot;
+  model: string;
+  prediction: Verdict['prediction'];
+  priority: Skill | null;
+  reason_vi: string;
+  evidenceHash: string;
+  revision: number;
+}
+
+@Injectable()
+export class PlacementRatersService {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(AppConfig) private readonly config: AppConfig,
+  ) {}
+  enabled() {
+    const e = this.config.env;
+    return (
+      workerEnabled(this.config) &&
+      e.PLACEMENT_PILOT_ENABLED &&
+      e.PLACEMENT_EVIDENCE_ENABLED &&
+      e.PLACEMENT_RATERS_LIVE &&
+      e.AI_ENABLED &&
+      e.AI_EXECUTION_MODE === 'live'
+    );
+  }
+  private channels() {
+    const e = this.config.env;
+    const a = e.PLACEMENT_RATER_A_MODEL,
+      b = e.PLACEMENT_RATER_B_MODEL;
+    // Reject obvious aliases, including identical model names behind different gateways.
+    const identity = (v: string) => v.toLowerCase().split('/').at(-1)?.split(':')[0];
+    if (a && b && identity(a) === identity(b)) return [];
+    return (['A', 'B'] as const).flatMap((slot) => {
+      const url = e[`PLACEMENT_RATER_${slot}_URL`],
+        key = e[`PLACEMENT_RATER_${slot}_KEY`],
+        model = e[`PLACEMENT_RATER_${slot}_MODEL`];
+      if (!url || !key || !model) return [];
+      return [
+        {
+          slot,
+          model,
+          adapter: new LiveOpenAiCompatibleAdapter(url, key, model, 15000, fetch, undefined, {
+            maxRetries: 0,
+          }),
+        },
+      ];
+    });
+  }
+  // All model inputs are built from an allowlist. No teacher prose, student text,
+  // keys, assisted trials, transfer outcomes or rater decisions enter a prompt.
+  private async snapshot(
+    sql: SqlClient,
+    id: string,
+    phase: Phase,
+    skill: Skill,
+    lock = false,
+  ): Promise<Snapshot | null> {
+    if (!this.enabled() || (phase === 'before' && skill !== 'reading')) return null;
+    const p = (
+      await sql.query<{ revision: number; source: string; student_id: string; state: string }>(
+        `SELECT revision,source,student_id,state FROM placement_attempts WHERE id=$1 AND state<>'closed' ${lock ? 'FOR SHARE' : ''}`,
+        [id],
+      )
+    ).rows[0];
+    if (!p) return null;
+    if (
+      (
+        await sql.query(
+          "SELECT 1 FROM placement_decisions WHERE attempt_id=$1 AND status='confirmed'",
+          [id],
+        )
+      ).rowCount
+    )
+      return null;
+    const active = (
+      await sql.query<{ active_attempt_id: string }>(
+        'SELECT active_attempt_id FROM first_conversation_assessments WHERE student_id=$1',
+        [p.student_id],
+      )
+    ).rows[0]?.active_attempt_id;
+    if (p.source === 'direct' ? !!active : active !== id || p.state !== 'submitted') return null;
+    const sub = (
+      await sql.query<{ objective_result: AiObjectiveScoringSummary; input_revision: number }>(
+        'SELECT objective_result,input_revision FROM placement_submissions WHERE attempt_id=$1',
+        [id],
+      )
+    ).rows[0];
+    const quiz = skill === 'reading' && sub ? readingEvidence(sub.objective_result).fields : [];
+    let inputRev = p.revision;
+    let enrollment: string | undefined;
+    const fields: { id: string; correct: boolean; answered: boolean; section: string }[] = [
+      ...quiz,
+    ];
+    if (phase === 'before') {
+      if (!sub || p.revision !== sub.input_revision + 1) return null;
+      inputRev = sub.input_revision;
+      const enrollments = await sql.query<{ id: string }>(
+        "SELECT id FROM enrollments WHERE student_id=$1 AND status='active' LIMIT 2",
+        [p.student_id],
+      );
+      if (enrollments.rows.length !== 1) return null;
+      enrollment = enrollments.rows[0]?.id;
+    } else {
+      const obs = await sql.query<{
+        enrollment_id: string;
+        skill: Skill;
+        completed: boolean | null;
+        correct: number | null;
+        total: number;
+        missed: string[];
+      }>(
+        `SELECT l.enrollment_id,o.skill,(o.result->>'completed')::boolean completed,(o.result->>'correct')::int correct,
+ (o.result->>'total')::int total,o.result->'missedRequired' missed
+ FROM placement_observations o JOIN lessons l ON l.id=o.lesson_id
+ WHERE o.attempt_id=$1 AND o.phase='independent' AND o.revision<=$2 AND l.status IN ('scheduled','completed')
+ AND NOT EXISTS(SELECT 1 FROM placement_observations c WHERE c.replaces_id=o.id)
+ ORDER BY o.revision ${lock ? 'FOR SHARE OF l' : ''}`,
+        [id, p.revision],
+      );
+      const row = obs.rows.filter((o) => o.skill === skill).at(-1);
+      if (!row || row.completed === null || row.correct === null) return null;
+      enrollment = row.enrollment_id;
+      for (const name of ['day', 'time'])
+        fields.push({
+          id: skill + '-' + name,
+          answered: true,
+          correct: !row.missed.includes(name),
+          section: 'independent',
+        });
+    }
+    if (!enrollment || !fields.length) return null;
+    const consent = await sql.query(
+      `SELECT 1 FROM ai_consents c JOIN enrollments e ON c.enrollment_id=e.id
+ WHERE e.id=$1 AND e.student_id=$2 AND c.student_id=e.student_id AND e.status='active' AND c.allowed
+ ${lock ? 'FOR SHARE OF c,e' : ''}`,
+      [enrollment, p.student_id],
+    );
+    if (!consent.rowCount) return null;
+    const payload = JSON.stringify({
+      goal: 'Confirm the changed meeting day and time without help',
+      skill,
+      phase,
+      rubric,
+      fields,
+      next_task_id: task(skill),
+    });
+    const hash = createHash('sha256')
+      .update(JSON.stringify([id, p.revision, phase, skill, rubric, promptVersion, payload]))
+      .digest('hex');
+    return {
+      payload,
+      hash,
+      revision: p.revision,
+      inputRev,
+      ids: fields.map((f) => f.id),
+      enrollment,
+    };
+  }
+
+  async run(id: string, phase: Phase, skill: Skill) {
+    if (!this.enabled()) return;
+    const channels = this.channels();
+    if (!channels.length) return;
+    const snapshot = await this.snapshot(this.db, id, phase, skill);
+    if (!snapshot) return;
+    const operation = kind(phase, skill);
+    await Promise.all(
+      channels.map(async ({ slot, model, adapter }) => {
+        const key = [id, operation, snapshot.inputRev, slot];
+        const lease = (
+          await this.db.query<{ lease_token: string }>(
+            `
+ INSERT INTO placement_jobs(attempt_id,kind,input_revision,rater_slot,state,tries,lease_token,lease_until)
+ VALUES($1,$2,$3,$4,'running',1,gen_random_uuid(),now()+interval '45 seconds')
+ ON CONFLICT(attempt_id,kind,input_revision,rater_slot) DO UPDATE SET state='running',
+ tries=placement_jobs.tries+1,lease_token=gen_random_uuid(),lease_until=now()+interval '45 seconds'
+ WHERE placement_jobs.tries<4 AND ((placement_jobs.state IN ('pending','retryable') AND placement_jobs.run_after<=now())
+ OR (placement_jobs.state='running' AND placement_jobs.lease_until<=now())) RETURNING lease_token`,
+            key,
+          )
+        ).rows[0];
+        if (!lease) return;
+        const token = [...key, lease.lease_token];
+        const started = Date.now();
+        try {
+          const latest = await this.snapshot(this.db, id, phase, skill);
+          if (latest?.hash !== snapshot.hash || latest.enrollment !== snapshot.enrollment)
+            throw new Error('stale');
+          const response = await adapter.generateStructuredJson({
+            system:
+              'Predict unaided success on a new workplace scheduling task from listed findings only. Both day and time are required. Abstain with insufficient if needed. Use only supplied evidence IDs and skill, return next_task_id unchanged, explain briefly in Vietnamese. Never infer CEFR.',
+            user: snapshot.payload,
+            schemaName: 'placement_rating',
+            jsonSchema: structuredClone(schema),
+            temperature: 0,
+            maxTokens: 450,
+          });
+          const result = output.parse(response.parsedContent);
+          if (
+            response.model !== model ||
+            result.skill !== skill ||
+            (result.priority !== null && result.priority !== skill) ||
+            result.next_task_id !== task(skill) ||
+            result.evidence_ids.some((v) => !snapshot.ids.includes(v)) ||
+            new Set(result.evidence_ids).size !== result.evidence_ids.length
+          )
+            throw new Error('invalid rating');
+          await this.db.transaction(async (tx) => {
+            const now = await this.snapshot(tx, id, phase, skill, true);
+            const stale = now?.hash !== snapshot.hash || now.enrollment !== snapshot.enrollment;
+            const saved = await tx.query(
+              `UPDATE placement_jobs SET state=$6,last_error_code=$7,lease_token=NULL,lease_until=NULL
+ WHERE attempt_id=$1 AND kind=$2 AND input_revision=$3 AND rater_slot=$4 AND lease_token=$5
+ AND state='running' AND lease_until>clock_timestamp()`,
+              [...token, stale ? 'failed' : 'done', stale ? 'STALE' : null],
+            );
+            if (stale || !saved.rowCount) return;
+            await tx.query(
+              `INSERT INTO placement_ratings(attempt_id,input_revision,phase,condition_id,rater_slot,
+ model_version,rubric_version,evidence_hash,prediction,priority,reason_vi,latency_ms,status,evidence_ids,next_task_id,prompt_version)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT DO NOTHING`,
+              [
+                id,
+                snapshot.inputRev,
+                phase,
+                condition(phase, skill),
+                slot,
+                model,
+                rubric,
+                snapshot.hash,
+                result.prediction,
+                result.priority,
+                result.reason_vi,
+                Math.max(0, Date.now() - started),
+                result.prediction === 'insufficient' ? 'insufficient' : 'scored',
+                result.evidence_ids,
+                result.next_task_id,
+                promptVersion,
+              ],
+            );
+          });
+        } catch {
+          await this.db.query(
+            `UPDATE placement_jobs SET state=CASE WHEN tries>=4 THEN 'failed' ELSE 'retryable' END,
+ last_error_code='RATING_UNAVAILABLE',run_after=now()+CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END,lease_token=NULL,lease_until=NULL
+ WHERE attempt_id=$1 AND kind=$2 AND input_revision=$3 AND rater_slot=$4 AND lease_token=$5 AND state='running'`,
+            token,
+          );
+        }
+      }),
+    );
+  }
+
+  async drain() {
+    if (!this.enabled() || !this.channels().length) return;
+    const jobs = await this.db.query<{
+      attempt_id: string;
+      kind: string;
+    }>(`SELECT j.attempt_id,j.kind FROM placement_jobs j
+ JOIN placement_attempts p ON p.id=j.attempt_id
+ WHERE j.kind IN ('rate_reading_before','rate_reading_after','rate_speaking_after')
+ AND p.state<>'closed' AND p.revision=j.input_revision+CASE WHEN j.kind='rate_reading_before' THEN 1 ELSE 0 END
+ AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
+ AND j.tries<4 AND ((j.state IN ('pending','retryable') AND j.run_after<=now()) OR (j.state='running' AND j.lease_until<=now()))
+ GROUP BY j.attempt_id,j.kind ORDER BY min(j.run_after) LIMIT 8`);
+    for (const job of jobs.rows)
+      await this.run(
+        job.attempt_id,
+        job.kind.endsWith('before') ? 'before' : 'after',
+        job.kind.includes('speaking') ? 'speaking' : 'reading',
+      );
+  }
+
+  async review(sql: SqlClient, id: string, revision: number) {
+    const summaries = [];
+    for (const skill of ['reading', 'speaking'] as const) {
+      const rows = (
+        await sql.query<RatingRow>(
+          `SELECT rater_slot AS slot,model_version AS model,prediction,priority,reason_vi,
+ evidence_hash AS "evidenceHash", input_revision AS revision FROM placement_ratings
+ WHERE attempt_id=$1 AND input_revision=$2 AND phase='after' AND condition_id=$3 AND rubric_version=$4
+ ORDER BY rater_slot`,
+          [id, revision, condition('after', skill), rubric],
+        )
+      ).rows;
+      if (!rows.length) continue;
+      const get = (slot: Slot): PlacementRating | null => {
+        const row = rows.find((r) => r.slot === slot);
+        return row
+          ? {
+              ...row,
+              skill,
+              evidenceKind: skill === 'reading' ? 'reading_task' : 'spoken_transfer',
+            }
+          : null;
+      };
+      const comparison = combineRatings(get('A'), get('B'));
+      summaries.push({
+        skill,
+        status: comparison.status,
+        ratings: rows.map(({ slot, model, prediction, reason_vi }) => ({
+          slot,
+          model,
+          prediction,
+          reason_vi,
+        })),
+      });
+    }
+    return summaries;
+  }
+}
+export const liveRubric = rubric;

@@ -1,3 +1,4 @@
+import type { Recommendation } from './placement-evidence.policy';
 import type { AiSectionKey } from '../../first-conversation/ai-assessment.types';
 import type { DeepPartNumber } from '../../first-conversation/deep-assessment.types';
 import {
@@ -427,7 +428,10 @@ function buildGoalSynthesis(
  * Pure domain policy unifying Deep 7-Part breakdown, Quick Check signals, Policy Skip level,
  * onboarding interview context, and Knowledge Graph error items into a normalized LearnerGapProfile.
  */
-export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfile {
+export function analyzeLearnerGaps(
+  input: LearnerEvidenceInput,
+  placement?: Recommendation,
+): LearnerGapProfile {
   const interview = input.interview ?? null;
   const deep = input.deep_diagnostic ?? null;
   const aiEval = input.ai_evaluation ?? null;
@@ -521,6 +525,7 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     };
 
     for (const sec of aiEval.section_breakdown) {
+      if (placement && sec.section === 'pragmatics') continue;
       const meta = sectionSkillMap[sec.section];
       if (!meta) continue;
       if (sec.percent < 75) {
@@ -1175,6 +1180,18 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
 
   const estimatedSkills = SKILLS.filter((skill) => !measuredSkills.has(skill));
 
+  if (placement) {
+    // A workplace task establishes performance on that task, not a CEFR level.
+    if (!measuredSkills.has('speaking')) {
+      skillScores.speaking = null;
+      skillCefr.speaking = null;
+    }
+    goalSynthesis.focus_skills = [
+      placement.skill,
+      ...goalSynthesis.focus_skills.filter((s) => s !== placement.skill),
+    ];
+    weakTopics.unshift(placement.task_id);
+  }
   return {
     assessment_mode: input.assessment_mode,
     entry_cefr: entryCefr,
@@ -1188,7 +1205,10 @@ export function analyzeLearnerGaps(input: LearnerEvidenceInput): LearnerGapProfi
     weak_topics: weakTopics,
     kg_seed_nodes: kgSeedNodes,
     goal_synthesis: goalSynthesis,
-    evidence_summary: evidenceSummary.slice(0, 800),
+    evidence_summary: (placement
+      ? placement.goal + ' – ' + placement.title + '. ' + evidenceSummary
+      : evidenceSummary
+    ).slice(0, 800),
   };
 }
 
