@@ -772,13 +772,14 @@ export class PceApprovalService {
       // Serialize published plan creation against the enrollment row (protects revision & one_published_plan_idx)
       await tx.query('SELECT id FROM enrollments WHERE id = $1 FOR UPDATE', [ctx.enrollment_id]);
 
-      const decisionId = await this.placement?.authorizePublication(
+      const publication = await this.placement?.authorizePublication(
         tx,
         ctx.student_id,
         ctx.enrollment_id,
         'curriculum_modules',
         moduleId,
       );
+      const decisionId = publication?.id;
       let planAuthorId = ctx.mentor_id;
       if (isTeacher && actor.id === ctx.mentor_id) {
         planAuthorId = actor.id;
@@ -819,7 +820,11 @@ export class PceApprovalService {
           planId,
           decisionId,
         ]);
-      const fallbackSkills = extractFocusSkillsFromProfile(ctx.framework_learner_profile_json);
+      const firstRecommendation =
+        ctx.module.module_index === 1 ? publication?.recommendation : undefined;
+      const fallbackSkills = firstRecommendation
+        ? [firstRecommendation.skill]
+        : extractFocusSkillsFromProfile(ctx.framework_learner_profile_json);
       for (const [idx, objective] of effectiveObjectives.entries()) {
         const skill = inferSkillForObjective(objective, fallbackSkills, idx);
         await tx.query(
@@ -875,31 +880,38 @@ export class PceApprovalService {
 
       // Only the reviewed module updates the visible outline. A pending draft
       // and its private recommendation never replace an approved roadmap.
-      if (decisionId && ctx.module.module_index === 1) {
+      if (firstRecommendation) {
+        const bundle = await this.repo.loadLearnerEvidence(tx, ctx.student_id, ctx.enrollment_id);
+        const approvedProfile = analyzeLearnerGaps(bundle.evidenceInput, firstRecommendation);
         const framework = required(await this.repo.findFrameworkById(tx, ctx.framework_id, true));
         const parsed = roadmapDraftSchema.safeParse(framework.roadmap_json);
         if (parsed.success) {
           const outline = parsed.data.module_outlines.find((item) => item.module_index === 1);
           const milestone = parsed.data.milestones.find((item) => item.module_index === 1);
-          const focus = extractFocusSkillsFromProfile(ctx.framework_learner_profile_json).slice(
-            0,
-            1,
-          );
+          const focus = [firstRecommendation.skill];
           if (outline) {
             outline.title = finalTitle;
             outline.learning_objectives = effectiveObjectives.slice(0, 10);
-            outline.topics = finalTopics.slice(0, 12);
-            if (focus.length) outline.focus_skills = focus;
+            outline.topics = finalTopics.length
+              ? finalTopics.slice(0, 12)
+              : [firstRecommendation.task_id];
+            outline.focus_skills = focus;
           }
           if (milestone) {
             milestone.title = finalTitle;
-            milestone.key_outcome = effectiveObjectives.at(-1) ?? milestone.key_outcome;
-            if (focus.length) milestone.focus_skills = focus;
+            const outcome = effectiveObjectives.at(-1);
+            milestone.key_outcome =
+              outcome && outcome.length >= 2 ? outcome : firstRecommendation.success_criterion;
+            milestone.focus_skills = focus;
           }
-          await tx.query('UPDATE curriculum_frameworks SET roadmap_json=$2 WHERE id=$1', [
-            ctx.framework_id,
-            JSON.stringify(roadmapDraftSchema.parse(parsed.data)),
-          ]);
+          await tx.query(
+            'UPDATE curriculum_frameworks SET roadmap_json=$2, learner_profile_json=$3 WHERE id=$1',
+            [
+              ctx.framework_id,
+              JSON.stringify(roadmapDraftSchema.parse(parsed.data)),
+              JSON.stringify(approvedProfile),
+            ],
+          );
         }
       }
       await tx.query(

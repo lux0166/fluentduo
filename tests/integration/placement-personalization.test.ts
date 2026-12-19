@@ -180,6 +180,10 @@ test('sameScoreDifferentPlan, recognitionIsNotSpeech and publishedPlanStable for
     targets.push(rec.success_criterion);
     await assert.rejects(f.approve(pending.module_id), { status: 409 });
     const module = await f.draft();
+    const pendingView = await ctx.app
+      .get(PceApprovalService)
+      .getStudentRoadmap(f.student, { enrollment_id: f.enrollment });
+    assert.doesNotMatch(JSON.stringify(pendingView), new RegExp(String(rec.task_id)));
     const data = await f.moduleRow(module.module_id);
     assert.equal(data.title, rec.title);
     const details = objectBody(data.plan_json);
@@ -274,7 +278,34 @@ test('direct entry uses transfer evidence and legacy enrollments remain availabl
   await f.confirm();
   assert.equal(objectBody((await f.view()).recommendation).task_id, 'conditional-schedule');
   const module = await f.draft();
-  await f.approve(module.module_id);
+  await ctx.app.get(PceApprovalService).reviewModule(f.teacher, module.module_id, {
+    action: 'approve',
+    version: Number((await f.moduleRow(module.module_id)).version),
+    learning_objectives: ['X'],
+    topics: [],
+  });
+});
+
+test('strict placement channels reject unverifiable model aliases without changing legacy adapters', async () => {
+  const call = (strict: boolean, model?: string) =>
+    new LiveOpenAiCompatibleAdapter(
+      'https://api.example.invalid/v1/chat/completions',
+      'test-test-test',
+      'model-a',
+      2000,
+      async () => Response.json({ model, choices: [{ message: { content: '{"ok":true}' } }] }),
+      undefined,
+      { maxRetries: 0, requireExactModel: strict },
+    ).generateStructuredJson({
+      system: 'test',
+      user: 'test',
+      schemaName: 'test',
+      jsonSchema: { type: 'object' },
+    });
+  await call(false, 'canonical');
+  await call(true, 'model-a');
+  await assert.rejects(call(true, 'canonical'), { code: 'AI_INVALID_OUTPUT' });
+  await assert.rejects(call(true), { code: 'AI_INVALID_OUTPUT' });
 });
 
 test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted input and preserve teacher control', async (t) => {
@@ -331,7 +362,22 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
  VALUES($1,$2,true,1,$2) ON CONFLICT(enrollment_id) DO UPDATE SET allowed=true`,
       [f.enrollment, f.student.id],
     );
-    await raters.run(f.attempt(), 'before', 'reading');
+    // Eight older attempts waiting for consent must not starve a consented pair.
+    for (let n = 0; n < 8; n++) {
+      const student = await ctx.actor('student');
+      await ctx.fixtures.query(
+        `WITH a AS (INSERT INTO placement_attempts(student_id,source) VALUES($1,'direct') RETURNING id)
+        INSERT INTO placement_jobs(attempt_id,kind,input_revision,rater_slot,run_after)
+        SELECT id,'rate_reading_after',0,'A',now()-interval '1 day' FROM a`,
+        [student.id],
+      );
+    }
+    await ctx.fixtures.query(
+      `INSERT INTO placement_jobs(attempt_id,kind,input_revision,rater_slot)
+      VALUES($1,'rate_reading_before',0,'A'),($1,'rate_reading_before',0,'B') ON CONFLICT DO NOTHING`,
+      [f.attempt()],
+    );
+    await raters.drain();
     assert.equal(mock.mock.callCount(), 2);
     assert.equal(calls[0]?.input, calls[1]?.input);
     assert.notEqual(calls[0]?.model, calls[1]?.model);
@@ -363,11 +409,13 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
         /private|model-|reason_vi|prediction|transfer|user_answer|correct_answer/,
       );
     }
+    await f.observe('reading', true, true);
     const visible = await f.view();
     assert.equal(objectBody(visible.recommendation).ai_state, 'disagreement');
     assert.equal(objectBody(visible.online).simulation, false);
     confirm = true;
-    await raters.run(f.attempt(), 'after', 'speaking');
+    await raters.drain();
+    assert.equal(mock.mock.callCount(), 7);
     assert.equal(
       (await ratings()).filter((row) => row.phase === 'after' && row.rater_slot === 'A').length,
       1,

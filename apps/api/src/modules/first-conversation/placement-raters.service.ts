@@ -27,7 +27,6 @@ const kind = (phase: Phase, skill: Skill) => 'rate_' + skill + '_' + phase;
 const condition = (phase: Phase, skill: Skill) =>
   phase === 'before' ? readingCondition : 'independent:' + skill;
 type Snapshot = {
-  revision: number;
   inputRev: number;
   hash: string;
   payload: string;
@@ -80,6 +79,7 @@ export class PlacementRatersService {
           model,
           adapter: new LiveOpenAiCompatibleAdapter(url, key, model, 15000, fetch, undefined, {
             maxRetries: 0,
+            requireExactModel: true,
           }),
         },
       ];
@@ -141,6 +141,7 @@ export class PlacementRatersService {
       enrollment = enrollments.rows[0]?.id;
     } else {
       const obs = await sql.query<{
+        revision: number;
         enrollment_id: string;
         skill: Skill;
         completed: boolean | null;
@@ -148,7 +149,7 @@ export class PlacementRatersService {
         total: number;
         missed: string[];
       }>(
-        `SELECT l.enrollment_id,o.skill,(o.result->>'completed')::boolean completed,(o.result->>'correct')::int correct,
+        `SELECT o.revision,l.enrollment_id,o.skill,(o.result->>'completed')::boolean completed,(o.result->>'correct')::int correct,
  (o.result->>'total')::int total,o.result->'missedRequired' missed
  FROM placement_observations o JOIN lessons l ON l.id=o.lesson_id
  WHERE o.attempt_id=$1 AND o.phase='independent' AND o.revision<=$2 AND l.status IN ('scheduled','completed')
@@ -156,7 +157,13 @@ export class PlacementRatersService {
  ORDER BY o.revision ${lock ? 'FOR SHARE OF l' : ''}`,
         [id, p.revision],
       );
+      // Assisted or transfer observations do not change either blind input.
+      const latest = obs.rows.at(-1);
+      if (!latest) return null;
+      inputRev = latest.revision;
       const row = obs.rows.filter((o) => o.skill === skill).at(-1);
+      const other = obs.rows.filter((o) => o.skill !== skill).at(-1);
+      if (other?.completed == null || other.correct == null) return null;
       if (!row || row.completed === null || row.correct === null) return null;
       enrollment = row.enrollment_id;
       for (const name of ['day', 'time'])
@@ -184,12 +191,11 @@ export class PlacementRatersService {
       next_task_id: task(skill),
     });
     const hash = createHash('sha256')
-      .update(JSON.stringify([id, p.revision, phase, skill, rubric, promptVersion, payload]))
+      .update(JSON.stringify([id, inputRev, phase, skill, rubric, promptVersion, payload]))
       .digest('hex');
     return {
       payload,
       hash,
-      revision: p.revision,
       inputRev,
       ids: fields.map((f) => f.id),
       enrollment,
@@ -291,17 +297,37 @@ export class PlacementRatersService {
   }
 
   async drain() {
-    if (!this.enabled() || !this.channels().length) return;
+    if (!this.enabled()) return;
+    const slots = this.channels().map((c) => c.slot);
+    if (!slots.length) return;
     const jobs = await this.db.query<{
       attempt_id: string;
       kind: string;
-    }>(`SELECT j.attempt_id,j.kind FROM placement_jobs j
+    }>(
+      `SELECT j.attempt_id,j.kind FROM placement_jobs j
  JOIN placement_attempts p ON p.id=j.attempt_id
  WHERE j.kind IN ('rate_reading_before','rate_reading_after','rate_speaking_after')
- AND p.state<>'closed' AND p.revision=j.input_revision+CASE WHEN j.kind='rate_reading_before' THEN 1 ELSE 0 END
+ AND j.rater_slot=ANY($1::text[])
+ AND EXISTS(SELECT 1 FROM ai_consents c JOIN enrollments e ON c.enrollment_id=e.id
+    WHERE c.student_id=p.student_id AND e.student_id=p.student_id AND e.status='active' AND c.allowed
+      AND ((j.kind='rate_reading_before' AND NOT EXISTS(
+          SELECT 1 FROM enrollments other WHERE other.student_id=p.student_id AND other.status='active' AND other.id<>e.id))
+        OR (j.kind<>'rate_reading_before' AND EXISTS(SELECT 1 FROM placement_observations o
+           JOIN lessons l ON l.id=o.lesson_id WHERE o.attempt_id=p.id AND l.enrollment_id=e.id
+             AND l.status IN ('scheduled','completed') AND o.phase='independent' AND o.skill=split_part(j.kind,'_',2)
+             AND o.result->>'completed' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM placement_observations c2 WHERE c2.replaces_id=o.id)))))
+ AND (p.source='direct' OR EXISTS(SELECT 1 FROM first_conversation_assessments a WHERE a.active_attempt_id=p.id))
+ AND p.state<>'closed'
+ AND ((j.kind='rate_reading_before' AND p.revision=j.input_revision+1)
+   OR (j.kind<>'rate_reading_before' AND j.input_revision=(
+     SELECT MAX(o.revision) FROM placement_observations o JOIN lessons l ON l.id=o.lesson_id
+     WHERE o.attempt_id=p.id AND o.phase='independent' AND l.status IN ('scheduled','completed')
+       AND NOT EXISTS(SELECT 1 FROM placement_observations c WHERE c.replaces_id=o.id))))
  AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
  AND j.tries<4 AND ((j.state IN ('pending','retryable') AND j.run_after<=now()) OR (j.state='running' AND j.lease_until<=now()))
- GROUP BY j.attempt_id,j.kind ORDER BY min(j.run_after) LIMIT 8`);
+ GROUP BY j.attempt_id,j.kind ORDER BY min(j.run_after) LIMIT 8`,
+      [slots],
+    );
     for (const job of jobs.rows)
       await this.run(
         job.attempt_id,

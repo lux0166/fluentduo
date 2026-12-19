@@ -163,6 +163,6 @@ export class PlacementRecommendationService {
     if (!current && !stamp) return;
     if (!current?.decisionId || current.decisionId !== stamp)
       throw new AppError(409, 'VERSION_CONFLICT');
-    return stamp;
+    return { id: stamp, recommendation: current.recommendation };
   }
 }

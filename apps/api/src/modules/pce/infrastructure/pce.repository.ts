@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { isAdminWithAnyPermission } from '../../../shared/authorization/actor';
-import type { SqlClient } from '../../../shared/database/database';
+import { Transaction, type SqlClient } from '../../../shared/database/database';
 import { AppError, checkVersion } from '../../../shared/errors/app-error';
 import type {
   ContentValidationReport,
@@ -227,6 +227,7 @@ export interface PceGeneratedPackageItem {
 }
 
 export interface Stage2PersistInput {
+  deferProfile?: boolean;
   frameworkId: string;
   enrollmentId: string;
   studentId: string;
@@ -524,8 +525,16 @@ export class PceRepository {
     studentId: string,
     enrollmentId?: string | null,
   ): Promise<LearnerEvidenceBundle> {
+    // Pool reads can overlap. Approval uses one transaction connection.
+    let previous: Promise<unknown> = Promise.resolve();
+    const query = <T extends object>(statement: string, values: readonly unknown[]) => {
+      if (!(sql instanceof Transaction)) return sql.query<T>(statement, values);
+      const pending = previous.then(() => sql.query<T>(statement, values));
+      previous = pending;
+      return pending;
+    };
     const [sessionRes, assessmentRes, recentExamsRes, recentContentRes] = await Promise.all([
-      sql.query<{
+      query<{
         answers: unknown;
         assessment_mode: PceAssessmentMode | null;
         policy_skip_reason: string | null;
@@ -535,7 +544,7 @@ export class PceRepository {
          WHERE student_id = $1`,
         [studentId],
       ),
-      sql.query<{
+      query<{
         student_id: string;
         blueprint: string;
         listening_result: ListeningResult | null;
@@ -548,7 +557,7 @@ export class PceRepository {
          WHERE student_id = $1`,
         [studentId],
       ),
-      sql.query<{
+      query<{
         percent_score: number;
         cefr_level: string;
         focus_skills: string[] | null;
@@ -562,7 +571,7 @@ export class PceRepository {
          LIMIT 10`,
         [studentId],
       ),
-      sql.query<{ content_index_id: string }>(
+      query<{ content_index_id: string }>(
         `SELECT DISTINCT lpi.content_index_id
          FROM learning_package_items lpi
          JOIN learning_packages lp ON lp.id = lpi.package_id
@@ -612,11 +621,11 @@ export class PceRepository {
 
     if (enrollmentId) {
       const [enrRes, errRes, fsrsRes] = await Promise.all([
-        sql.query<{ course_title_snapshot: string }>(
+        query<{ course_title_snapshot: string }>(
           `SELECT course_title_snapshot FROM enrollments WHERE id = $1`,
           [enrollmentId],
         ),
-        sql.query<{
+        query<{
           category: 'pronunciation' | 'grammar' | 'vocabulary' | 'fluency';
           pattern: string;
           cnt: number;
@@ -633,7 +642,7 @@ export class PceRepository {
            LIMIT 15`,
           [enrollmentId],
         ),
-        sql.query<{
+        query<{
           avg_stability: number | null;
           due_count: number;
           at_risk_count: number;
@@ -1350,13 +1359,14 @@ export class PceRepository {
       itemOrder += 1;
     }
 
-    await sql.query(
-      `UPDATE curriculum_frameworks
+    if (!input.deferProfile)
+      await sql.query(
+        `UPDATE curriculum_frameworks
        SET learner_profile_json = $2::jsonb,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $1`,
-      [input.frameworkId, JSON.stringify(input.profile)],
-    );
+        [input.frameworkId, JSON.stringify(input.profile)],
+      );
 
     return {
       moduleId,

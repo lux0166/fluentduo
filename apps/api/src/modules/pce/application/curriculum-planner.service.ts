@@ -1,3 +1,9 @@
+import {
+  buildSkillProfile,
+  proposeNextTask,
+  officeGoal,
+  catalog,
+} from '../domain/placement-evidence.policy';
 import { PlacementRecommendationService } from '../../first-conversation/placement-recommendation.service';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Clock } from '../../../shared/clock/clock';
@@ -267,7 +273,11 @@ export class CurriculumPlannerService
 
     const bundle = await this.repo.loadLearnerEvidence(this.db, studentId);
     const placement = (await this.placement?.load(this.db, studentId)) ?? null;
-    const profile = analyzeLearnerGaps(bundle.evidenceInput, placement?.recommendation);
+    // The shared preview stays provisional even when a teacher already has private evidence.
+    const preview = placement
+      ? await proposeNextTask(buildSkillProfile([]), officeGoal, catalog)
+      : undefined;
+    const profile = analyzeLearnerGaps(bundle.evidenceInput, preview);
 
     const moduleCount =
       profile.goal_synthesis.deadline === 'week' || profile.goal_synthesis.weekly_minutes < 90
@@ -297,7 +307,7 @@ export class CurriculumPlannerService
     const allowLiveAi =
       !placement && !options.placementCommit && (await this.isAiConsentAllowed(studentId, null));
     const generated = await this.generator.generateStage1Roadmap({
-      placement: placement?.recommendation,
+      placement: preview,
       profile,
       envelopes,
       answers: bundle.answers,
@@ -632,6 +642,7 @@ export class CurriculumPlannerService
       )
         throw new AppError(409, 'VERSION_CONFLICT');
       const saved = await this.repo.saveStage2ModuleArtifacts(tx, {
+        deferProfile: !!placement,
         frameworkId: activeFramework.id,
         enrollmentId,
         studentId,

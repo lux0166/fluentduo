@@ -232,7 +232,11 @@ export class PlacementVerificationService {
         attempt &&
         profile.reading?.independent?.completed != null &&
         profile.speaking?.independent?.completed != null
-          ? await this.raters.review(tx, attempt.id, revision)
+          ? await this.raters.review(
+              tx,
+              attempt.id,
+              observations.filter((o) => o.phase === 'independent').at(-1)?.revision ?? 0,
+            )
           : [];
       if (recommendation && reviews.length) {
         recommendation.ai_state = reviews.some((r) => r.status === 'disagreement')
