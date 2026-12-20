@@ -28,7 +28,7 @@ import {
 } from './placement-simulators';
 import { snapshotHash } from './placement-start.policy';
 
-type Kind = 'grade_writing' | 'rate_reading_before' | 'stage1_preview';
+type Kind = 'qa_compare_writing' | 'grade_writing' | 'rate_reading_before' | 'stage1_preview';
 interface Claimed extends WritingInput {
   consent: string | null;
   attempt_id: string;
@@ -126,7 +126,33 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     await this.running;
   }
   async schedule(attemptId?: string) {
-    if (this.enabled() && (!this.relay || attemptId)) await enqueuePlacement(this.db, attemptId);
+    if (!this.enabled() || (this.relay && !attemptId)) return;
+    await enqueuePlacement(this.db, attemptId);
+    if (this.relay && attemptId)
+      await this.db.query(
+        `
+ INSERT INTO placement_jobs(attempt_id,kind,input_revision,rater_slot)
+ SELECT attempt_id,'qa_compare_writing',input_revision,'B' FROM placement_jobs
+ WHERE attempt_id=$1 AND kind='grade_writing' AND rater_slot='system' ON CONFLICT DO NOTHING`,
+        [attemptId],
+      );
+  }
+  async qaComparison(id: string) {
+    if (!this.relay || !this.enabled()) return null;
+    const row = (
+      await this.db.query<{
+        ai_evaluation: AiEvaluationResult;
+        secondary: ReturnType<typeof PlacementQaRelay.scores> | null;
+      }>(
+        `
+ SELECT a.ai_evaluation,r.secondary FROM qa_writing_reviews r
+ JOIN placement_attempts p ON p.id=r.attempt_id
+ JOIN first_conversation_assessments a ON a.active_attempt_id=p.id AND a.student_id=p.student_id
+ WHERE p.id=$1 AND p.student_id=ANY($2::uuid[]) AND EXISTS(${writingConsent})`,
+        [id, this.config.env.PLACEMENT_STUDENT_IDS],
+      )
+    ).rows[0];
+    return row ? PlacementQaRelay.compare(row.ai_evaluation, row.secondary) : null;
   }
   /** Explicit internal recovery after a provider outage. No new jobs or overrides. */
   async retryFailedRatings(attemptId: string) {
@@ -168,11 +194,13 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   async claimJob(kind: Kind, attemptId?: string): Promise<LeasedJob | null> {
     if (!this.enabled()) return null;
     const env = this.config.env;
-    if (this.relay && (kind !== 'grade_writing' || !attemptId)) return null;
+    const secondary = kind === 'qa_compare_writing';
+    if (secondary && !this.relay) return null;
+    if (this.relay && ((!secondary && kind !== 'grade_writing') || !attemptId)) return null;
     const scoped = !!this.relay || env.AI_EXECUTION_MODE === 'live';
     // Only the dedicated live rater may lease these jobs, even while it is paused.
     if (scoped && kind === 'rate_reading_before') return null;
-    const live = kind === 'grade_writing' && scoped;
+    const live = secondary || (kind === 'grade_writing' && scoped);
     if (live && !this.relay && !writingChannel(env)) return null;
     const row = (
       await this.db.query<Claimed>(
@@ -197,14 +225,14 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  AND p.state='submitted' AND ${eligibleEvidence('j.kind')}
  AND a.submitted_at IS NOT NULL AND a.ai_exam_snapshot=s.form_snapshot
  AND j.input_revision=CASE WHEN j.kind='stage1_preview' THEN a.evidence_revision ELSE s.input_revision END
- AND ((j.kind='rate_reading_before' AND j.rater_slot IN ('A','B')) OR (j.kind<>'rate_reading_before' AND j.rater_slot='system'))
+ AND ((j.kind='rate_reading_before' AND j.rater_slot IN ('A','B')) OR (j.kind='qa_compare_writing' AND j.rater_slot='B') OR (j.kind NOT IN ('rate_reading_before','qa_compare_writing') AND j.rater_slot='system'))
  AND (j.kind<>'grade_writing' OR a.ai_evaluation#>>'{writing,status}'='pending_ai_retry')
  AND j.tries<4 AND ((j.state IN ('pending','retryable') AND j.run_after<=now())
       OR (j.state='running' AND j.lease_until+${retryDelay}<=now()))
  ORDER BY j.run_after,j.attempt_id,j.rater_slot LIMIT 1 FOR UPDATE OF j SKIP LOCKED
  ), claimed AS (
  UPDATE placement_jobs j SET state='running',lease_token=gen_random_uuid(),
- lease_until=clock_timestamp()+interval '45 seconds',tries=j.tries+1,last_error_code=NULL
+ lease_until=clock_timestamp()+CASE WHEN $6::boolean THEN interval '120 seconds' ELSE interval '45 seconds' END,tries=j.tries+1,last_error_code=NULL
  FROM candidate c WHERE (j.attempt_id,j.kind,j.input_revision,j.rater_slot)=(c.attempt_id,c.kind,c.input_revision,c.rater_slot)
  RETURNING j.*
  )
@@ -214,7 +242,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  FROM claimed j JOIN placement_attempts p ON p.id=j.attempt_id
  JOIN placement_submissions s ON s.attempt_id=p.id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id`,
-        [kind, attemptId ?? null, live, env.PLACEMENT_STUDENT_IDS, scoped],
+        [kind, attemptId ?? null, live, env.PLACEMENT_STUDENT_IDS, scoped, !!this.relay],
       )
     ).rows[0];
     if (!row) return null;
@@ -232,7 +260,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  state=CASE WHEN tries>=4 OR $6='STALE' THEN 'failed' ELSE 'retryable' END,
  run_after=clock_timestamp()+CASE WHEN $7::boolean AND tries=1 THEN interval '5 seconds' ELSE ${retryDelay} END,
  lease_until=NULL,lease_token=NULL,last_error_code=$6 WHERE ${leaseIdentity}`,
-      [...key(job), code, Boolean(job.consent) && code === 'INVALID_RESULT'],
+      [...key(job), code, !!this.relay || (Boolean(job.consent) && code === 'INVALID_RESULT')],
     );
     return result.rowCount === 1;
   }
@@ -260,8 +288,44 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
       } else if (job.consent && this.relay) {
         if (!this.enabled() || !this.config.env.PLACEMENT_STUDENT_IDS.includes(job.student_id))
           return false;
-        const { result, comparison } = await this.relay.grade(job);
-        if ((await this.finishJob(job, result)) === 'applied') this.relay.comparison = comparison;
+        // Pin the exact consent and immutable submission across both leases and retries.
+        const fingerprint = snapshotHash({
+          consent: job.consent,
+          input: job.input_revision,
+          revision: job.revision,
+          form: job.snapshot_hash,
+          drafts: job.writing_drafts,
+        });
+        await this.db.query(
+          'INSERT INTO qa_writing_reviews(attempt_id,fingerprint) VALUES($1,$2) ON CONFLICT DO NOTHING',
+          [job.attempt_id, fingerprint],
+        );
+        const valid = await this.db.query(
+          `SELECT 1 FROM qa_writing_reviews r JOIN placement_attempts p ON p.id=r.attempt_id
+ WHERE r.attempt_id=$1 AND r.fingerprint=$2 AND p.revision=$3 AND $4=(${writingConsent})`,
+          [job.attempt_id, fingerprint, job.revision, job.consent],
+        );
+        if (!valid.rowCount) {
+          await this.fail(this.db, job, 'STALE');
+          return true;
+        }
+        const secondary = job.kind === 'qa_compare_writing';
+        const result = await gradePlacementWriting(job, this.relay.channel(secondary ? 'B' : 'A'));
+        if (!secondary) await this.finishJob(job, result);
+        else if (!result || result.writing.status !== 'scored' || result.writing.score == null)
+          await this.fail(this.db, job, 'INVALID_RESULT');
+        else
+          await this.db.transaction(async (tx) => {
+            if (!this.enabled() || !(await this.current(tx, job))) {
+              await this.fail(tx, job, 'STALE');
+              return;
+            }
+            const saved = await tx.query(
+              'UPDATE qa_writing_reviews SET secondary=$3,recorded_at=now() WHERE attempt_id=$1 AND fingerprint=$2 AND secondary IS NULL',
+              [job.attempt_id, fingerprint, JSON.stringify(PlacementQaRelay.scores(result))],
+            );
+            if (!saved.rowCount || !(await this.complete(tx, job))) throw new StalePreview();
+          });
       } else if (job.consent) {
         const channel = writingChannel(this.config.env);
         if (!channel || !this.config.env.PLACEMENT_STUDENT_IDS.includes(job.student_id)) {
@@ -363,7 +427,8 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async finishJob(job: LeasedJob, result: unknown): Promise<Outcome> {
-    if (!this.enabled() || job.kind === 'stage1_preview') return 'stale';
+    if (!this.enabled() || job.kind === 'stage1_preview' || job.kind === 'qa_compare_writing')
+      return 'stale';
     try {
       return await this.db.transaction(async (tx): Promise<Outcome> => {
         const current = await this.current(tx, job);

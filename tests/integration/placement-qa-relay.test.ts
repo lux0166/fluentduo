@@ -11,6 +11,9 @@ import { workerEnabled } from '../../apps/api/src/modules/first-conversation/pla
 
 for (const mode of [
   'pair',
+  'recovery',
+  'changed_consent',
+  'delayed',
   'revoked',
   'wrong_model',
   'offline',
@@ -52,6 +55,11 @@ for (const mode of [
         'INSERT INTO ai_consents(enrollment_id,student_id,allowed,version,updated_by) VALUES($1,$2,$3,1,$2) ON CONFLICT(enrollment_id) DO UPDATE SET allowed=$3, version=ai_consents.version+1',
         [f.enrollment, f.student.id, allowed],
       );
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let secondaryCalls = 0;
     const relay = new PlacementQaRelay(async (model, prompt) => {
       assert.ok(
         !prompt.user.includes(f.student.id) &&
@@ -59,6 +67,12 @@ for (const mode of [
           !prompt.user.includes('correct_answer'),
       );
       calls.push(prompt.schemaName);
+      if (prompt.schemaName === 'placement_writing_v1' && model.startsWith('qwen/')) {
+        secondaryCalls++;
+        if (mode === 'delayed') await delayed;
+        if ((mode === 'recovery' || mode === 'changed_consent') && secondaryCalls === 1)
+          throw Error('deadline');
+      }
       if (
         mode === 'offline' ||
         (mode === 'primary_down' && model.startsWith('nvidia/')) ||
@@ -89,6 +103,7 @@ for (const mode of [
             };
       return { model: mode === 'wrong_model' ? 'other' : model, parsedContent };
     });
+    await ctx.fixtures.query(PlacementQaRelay.bootstrap);
     const raters = new PlacementRatersService(ctx.db, ctx.config, relay);
     const worker = new PlacementJobsService(
       ctx.db,
@@ -105,7 +120,11 @@ for (const mode of [
     assert.equal(await worker.claimJob('grade_writing'), null);
     await worker.schedule(id);
     const run = () =>
-      Promise.all([worker.runNext('grade_writing', id), raters.run(id, 'before', 'reading')]);
+      Promise.all([
+        worker.runNext('grade_writing', id),
+        worker.runNext('qa_compare_writing', id),
+        raters.run(id, 'before', 'reading'),
+      ]);
     await run();
     assert.equal(calls.length, 0);
     await consent(true);
@@ -113,7 +132,6 @@ for (const mode of [
     await run();
     assert.equal(calls.length, 0);
     env.PLACEMENT_STUDENT_IDS = [f.student.id];
-    await run();
     const score = async () =>
       (
         await ctx.db.query<{ status: string; score: number }>(
@@ -121,22 +139,59 @@ for (const mode of [
           [id],
         )
       ).rows[0];
+    if (mode === 'delayed') {
+      const secondary = worker.runNext('qa_compare_writing', id);
+      try {
+        await worker.runNext('grade_writing', id);
+        assert.equal((await score())?.score, 54);
+        assert.equal(await worker.qaComparison(id), null);
+      } finally {
+        release();
+        await secondary;
+      }
+      assert.equal((await worker.qaComparison(id))?.difference, 12);
+      return;
+    }
+    await run();
+    if (mode === 'recovery' || mode === 'changed_consent') {
+      assert.equal((await score())?.score, 54);
+      assert.equal(await worker.qaComparison(id), null);
+      await run();
+      assert.equal(secondaryCalls, 1);
+      if (mode === 'changed_consent') {
+        await consent(false);
+        await consent(true);
+      }
+      await ctx.fixtures.query(
+        "update placement_jobs set run_after=now() where attempt_id=$1 and kind='qa_compare_writing'",
+        [id],
+      );
+      await Promise.all([run(), run()]);
+      assert.equal(secondaryCalls, mode === 'recovery' ? 2 : 1);
+      assert.equal(
+        (await worker.qaComparison(id))?.difference ?? null,
+        mode === 'recovery' ? 12 : null,
+      );
+      assert.equal(calls.filter((x) => x === 'placement_writing_v1').length, secondaryCalls + 1);
+      assert.equal((await score())?.score, 54);
+      return;
+    }
     const ratings = await ctx.db.query('select * from placement_ratings where attempt_id=$1', [id]);
     if (mode === 'pair') {
       assert.equal((await score())?.score, 54);
-      assert.equal(relay.comparison?.difference, 12);
+      assert.equal((await worker.qaComparison(id))?.difference, 12);
       assert.equal(ratings.rowCount, 2);
       await run();
       assert.equal(calls.length, 4);
     } else if (mode === 'primary_down' || mode === 'secondary_down') {
       if (mode === 'secondary_down') assert.equal((await score())?.score, 54);
       else assert.notEqual((await score())?.status, 'scored');
-      assert.equal(relay.comparison, null);
+      assert.equal(await worker.qaComparison(id), null);
       assert.equal(ratings.rowCount, 1);
     } else {
       assert.ok(calls.length > 0);
       assert.notEqual((await score())?.status, 'scored');
-      assert.equal(relay.comparison, null);
+      assert.equal(await worker.qaComparison(id), null);
       assert.equal(ratings.rowCount, 0);
     }
   });
