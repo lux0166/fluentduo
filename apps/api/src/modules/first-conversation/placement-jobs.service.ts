@@ -9,7 +9,7 @@ import {
 import { AiProviderException } from '../ai/infrastructure/ai-provider';
 import { PlacementQaRelay } from './placement-qa-relay';
 import { PlacementRatersService } from './placement-raters.service';
-import { gradePlacementWriting, writingChannel } from './placement-writing';
+import { gradePlacementWriting, writingChannel, QaWritingInvalid } from './placement-writing';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database, type SqlClient, type Transaction } from '../../shared/database/database';
 import { aiEvaluationResultSchema, type AiEvaluationResult } from './ai-assessment.types';
@@ -47,7 +47,13 @@ export interface LeasedJob extends Claimed {
 }
 type Outcome = 'applied' | 'stale';
 type JobError =
-  'INVALID_RESULT' | 'PROVIDER_UNAVAILABLE' | 'TIMEOUT' | 'PROCESSING_FAILED' | 'STALE';
+  | QaWritingInvalid['code']
+  | 'QA_PROVIDER_ERROR'
+  | 'INVALID_RESULT'
+  | 'PROVIDER_UNAVAILABLE'
+  | 'TIMEOUT'
+  | 'PROCESSING_FAILED'
+  | 'STALE';
 class StalePreview extends Error {}
 class DeadlineExceeded extends Error {}
 // An online attempt has no enrollment id. Decline ambiguous consent across courses.
@@ -351,13 +357,17 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
         await this.finishJob(job, result);
       }
     } catch (error) {
-      if (this.enabled() && job.consent && error instanceof AiProviderException) {
+      if (this.enabled() && this.relay && error instanceof QaWritingInvalid) {
+        await this.fail(this.db, job, error.code);
+      } else if (this.enabled() && job.consent && error instanceof AiProviderException) {
         const code =
           error.code === 'AI_PROVIDER_TIMEOUT'
             ? 'TIMEOUT'
             : error.code === 'AI_INVALID_OUTPUT'
               ? 'INVALID_RESULT'
-              : 'PROVIDER_UNAVAILABLE';
+              : this.relay && error.code === 'AI_PROVIDER_ERROR'
+                ? 'QA_PROVIDER_ERROR'
+                : 'PROVIDER_UNAVAILABLE';
         await this.fail(this.db, job, code);
       } else if (this.enabled())
         await this.fail(

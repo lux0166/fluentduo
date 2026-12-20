@@ -42,10 +42,28 @@ export class PlacementQaRelay {
       a.writing.score == null
     )
       return null;
+    const primary = scores({ model: a.model, writing: a.writing });
+    const difference = Math.abs(a.writing.score - b.score);
+    let maxCriterionGap = 0;
+    for (const task of primary.tasks ?? []) {
+      const other = b.tasks?.find((t) => t.id === task.id);
+      if (!other) return null;
+      if (task.score === null && other.score === null) continue;
+      if (!task.criteria || !other.criteria) return null;
+      for (const [key, value] of Object.entries(task.criteria)) {
+        const secondary = other.criteria[key];
+        if (secondary == null) return null;
+        maxCriterionGap = Math.max(maxCriterionGap, Math.abs(value - secondary));
+      }
+    }
+    // QA triage only. Neither threshold authorizes automatic placement.
     return {
-      primary: scores({ model: a.model, writing: a.writing }),
+      primary,
+      maxCriterionGap,
+      requiresTeacher: true,
+      review: difference >= 10 || maxCriterionGap >= 20 ? 'priority' : 'standard',
       secondary: b,
-      difference: Math.abs(a.writing.score - b.score),
+      difference,
     };
   }
   constructor(private readonly send: Send) {}
@@ -57,6 +75,7 @@ export class PlacementQaRelay {
     return {
       model,
       slot,
+      qa: true as const,
       adapter: {
         generateStructuredJson: async (prompt: StructuredJsonTransportParams) => {
           if (

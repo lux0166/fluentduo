@@ -68,12 +68,18 @@ function displayNote(value: string) {
     : 'Chưa có nhận xét phù hợp bằng tiếng Việt. Hãy trao đổi thêm với giáo viên.';
 }
 
+export class QaWritingInvalid extends Error {
+  constructor(readonly code: 'QA_OUTPUT_SCHEMA' | 'QA_TASK_MISMATCH' | 'QA_QUOTE_MISMATCH') {
+    super(code);
+  }
+}
 export async function gradePlacementWriting(
   input: WritingInput,
   channel:
     | NonNullable<ReturnType<typeof writingChannel>>
     | {
         model: string;
+        qa?: true;
         adapter: {
           generateStructuredJson: (
             prompt: Parameters<LiveOpenAiCompatibleAdapter['generateStructuredJson']>[0],
@@ -81,6 +87,11 @@ export async function gradePlacementWriting(
         };
       },
 ) {
+  const qa = 'adapter' in channel && channel.qa;
+  function invalid(code: QaWritingInvalid['code']) {
+    if (qa) throw new QaWritingInvalid(code);
+    return null;
+  }
   const tasks = input.form_snapshot.writing_tasks.flatMap(
     ({ id, prompt_en, min_words, max_words }) => {
       const draft = input.writing_drafts[id].trim();
@@ -120,6 +131,14 @@ export async function gradePlacementWriting(
       'Viết toàn bộ note_vi, feedback_vi, overall_writing_feedback_vi và reason_vi bằng tiếng Việt có dấu. Chỉ trích dẫn tiếng Anh khi cần minh họa.',
       'Give actionable Vietnamese feedback. Include up to two corrections per task, each original must be a verbatim substring of that draft. Omit uncertain corrections. Do not reconstruct redacted details.',
       'Correct only demonstrable language errors. Use the smallest edit that preserves meaning, stance, modality and cause versus purpose. If the original is already correct, leave it alone. Prefer simple inflection fixes (e.g. a missing third-person -s) or punctuation. An empty corrections list is valid.',
+      ...(qa
+        ? [
+            'office-writing-qa-v2. First check each requested action against what the writer actually says. For task achievement, distinguish a mention from an actionable proposal. Missing several essential actions fits 25-50, complete actionable coverage fits 75-100.',
+            'Use the anchors consistently for both tasks. Coherence: repetitive lists with little progression fit 25-50. A logical sequence with usable transitions fits 75 or more. Lexis: basic repetitive wording fits 25-50. Precise, varied workplace terms fit 75 or more.',
+            'Grammar: pervasive missing verbs or broken clauses fit 25. Frequent errors with mostly complete sentences fit 50. Mostly controlled sentences with occasional slips fit 75. Reserve 100 for consistent control and range. Do not reward length or penalize the same error across unrelated criteria.',
+            'Keep notes under 160 characters. Explain one specific observation per criterion. Only return corrections with an exact original substring including case and punctuation. If unsure, return an empty array.',
+          ]
+        : []),
     ].join('\n'),
     user: JSON.stringify({ tasks }),
     schemaName: 'placement_writing_v1',
@@ -128,11 +147,11 @@ export async function gradePlacementWriting(
     maxTokens: 1900,
   });
   const parsed = output.safeParse(response.parsedContent);
-  if (response.model !== channel.model || !parsed.success) return null;
+  if (response.model !== channel.model || !parsed.success) return invalid('QA_OUTPUT_SCHEMA');
   const raw = parsed.data;
   for (const id of ['task1', 'task2'] as const) {
     const task = raw[`${id}_evaluation`];
-    if (Boolean(task) !== tasks.some((t) => t.id === id)) return null;
+    if (Boolean(task) !== tasks.some((t) => t.id === id)) return invalid('QA_TASK_MISMATCH');
     if (!task) continue;
     task.feedback_vi = displayNote(task.feedback_vi);
     for (const criterion of Object.values(task.criteria)) {
@@ -142,7 +161,7 @@ export async function gradePlacementWriting(
   if (
     raw.corrections.some((c) => !tasks.find((t) => t.id === c.task_id)?.draft.includes(c.original))
   )
-    return null;
+    return invalid('QA_QUOTE_MISMATCH');
   const { writing } = buildWritingV2({
     snapshot: input.form_snapshot,
     writingDrafts: input.writing_drafts,

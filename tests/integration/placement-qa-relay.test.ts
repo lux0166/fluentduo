@@ -11,6 +11,9 @@ import { workerEnabled } from '../../apps/api/src/modules/first-conversation/pla
 
 for (const mode of [
   'pair',
+  'invalid_shape',
+  'bad_quote',
+  'criterion_gap',
   'recovery',
   'changed_consent',
   'delayed',
@@ -80,9 +83,20 @@ for (const mode of [
       )
         throw Error('no route');
       if (mode === 'revoked') await consent(false);
-      const c = { score: model.startsWith('nvidia/') ? 54 : 42, note_vi: 'Có ví dụ trong bài.' };
+      if (mode === 'pair' && prompt.schemaName === 'placement_writing_v1')
+        assert.match(prompt.system, /office-writing-qa-v2/);
+      const c = {
+        score: model.startsWith('nvidia/') ? 54 : mode === 'criterion_gap' ? 54 : 42,
+        note_vi: 'Có ví dụ trong bài.',
+      };
       const e = {
-        criteria: { task_achievement: c, coherence: c, lexical_resource: c, grammar_accuracy: c },
+        criteria: {
+          task_achievement: c,
+          coherence: c,
+          lexical_resource:
+            mode === 'criterion_gap' && model.startsWith('qwen/') ? { ...c, score: 30 } : c,
+          grammar_accuracy: c,
+        },
         feedback_vi: 'Hãy làm rõ mốc thời gian.',
       };
       const parsedContent =
@@ -91,7 +105,10 @@ for (const mode of [
               skill: 'reading',
               prediction: 'insufficient',
               priority: null,
-              evidence_ids: [JSON.parse(prompt.user).fields[0].id],
+              evidence_ids:
+                JSON.parse(prompt.user).phase === 'after'
+                  ? ['reading-day', 'reading-time']
+                  : [JSON.parse(prompt.user).fields[0].id],
               next_task_id: 'verify-office-reading',
               reason_vi: 'Cần thêm bằng chứng.',
             }
@@ -101,6 +118,24 @@ for (const mode of [
               corrections: [],
               overall_writing_feedback_vi: 'Hãy nêu rõ thời gian.',
             };
+      if (prompt.schemaName === 'placement_writing_v1' && model.startsWith('qwen/')) {
+        if (mode === 'invalid_shape') return { model, parsedContent: { unsafe: 'private' } };
+        if (mode === 'bad_quote')
+          return {
+            model,
+            parsedContent: {
+              ...parsedContent,
+              corrections: [
+                {
+                  task_id: 'task1',
+                  original: 'Not a real quotation',
+                  improved: 'Another quotation',
+                  reason_vi: 'Không đúng với bài gốc.',
+                },
+              ],
+            },
+          };
+      }
       return { model: mode === 'wrong_model' ? 'other' : model, parsedContent };
     });
     await ctx.fixtures.query(PlacementQaRelay.bootstrap);
@@ -177,12 +212,43 @@ for (const mode of [
       return;
     }
     const ratings = await ctx.db.query('select * from placement_ratings where attempt_id=$1', [id]);
+    if (mode === 'bad_quote' || mode === 'invalid_shape') {
+      const row = (
+        await ctx.db.query<{ last_error_code: string }>(
+          "select last_error_code from placement_jobs where attempt_id=$1 and kind='qa_compare_writing'",
+          [id],
+        )
+      ).rows[0];
+      assert.equal(
+        row?.last_error_code,
+        mode === 'bad_quote' ? 'QA_QUOTE_MISMATCH' : 'QA_OUTPUT_SCHEMA',
+      );
+      assert.equal((await score())?.score, 54);
+      assert.equal(await worker.qaComparison(id), null);
+      return;
+    }
+    if (mode === 'criterion_gap') {
+      const pair = await worker.qaComparison(id);
+      assert.equal(pair?.maxCriterionGap, 24);
+      assert.equal(pair?.review, 'priority');
+      assert.equal(pair?.requiresTeacher, true);
+      return;
+    }
     if (mode === 'pair') {
       assert.equal((await score())?.score, 54);
       assert.equal((await worker.qaComparison(id))?.difference, 12);
       assert.equal(ratings.rowCount, 2);
       await run();
       assert.equal(calls.length, 4);
+      assert.equal((await worker.qaComparison(id))?.review, 'priority');
+      await f.observe('reading', false);
+      await raters.run(id, 'after', 'reading');
+      assert.equal(calls.length, 4);
+      await f.observe('speaking', true);
+      await raters.run(id, 'after', 'reading');
+      assert.equal(calls.length, 6);
+      await raters.run(id, 'after', 'reading');
+      assert.equal(calls.length, 6);
     } else if (mode === 'primary_down' || mode === 'secondary_down') {
       if (mode === 'secondary_down') assert.equal((await score())?.score, 54);
       else assert.notEqual((await score())?.status, 'scored');
