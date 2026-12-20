@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { EnrollmentChangesService } from '../../apps/api/src/modules/academics/enrollment-changes.service';
 import { CreditExpiryWorkerService } from '../../apps/api/src/modules/billing/credit-expiry-worker.service';
+import { PceAsyncTriggerService } from '../../apps/api/src/modules/pce/application/pce-async-trigger.service';
 import { OverdueLessonEscalationService } from '../../apps/api/src/modules/scheduling/overdue-escalation.service';
 import { testApp, objectBody, valueId } from '../helpers/test-app';
 
@@ -258,9 +259,14 @@ test('M-P2-12 (BS-15): dynamic platform_settings govern /scheduling/limits, /les
       ).body,
     );
 
+    // Booking returns before Stage 3 releases its FOR SHARE lock. A one-shot
+    // overdue sweep uses SKIP LOCKED, so settle this lesson before advancing time.
+    await ctx.app.get(PceAsyncTriggerService).waitForTarget('stage_3_pre_lesson', lessonId);
     const escalation = ctx.app.get(OverdueLessonEscalationService);
     ctx.clock.instant = new Date('2026-10-02T13:05:00.000Z'); // +4h5m after 09:00Z end
-    await escalation.runSweep();
+    const reminder = await escalation.runSweep();
+    assert.equal(reminder.reminded, 1);
+    assert.equal(reminder.escalated, 0);
     const teacherRem = (
       await ctx.fixtures.query<{ body: string }>(
         `SELECT body FROM notifications WHERE lesson_id = $1 AND user_id = $2 AND dedupe_key LIKE '%overdue_reminder%'`,
@@ -271,11 +277,13 @@ test('M-P2-12 (BS-15): dynamic platform_settings govern /scheduling/limits, /les
     assert.match(teacherRem.body, /4 giờ/, `Expected '4 giờ' in body, got: ${teacherRem.body}`);
 
     ctx.clock.instant = new Date('2026-10-03T21:05:00.000Z'); // +36h5m after 09:00Z end
-    await escalation.runSweep();
+    const overdue = await escalation.runSweep();
+    assert.equal(overdue.reminded, 0);
+    assert.equal(overdue.escalated, 1);
     const adminEsc = (
       await ctx.fixtures.query<{ body: string }>(
-        `SELECT body FROM notifications WHERE lesson_id = $1 AND dedupe_key LIKE '%overdue_escalated%' LIMIT 1`,
-        [lessonId],
+        `SELECT body FROM notifications WHERE lesson_id = $1 AND user_id = $2 AND dedupe_key = $3`,
+        [lessonId, admin.id, `lesson:${lessonId}:overdue_escalated:${admin.id}`],
       )
     ).rows[0];
     assert.ok(adminEsc, 'Expected overdue escalation notification');
