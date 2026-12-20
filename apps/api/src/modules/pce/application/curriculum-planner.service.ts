@@ -663,10 +663,10 @@ export class CurriculumPlannerService
         adaptationNotes: effectiveAdaptationNotes,
       });
       if (placement)
-        await tx.query('UPDATE curriculum_modules SET placement_decision_id=$2 WHERE id=$1', [
-          saved.moduleId,
-          placement.decisionId,
-        ]);
+        await tx.query(
+          'UPDATE curriculum_modules SET placement_review_required=TRUE,placement_decision_id=$2 WHERE id=$1',
+          [saved.moduleId, placement.decisionId],
+        );
       return saved;
     });
 
@@ -1180,10 +1180,10 @@ export class CurriculumPlannerService
         rubric: adaptedDraft.rubric,
       });
       if (placement)
-        await tx.query('UPDATE curriculum_modules SET placement_decision_id=$2 WHERE id=$1', [
-          saved.module.id,
-          placement.decisionId,
-        ]);
+        await tx.query(
+          'UPDATE curriculum_modules SET placement_review_required=TRUE,placement_decision_id=$2 WHERE id=$1',
+          [saved.module.id, placement.decisionId],
+        );
       return saved;
     });
 

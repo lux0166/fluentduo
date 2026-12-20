@@ -1,5 +1,7 @@
 import { placementClass } from '../helpers/placement-class';
 import { PceApprovalService } from '../../apps/api/src/modules/pce/application/pce-approval.service';
+import { PlacementRatersService } from '../../apps/api/src/modules/first-conversation/placement-raters.service';
+import { PlansService } from '../../apps/api/src/modules/learning/application/plans.service';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -275,4 +277,78 @@ test('publishedSurvivesRollback: approved lesson, roadmap and decision remain in
   env.PLACEMENT_WORKER_ENABLED = false;
   await assert.rejects(f.draft(), { status: 409 });
   assert.deepEqual(await read(), frozen);
+});
+
+test('paused intake cannot remove the pending review requirement on either kind of draft', async (t) => {
+  const ctx = await boot(t),
+    env = ctx.config.env;
+  env.PLACEMENT_PILOT_ENABLED = true;
+  env.PLACEMENT_EVIDENCE_ENABLED = true;
+  const f = await placementClass(ctx);
+  await f.planner.generateStage1Framework(f.student.id);
+  const draft = await f.draft();
+  const plans = ctx.app.get(PlansService);
+  const manual = await plans.create(f.teacher, f.enrollment, {
+    goal: 'Confirm a meeting',
+    items: [
+      { skill: 'reading', objective: 'Read a notice', target_date: null, target_score: null },
+    ],
+    base_plan_id: null,
+    base_version: 0,
+  });
+  env.PLACEMENT_PILOT_ENABLED = false;
+  env.PLACEMENT_EVIDENCE_ENABLED = false;
+  env.PLACEMENT_STUDENT_IDS = [];
+  await assert.rejects(f.approve(draft.module_id), { status: 409 });
+  await assert.rejects(
+    plans.publish(f.teacher, manual.id, { version: manual.version }, randomUUID()),
+    { status: 409 },
+  );
+  assert.equal(
+    (
+      await ctx.db.query(
+        "SELECT id FROM learning_plans WHERE enrollment_id=$1 AND status='published'",
+        [f.enrollment],
+      )
+    ).rowCount,
+    0,
+  );
+});
+
+test('interrupted final classroom rating expires once with no fifth claim or remote request', async (t) => {
+  const ctx = await boot(t);
+  const student = await ctx.actor('student');
+  const jobs = ctx.app.get(PlacementRatersService);
+  Object.assign(ctx.config.env, {
+    PLACEMENT_PILOT_ENABLED: true,
+    PLACEMENT_EVIDENCE_ENABLED: true,
+    PLACEMENT_WORKER_ENABLED: true,
+    PLACEMENT_RATERS_LIVE: true,
+    AI_ENABLED: true,
+    AI_EXECUTION_MODE: 'live',
+  });
+  // No endpoints or credentials. Retirement must be independent of provider availability.
+  const attempt = (
+    await ctx.fixtures.query<{ id: string }>(
+      "INSERT INTO placement_attempts(student_id,source) VALUES($1,'direct') RETURNING id",
+      [student.id],
+    )
+  ).rows[0];
+  assert.ok(attempt);
+  await ctx.fixtures.query(
+    `INSERT INTO placement_jobs(attempt_id,kind,input_revision,rater_slot,state,tries,lease_token,lease_until)
+ VALUES ($1,'rate_speaking_after',1,'A','running',4,gen_random_uuid(),now()-interval '1 minute'),
+ ($1,'rate_speaking_after',1,'B','running',4,gen_random_uuid(),now()+interval '1 hour')`,
+    [attempt.id],
+  );
+  await jobs.drain();
+  await jobs.drain();
+  const result = await ctx.db.query(
+    'SELECT state,tries,last_error_code,lease_token IS NULL AS free FROM placement_jobs WHERE attempt_id=$1 ORDER BY rater_slot',
+    [attempt.id],
+  );
+  assert.deepEqual(result.rows, [
+    { state: 'failed', tries: 4, last_error_code: 'TIMEOUT', free: true },
+    { state: 'running', tries: 4, last_error_code: null, free: false },
+  ]);
 });

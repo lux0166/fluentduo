@@ -298,6 +298,16 @@ export class PlacementRatersService {
 
   async drain() {
     if (!this.enabled()) return;
+    // A crashed last claim cannot be reclaimed. Release it even if the slot is no longer configured.
+    await this.db.query(`WITH expired AS (
+      SELECT attempt_id,kind,input_revision,rater_slot FROM placement_jobs
+      WHERE kind IN ('rate_reading_before','rate_reading_after','rate_speaking_after')
+        AND state='running' AND lease_until<=now() AND tries>=4
+      ORDER BY lease_until LIMIT 50 FOR UPDATE SKIP LOCKED
+    )
+    UPDATE placement_jobs j SET state='failed',last_error_code='TIMEOUT',lease_token=NULL,lease_until=NULL
+    FROM expired e WHERE (j.attempt_id,j.kind,j.input_revision,j.rater_slot)
+      =(e.attempt_id,e.kind,e.input_revision,e.rater_slot)`);
     const slots = this.channels().map((c) => c.slot);
     if (!slots.length) return;
     const jobs = await this.db.query<{

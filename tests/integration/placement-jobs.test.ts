@@ -440,6 +440,7 @@ test('expired leases observe backoff and exhaust after four claims without anoth
 
 test('an unsubmitted pilot attempt does not suppress an independent onboarding proposal', async (t) => {
   const student = await ctx.actor('student');
+  ctx.config.env.PLACEMENT_STUDENT_IDS.push(student.id);
   ctx.config.env.PLACEMENT_WORKER_ENABLED = true;
   ctx.config.env.AI_ENABLED = false;
   await ctx.fixtures.query(

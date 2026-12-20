@@ -138,9 +138,10 @@ export class PlacementRecommendationService {
 
   async stampPlan(sql: SqlClient, student: string, enrollment: string, id: string) {
     const current = await this.load(sql, student, enrollment, true);
-    if (current)
+    // A manual plan with no attempt yet has no pilot evidence to preserve.
+    if (current?.attemptId)
       await sql.query(
-        "UPDATE learning_plans SET placement_decision_id=$2 WHERE id=$1 AND status='draft'",
+        "UPDATE learning_plans SET placement_review_required=TRUE,placement_decision_id=$2 WHERE id=$1 AND status='draft'",
         [id, current.decisionId],
       );
   }
@@ -152,15 +153,15 @@ export class PlacementRecommendationService {
     table: DraftTable,
     id: string,
   ) {
-    if (!this.enabled()) return;
     const current = await this.load(sql, student, enrollment, true);
-    const stamp = (
-      await sql.query<{ placement_decision_id: string | null }>(
-        `SELECT placement_decision_id FROM ${table} WHERE id=$1`,
+    const draft = (
+      await sql.query<{ placement_decision_id: string | null; placement_review_required: boolean }>(
+        `SELECT placement_decision_id,placement_review_required FROM ${table} WHERE id=$1 FOR SHARE`,
         [id],
       )
-    ).rows[0]?.placement_decision_id;
-    if (!current && !stamp) return;
+    ).rows[0];
+    const stamp = draft?.placement_decision_id;
+    if (!current && !stamp && !draft?.placement_review_required) return;
     if (!current?.decisionId || current.decisionId !== stamp)
       throw new AppError(409, 'VERSION_CONFLICT');
     return { id: stamp, recommendation: current.recommendation };
