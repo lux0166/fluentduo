@@ -1,3 +1,4 @@
+import { admitsPlacement, isolatedPlacementQa } from './placement-start.policy';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfig } from '../../shared/config/app-config';
 import type { SqlClient } from '../../shared/database/database';
@@ -27,7 +28,7 @@ export class PlacementRecommendationService {
   enabled() {
     const env = this.config.env;
     return (
-      env.NODE_ENV !== 'production' &&
+      (env.NODE_ENV !== 'production' || isolatedPlacementQa(env)) &&
       env.PLACEMENT_EVIDENCE_ENABLED &&
       env.PLACEMENT_PILOT_ENABLED &&
       env.FIRST_CONVERSATION_ENABLED &&
@@ -44,6 +45,8 @@ export class PlacementRecommendationService {
     lock = false,
   ): Promise<Snapshot | null> {
     if (!this.enabled()) return null;
+    if (this.config.env.NODE_ENV === 'production' && !admitsPlacement(this.config.env, student))
+      return null;
     const active = (
       await sql.query<{ active_attempt_id: string | null }>(
         `SELECT active_attempt_id FROM first_conversation_assessments WHERE student_id=$1 ${lock ? 'FOR SHARE' : ''}`,

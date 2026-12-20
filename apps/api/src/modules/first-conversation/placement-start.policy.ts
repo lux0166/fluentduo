@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../shared/config/app-config';
 import { AppError } from '../../shared/errors/app-error';
@@ -7,10 +8,43 @@ import { validateGeneratedAiExamV2 } from './ai-assessment.policy';
 import { aiExamSnapshotV2Schema, type AiExamSnapshotV2 } from './ai-assessment.types';
 import { workplacePilotForm } from './bank/approved-placement-v2';
 
+type BankEnv = Pick<
+  AppConfig['env'],
+  'PLACEMENT_PILOT_ENABLED' | 'PLACEMENT_BANK_SHA256' | 'NODE_ENV'
+> &
+  Partial<AppConfig['env']>;
+
+// Dedicated, network-isolated QA runtime. Ordinary production remains closed.
+export function isolatedPlacementQa(env: BankEnv) {
+  return (
+    env.NODE_ENV === 'production' &&
+    env.PLACEMENT_ISOLATED_QA === true &&
+    env.APP_HOST === '127.0.0.1' &&
+    env.APP_ORIGIN === 'https://127.0.0.1:59495' &&
+    /^postgresql:\/\/qa(?::[a-f0-9]{64})?@127\.0\.0\.1:57915\/fd_placement_qa$/.test(
+      env.DATABASE_URL ?? '',
+    ) &&
+    env.AI_ENABLED === false &&
+    env.AI_EXECUTION_MODE === 'disabled' &&
+    env.R2_STORAGE_MODE === 'disabled' &&
+    env.BILLING_COLLECTION_ENABLED === false &&
+    env.PLACEMENT_WORKER_ENABLED === false &&
+    env.PLACEMENT_RATERS_LIVE === false &&
+    env.PLACEMENT_WRITING_LIVE === false &&
+    env.FIRST_CONVERSATION_ENABLED === true &&
+    env.FIRST_CONVERSATION_ASSESSMENT_ENABLED === true &&
+    env.PLACEMENT_PILOT_ENABLED &&
+    /^[a-f0-9]{64}$/.test(env.PLACEMENT_BANK_SHA256 ?? '') &&
+    env.PLACEMENT_STUDENT_IDS?.length === 1 &&
+    env.PLACEMENT_CHALLENGE_STUDENT_IDS?.length === 1 &&
+    env.PLACEMENT_STUDENT_IDS[0] === env.PLACEMENT_CHALLENGE_STUDENT_IDS[0]
+  );
+}
+
 // Apply only to new attempts. Resumes and submissions use the persisted attempt ID.
 export function admitsPlacement(env: AppConfig['env'], studentId: string) {
   return (
-    env.NODE_ENV !== 'production' &&
+    (env.NODE_ENV !== 'production' || isolatedPlacementQa(env)) &&
     env.PLACEMENT_PILOT_ENABLED &&
     env.PLACEMENT_STUDENT_IDS.includes(studentId)
   );
@@ -31,22 +65,31 @@ export function snapshotHash(snapshot: object) {
 }
 
 export async function readBank(
-  env: Pick<AppConfig['env'], 'PLACEMENT_PILOT_ENABLED' | 'PLACEMENT_BANK_SHA256' | 'NODE_ENV'>,
+  env: BankEnv,
   storage?: R2StorageService,
+  readPrivateCopy: (path: string) => Promise<Buffer> = readFile,
 ): Promise<ResolvedExam | null> {
   if (!env.PLACEMENT_PILOT_ENABLED) return null;
   const pin = env.PLACEMENT_BANK_SHA256;
   let raw: unknown;
   if (pin) {
-    if (!storage?.isEnabled()) return null;
+    const qa = isolatedPlacementQa(env);
+    if (env.PLACEMENT_ISOLATED_QA && !qa) return null;
     try {
-      const key = storage.buildKey('placement/approved/v2/' + pin + '.json');
-      const { body } = await storage.getObject(key);
+      let body: Buffer;
+      if (qa) {
+        body = await readPrivateCopy('qa-bank/' + pin + '.json');
+      } else {
+        if (!storage?.isEnabled()) return null;
+        const key = storage.buildKey('placement/approved/v2/' + pin + '.json');
+        body = (await storage.getObject(key)).body;
+      }
       if (body.length > 256 * 1024 || createHash('sha256').update(body).digest('hex') !== pin)
         return null;
       raw = JSON.parse(body.toString('utf8'));
     } catch (error) {
       if (
+        qa ||
         error instanceof SyntaxError ||
         (error instanceof AppError &&
           (error.status === 404 ||

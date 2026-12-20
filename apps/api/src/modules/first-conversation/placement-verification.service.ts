@@ -1,4 +1,4 @@
-import { admitsPlacement, challengeEnabled } from './placement-start.policy';
+import { admitsPlacement, challengeEnabled, isolatedPlacementQa } from './placement-start.policy';
 import { PlacementRatersService, liveRubric } from './placement-raters.service';
 import { PlacementRecommendationService } from './placement-recommendation.service';
 import { Inject, Injectable } from '@nestjs/common';
@@ -74,7 +74,7 @@ export class PlacementVerificationService {
     const env = this.config.env;
     if (
       !env.PLACEMENT_PILOT_ENABLED ||
-      env.NODE_ENV === 'production' ||
+      (env.NODE_ENV === 'production' && !isolatedPlacementQa(env)) ||
       !env.FIRST_CONVERSATION_ENABLED ||
       !env.FIRST_CONVERSATION_ASSESSMENT_ENABLED
     )
@@ -97,6 +97,8 @@ export class PlacementVerificationService {
         )
       ).rows[0],
     );
+    if (env.NODE_ENV === 'production' && !admitsPlacement(env, lesson.student_id))
+      throw new AppError(404, 'NOT_FOUND');
     const teacher =
       actor.roles.includes('teacher') &&
       actor.id === lesson.teacher_id &&

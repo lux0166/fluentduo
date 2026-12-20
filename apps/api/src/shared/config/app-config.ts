@@ -266,6 +266,7 @@ const envSchema = z
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
     PLACEMENT_PILOT_ENABLED: booleanEnv('false'),
+    PLACEMENT_ISOLATED_QA: booleanEnv('false'),
     PLACEMENT_BANK_SHA256: emptyToUndefined(
       z
         .string()
