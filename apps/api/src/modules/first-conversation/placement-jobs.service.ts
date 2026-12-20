@@ -162,7 +162,10 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   async claimJob(kind: Kind, attemptId?: string): Promise<LeasedJob | null> {
     if (!this.enabled()) return null;
     const env = this.config.env;
-    const live = kind === 'grade_writing' && env.AI_EXECUTION_MODE === 'live';
+    const scoped = env.AI_EXECUTION_MODE === 'live';
+    // Only the dedicated live rater may lease these jobs, even while it is paused.
+    if (scoped && kind === 'rate_reading_before') return null;
+    const live = kind === 'grade_writing' && scoped;
     if (live && !writingChannel(env)) return null;
     const row = (
       await this.db.query<Claimed>(
@@ -182,7 +185,8 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  JOIN placement_submissions s ON s.attempt_id=p.id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id AND a.student_id=p.student_id
  WHERE j.kind=$1 AND ($2::uuid IS NULL OR p.id=$2)
- AND (NOT $3::boolean OR (p.student_id=ANY($4::uuid[]) AND EXISTS(${writingConsent})))
+ AND (NOT $5::boolean OR p.student_id=ANY($4::uuid[]))
+ AND (NOT $3::boolean OR EXISTS(${writingConsent}))
  AND p.state='submitted' AND ${eligibleEvidence('j.kind')}
  AND a.submitted_at IS NOT NULL AND a.ai_exam_snapshot=s.form_snapshot
  AND j.input_revision=CASE WHEN j.kind='stage1_preview' THEN a.evidence_revision ELSE s.input_revision END
@@ -203,7 +207,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  FROM claimed j JOIN placement_attempts p ON p.id=j.attempt_id
  JOIN placement_submissions s ON s.attempt_id=p.id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id`,
-        [kind, attemptId ?? null, live, live ? env.PLACEMENT_STUDENT_IDS : []],
+        [kind, attemptId ?? null, live, env.PLACEMENT_STUDENT_IDS, scoped],
       )
     ).rows[0];
     if (!row) return null;
@@ -296,6 +300,9 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   // Recheck the active assessment and lease *after* provider I/O. Serializing
   // finishes on this row also makes the second rater see the first committed rating.
   private async current(tx: Transaction, job: LeasedJob) {
+    const env = this.config.env;
+    if (env.AI_EXECUTION_MODE === 'live' && !env.PLACEMENT_STUDENT_IDS.includes(job.student_id))
+      return null;
     const row = (
       await tx.query<{ ai_evaluation: AiEvaluationResult }>(
         `

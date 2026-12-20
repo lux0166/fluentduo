@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { FirstConversationAssessmentService } from '../../apps/api/src/modules/first-conversation/assessment.service';
 import assert from 'node:assert/strict';
 import { LiveOpenAiCompatibleAdapter } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import { PlacementJobsService } from '../../apps/api/src/modules/first-conversation/placement-jobs.service';
 import { PlacementRatersService } from '../../apps/api/src/modules/first-conversation/placement-raters.service';
 import { test, before, after } from 'node:test';
 import { objectBody, testApp } from '../helpers/test-app';
@@ -241,6 +242,20 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
  VALUES($1,$2,true,1,$2) ON CONFLICT(enrollment_id) DO UPDATE SET allowed=true`,
       [f.enrollment, f.student.id],
     );
+    const listed = ctx.config.env.PLACEMENT_STUDENT_IDS;
+    ctx.config.env.PLACEMENT_STUDENT_IDS = [];
+    await raters.drain();
+    await raters.run(f.attempt(), 'before', 'reading');
+    assert.equal(calls.length, 0, 'revoked QA access blocks both scheduled and direct calls');
+    ctx.config.env.PLACEMENT_STUDENT_IDS = listed;
+    ctx.config.env.PLACEMENT_RATERS_LIVE = false;
+    const jobs = ctx.app.get(PlacementJobsService);
+    assert.equal(
+      await jobs.claimJob('rate_reading_before', f.attempt()),
+      null,
+      'paused live grading preserves retry budget',
+    );
+    ctx.config.env.PLACEMENT_RATERS_LIVE = true;
     // Eight older attempts waiting for consent must not starve a consented pair.
     for (let n = 0; n < 8; n++) {
       const student = await ctx.actor('student');

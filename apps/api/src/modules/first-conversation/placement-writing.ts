@@ -52,6 +52,22 @@ function isLocalEdit(original: string, improved: string) {
   });
 }
 
+// A narrow display guard, not language identification. Only inspect generated
+// commentary, never the learner's draft, English corrections or rubric scores.
+function usableNote(value: string) {
+  const text = value.normalize('NFC');
+  return (
+    /[àáâãèéêìíòóôõùúýăđĩũơưạ-ỹ]/iu.test(text) &&
+    !/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]|\uFFFD/u.test(text)
+  );
+}
+
+function displayNote(value: string) {
+  return usableNote(value)
+    ? value
+    : 'Chưa có nhận xét phù hợp bằng tiếng Việt. Hãy trao đổi thêm với giáo viên.';
+}
+
 export async function gradePlacementWriting(
   input: WritingInput,
   channel: NonNullable<ReturnType<typeof writingChannel>>,
@@ -89,6 +105,7 @@ export async function gradePlacementWriting(
       'Return null for absent tasks. For each present task give four integer scores 0-100 with brief specific Vietnamese notes. Do not infer other skills.',
       'Task achievement measures prompt coverage and register. Coherence measures organization and connections. Lexical resource measures precise varied wording. Grammar accuracy measures control and range.',
       '0 = no relevant evidence, 25 = isolated fragments, 50 = comprehensible with gaps, 75 = effective with minor errors, 100 = precise throughout. Judge each criterion separately.',
+      'Viết toàn bộ note_vi, feedback_vi, overall_writing_feedback_vi và reason_vi bằng tiếng Việt có dấu. Chỉ trích dẫn tiếng Anh khi cần minh họa.',
       'Give actionable Vietnamese feedback. Include up to two corrections per task, each original must be a verbatim substring of that draft. Omit uncertain corrections. Do not reconstruct redacted details.',
       'Correct only demonstrable language errors. Use the smallest edit that preserves meaning, stance, modality and cause versus purpose. If the original is already correct, leave it alone. Prefer simple inflection fixes (e.g. a missing third-person -s) or punctuation. An empty corrections list is valid.',
     ].join('\n'),
@@ -102,7 +119,13 @@ export async function gradePlacementWriting(
   if (response.model !== channel.model || !parsed.success) return null;
   const raw = parsed.data;
   for (const id of ['task1', 'task2'] as const) {
-    if (Boolean(raw[`${id}_evaluation`]) !== tasks.some((t) => t.id === id)) return null;
+    const task = raw[`${id}_evaluation`];
+    if (Boolean(task) !== tasks.some((t) => t.id === id)) return null;
+    if (!task) continue;
+    task.feedback_vi = displayNote(task.feedback_vi);
+    for (const criterion of Object.values(task.criteria)) {
+      criterion.note_vi = displayNote(criterion.note_vi);
+    }
   }
   if (
     raw.corrections.some((c) => !tasks.find((t) => t.id === c.task_id)?.draft.includes(c.original))
@@ -113,10 +136,12 @@ export async function gradePlacementWriting(
     writingDrafts: input.writing_drafts,
     rawGrading: {
       ...raw,
+      overall_writing_feedback_vi: displayNote(raw.overall_writing_feedback_vi),
       corrections: tasks.flatMap(({ id }) => {
         const edits = raw.corrections.filter(
           (c) =>
             c.task_id === id &&
+            usableNote(c.reason_vi) &&
             c.original !== c.improved &&
             isLocalEdit(c.original, c.improved) &&
             !(/[.!?]$/.test(c.original) && /[,;:]$/.test(c.improved)) &&

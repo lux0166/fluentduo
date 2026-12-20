@@ -82,6 +82,11 @@ test('live writing requires opt-in and consent, isolates drafts, and keeps objec
   const { run, enable, answer, consent, read, f } = await setup(t);
   const before = await read();
   const calls: string[] = [];
+  answer.task1_evaluation.criteria.task_achievement = {
+    score: 90,
+    note_vi: 'Fully addresses the prompt. The toneは適',
+  };
+  answer.task1_evaluation.feedback_vi = 'The text has a clear structure.';
   const edit = {
     task_id: 'task1',
     original: 'Hello team',
@@ -125,6 +130,10 @@ test('live writing requires opt-in and consent, isolates drafts, and keeps objec
   const after = await read();
   assert.equal(after.ai_evaluation?.provenance, 'ai_live');
   assert.equal(after.ai_evaluation?.writing.score, 50);
+  const firstTask = after.ai_evaluation?.writing.tasks?.[0];
+  assert.match(firstTask?.criteria?.task_achievement.note_vi ?? '', /chưa có nhận xét/i);
+  assert.equal(firstTask?.criteria?.coherence.note_vi, 'Có dẫn chứng rõ ràng.');
+  assert.match(firstTask?.feedback_vi ?? '', /chưa có nhận xét/i);
   assert.deepEqual(after.ai_evaluation?.writing.corrections, [edit]);
   assert.equal(after.ai_evaluation?.writing.tasks?.[0]?.score, 65);
   assert.equal(after.ai_evaluation?.writing.tasks?.[1]?.score, 40);
