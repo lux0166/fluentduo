@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { PlacementQaRelay } from './placement-qa-relay';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppConfig } from '../../shared/config/app-config';
@@ -73,9 +74,11 @@ export class PlacementRatersService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(AppConfig) private readonly config: AppConfig,
+    @Optional() @Inject(PlacementQaRelay) private readonly relay?: PlacementQaRelay,
   ) {}
   enabled() {
     const e = this.config.env;
+    if (this.relay) return this.relay.active(e);
     return (
       workerEnabled(this.config) &&
       e.PLACEMENT_PILOT_ENABLED &&
@@ -86,6 +89,7 @@ export class PlacementRatersService {
     );
   }
   private channels() {
+    if (this.relay) return [this.relay.channel('A'), this.relay.channel('B')];
     const e = this.config.env;
     const a = e.PLACEMENT_RATER_A_MODEL,
       b = e.PLACEMENT_RATER_B_MODEL;
@@ -379,7 +383,7 @@ export class PlacementRatersService {
   }
 
   async drain() {
-    if (!this.enabled()) return;
+    if (this.relay || !this.enabled()) return;
     // A crashed last claim cannot be reclaimed. Release it even if the slot is no longer configured.
     await this.db.query(`WITH expired AS (
       SELECT attempt_id,kind,input_revision,rater_slot FROM placement_jobs

@@ -2,10 +2,12 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
 import { AiProviderException } from '../ai/infrastructure/ai-provider';
+import { PlacementQaRelay } from './placement-qa-relay';
 import { PlacementRatersService } from './placement-raters.service';
 import { gradePlacementWriting, writingChannel } from './placement-writing';
 import { AppConfig } from '../../shared/config/app-config';
@@ -96,13 +98,17 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     @Inject(PlacementSimulators) private readonly models: PlacementSimulators,
     @Inject(PCE_STAGE1_TRIGGER) private readonly planner: Stage1FrameworkTrigger,
     @Inject(PlacementRatersService) private readonly raters: PlacementRatersService,
+    @Optional() @Inject(PlacementQaRelay) private readonly relay?: PlacementQaRelay,
   ) {}
 
   private enabled() {
-    return !this.stopping && workerEnabled(this.config);
+    return (
+      !this.stopping &&
+      (this.relay ? this.relay.active(this.config.env) : workerEnabled(this.config))
+    );
   }
   onModuleInit() {
-    if (!this.enabled() || this.config.env.NODE_ENV === 'test') return;
+    if (this.relay || !this.enabled() || this.config.env.NODE_ENV === 'test') return;
     const kick = () => {
       this.running ??= this.drain()
         .catch(() => this.log.warn('Placement queue unavailable'))
@@ -120,7 +126,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     await this.running;
   }
   async schedule(attemptId?: string) {
-    if (this.enabled()) await enqueuePlacement(this.db, attemptId);
+    if (this.enabled() && (!this.relay || attemptId)) await enqueuePlacement(this.db, attemptId);
   }
   /** Explicit internal recovery after a provider outage. No new jobs or overrides. */
   async retryFailedRatings(attemptId: string) {
@@ -145,7 +151,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async drain() {
-    if (!this.enabled()) return;
+    if (this.relay || !this.enabled()) return;
     await this.schedule();
     await this.raters.drain();
     for (let i = 0; i < 10 && this.enabled(); i++) {
@@ -162,11 +168,12 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   async claimJob(kind: Kind, attemptId?: string): Promise<LeasedJob | null> {
     if (!this.enabled()) return null;
     const env = this.config.env;
-    const scoped = env.AI_EXECUTION_MODE === 'live';
+    if (this.relay && (kind !== 'grade_writing' || !attemptId)) return null;
+    const scoped = !!this.relay || env.AI_EXECUTION_MODE === 'live';
     // Only the dedicated live rater may lease these jobs, even while it is paused.
     if (scoped && kind === 'rate_reading_before') return null;
     const live = kind === 'grade_writing' && scoped;
-    if (live && !writingChannel(env)) return null;
+    if (live && !this.relay && !writingChannel(env)) return null;
     const row = (
       await this.db.query<Claimed>(
         `
@@ -250,6 +257,11 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
             },
           }),
         );
+      } else if (job.consent && this.relay) {
+        if (!this.enabled() || !this.config.env.PLACEMENT_STUDENT_IDS.includes(job.student_id))
+          return false;
+        const { result, comparison } = await this.relay.grade(job);
+        if ((await this.finishJob(job, result)) === 'applied') this.relay.comparison = comparison;
       } else if (job.consent) {
         const channel = writingChannel(this.config.env);
         if (!channel || !this.config.env.PLACEMENT_STUDENT_IDS.includes(job.student_id)) {
@@ -301,7 +313,10 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   // finishes on this row also makes the second rater see the first committed rating.
   private async current(tx: Transaction, job: LeasedJob) {
     const env = this.config.env;
-    if (env.AI_EXECUTION_MODE === 'live' && !env.PLACEMENT_STUDENT_IDS.includes(job.student_id))
+    if (
+      (this.relay || env.AI_EXECUTION_MODE === 'live') &&
+      !env.PLACEMENT_STUDENT_IDS.includes(job.student_id)
+    )
       return null;
     const row = (
       await tx.query<{ ai_evaluation: AiEvaluationResult }>(
@@ -357,9 +372,9 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
           return 'stale';
         }
         const env = this.config.env;
-        const writer = job.consent ? writingChannel(env) : null;
+        const writer = job.consent ? (this.relay?.channel('A') ?? writingChannel(env)) : null;
         if (
-          !env.AI_ENABLED ||
+          (!env.AI_ENABLED && !this.relay) ||
           (job.consent
             ? !writer || !env.PLACEMENT_STUDENT_IDS.includes(job.student_id)
             : env.AI_EXECUTION_MODE !== 'fixture')
