@@ -1,3 +1,4 @@
+import { scoreRevision } from './placement-qa-comparator';
 import type { StructuredJsonTransportParams } from '../ai/infrastructure/ai-provider';
 import type { AppConfig } from '../../shared/config/app-config';
 import { isolatedPlacementQa } from './placement-start.policy';
@@ -65,6 +66,16 @@ export class PlacementQaRelay {
       secondary: b,
       difference,
     };
+  }
+  private readonly revisions = new Map<string, Readonly<ReturnType<typeof scoreRevision>>>();
+  recordRevisionTask(attempt: string, fields: Parameters<typeof scoreRevision>[0]) {
+    if (!attempt || this.revisions.has(attempt)) throw Error('Duplicate revision evidence');
+    const flags = Object.freeze(scoreRevision(fields));
+    this.revisions.set(attempt, flags);
+    return flags;
+  }
+  revisionFor(attempt: string) {
+    return this.revisions.get(attempt);
   }
   constructor(private readonly send: Send) {}
   active(env: AppConfig['env']) {

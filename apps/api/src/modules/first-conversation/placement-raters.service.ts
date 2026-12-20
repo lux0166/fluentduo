@@ -26,12 +26,12 @@ const output = z.strictObject({
 function evidencePair(skill: Skill) {
   return [skill + '-day', skill + '-time'] as const;
 }
-function ratingSchema(phase: Phase, skill: Skill) {
+function ratingSchema(phase: Phase, required: readonly string[]) {
   const contract =
     phase === 'before'
       ? output
       : output.extend({
-          evidence_ids: z.array(z.enum(evidencePair(skill))).length(2),
+          evidence_ids: z.array(z.enum(required)).length(required.length),
         });
   return z.toJSONSchema(contract, { target: 'draft-7' });
 }
@@ -51,6 +51,8 @@ const kind = (phase: Phase, skill: Skill) => 'rate_' + skill + '_' + phase;
 const condition = (phase: Phase, skill: Skill) =>
   phase === 'before' ? readingCondition : 'independent:' + skill;
 type Snapshot = {
+  required: readonly string[];
+  version: string;
   inputRev: number;
   hash: string;
   payload: string;
@@ -219,6 +221,22 @@ export class PlacementRatersService {
       [enrollment, p.student_id],
     );
     if (!consent.rowCount) return null;
+    const revision =
+      phase === 'after' && skill === 'reading' ? this.relay?.revisionFor(id) : undefined;
+    const required: string[] = [...evidencePair(skill)];
+    if (revision) {
+      for (const field of ['day', 'time'] as const) {
+        const name = 'revision-' + field;
+        required.push(name);
+        fields.push({
+          id: name,
+          section: 'second_update',
+          answered: revision[field] ? true : null,
+          correct: revision[field],
+        });
+      }
+    }
+    const version = revision ? 'qa-office-revision-v1' : promptVersion;
     const evidence = {
       goal: 'Confirm the changed meeting day and time without help',
       skill,
@@ -237,9 +255,11 @@ export class PlacementRatersService {
     };
     const payload = JSON.stringify(evidence);
     const hash = createHash('sha256')
-      .update(JSON.stringify([id, inputRev, phase, skill, rubric, promptVersion, payload]))
+      .update(JSON.stringify([id, inputRev, phase, skill, rubric, version, payload]))
       .digest('hex');
     return {
+      required,
+      version,
       payload,
       // The model predicts transfer. Only the verified snapshot can report past facts.
       describe(ids) {
@@ -252,6 +272,12 @@ export class PlacementRatersService {
             `Tự làm đúng ${correct}/${total} chi tiết, ngày ${mark('day')}, giờ ${mark('time')}.`,
           );
         }
+        if (revision)
+          facts.push(
+            'Cập nhật lần hai đúng ' +
+              (Number(revision.day) + Number(revision.time)) +
+              '/2 chi tiết.',
+          );
         if (evidence.quiz) {
           const cited = quiz.filter((q) => ids.includes(q.id));
           facts.push(`Trắc nghiệm Đọc đúng ${evidence.quiz.correct}/${evidence.quiz.total} câu.`);
@@ -310,16 +336,19 @@ export class PlacementRatersService {
               'Success requires BOTH day and time. Room and preparation are optional. An independent observation records the teacher checking each required fact against a hidden answer key. correct=true means demonstrated. A miss may be wrong or omitted. No raw answers are needed.',
               'For speaking, judge only accurate delivery of facts understood by a listener. Do not assess pronunciation or fluency. For reading, quiz fields are indirect recognition evidence and may involve help. Never infer speaking from a quiz.',
               'Prioritize independent performance over quiz totals. A complete required pair supports pass. A missed required fact supports fail. Weigh uncertainty on a NEW task. Use insufficient if evidence is missing, indirect only without adequate support, or inconclusive.',
-              phase === 'after'
-                ? 'Cite exactly these two observed field IDs once each in evidence_ids: ' +
-                  JSON.stringify(evidencePair(skill)) +
-                  '. Use the independent day and time even when incorrect. Never replace either with quiz IDs. Quiz answers cannot override direct observations.'
-                : 'Cite only quiz field IDs. No direct observation is available. If the quiz alone cannot demonstrate independent performance, choose insufficient, not fail.',
+              phase === 'after' && snapshot.required.length === 4
+                ? 'There are two independent observations. The second_update fields check whether the learner can apply a second change while retaining one detail from an earlier update. Predict success on a new conditional schedule. Consider both observations. Cite each of these four IDs exactly once in evidence_ids: ' +
+                  JSON.stringify(snapshot.required)
+                : phase === 'after'
+                  ? 'Cite exactly these two observed field IDs once each in evidence_ids: ' +
+                    JSON.stringify(snapshot.required) +
+                    '. Use the independent day and time even when incorrect. Never replace either with quiz IDs. Quiz answers cannot override direct observations.'
+                  : 'Cite only quiz field IDs. No direct observation is available. If the quiz alone cannot demonstrate independent performance, choose insufficient, not fail.',
               'Keep skill and next_task_id unchanged. Set priority to that skill if practice is needed, otherwise null. Write one concise sentence in Vietnamese explaining the supporting facts or uncertainty.',
             ].join('\n'),
             user: snapshot.payload,
             schemaName: 'placement_rating',
-            jsonSchema: ratingSchema(phase, skill),
+            jsonSchema: ratingSchema(phase, snapshot.required),
             temperature: 0,
             maxTokens: 450,
           });
@@ -331,8 +360,8 @@ export class PlacementRatersService {
             result.next_task_id !== task(skill) ||
             result.evidence_ids.some((v) => !snapshot.ids.includes(v)) ||
             (phase === 'after' &&
-              (result.evidence_ids.length !== 2 ||
-                evidencePair(skill).some((id) => !result.evidence_ids.includes(id)))) ||
+              (result.evidence_ids.length !== snapshot.required.length ||
+                snapshot.required.some((id) => !result.evidence_ids.includes(id)))) ||
             new Set(result.evidence_ids).size !== result.evidence_ids.length
           )
             throw new InvalidEvidence();
@@ -366,7 +395,7 @@ export class PlacementRatersService {
                 result.prediction === 'insufficient' ? 'insufficient' : 'scored',
                 result.evidence_ids,
                 result.next_task_id,
-                promptVersion,
+                snapshot.version,
               ],
             );
           });

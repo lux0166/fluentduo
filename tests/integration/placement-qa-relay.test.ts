@@ -69,6 +69,17 @@ for (const mode of [
           !prompt.user.includes(f.student.email) &&
           !prompt.user.includes('correct_answer'),
       );
+      if (prompt.schemaName === 'placement_rating') {
+        const evidence = JSON.parse(prompt.user);
+        if (evidence.phase === 'after') {
+          assert(!prompt.user.includes('sentinel') && !prompt.user.includes('Tuesday'));
+          assert.equal(evidence.fields.length, 16);
+          assert.deepEqual(
+            evidence.fields.slice(-2).map((t: { correct: boolean }) => t.correct),
+            [true, false],
+          );
+        } else assert.equal(evidence.fields.length, 12);
+      }
       calls.push(prompt.schemaName);
       if (prompt.schemaName === 'placement_writing_v1' && model.startsWith('qwen/')) {
         secondaryCalls++;
@@ -107,7 +118,7 @@ for (const mode of [
               priority: null,
               evidence_ids:
                 JSON.parse(prompt.user).phase === 'after'
-                  ? ['reading-day', 'reading-time']
+                  ? ['reading-day', 'reading-time', 'revision-day', 'revision-time']
                   : [JSON.parse(prompt.user).fields[0].id],
               next_task_id: 'verify-office-reading',
               reason_vi: 'Cần thêm bằng chứng.',
@@ -245,10 +256,18 @@ for (const mode of [
       await raters.run(id, 'after', 'reading');
       assert.equal(calls.length, 4);
       await f.observe('speaking', true);
+      const probe = relay.recordRevisionTask(id, { day: 'Tuesday', time: 'sentinel' });
+      assert.deepEqual(probe, { day: true, time: false });
+      assert.throws(() => relay.recordRevisionTask(id, { day: 'Tuesday', time: '15:30' }));
       await raters.run(id, 'after', 'reading');
       assert.equal(calls.length, 6);
       await raters.run(id, 'after', 'reading');
       assert.equal(calls.length, 6);
+      const verified = await ctx.db.query(
+        "select 1 from placement_ratings where attempt_id=$1 and phase='after' and prompt_version='qa-office-revision-v1'",
+        [id],
+      );
+      assert.equal(verified.rowCount, 2);
     } else if (mode === 'primary_down' || mode === 'secondary_down') {
       if (mode === 'secondary_down') assert.equal((await score())?.score, 54);
       else assert.notEqual((await score())?.status, 'scored');

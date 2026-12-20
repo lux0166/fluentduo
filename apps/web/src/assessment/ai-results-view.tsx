@@ -327,11 +327,13 @@ export function AiResultsView({
                   data-state={isFallbackGrading ? 'fallback' : 'live'}
                   data-testid="ai-grading-provenance"
                 >
-                  {!isFallbackGrading
-                    ? 'Đã chấm xong'
-                    : isPilot && evaluation.writing.status !== 'pending_ai_retry'
-                      ? 'Điểm trắc nghiệm tạm thời'
-                      : 'Đã chấm trắc nghiệm · Chờ chấm bài Viết'}
+                  {isPilot && evaluation.writing.status === 'scored'
+                    ? 'Kết quả sơ bộ · Cần giáo viên xác minh'
+                    : !isFallbackGrading
+                      ? 'Đã chấm xong'
+                      : isPilot && evaluation.writing.status !== 'pending_ai_retry'
+                        ? 'Điểm trắc nghiệm tạm thời'
+                        : 'Đã chấm trắc nghiệm · Chờ chấm bài Viết'}
                 </span>
               </div>
             </div>
@@ -345,7 +347,11 @@ export function AiResultsView({
                 <span className="aw-trf-kpi-sub">{evaluation.total_percent}% đúng</span>
               </div>
               <div className="aw-trf-kpi">
-                <span className="aw-trf-kpi-label">Bài Viết</span>
+                <span className="aw-trf-kpi-label">
+                  {isPilot && evaluation.writing.status === 'scored'
+                    ? 'Bài Viết sơ bộ'
+                    : 'Bài Viết'}
+                </span>
                 <span className="aw-trf-kpi-value">
                   {evaluation.writing.status === 'scored' && evaluation.writing.score !== null
                     ? `${evaluation.writing.score}/100`
@@ -649,7 +655,11 @@ export function AiResultsView({
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[color:var(--aw-border)] pb-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <h3 className="aw-trf-section-title">Đánh giá bài Viết</h3>
+                  <h3 className="aw-trf-section-title">
+                    {isPilot && evaluation.writing.status === 'scored'
+                      ? 'Đánh giá sơ bộ bài Viết'
+                      : 'Đánh giá bài Viết'}
+                  </h3>
                   <span className="text-xs text-[color:var(--aw-muted)]">
                     {activeWritingTaskEval
                       ? `${activeWritingTaskEval.title_vi} (${Math.round(activeWritingTaskEval.weight * 100)}%)`
